@@ -1,0 +1,99 @@
+using System.Net.Http.Headers;
+using System.Text.Json;
+
+static partial class AccessApi
+{
+    static void MapGitHub(RouteGroupBuilder group)
+    {
+        var routes=group.MapGroup("/{id:guid}/github");
+        routes.MapGet("/",(HttpContext c,Guid id)=>{
+            var grant=Db(c).Require(id,Actor(c).Id,"write").Members[Actor(c).Id];
+            var settings=GitHubSettings.Read(id);
+            return Results.Ok(new {settings.Repositories,message=Store.GitMessage,
+                canPost=grant.Allows("environment") && settings.AllowPost && !string.IsNullOrWhiteSpace(settings.Token)});
+        });
+        routes.MapPost("/",(HttpContext c,Guid id,GitHubInput input)=>Db(c).BeginGit(id,Actor(c),input));
+        routes.MapPost("/{issue:guid}/comment",(HttpContext c,Guid id,Guid issue,GitHubPost input)=>
+            Db(c).BeginGit(id,Actor(c),new(input.Url,issue),input));
+    }
+}
+
+// IResult runs after the endpoint filter commits, so GitHub latency cannot hold the DB gate.
+sealed class GitHubJob(Guid project,Guid actor,Guid? issue,GitHubLink link,GitHubSettings settings,bool post):IResult
+{
+    static readonly HttpClient Client=new(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false})
+        {BaseAddress=new("https://api.github.com/"),MaxResponseContentBufferSize=1024*1024};
+    HttpRequestMessage Request(HttpMethod method,string suffix="")
+    {
+        var req=new HttpRequestMessage(method,$"repos/{link.Repository}/issues/{link.Reference}{suffix}");
+        req.Headers.UserAgent.ParseAdd("Demiglace/1.0");
+        req.Headers.Accept.ParseAdd("application/vnd.github+json");
+        if(!string.IsNullOrWhiteSpace(settings.Token))
+            req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",settings.Token);
+        return req;
+    }
+
+    static async Task<object> Transaction(Func<Store,object> action)
+    {
+        await AccessApi.Gate.WaitAsync();
+        try
+        {
+            using var db=new Store();
+            db.BeginAccess();
+            var result=action(db);
+            db.FinishAccess();
+            return result;
+        }
+        finally{AccessApi.Gate.Release();}
+    }
+
+    public async Task ExecuteAsync(HttpContext c)
+    {
+        var state="failed";
+        var status=502;
+        object? result=null;
+        using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(7));
+        var token=timeout.Token;
+        Human User(Store db)=>BrowserSession.Authenticate(c,db);
+        try
+        {
+            using var get=Request(HttpMethod.Get);
+            using var response=await Client.SendAsync(get,token);
+            if(response.StatusCode!=System.Net.HttpStatusCode.OK)throw new Denied(502);
+            var json=await response.Content.ReadFromJsonAsync<JsonElement>(token);
+            if(json.TryGetProperty("pull_request",out _) ||
+                !string.Equals(json.GetProperty("html_url").GetString(),link.Url,StringComparison.OrdinalIgnoreCase))
+                throw new Denied(422);
+            var id=json.GetProperty("id").GetInt64();
+            var title=json.GetProperty("title").GetString();
+            if(id<=0 || string.IsNullOrWhiteSpace(title))throw new Denied(502);
+            var source=new GitHubSnapshot(id.ToString(),title,json.GetProperty("body").GetString());
+            if(!post)
+                result=await Transaction(db=>db.ImportGit(project,User(db),issue,link,source));
+            else
+            {
+                if(source.Id!=link.ExternalId)throw new Denied(409);
+                await Transaction(db=>{db.CheckPost(project,User(db),issue!.Value,link,settings);return true;});
+                using var comment=Request(HttpMethod.Post,"/comments");
+                comment.Content=JsonContent.Create(new {body=Store.GitMessage});
+                state="unknown";
+                using var sent=await Client.SendAsync(comment,token);
+                if(sent.StatusCode!=System.Net.HttpStatusCode.Created)throw new Denied(502);
+                state="sent";
+                result=new {state};
+            }
+            status=200;
+        }
+        catch(Denied error){status=error.Status;}
+        catch(Exception error) when(error is HttpRequestException or OperationCanceledException or JsonException
+            or InvalidOperationException or KeyNotFoundException or FormatException or IOException){status=502;}
+        catch(Exception){status=503;}
+        if(post || status!=200)
+        {
+            try{await Transaction(db=>{db.FinishGit(project,actor,issue,link,post,state);return true;});}
+            catch(Exception){status=503;}
+        }
+        c.Response.StatusCode=status;
+        if(status==200)await c.Response.WriteAsJsonAsync(result);
+    }
+}

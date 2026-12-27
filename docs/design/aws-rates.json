@@ -1,0 +1,230 @@
+{
+  "version": "20261224172308",
+  "retrieved": "2026-12-26T20:35:36.101943+00:00",
+  "areas": [
+    {
+      "region": "ap-northeast-1",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/20261224172308/ap-northeast-1/index.csv",
+      "rates": {
+        "t3.large": {
+          "usd": "0.1364",
+          "unit": "Hrs",
+          "rateCode": "3AHMWXGBEX6HSCMQ.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "8 GiB"
+        },
+        "m6i.large": {
+          "usd": "0.216",
+          "unit": "Hrs",
+          "rateCode": "5BYF4VFFFQCYFH4G.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "8 GiB"
+        },
+        "t3a.large": {
+          "usd": "0.1255",
+          "unit": "Hrs",
+          "rateCode": "B7EA6QRS7T5YJNMF.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "8 GiB"
+        },
+        "gp3": {
+          "usd": "0.096",
+          "unit": "GB-Mo",
+          "rateCode": "C8Y3GJZBQTH8T5JV.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01"
+        },
+        "t3a.medium": {
+          "usd": "0.0674",
+          "unit": "Hrs",
+          "rateCode": "E5XCU7K8WHVMGUYF.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "4 GiB"
+        },
+        "t3.medium": {
+          "usd": "0.0728",
+          "unit": "Hrs",
+          "rateCode": "RAJXW44F9F9QMXYK.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "4 GiB"
+        },
+        "m7i.large": {
+          "usd": "0.2222",
+          "unit": "Hrs",
+          "rateCode": "XPV6RFWY6M7R7MEF.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "8 GiB"
+        }
+      }
+    },
+    {
+      "region": "ap-northeast-3",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/20261224172308/ap-northeast-3/index.csv",
+      "rates": {
+        "t3.large": {
+          "usd": "0.1364",
+          "unit": "Hrs",
+          "rateCode": "5CV47CQU4W85BAC2.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "8 GiB"
+        },
+        "t3.medium": {
+          "usd": "0.0728",
+          "unit": "Hrs",
+          "rateCode": "5QE7BA3W2BA4YBWU.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "4 GiB"
+        },
+        "m6i.large": {
+          "usd": "0.216",
+          "unit": "Hrs",
+          "rateCode": "AK3HU75CP5GB6NCZ.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "8 GiB"
+        },
+        "gp3": {
+          "usd": "0.096",
+          "unit": "GB-Mo",
+          "rateCode": "SPAH8B7AACS4Y86V.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01"
+        },
+        "m7i.large": {
+          "usd": "0.2222",
+          "unit": "Hrs",
+          "rateCode": "WP3U4FSRNC4T974S.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "8 GiB"
+        }
+      }
+    },
+    {
+      "region": "us-east-1",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/20261224172308/us-east-1/index.csv",
+      "rates": {
+        "t3a.medium": {
+          "usd": "0.056",
+          "unit": "Hrs",
+          "rateCode": "2CJZBJFS6RP5P46P.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "4 GiB"
+        },
+        "m7i.large": {
+          "usd": "0.1928",
+          "unit": "Hrs",
+          "rateCode": "2JAR7QURUYEEEEDU.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "8 GiB"
+        },
+        "t3.medium": {
+          "usd": "0.06",
+          "unit": "Hrs",
+          "rateCode": "G9WBYAXUDWGW7XYV.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "4 GiB"
+        },
+        "gp3": {
+          "usd": "0.08",
+          "unit": "GB-Mo",
+          "rateCode": "JG3KUJMBRGHV3N8G.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01"
+        },
+        "m6i.large": {
+          "usd": "0.188",
+          "unit": "Hrs",
+          "rateCode": "M9MCQWG5EKKS5PWR.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "8 GiB"
+        },
+        "t3a.large": {
+          "usd": "0.1028",
+          "unit": "Hrs",
+          "rateCode": "XN67XDRMYQXKPDJ9.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "8 GiB"
+        },
+        "t3.large": {
+          "usd": "0.1108",
+          "unit": "Hrs",
+          "rateCode": "Z9SB76RG7AYSDDDQ.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "8 GiB"
+        }
+      }
+    },
+    {
+      "region": "us-west-2",
+      "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/20261224172308/us-west-2/index.csv",
+      "rates": {
+        "t3.medium": {
+          "usd": "0.06",
+          "unit": "Hrs",
+          "rateCode": "6UDSRKPXEZFQBDXF.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "4 GiB"
+        },
+        "t3a.large": {
+          "usd": "0.1028",
+          "unit": "Hrs",
+          "rateCode": "72SYR4AUUABNUGJE.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "8 GiB"
+        },
+        "t3a.medium": {
+          "usd": "0.056",
+          "unit": "Hrs",
+          "rateCode": "8RJPN4KWES4M3N64.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "4 GiB"
+        },
+        "gp3": {
+          "usd": "0.08",
+          "unit": "GB-Mo",
+          "rateCode": "BB8UJWJ4XPFJB95G.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01"
+        },
+        "m7i.large": {
+          "usd": "0.1928",
+          "unit": "Hrs",
+          "rateCode": "CBWN46K2BNNFNE7G.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "8 GiB"
+        },
+        "m6i.large": {
+          "usd": "0.188",
+          "unit": "Hrs",
+          "rateCode": "G24TZ8FY2XHCFRCE.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "8 GiB"
+        },
+        "t3.large": {
+          "usd": "0.1108",
+          "unit": "Hrs",
+          "rateCode": "SYEZMU2EERQMTUAQ.JRTCKXETXF.6YS6EN2CT7",
+          "effective": "2026-12-01",
+          "vcpu": 2,
+          "memory": "8 GiB"
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,5 @@
+# Preserve exact bytes across worktrees for the pinned verification suite.
+* -text
+*.png binary
+*.ttf binary
+*.gz binary

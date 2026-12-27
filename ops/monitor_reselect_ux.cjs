@@ -1,0 +1,116 @@
+const {chromium}=require('playwright-core')
+const assert=require('node:assert/strict')
+const {port,owner,refresh,trial,auditor,held,approve,warning}=JSON.parse(require('fs').readFileSync(0,'utf8'))
+assert(Number.isInteger(port))
+;(async()=>{
+  const browser=await chromium.launch({channel:'chrome'})
+  try{
+    for(const width of held?[1360]:[1360,375]){
+      const mobile=width===375
+      const p=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width,height:900},
+        reducedMotion:mobile?'reduce':'no-preference'})
+      p.setDefaultTimeout(9000)
+      const errors=[]
+      p.on('pageerror',e=>errors.push(e.message))
+      await p.goto('https://127.0.0.1:'+port+'/members.html#issues')
+      await p.fill('#key',mobile&&!approve?auditor:owner)
+      await p.press('#key','Enter')
+      await p.waitForSelector('#home:not([inert])')
+      const budget=async()=>{
+        if(mobile)await p.click('#menuToggle')
+        await p.click('#railNav a[data-page="trialBudget"]')
+        await p.waitForSelector('#budgetHistory article')
+      }
+      const output=p.locator('#quoteOutput')
+      if(approve){
+        await budget()
+        const active=p.locator('#budgetHistory article').first()
+        const label=mobile?'確認済みの再見積を開く':'模擬送信の条件を確認する'
+        await active.getByText(label).waitFor()
+        assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+        await active.screenshot({path:'artifacts/confirmation-target-'+width+'.png'})
+        await active.getByText(label).click()
+        const box=output.locator('.capacityNotice')
+        await box.waitFor()
+        assert((await box.innerText()).includes(approve))
+        assert((await box.innerText()).includes('実際のVM起動や課金は許可されません'))
+        if(mobile){
+          await box.getByText('確認を撤回する').click()
+          await box.getByText('模擬送信の確認待ち',{exact:false}).waitFor()
+        }
+        const confirm=box.getByText('この条件で模擬送信を認める')
+        assert(await confirm.evaluate(x=>x.classList.contains('requiresFreshQuote')&&!x.disabled))
+        assert((await output.locator('.priceDeadline').innerText()).includes('操作期限'))
+        await confirm.click()
+        await box.getByText('確認を撤回する').waitFor()
+        assert.equal(await output.locator('.requiresFreshQuote').count(),0)
+        assert(await box.getByText('確認を撤回する').isEnabled())
+        assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+        await box.screenshot({path:'artifacts/consent-'+width+'.png'})
+        assert.deepEqual(errors,[])
+        console.log('PASS simulated confirmation',width)
+        await p.close()
+        continue
+      }
+      const row=p.locator('[data-attempt="'+(held||trial.attempt)+'"]')
+      if(warning){
+        await budget()
+        const text=await row.locator('.trialInterruption').innerText()
+        assert(text.includes(warning)&&text.includes('日本時間'))
+        if(warning!=='ディスク')assert(!text.includes('ディスク'))
+        assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+        await row.screenshot({path:'artifacts/57-interruption-'+width+'.png',animations:'disabled'})
+        console.log('PASS latest monitoring interruption',warning,width)
+        await p.close()
+        continue
+      }
+      if(held){
+        await budget()
+        assert((await row.innerText()).includes('専用の実行クライアント'))
+        assert.equal(await row.getByText('同じ模擬単価で再計算して送信を記録').count(),0)
+        assert(await row.getByText('予約を取り消す').isVisible())
+        await p.close()
+        console.log('PASS held monitored trial requires independent client, cancellation available')
+        continue
+      }
+      for(const [label,id] of [['初回',trial.initialQuote],['切替時',trial.quote],['送信時',trial.refresh]]){
+        await budget()
+        await row.locator('summary').click()
+        assert((await row.innerText()).includes(trial.replaces))
+        assert.equal(await row.locator('.quoteChecks button').count(),0)
+        assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+        if(label==='初回')await row.screenshot({path:'artifacts/monitor-history-'+width+'.png'})
+        const res=p.waitForResponse(r=>r.url().endsWith('/cloud/quotes/'+id+'?withTrial=true'))
+        await row.getByText(label+'の見積を見る').click()
+        assert.equal((await res).status(),200)
+        await output.waitFor()
+        await output.getByText('再予約できません。').waitFor()
+        assert.equal(await output.getByText('模擬予約する').count(),0)
+      }
+      console.log('PASS initial, switched and submitted quotes',mobile?'auditor':'operator')
+      for(const [index,reason,counts] of [[0,'割当枠不足','空き 1 台 ／ 割当枠の残り 0 台'],
+                                         [1,'空き不足','空き 0 台 ／ 割当枠の残り 1 台']]){
+        await p.click('#quoteHistory')
+        await p.locator('#quoteArchive button').filter({hasText:'監視による再見積'}).nth(index).click()
+        const notice=output.locator('.capacityNotice')
+        await notice.waitFor()
+        const text=await notice.innerText()
+        assert(text.includes('AWS') && text.includes(reason) && text.includes(counts),text)
+        assert(text.includes('日本時間') && !text.includes('Invalid Date'))
+        assert((await output.locator('h3').innerText()).includes('Google Cloud'))
+        assert.equal(await output.getByText('模擬予約する').count(),0)
+        assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+        if(mobile)assert.equal(await output.evaluate(x=>getComputedStyle(x).animationName),'none')
+        if(!index)await notice.screenshot({path:'artifacts/monitor-quote-'+width+'.png'})
+        const response=p.waitForResponse(r=>r.url().endsWith('/cloud/quotes/'+refresh+'?withTrial=true'))
+        await notice.getByText('観測対象の見積を開く').click()
+        assert.equal((await response).status(),200)
+        await notice.waitFor({state:'detached'})
+        assert((await output.locator('h3').innerText()).includes('AWS'))
+      }
+      assert.deepEqual(errors,[])
+      console.log('PASS monitor quote history, exclusion and source',width)
+      await p.close()
+    }
+  }finally{await browser.close()}
+})()

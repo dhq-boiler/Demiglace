@@ -1,0 +1,12 @@
+--- a/Invoice.cs
++++ b/Invoice.cs
+@@ -4,2 +4,2 @@
+-    public static int Total(int price, int tax, int shipping, int insurance, int discount, int credit)
+-        => price + tax + shipping + insurance - discount - credit;
++    public static int Total(int price, int tax, (int shipping, int insurance) delivery, int discount, int credit)
++        => price + tax + delivery.shipping + delivery.insurance - discount - credit;
+--- a/Program.cs
++++ b/Program.cs
+@@ -6 +6 @@
+-        return Invoice.Total(100, 10, 5, 3, 20, 1) == 97 && Invoice.Total(8, 0, 0, 0, 0, 0) == 8 ? 0 : 1;
++        return Invoice.Total(100, 10, (5, 3), 20, 1) == 97 && Invoice.Total(8, 0, (0, 0), 0, 0) == 8 ? 0 : 1;

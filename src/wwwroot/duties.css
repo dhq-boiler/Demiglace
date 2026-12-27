@@ -1,0 +1,29 @@
+.dutyChoice{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;min-width:0}
+.dutyChoice:has(details[open]){width:100%}
+#dutyPicker:not([hidden]){display:flex;align-items:center;gap:.5rem;margin:0;font-size:.85rem;color:var(--muted);flex-wrap:wrap}
+#duty{font:inherit;font-weight:600;color:var(--teal);margin:0;width:auto;max-width:100%;background:white;min-height:2.55rem}
+.dutyBar{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem .8rem;font-size:.88rem;color:#3e5956;padding-bottom:.9rem;border-bottom:1px solid var(--line);margin-bottom:1rem}
+#dutyName{color:#075341;background:#d8efe7;padding:.2rem .6rem;border-radius:.4rem}
+#railNav .readBadge{margin-left:auto;padding:.05rem .38rem;border:1px solid #67918c;border-radius:.4rem;color:#d2efe8;font-size:.74rem;white-space:nowrap}
+#rolePreview{border:1px solid var(--line);border-radius:.7rem;background:#f6faf9;padding:.8rem 1rem;margin:.65rem 0;font-size:.88rem}
+#rolePreview p{margin:.6rem 0 0}
+.dutyRow{display:grid;grid-template-columns:minmax(7rem,24%) 1fr;gap:.4rem;padding:.48rem 0;border-bottom:1px solid var(--line);color:var(--muted)}
+.dutyRow strong{color:var(--ink)}
+#dutyAction,.dutyRow span{white-space:pre-line;line-height:1.65;min-width:0}
+.dutyWarning{background:#fff0dc;color:#813d13;padding:.6rem;border-radius:.4rem}
+#roles label:has(:disabled),#sensitive:disabled label{color:var(--muted)}
+#viewReader{background:white;border:1px solid var(--line);border-radius:1rem;padding:clamp(.85rem,3vw,1.4rem);box-shadow:var(--shadow)}
+#viewHeading{margin:0}
+#viewHint,#catalogGuide,#unassigned p,.viewEntry span{color:var(--muted);line-height:1.65}
+#viewContent{margin:1rem 0;overflow-wrap:anywhere}
+.viewEntry{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);gap:.35rem 1rem;border-top:1px solid var(--line);padding:.9rem 0}
+.viewStats{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));gap:.75rem}
+.viewStats div{background:#f1f8f6;padding:1rem;border-radius:.75rem}
+.viewStats dd{margin:.35rem 0 0;font-size:1.45rem;font-weight:700;color:#075341}
+#catalogTitle{font-size:1.2rem;font-weight:700}
+#projectRole{letter-spacing:.05em}
+#viewReader .line{flex-wrap:wrap}
+@media(max-width:680px){.viewEntry{grid-template-columns:1fr}}
+@media(prefers-reduced-motion:no-preference){#viewContent,.viewEntry{animation:reveal .16s ease-out}}
+@media(max-width:520px){.dutyRow{grid-template-columns:1fr;gap:0}#railNav a:has(.readBadge){flex-wrap:wrap;gap:.25rem}}
+@media(prefers-reduced-motion:no-preference){#rolePreview .dutyRow,.dutyBar,#grantedViews{animation:reveal .16s ease-out}}

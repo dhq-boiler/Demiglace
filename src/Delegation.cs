@@ -1,0 +1,138 @@
+using System.Security.Cryptography;
+using System.Text;
+
+record ClientRequest(string Name,string[] Scopes,int Minutes,Guid? Batch=null,Guid? Run=null,
+    Guid? Issue=null,string? Model=null,string? AgentName=null);
+record ClientKey(Guid Id,Guid Project,Guid Owner,string Account,string Name,string[] Scopes,
+    DateTimeOffset Expires,Guid? Batch,Guid? Run,string Digest,string Credential,DateTimeOffset? Revoked=null,
+    Guid? Issue=null,string? Model=null,string? AgentName=null)
+{
+    public object Summary()=>new {Id,Name,Scopes,Expires,Batch,Run,Revoked,Issue,Model,AgentName};
+}
+record ClientIds(List<Guid> Items);
+record Principal(Human User,ClientKey Client);
+
+sealed partial class Store
+{
+    static string ClientPath(Guid id)=>"client/"+id;
+    static string ClientIndex(Guid project,Guid user)=>$"delegations/{project}/{user}";
+    ClientKey Client(Guid id)=>Load<ClientKey>(ClientPath(id))??throw new Denied(401);
+    ClientIds ClientList(Guid project,Guid user)=>Load<ClientIds>(ClientIndex(project,user))??new([]);
+
+    public object IssueClient(Guid project,Human actor,ClientRequest input)
+    {
+        var grant=Require(project,actor.Id,"read").Members[actor.Id];
+        if(!ValidName(input.Name??"") || input.Minutes is <1 or >1440 ||
+            input.Scopes is not {Length:>0 and <=3} ||
+            input.Scopes.Except(["read","run","evidence","observe","govern"]).Any() ||
+            input.Scopes.Distinct().Count()!=input.Scopes.Length) throw new Denied(400);
+        bool govern=input.Scopes.Contains("govern");
+        var rule=Agents(project).Policies?.Find(r=>r.Agent==new IssueAgent(actor.Id,input.Name!));
+        if(input.AgentName!=null || rule!=null)
+        {
+            if(rule==null || input.AgentName!=input.Name || (govern
+                ? !rule.Permissions.Any(x=>x is "builder" or "supervisor" or "judge")
+                : input.Scopes.Except(rule.Permissions).Any()))throw new Denied(403);
+        }
+        if(!govern && (input.Issue!=null || input.Model!=null)) throw new Denied(400);
+        if(govern)
+        {
+            if(input.Scopes.Length!=1 || input.Batch!=null || input.Run!=null || input.Issue is not Guid issue ||
+                !System.Text.RegularExpressions.Regex.IsMatch(input.Model??"", @"\A[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,79}\z"))
+                throw new Denied(400);
+            if(!grant.Allows("write") && !grant.Allows("approve")) throw new Denied(403);
+            GetIssue(project,issue);
+        }
+        else if(input.Scopes.Contains("observe"))
+        {
+            if(input.Scopes.Length!=1 || input.Batch==null || input.Run==null) throw new Denied(400);
+            var b=Batch(input.Batch.Value);
+            if(b.Project!=project || b.Runs.All(r=>r.Id!=input.Run)) throw new Denied(404);
+        }
+        else if(input.Batch!=null || input.Run!=null || !input.Scopes.Contains("read")) throw new Denied(400);
+        if((input.Scopes.Contains("run") && !grant.Allows("run")) ||
+           (input.Scopes.Contains("evidence") && !grant.Allows("write"))) throw new Denied(403);
+        var now=DateTimeOffset.UtcNow;
+        var expires=now.AddMinutes(input.Minutes);
+        if(grant.Until is {} until && expires>until) expires=until;
+        var ids=ClientList(project,actor.Id);
+        ids.Items.RemoveAll(id=>!Effective(Client(id),actor));
+        if(ids.Items.Count>=16) throw new Denied(409);
+        var key=Guid.NewGuid();
+        var token=$"dg1.{key:N}.{Convert.ToHexString(RandomNumberGenerator.GetBytes(32))}";
+        var client=new ClientKey(key,project,actor.Id,actor.Name,input.Name!,input.Scopes,expires,
+            input.Batch,input.Run,Hash(Encoding.UTF8.GetBytes(token)),actor.Digest,Issue:input.Issue,Model:input.Model,AgentName:input.AgentName);
+        ids.Items.Add(key);
+        Save(ClientPath(key),client);
+        Save(ClientIndex(project,actor.Id),ids);
+        Log(project,actor.Id,"client.issue",key,$"{client.Name} {string.Join(',',client.Scopes)} {expires:O} {input.Run}");
+        return new {token,client=client.Summary()};
+    }
+
+    public object Clients(Guid project,Human actor)
+    {
+        Require(project,actor.Id,"read");
+        return ClientList(project,actor.Id).Items.Select(Client)
+            .Where(c=>Effective(c,actor)).Select(c=>c.Summary()).ToArray();
+    }
+
+    static bool Effective(ClientKey c,Human user)=>c.Owner==user.Id && c.Revoked==null &&
+        c.Expires>DateTimeOffset.UtcNow && user.Digest.Length>0 && c.Credential==user.Digest;
+
+    public void RevokeClient(Guid project,Human actor,Guid id)
+    {
+        Require(project,actor.Id,"read");
+        if(!ClientList(project,actor.Id).Items.Contains(id)) throw new Denied(404);
+        Invalidate(Client(id),actor.Id);
+    }
+
+    void Invalidate(ClientKey c,Guid? actor)
+    {
+        if(c.Revoked!=null) return;
+        Save(ClientPath(c.Id),c with {Revoked=DateTimeOffset.UtcNow});
+        Log(c.Project,actor,"client.revoke",c.Id,c.Name);
+    }
+
+    void InvalidateClients(Guid project,Guid user,Guid actor)
+    {
+        foreach(var id in ClientList(project,user).Items) Invalidate(Client(id),actor);
+        Save(ClientIndex(project,user),new ClientIds([]));
+    }
+
+    public void ResetClients()
+    {
+        BeginAccess();
+        foreach(var key in Keys("client").ToArray())
+            Invalidate(Load<ClientKey>(key)!,null);
+        FinishAccess();
+    }
+
+    public Principal VerifyClient(string header)
+    {
+        if(!header.StartsWith("Bearer dg1.",StringComparison.OrdinalIgnoreCase)) throw new Denied(401);
+        var token=header[7..];
+        var parts=token.Split('.');
+        if(parts.Length!=3 || !Guid.TryParseExact(parts[1],"N",out var key)) throw new Denied(401);
+        var c=Client(key);
+        if(!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(c.Digest),
+                SHA256.HashData(Encoding.UTF8.GetBytes(token)))) throw new Denied(401);
+        var user=Load<Human>("user/"+c.Account);
+        if(user==null || !Effective(c,user)) throw new Denied(401);
+        Require(c.Project,user.Id,"read");
+        return new(user,c);
+    }
+}
+
+static partial class AccessApi
+{
+    static void MapDelegation(RouteGroupBuilder group)
+    {
+        var routes=group.MapGroup("/{id:guid}/clients");
+        routes.MapGet("/",(HttpContext c,Guid id)=>Results.Ok(Db(c).Clients(id,Actor(c))));
+        routes.MapPost("/",(HttpContext c,Guid id,ClientRequest body)=>Results.Ok(Db(c).IssueClient(id,Actor(c),body)));
+        routes.MapDelete("/{client:guid}",(HttpContext c,Guid id,Guid client)=>{
+            Db(c).RevokeClient(id,Actor(c),client);
+            return Results.NoContent();
+        });
+    }
+}

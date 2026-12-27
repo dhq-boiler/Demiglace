@@ -1,0 +1,261 @@
+@import url("themes.css");
+
+:root {
+    color-scheme: light;
+    --accent-color: #5450bd;
+    --accent-color-hover: #423e9b;
+    --accent-pink: #833772;
+    --background: white;
+    --background-alt: #f7f7fc;
+    --background-dark: #eae9f5;
+    --preview-bg: white;
+    --border: #c7c6d6;
+    --border-color: var(--border);
+    --border-light: #b7b6c7;
+    --border-info: #8784bb;
+    --border-table: var(--border);
+    --text-primary: #252435;
+    --text-secondary: #49485d;
+    --text-muted: #5e5d71;
+    --text-placeholder: var(--text-muted);
+    --text-info: #42408d;
+    --text-blockquote: var(--text-secondary);
+    --text-invert: white;
+    --code-bg: #f0eff9;
+    --background-code: #343244;
+    --code-text: #433f78;
+    --info-bg: #f4f3ff;
+    --table-row-alt: var(--background-alt);
+}
+html, body { height: 100%; margin: 0; }
+body {
+    display: flex;
+    flex-direction: column;
+    background: var(--background);
+    color: var(--text-primary);
+    font: 1rem/1.5 system-ui, "Yu Gothic", sans-serif;
+}
+.markdown-editor { flex: 1; min-height: 10rem; display: flex; flex-direction: column; }
+.editor-container { flex: 1; min-height: 5rem; }
+#editor_content, #editor_content_placeholder, #markdownPreview {
+    box-sizing: border-box;
+    height: 100%;
+    min-height: 0 !important;
+    overflow: auto;
+    resize: none;
+}
+#markdownPreview { overflow-wrap: anywhere; }
+#markdownPreview img { max-width: 100%; height: auto; }
+.ponkotsu-md-editor-toolbar { flex-wrap: wrap; gap: .3rem .6rem; }
+.ponkotsu-md-editor-toolbar .ponkotsu-md-editor-btn-group { margin-inline: 0; flex-wrap: wrap; }
+#markdownHelpPopover { inset: 2vh auto auto 50% !important; margin: 0; box-sizing: border-box; max-height: 96vh; }
+@media (max-width: 40rem) {
+    .ponkotsu-md-editor-toolbar[data-toolbar-mode="classic"] { max-height: 38vh; overflow-y: auto; }
+    #markdownHelpPopover { width: 96vw !important; }
+    .ponkotsu-md-editor-form-text { font-size: .75rem; }
+}
+
+html.reader, .reader body { display: block; height: auto; }
+/* A transient iframe scrollbar can keep the text wrapped at the narrower width after resizing. */
+html.reader { overflow-y: hidden; }
+.reader body > :not(.markdown-editor, .ponkotsu-render-frame),
+.reader .markdown-editor > :not(.editor-container),
+.reader .editor-container > :not(#markdownPreview),
+.reader #markdownPreview .ponkotsu-diagram-actions { display: none !important; }
+.reader .markdown-editor, .reader .editor-container { display: block; min-height: 0; }
+.reader #markdownPreview {
+    display: flow-root !important;
+    height: auto;
+    padding: .2rem !important;
+    border: 0 !important;
+    overflow: visible;
+    font: 1.0625rem/var(--reader-line-height, 1.95) var(--reader-font, "Yu Mincho", "Hiragino Mincho ProN", serif);
+    color: var(--text, #292735);
+    line-break: strict;
+}
+.reader #markdownPreview :is(h1, h2, h3, h4) { margin-block: 1.7em .5em; line-height: 1.55; }
+.reader #markdownPreview :is(.ponkotsu-md-editor-table-responsive, .ponkotsu-math[data-display="block"]) { margin-block: 1.25rem; }
+.reader #markdownPreview > :first-child { margin-top: 0; }
+.reader #markdownPreview > :last-child { margin-bottom: 0; }
+.reader #markdownPreview a { color: var(--ink, #44458e); text-underline-offset: .18em; }
+.reader #markdownPreview :focus-visible { outline: 2px solid var(--ink, #5653bb); outline-offset: 1px; }
+.reader #markdownPreview blockquote { margin-inline: 0; padding-inline-start: 1rem; border-inline-start: 3px solid var(--rule, #cac8e1); }
+.reader #markdownPreview pre, .reader .ponkotsu-md-editor-table-responsive { max-width: 100%; overflow-x: auto; }
+.reader .ponkotsu-diagram { display: block; padding: .5rem; }
+
+html.reader[data-theme]:not([data-theme="default"]), html.reader[data-custom-colors] {
+    --background: var(--paper);
+    --background-alt: var(--surface);
+    --background-dark: var(--surface);
+    --preview-bg: var(--paper);
+    --text-primary: var(--text);
+    --text-secondary: var(--muted);
+    --text-muted: var(--muted);
+    --accent-color: var(--ink);
+    --border: var(--rule);
+    --code-bg: var(--surface);
+    --code-text: var(--ink);
+    --background-code: var(--surface);
+    --text-invert: var(--text);
+}
+.reader:is([data-theme]:not([data-theme="default"]), [data-custom-colors]) #markdownPreview pre code {
+    background: transparent;
+    color: inherit;
+    padding: 0;
+}
+.reader[data-theme="forest"] #markdownPreview :is(h2, h3) { border-bottom: 1px solid var(--rule); }
+.reader[data-theme="ocean"] #markdownPreview h2 { padding-inline-start: .6em; border-inline-start: .2em solid var(--ink); }
+.reader[data-theme="night"] #markdownPreview h2 { color: var(--ink); letter-spacing: .03em; }
+
+.reader[data-catalog-style], .reader[data-custom-colors] {
+    --accent-color-hover: var(--ink);
+    --accent-pink: var(--ink);
+    --text-info: var(--ink);
+    --info-bg: var(--surface);
+    --border-light: var(--rule);
+    --border-info: var(--rule);
+}
+.reader[data-catalog-style] #markdownPreview blockquote {
+    background: var(--surface);
+    color: var(--text);
+    padding: .5em 1em;
+}
+.reader[data-catalog-style][data-family="book"] #markdownPreview p + p { text-indent: 1em; }
+.reader[data-catalog-style][data-family="classic"] #markdownPreview blockquote { border-inline-start-style: double; }
+.reader[data-catalog-style][data-family="minimal"] #markdownPreview blockquote { background: transparent; }
+.reader[data-catalog-style][data-family="cafe"] #markdownPreview blockquote { border-radius: 0 .7em .7em 0; }
+
+html:not(.reader) .ponkotsu-md-editor-toolbar {
+    background: #f7f7fb;
+    border-block: 1px solid #dddfe9;
+    border-radius: 0;
+    padding: 3px 4px;
+    margin-bottom: 4px;
+}
+html:not(.reader) :is(#editor_content, #editor_content_placeholder) {
+    padding: .65em .3em;
+    font: 1rem/1.85 "Yu Gothic UI", "Hiragino Sans", Meiryo, sans-serif;
+    letter-spacing: .015em;
+}
+html:not(.reader) #editor_content {
+    border: 1px solid transparent;
+    border-radius: 4px;
+}
+html:not(.reader) #editor_content:focus-visible {
+    border-color: #9490be;
+    box-shadow: none;
+}
+html:not(.reader) .markdown-editor { min-height: 0 }
+html:not(.reader) .editor-container { min-height: 4rem }
+@media (hover: hover) and (pointer: fine) {
+    html:not(.reader) .ponkotsu-md-editor-toolbar button:enabled:hover { background-color: #e6e4f4 }
+}
+html:not(.reader) .ponkotsu-md-editor-toolbar button:enabled:active { background-color: #dcd8f0 }
+@media (prefers-reduced-motion: no-preference) {
+    html:not(.reader) .ponkotsu-md-editor-toolbar button {
+        transition: transform 110ms ease-out, background-color 110ms ease-out;
+    }
+    html:not(.reader) .ponkotsu-md-editor-toolbar button:enabled:active { transform: scale(.96) }
+}
+@media (prefers-reduced-motion: reduce) {
+    html:not(.reader) .ponkotsu-md-editor-toolbar button { transition: none }
+}
+
+html[data-appearance="dark"]:not(.reader) {
+    color-scheme: dark;
+    --background: #191b25;
+    --background-alt: #252837;
+    --background-dark: #33374a;
+    --preview-bg: var(--background);
+    --border: #585d74;
+    --border-light: #72788f;
+    --border-info: #9085cf;
+    --text-primary: #ececf5;
+    --text-secondary: #d1d2df;
+    --text-muted: #b4b6c9;
+    --accent-color: #bdb5ff;
+    --accent-color-hover: #d3ceff;
+    --accent-pink: #f1badf;
+    --text-info: var(--accent-color);
+    --code-bg: var(--background-alt);
+    --background-code: var(--background-alt);
+    --code-text: #ded8ff;
+    --info-bg: #2c2941;
+    --primary-fill: #514397;
+    --primary-hover: #6553ae;
+
+    & a { color: var(--accent-color); }
+    & #markdownPreview a { color: var(--accent-color) !important; }
+    & #editor_content:focus-visible { border-color: var(--accent-color); }
+    & #markdownPreview pre code { background: transparent; color: inherit; }
+
+    & .ponkotsu-md-editor-toolbar,
+    & :is(#toolbar-toolbox, #ponkotsu-table-picker, #ponkotsu-writing-dialog, .ponkotsu-design-dialog, dialog.ponkotsu-table-editor) {
+        color-scheme: dark;
+        background-color: var(--background-alt);
+        border-color: var(--border);
+        color: var(--text-primary);
+    }
+    & .ponkotsu-md-editor-toolbar button,
+    & :is(#toolbar-math-guide-btn, #ponkotsu-writing-dialog button,
+          .ponkotsu-design-dialog button, .ponkotsu-diagram-actions button, .ponkotsu-edit-math-button) {
+        background-color: var(--background-alt);
+        border-color: var(--border);
+        color: var(--text-primary);
+    }
+    & .ponkotsu-md-editor-toolbar button:enabled:is(:hover, :active),
+    & #toolbar-math-guide-btn:enabled:is(:hover, :active) {
+        background-color: var(--background-dark);
+    }
+    & :is(#toolbar-toolbox-btn, #toolbar-preview-btn, #ponkotsu-writing-dialog button[type="submit"],
+          .ponkotsu-design-actions button:last-child, .ponkotsu-table-editor button[data-action="update"]) {
+        background-color: var(--primary-fill);
+        color: var(--text-invert);
+        &:enabled:is(:hover, :active) { background-color: var(--primary-hover); }
+    }
+
+    & #markdownHelpPopover {
+        background-color: var(--background-alt) !important;
+        color: var(--text-primary) !important;
+    }
+    & #markdownHelpPopoverClose { filter: none !important; }
+
+    & dialog.ponkotsu-table-editor {
+        --pte-line: var(--border);
+        --pte-accent: var(--primary-fill);
+        --pte-surface: var(--background-alt);
+        --pte-wash: var(--background-dark);
+    }
+    & table[data-range-active] [data-range-selected] { --pte-range-line: var(--accent-color); }
+
+    & :is(#ponkotsu-math-guide, #ponkotsu-mermaid-guide, #ponkotsu-mermaid-viewer) {
+        --ink: var(--text-primary);
+        --muted: var(--text-muted);
+        --line: var(--border);
+        --wash: var(--background-dark);
+        --accent: var(--accent-color);
+        color-scheme: dark;
+        background: var(--background-alt);
+        & :is(.pmg-search, .pmd-search, .pmg-input, .pmg-preview, .pmg-editor, .pmd-editor,
+              .pmg-code, .pmg-secondary, .pmg-modes button) {
+            background-color: var(--background);
+        }
+        & button:hover:enabled { background-color: var(--background-dark); color: var(--ink); }
+        & :is(.pmg-primary, .pmd-primary, .pmg-mark, .pmd-mark, button[aria-pressed="true"]:is(.pmg-chip, .pmd-chip, [data-mode])) {
+            background-color: var(--primary-fill);
+            color: var(--text-invert);
+        }
+        & .pmd-source {
+            --source-bg: var(--background);
+            --source-error: #512f39;
+            --source-error-ink: #ffc1bd;
+        }
+        & .pmd-token-diagram { color: #dfb6ff; }
+        & .pmd-token-keyword { color: #9ad6ff; }
+        & .pmd-token-string { color: #ebcd91; }
+        & .pmd-token-arrow { color: #ffb1c0; }
+        & .pmd-token-comment { color: var(--text-muted); }
+    }
+}
+
+html.reader{overflow-y:auto}

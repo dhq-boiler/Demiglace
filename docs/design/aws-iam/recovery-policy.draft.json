@@ -1,0 +1,52 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "InspectRegion",
+      "Effect": "Allow",
+      "Action": [
+        "ec2:DescribeInstances",
+        "ec2:DescribeVolumes",
+        "ec2:DescribeNetworkInterfaces",
+        "ec2:DescribeAddresses",
+        "ec2:DescribeSnapshots"
+      ],
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "REGION"
+        }
+      }
+    },
+    {
+      "Sid": "BoundInstanceOnly",
+      "Effect": "Allow",
+      "Action": "ec2:TerminateInstances",
+      "Resource": "arn:aws:ec2:REGION:ACCOUNT_ID:instance/INSTANCE_ID",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "REGION",
+          "aws:ResourceTag/Project": "PROJECT_VALUE",
+          "aws:ResourceTag/Run": "RUN_VALUE",
+          "aws:ResourceTag/Attempt": "ATTEMPT_VALUE",
+          "aws:ResourceTag/Expires": "EXPIRES_VALUE"
+        }
+      }
+    },
+    {
+      "Sid": "OrphanedRootOnly",
+      "Effect": "Allow",
+      "Action": "ec2:DeleteVolume",
+      "Resource": "arn:aws:ec2:REGION:ACCOUNT_ID:volume/ROOT_VOLUME_ID",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "REGION",
+          "aws:ResourceTag/Project": "PROJECT_VALUE",
+          "aws:ResourceTag/Run": "RUN_VALUE",
+          "aws:ResourceTag/Attempt": "ATTEMPT_VALUE",
+          "aws:ResourceTag/Expires": "EXPIRES_VALUE"
+        }
+      }
+    }
+  ]
+}

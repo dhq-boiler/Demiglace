@@ -1,0 +1,11 @@
+services:
+  web:
+    environment:
+      DG_GCP_REVIEWED_IDS: ${DG_GCP_REVIEWED_IDS:-}
+    volumes:
+      - type: bind
+        source: ${DG_PUBLIC_RATES_DIR:?Set DG_PUBLIC_RATES_DIR to a dedicated public rate directory}
+        target: /public-rates
+        read_only: true
+        bind:
+          create_host_path: false

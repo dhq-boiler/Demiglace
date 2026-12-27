@@ -1,0 +1,82 @@
+x-client: &client
+  build: {context: ., target: app}
+  network_mode: service:silverhamu
+  restart: unless-stopped
+  depends_on:
+    silverhamu: {condition: service_healthy, restart: true}
+  volumes:
+    - credentials:/keys:ro
+    - evidence:/evidence:ro
+
+x-check: &check
+  interval: 10s
+  timeout: 6s
+  retries: 5
+  start_period: 15s
+  start_interval: 2s
+
+services:
+  init:
+    image: mcr.microsoft.com/dotnet/aspnet:10.0
+    network_mode: none
+    volumes: [credentials:/keys, database:/data, evidence:/evidence, attachments:/attachments, vault:/vault, dispatch_log:/dispatch-log]
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        if [ ! -e /keys/token ]; then
+          head -c 32 /dev/urandom | base64 > /keys/temp
+          mv /keys/temp /keys/token
+        fi
+        test -s /keys/token
+        chown "$$APP_UID" /keys/token /data /evidence /attachments /vault /dispatch-log
+        chmod 600 /keys/token
+        chmod 700 /data /evidence /attachments /vault /dispatch-log
+  silverhamu:
+    build: {context: ., target: database}
+    depends_on:
+      init: {condition: service_completed_successfully}
+    restart: unless-stopped
+    ports: ["127.0.0.1:${DEMIGLACE_PORT:-5188}:8443"]
+    volumes: [credentials:/keys:ro, database:/data]
+    command:
+      - --db
+      - /data/demiglace.ndb
+      - --init
+      - --token-file
+      - /keys/token
+      - --sql-host
+      - /host/SilverHamu.Sql.Host
+      - --max-retained-bytes
+      - "${RETAINED_BYTES:-536870912}"
+      - --max-buffer-bytes
+      - "${BUFFER_BYTES:-134217728}"
+    healthcheck:
+      <<: *check
+      test: ["CMD", "silverhamu-server", "--healthcheck", "--token-file", "/keys/token"]
+  web:
+    <<: *client
+    volumes: [credentials:/keys:ro, evidence:/evidence:ro, attachments:/attachments, vault:/vault, dispatch_log:/dispatch-log]
+    healthcheck:
+      <<: *check
+      test: ["CMD", "dotnet", "Demiglace.dll", "check-web"]
+  worker:
+    <<: *client
+    depends_on:
+      silverhamu: {condition: service_healthy, restart: true}
+      web: {condition: service_healthy}
+    command: ["worker"]
+    volumes: [credentials:/keys:ro, evidence:/evidence]
+    healthcheck:
+      <<: *check
+      test: ["CMD", "dotnet", "Demiglace.dll", "check-worker"]
+
+volumes:
+  credentials:
+  database:
+  attachments:
+  vault:
+  dispatch_log:
+  evidence:
+
+

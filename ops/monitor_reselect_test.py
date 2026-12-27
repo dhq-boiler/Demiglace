@@ -1,0 +1,343 @@
+"""C05: isolated, monitored reservations across three synthetic providers."""
+from datetime import datetime, timedelta, timezone
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import time
+from uuid import uuid4
+
+import dispatch_restore_test as stack
+from cloud_quote_test import sample_quote
+from rehearsal_monitor import CapacityHold, monitored_rehearsal
+
+
+def now():
+    return datetime.now(timezone.utc)
+
+
+def exercise():
+    api = stack.api
+    name = stack.source
+    stack.connect(name)
+    stack.owner = stack.compose(name,"exec","-T","web","dotnet","Demiglace.dll","user","create-admin","switcher")
+    project = api("",dict(name="C05"))["id"]
+    root = "/"+project
+    prices = root+"/cloud/quotes"
+    ledger = root+"/cloud/rehearsals"
+    recipient = next(iter(api(root+"/members")["members"]))
+    auditor=stack.compose(name,"exec","-T","web","dotnet","Demiglace.dll","user","create","switch_audit")
+    api(root+"/members/switch_audit",dict(revision=1,roles=["audit"],sensitive=[]),204,stack.owner,"PUT")
+    api(root+"/accept?revision=2",{},204,auditor)
+    def screen(**data):
+        if os.getenv("DG_WORK_UI")=="1":
+            subprocess.run(["node","ops/monitor_reselect_ux.cjs"],check=True,text=True,
+                env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())),
+                input=json.dumps(dict(port=stack.port,owner=stack.owner,**data)))
+    issue, other = [api(root+"/issues",dict(fields=dict(title=label)))["id"] for label in ("C05","Other")]
+    start = now()
+    month = start.astimezone(timezone(timedelta(hours=9))).date().replace(day=1).isoformat()
+    sample = sample_quote(start,month)
+    sample["demand"]["gpu"] = False
+    sample["offers"][2]["rate"]["computePerMinute"] = 30
+
+    def candidate(provider,quote=None):
+        quote = quote or api(prices,sample)
+        sample["previous"] = quote["id"]
+        token = secrets.token_hex(32)
+        binding = dict(project=project,issue=issue,recipient=recipient,attempt=str(uuid4()),run=str(uuid4()),
+                       region="test",provider=provider,tokenHash=sha256(token.encode()).hexdigest(),
+                       until=(now()+timedelta(hours=1)).isoformat(),rehearsalQuote=quote["id"])
+        return binding, token
+
+    def hold(binding):
+        return dict(quote=binding["rehearsalQuote"],attempt=binding["attempt"],
+                    monitorRun=binding["run"],replaces=binding.get("replaces"))
+
+    first, old_token = candidate("azure")
+    stack.bind(name,first)
+    initial = api(ledger,hold(first))
+    assert initial["heldYen"]==15
+    initial_refresh=api(prices,sample)["id"]
+    sample["offers"][1]["fit"]["capacity"] = False
+    unchecked, _ = candidate("aws")
+    unchecked["replaces"]=first["attempt"]
+    stack.bind(name,unchecked)
+    api(ledger,hold(unchecked),409)
+    stack.bind(name,first)
+    assert api(ledger)["own"]==initial
+    first_probe={k:first[k] for k in ("attempt","run","region","provider")}
+    first_probe["refresh"]=initial_refresh
+    challenge=api("/recovery-ready",first_probe,200,old_token)
+    assert challenge["scope"]==initial["scope"]
+    no_space=dict(scope=initial["scope"],observed=now().isoformat(),availableVms=0,quotaVms=1)
+    reply=api("/recovery-ready",dict(first_probe,challenge=challenge["challenge"],observation=no_space),200,old_token)
+    assert reply=={"reason":"capacity"}
+    next_quote=api(ledger+"/"+first["attempt"]+"/capacity-quote",dict(refresh=initial_refresh))
+    assert next_quote["selected"]=="X" and next_quote["capacityBasis"]["attempt"]==first["attempt"]
+    print("PASS initial Azure replacement needs the monitor report, edited availability alone cannot switch",flush=True)
+    second, middle_token = candidate("aws",next_quote)
+    second["replaces"] = first["attempt"]
+    api(ledger,hold(second),409)
+    api(ledger,dict(hold(second),monitorRun=None),409)
+    for invalid in (dict(replaces=None),dict(run=first["run"]),dict(tokenHash=first["tokenHash"].upper()),
+                    dict(provider="gcp"),dict(issue=other),dict(region="elsewhere"),dict(until=start.isoformat())):
+        bad = dict(second,**invalid)
+        stack.bind(name,bad)
+        api(ledger,hold(bad),409)
+        assert api(ledger)["own"]==initial
+    print("PASS binding required, downgrade, identity reuse, wrong issue, scope and expiry denied",flush=True)
+    stack.bind(name,second)
+    replacement = api(ledger,hold(second))
+    assert replacement["heldYen"]==20 and replacement["monitorRun"]==second["run"]
+    assert api(ledger,hold(second))==replacement
+    assert api(ledger+"/"+first["attempt"])["state"]=="void"
+    def available(scope):
+        return dict(scope=scope,observed=now().isoformat(),availableVms=1,quotaVms=1)
+    check=api(prices,sample)
+    assert check["selected"]=="X"
+    second_path=ledger+"/"+second["attempt"]
+    options={k:second[k] for k in ("attempt","run","region","provider")}
+    options.update(refresh=check["id"],token=middle_token,pin=stack.pin,port=stack.port)
+    def unexpected():
+        raise AssertionError("Sent before capacity confirmation")
+    for reason, values in (("unknown",dict(availableVms=None)),("unknown",dict(quotaVms=None)),("capacity",dict(availableVms=0)),
+                           ("quota",dict(quotaVms=0))):
+        try:
+            with monitored_rehearsal(options,unexpected,lambda s:dict(available(s),**values)):
+                raise AssertionError("Unexpected ready")
+        except CapacityHold as error:
+            assert str(error)==reason
+        api(second_path,dict(action="submit",revision=1,refresh=check["id"]),409)
+        assert api(ledger)["own"]==replacement
+        quote_request=dict(refresh=check["id"])
+        if reason=="unknown":
+            api(second_path+"/capacity-quote",quote_request,409)
+            continue
+        alternate=api(second_path+"/capacity-quote",quote_request)
+        basis=alternate["capacityBasis"]
+        assert basis["attempt"]==second["attempt"] and basis["refresh"]==check["id"]
+        assert basis["observation"]["scope"]==replacement["scope"]
+        assert all(basis["observation"][k]==v for k,v in values.items())
+        assert not any(k in json.dumps(basis) for k in ("tokenHash","challenge",middle_token))
+        if reason=="capacity":
+            superseded=alternate
+        assert alternate["selected"]=="Z" and alternate["rows"][0]["excluded"]=="capacity"
+        assert api(second_path+"/capacity-quote",quote_request)==alternate
+        assert api(prices+"/"+check["id"])==check
+    print("PASS unknown holds, zero availability or quota reselects GCP without duplicate or automatic dispatch",flush=True)
+    sample["offers"][0]["fit"]["quota"] = False
+    third, token = candidate("gcp",alternate)
+    third["replaces"] = second["attempt"]
+    stale=dict(third,rehearsalQuote=superseded["id"])
+    stack.bind(name,stale)
+    api(ledger,hold(stale),409)
+    for invalid in (dict(tokenHash=first["tokenHash"]),dict(run=first["run"])):
+        bad = dict(third,**invalid)
+        stack.bind(name,bad)
+        api(ledger,hold(bad),409)
+    stack.bind(name,third)
+    last = api(ledger,hold(third))
+    assert last["initialQuote"]==first["rehearsalQuote"] and last["heldYen"]==30
+    assert api(ledger)["balance"]["reserved"]==30
+    print("PASS Azure to AWS to GCP, original monitor cannot return, single reservation",flush=True)
+    screen(held=third["attempt"])
+    path = ledger+"/"+third["attempt"]
+    refresh = api(prices,sample)["id"]
+    send = dict(action="dispatch",revision=1,run=third["run"],refresh=refresh)
+    stack.bind(name,dict(third,tokenHash=first["tokenHash"]))
+    api(path,send,409)
+    stack.bind(name,third)
+    api(path,send,409)
+    scope={k:third[k] for k in ("attempt","run","region","provider")}
+    probe=dict(scope,refresh=refresh)
+    route="/recovery-ready"
+    api(route,probe,403,old_token)
+    api(route,dict(probe,run=first["run"]),403,token)
+    api(route,dict(probe,refresh=first["rehearsalQuote"]),409,token)
+    challenge=api(route,probe,200,token)["challenge"]
+    api(route,dict(probe,challenge=str(uuid4())),409,token)
+    api(path,send,409)
+    response=dict(probe,challenge=challenge)
+    api(route,response,400,token)
+    observed=available(last["scope"])
+    for bad, status in ((dict(availableVms=-1),400),(dict(observed=start.isoformat()),409),
+                        (dict(observed=(now()+timedelta(hours=1)).isoformat()),409),
+                        (dict(scope=initial["scope"]),409)):
+        api(route,dict(response,observation=dict(observed,**bad)),status,token)
+    response["observation"]=observed
+    api(route,response,204,token)
+    api(route,response,409,token)
+    api(path,send,409)
+    detail=prices+"/"+refresh+"?withTrial=true"
+    confirm=ledger+"/confirmation"
+    consent=api(detail)["confirmation"]
+    def target(actor=None):
+        row=api(ledger+"/history",actor=actor)["items"][0]
+        assert row["trial"]["attempt"]==third["attempt"]
+        return row.get("confirmationTarget")
+    assert target()==dict(refresh=refresh,confirmed=False)
+    assert not target(auditor)
+    expensive=json.loads(json.dumps(sample))
+    expensive["offers"][2]["rate"]["computePerMinute"]=40
+    over=api(prices,expensive)
+    assert over["selected"]=="Z" and over["rows"][2]["upperYen"]>last["heldYen"]
+    assert api(prices+"/"+over["id"]+"?withTrial=true")["monitoredRefresh"]
+    api(confirm,dict(consent,refresh=over["id"]),409)
+    assert target()==dict(refresh=refresh,confirmed=False)
+    for override in (dict(issue=other),dict(run=first["run"]),dict(attempt=second["attempt"]),
+                     dict(issueRevision=2),dict(action="withdraw")):
+        api(confirm,dict(consent,**override),409)
+    if os.getenv("DG_WORK_UI")=="1":
+        screen(approve=refresh)
+    else:
+        api(confirm,consent)
+    undo=api(detail)["confirmation"]
+    assert undo["action"]=="withdraw"
+    newer=api(prices,sample)["id"]
+    assert target()==dict(refresh=refresh,confirmed=True) and not target(auditor)
+    assert api(prices+"/"+newer+"?withTrial=true")["monitoredRefresh"]
+    api(confirm,consent,409)
+    api(path,send,409)
+    def ready(quote):
+        request=dict(probe,refresh=quote)
+        challenge=api(route,request,200,token)["challenge"]
+        api(route,dict(request,challenge=challenge,observation=available(last["scope"])),204,token)
+    ready(refresh)
+    next_consent=api(confirm,undo)["confirmation"]
+    assert target()==dict(refresh=newer,confirmed=False)
+    api(path,send,409)
+    api(confirm,consent,409)
+    api(confirm,next_consent)
+    api(path,send,409)
+    ready(refresh)
+    api(root+"/issues/"+issue,dict(revision=1,fields=dict(title="C05 changed")),method="PUT")
+    api(path,send,409)
+    revised=api(detail)["confirmation"]
+    assert revised["issueRevision"]==2 and revised["action"]=="confirm"
+    api(confirm,revised)
+    another=api(prices,sample)["id"]
+    ready(another)
+    api(path,dict(send,refresh=another),409)
+    ready(refresh)
+    stack.compose(name,"restart","web")
+    stack.compose(name,"up","--wait","--no-recreate","web")
+    api(path,send,409)
+    api(route,response,409,token)
+    ready(refresh)
+    api(path,send,409)
+    assert api(detail)["confirmation"]["action"]=="confirm"
+    assert target()==dict(refresh=another,confirmed=False)
+    print("PASS latest eligible quote, confirmed quote pinned, withdrawal, restart and auditor isolation",flush=True)
+    api(confirm,api(detail)["confirmation"])
+    api(path,send,409)
+    api(root+"/journal",expect=403)
+    actions=[r["entry"]["action"] for r in api(root+"/journal",actor=auditor)["rows"]]
+    assert "cloud.rehearsal.confirm" in actions and "cloud.rehearsal.withdraw" in actions
+    print("PASS monitored consent bound to issue revision, exact quote, new probe, restart and withdrawal",flush=True)
+    assert api(prices+"/"+superseded["id"])==superseded
+    assert api(prices+"/"+alternate["id"])==alternate
+    config=dict(probe,token=token,pin=stack.pin,port=stack.port)
+    submissions=[]
+    try:
+        with monitored_rehearsal(dict(config,pin="0"*64),lambda: submissions.append("unexpected"),available):
+            raise AssertionError("Accepted wrong server")
+    except RuntimeError as error:
+        assert str(error)=="Monitor stopped"
+    assert not submissions
+    def interrupted():
+        submissions.append("interrupted")
+        raise InterruptedError("cancelled before sending")
+    try:
+        with monitored_rehearsal(config,interrupted,available) as (_, state):
+            assert state=="unknown"
+            raise InterruptedError("stop observer")
+    except InterruptedError as error:
+        assert str(error)=="stop observer"
+    assert submissions==["interrupted"]
+    time.sleep(15.2)
+    api(path,send,409)
+    assert api(path)==last
+    print("PASS no response, wrong identity, stale refresh, replay, restart and stopped monitor",flush=True)
+    alert = dict(attempt=third["attempt"],run=third["run"],region="test",provider="gcp",
+                 reason="cleanup-failed",remaining=["Disk"],elapsedSeconds=1,at=now().isoformat())
+    for prior in (old_token,middle_token):
+        api("/recovery-alerts",alert,403,prior)
+    stack.bind(name,dict(third,tokenHash=first["tokenHash"]))
+    api("/recovery-alerts",alert,409,old_token)
+    stack.bind(name,third)
+    def submit():
+        submissions.append("sent")
+        assert api(path,send)["state"]=="submitted"
+        raise TimeoutError("lost response after commit")
+    with monitored_rehearsal(config,submit,available) as (scan, state):
+        assert state=="unknown"
+        api(route,probe,409,token)
+        stack.compose(name,"restart","web")
+        stack.compose(name,"up","--wait","--no-recreate","web")
+        api(path,send,409)
+        inventory=dict(scope,remaining=[],complete=True,creationSettled=True)
+        if os.getenv("DG_MONITOR_FIRST_GAP")=="1":
+            assert api(path)["state"]=="submitted"
+            time.sleep(61)
+            assert api(path)["state"]=="blocked" and api(ledger)["busy"]
+            assert scan(inventory)=="uncertain"
+            assert api(path)["state"]=="blocked" and api(ledger)["busy"]
+            print("PASS first inventory timeout blocks before any scan despite lost submission reply",flush=True)
+        if os.getenv("DG_MONITOR_INVALID")=="1":
+            if os.getenv("DG_MONITOR_FIRST_GAP")!="1":
+                assert api(path)["state"]=="submitted"
+            assert scan(inventory)=="observing"
+            assert scan({k:v for k,v in inventory.items() if k!="remaining"})=="uncertain"
+            assert api(path)["state"]=="blocked" and api(ledger)["busy"]
+            assert scan(dict(inventory,remaining=["private-id"]))=="uncertain"
+            assert api(path)["state"]=="blocked" and api(ledger)["busy"]
+            print("PASS malformed inventory blocks the reservation and keeps the observer alive",flush=True)
+        if os.getenv("DG_MONITOR_GAP")=="1":
+            assert scan(inventory)=="observing"
+            time.sleep(61)
+            assert api(path)["state"]=="blocked" and api(ledger)["busy"]
+            assert scan(inventory)=="uncertain"
+            assert api(path)["state"]=="blocked" and api(ledger)["busy"]
+            print("PASS 60s silent pipe blocks before resumption and discards prior empty scan",flush=True)
+        assert scan(dict(inventory,remaining=["Disk"]))=="blocked"
+        assert api(path)["state"]=="blocked"
+        def interruption():
+            return api(ledger+"/history",actor=auditor)["items"][0]["lastInterruption"]
+        disk=interruption()
+        assert disk["remaining"]==["Disk"] and disk["reason"]=="cleanup-failed"
+        screen(auditor=auditor,trial=api(path),warning="ディスク")
+        api(path,dict(action="released",revision=3),409)
+        assert scan(inventory)=="observing"
+        assert scan(dict(inventory,complete=False))=="uncertain"
+        assert interruption()["reason"]=="invalid-input"
+        screen(auditor=auditor,trial=api(path),warning="照会結果が不完全")
+        assert scan(inventory)=="observing"
+        assert scan(inventory)=="observing"
+        assert api(ledger)["busy"]
+        time.sleep(30.2)
+        assert scan(inventory)=="closed"
+    assert submissions==["interrupted","sent"]
+    assert api(path)["state"]=="pending"
+    final = api(path,dict(action="settle",revision=4,actualYen=23))
+    assert final["state"]=="settled" and api(ledger)["balance"]["remaining"]==2977
+    assert target() is None
+    history = api(ledger+"/history")
+    assert all(not row.get("lastInterruption") for row in history["items"])
+    assert history["total"]==3 and old_token not in json.dumps(history)
+    print("PASS restart, duplicate dispatch and old credential rejected, new monitor closes and settles")
+    if os.getenv("DG_WORK_UI")=="1":
+        screen(auditor=auditor,refresh=check["id"],trial=final)
+
+
+if __name__=="__main__":
+    if not __debug__:
+        raise RuntimeError("Assertions required")
+    os.environ["DEMIGLACE_PORT"]="0"
+    try:
+        stack.compose(stack.source,"up","--build","--wait","--wait-timeout","90")
+        exercise()
+    finally:
+        stack.compose(stack.source,"down","-v","--rmi","local")

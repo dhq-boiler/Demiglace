@@ -1,0 +1,79 @@
+#requires -Version 7.5
+param(
+    [ValidateSet('List','Show','Start','Note','Progress','Review','New')]
+    [string]$Action='List',
+    [int]$Number,
+    [string]$Text,
+    [string]$Title,
+    [string]$Milestone,
+    [int[]]$DependsOn=@(),
+    [ValidateRange(0,100000)][Nullable[decimal]]$RemainingHours,
+    [ValidateRange(0,100000)][Nullable[decimal]]$EstimateHours
+)
+. "$PSScriptRoot/self-api.ps1"
+$all = @(Get-SelfIssues)
+$byId = @{}
+$byNumber = @{}
+foreach ($row in $all) {
+    $byId[$row.id]=$row
+    $byNumber[[int]$row.number]=$row
+}
+if ($Action -eq 'New') {
+    if (!$Title.Trim() -or !$Text.Trim() -or !$Milestone.Trim()) { throw '題名・本文・工程が必要' }
+    if ($all | Where-Object { $_.title -eq $Title.Trim() -and $_.milestone -eq $Milestone.Trim() }) { throw '同じ工程と題名の課題あり' }
+    $links = @(foreach ($n in $DependsOn) {
+        if (!$byNumber.ContainsKey($n)) {throw "先行課題が不明 #$n"}
+        $byNumber[$n].id
+    })
+    $item = Invoke-SelfProject issues @{fields=@{type='task';title=$Title.Trim();body=$Text.Trim();milestone=$Milestone.Trim();dependencies=$links;estimateHours=$EstimateHours;remainingHours=$RemainingHours}}
+    $item | Select-Object number,state,id
+    return
+}
+if ($Action -eq 'List') {
+    foreach ($row in ($all | Where-Object { !$_.resolution -and $_.state -ne "done" } | Sort-Object @{Expression={if ($_.state -eq 'working'){0}else{1}}},number)) {
+        $detail=Invoke-SelfProject "issues/$($row.id)"
+        $fields=$detail.item.fields
+        $waiting=@(foreach ($link in $fields.dependencies) {
+            if (!$byId.ContainsKey($link)) {throw '先行課題の参照に失敗'}
+            if (!$byId[$link].resolution -and $byId[$link].state -ne 'done') { "#$($byId[$link].number)" }
+        })
+        $last=$null
+        foreach ($entry in $detail.entries) {
+            if (!$entry.kind -and $entry.text.StartsWith('【進捗】')) {$last=$entry.text}
+        }
+        [pscustomobject]@{number=$row.number;state=$row.state;estimateHours=$fields.estimateHours;remainingHours=$fields.remainingHours;waitingOn=$waiting -join ','
+            title=$row.title;latest=$last;url="https://demiglace.dhq-boiler.dev/members.html#reportTop/$($row.id)"}
+    }
+    return
+}
+if (!$byNumber.ContainsKey($Number)) {throw "未登録 #$Number"}
+$ref = $byNumber[$Number]
+$route = "issues/$($ref.id)"
+$detail = Invoke-SelfProject $route
+switch ($Action) {
+    'Show' { $detail | ConvertTo-Json -Depth 15 }
+    {$_ -in 'Start','Review'} {
+        $item=Invoke-SelfProject "$route/transition" @{revision=$detail.item.revision;action=$Action.ToLowerInvariant()}
+        $item | Select-Object number,state,revision
+    }
+    {$_ -in 'Note','Progress'} {
+        if (!$Text.Trim()) {throw '記録内容が必要'}
+        $note=$Text.Trim()
+        if ($Action -eq 'Progress') {
+            if ($null -eq $RemainingHours -or $detail.item.resolution -or $detail.item.state -eq 'done') {throw '未完了の課題と残工数が必要'}
+            $note="【進捗】`n$note"
+            if ($detail.item.fields.remainingHours -eq $RemainingHours -and $detail.entries.Count -and $detail.entries[-1].text -ceq $note) {return}
+            $saved=Invoke-SelfProject "$route/progress" @{revision=$detail.item.revision;remainingHours=$RemainingHours;text=$note}
+            $check=Invoke-SelfProject $route
+            if ($saved.fields.remainingHours -ne $RemainingHours -or $check.item.fields.remainingHours -ne $RemainingHours -or
+                !($check.entries | Where-Object { !$_.kind -and $_.text -ceq $note })) {throw '進捗の再照合に失敗'}
+            "Recorded #$Number"
+            return
+        }
+        if ($detail.entries | Where-Object { !$_.kind -and $_.text -ceq $note }) {return}
+        $saved=Invoke-SelfProject "$route/comments" @{text=$note}
+        $check=Invoke-SelfProject $route
+        if (!($check.entries | Where-Object { $_.id -eq $saved.id -and $_.text -ceq $note })) {throw '記録の再照合に失敗'}
+        "Recorded #$Number"
+    }
+}

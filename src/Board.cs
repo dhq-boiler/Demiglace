@@ -1,0 +1,134 @@
+record Transition(int Revision, string Action, string? Reason = null,int? FlowRevision=null);
+record Notice(Guid Issue, int Number, int Revision, string Action, string By, DateTimeOffset At,int? Version=null,Guid? Run=null);
+record Receipt(int Through);
+
+sealed partial class Store
+{
+    IssueRef Summary(Issue i) => new(i.Id, i.Number, i.Fields.Title, i.Revision, i.State,
+        i.Fields.Priority, i.Fields.Type, i.Fields.Assignee, i.Fields.Due, i.Fields.TargetVersion,
+        i.Fields.Milestone, i.ReporterName, i.Resolution,
+        EstimateHours:i.Fields.EstimateHours, RemainingHours:i.Fields.RemainingHours, Tags:i.Fields.Tags, AgentName:i.Fields.AgentName);
+
+    Issue PersistIssue(Project p, Human actor, Issue? old, Issue item, string action, string? reason = null)
+    {
+        var project = p.Id;
+        var key = $"refs/{project}/{(item.Number-1)/PageSize}";
+        var refs = Load<List<IssueRef>>(key) ?? [];
+        if (old is null)
+        {
+            Save($"count/{project}", new IssueCount(item.Number));
+            refs.Add(Summary(item));
+        }
+        else refs[(item.Number-1)%PageSize] = Summary(item);
+        Save(key, refs);
+        Save($"issues/{project}/{item.Id}", item);
+        IndexNode(project,IssueRefOf(item.Id),item.Revision.ToString(),item.Fields.Title);
+        Log(project,actor.Id,"issue."+(old==null?"create":action),item.Id,$"v{item.Revision} {item.State}");
+        var at = DateTimeOffset.UtcNow;
+        var definition=Flow(project);
+        var node=definition.Nodes.Single(n=>n.Id==item.State);
+        var route=old==null?null:definition.Edges.SingleOrDefault(e=>e.From==old.State && e.To==item.State && definition.Action(e)==action);
+        var step=route?.Label is {} label?label+" → "+node.Label:
+            action=="authorize" || action.StartsWith("go:",StringComparison.Ordinal) || action=="return" && item.State!="working" ||
+            action=="reopen" && old?.State!="done"?node.Label:null;
+        Save($"versions/{project}/{item.Id}/{item.Revision}",
+            new TimelineVersion(item,actor.Id,at,action,reason,step,definition.Revision));
+        if (action == "edit" && (old?.Fields.Assignee != item.Fields.Assignee ||
+            old?.Fields.AgentName != item.Fields.AgentName)) action = "assigned";
+        if(action=="assigned" && (old?.Fields.AgentName!=null || item.Fields.AgentName!=null))
+            Log(project,actor.Id,"issue.agent",item.Id,$"v{item.Revision} {item.Fields.Assignee} {item.Fields.AgentName??"none"}");
+        if (action.StartsWith("go:",StringComparison.Ordinal) || action is "authorize" or "assigned" or "investigated" or "review" or "return" or "complete" or "reopen"
+            or "duplicate" or "unneeded" or "unreproducible")
+        {
+            var notice = new Notice(item.Id, item.Number, item.Revision, action, actor.Name, at);
+            var recipient=node.Approver;
+            foreach (var (user, grant) in p.Members)
+            {
+                if (!grant.Allows("read")) continue;
+                if (user != recipient && user != item.Reporter && user != item.Fields.Assignee &&
+                    !(action == "assigned" && user == old?.Fields.Assignee) &&
+                    !(item.State=="review" && action is ("review" or "authorize") && grant.Allows("approve"))) continue;
+                PushNotice(project,user,notice);
+            }
+        }
+        return item;
+    }
+
+    void PushNotice(Guid project,Guid user,Notice notice)
+    {
+        var inbox=$"inbox/{project}/{user}";
+        int n=checked(Count(inbox)+1);
+        Save($"{inbox}/{n}",notice);
+        Save(inbox,new IssueCount(n));
+    }
+
+    public Issue Move(Guid project, Human actor, Guid id, Transition change,bool compared=false)
+        => MoveCore(project,actor,id,change,compared,null);
+
+    Issue MoveCore(Guid project, Human actor, Guid id, Transition change,bool compared,ClientKey? session)
+    {
+        var permission = change.Action switch
+        {
+            "start" or "review" or "reopen" => "write",
+            string a when a.StartsWith("go:",StringComparison.Ordinal) => "write",
+            "investigated" => "run",
+            "authorize" or "return" or "complete" or "duplicate" or "unneeded" or "unreproducible" => "approve",
+            _ => throw new Denied(400)
+        };
+        Find(project,actor.Id);
+        var old = GetIssue(project, id);
+        var flow=Flow(project);
+        var edge=session==null?flow.Edges.SingleOrDefault(e=>e.From==old.State && flow.Action(e)==change.Action):null;
+        var p=Require(project,actor.Id,edge==null?permission:flow.Permission(edge));
+        CheckTransition(project,old,actor,change,session);
+        if (old.Revision != change.Revision) throw new Denied(409);
+        var approver=flow.Nodes.Single(n=>n.Id==old.State).Approver;
+        if(approver!=null && (actor.Id!=approver || change.Action is not ("authorize" or "return")))
+            throw new Denied(403);
+        if(change.Action=="authorize" && (approver==null || change.FlowRevision!=flow.Revision))
+            throw new Denied(409);
+        if((change.Action=="authorize" || change.Action=="complete" && old.State=="review" && flow.Nodes.Any(n=>n.Approver!=null)) &&
+            Load<TimelineVersion>($"versions/{project}/{id}/{old.Revision}")?.FlowRevision!=flow.Revision)
+            throw new Denied(409);
+        if(session==null && change.FlowRevision!=null && change.FlowRevision!=flow.Revision)throw new Denied(409);
+        if(edge!=null && !compared && change.FlowRevision==null &&
+           (change.Action.StartsWith("go:",StringComparison.Ordinal)||edge.Role!=null||edge.Label!=null||
+            edge.RequireReason||change.Action is "return" or "reopen" && edge.To!="working"))throw new Denied(409);
+        var state = edge?.To ?? (old.State, change.Action) switch
+        {
+            ("open","start") or ("review","return") when session!=null => "working",
+            ("working","review") when session!=null => "review",
+            ("working","investigated") => "working",
+            (_, "duplicate" or "unneeded" or "unreproducible") when !flow.End(old.State) => "done",
+            _ => throw new Denied(409)
+        };
+        var reason = change.Reason?.Trim();
+        if (reason?.Length > 500 || ((edge?.RequireReason==true || state == "done" || change.Action is "return" or "authorize") &&
+            string.IsNullOrWhiteSpace(reason))) throw new Denied(400);
+        var next = old with { State=state, Resolution=state == "done" ? (compared?"verified":change.Action) : flow.End(state)?"closed":null,
+            Reason=flow.End(state) || change.Action == "return" ? reason : null, Revision=old.Revision+1 };
+        return PersistIssue(p, actor, old, next, change.Action, reason);
+    }
+
+    public object Inbox(Guid project, Guid user, int? before)
+    {
+        Require(project, user, "read");
+        var key = $"inbox/{project}/{user}";
+        var total = Count(key);
+        var seen = Count(key+"/seen");
+        var top = before is null ? total : Math.Clamp(before.Value,1,Math.Max(1,total))-1;
+        int bottom = Math.Max(0,top-20);
+        var items = new List<object>();
+        for (int n=top; n>bottom; n--)
+            items.Add(new { seq=n, notice=Load<Notice>($"{key}/{n}") });
+        return new {total, seen, items, more=bottom>0};
+    }
+
+    public void ReadThrough(Guid project, Guid user, int through)
+    {
+        Require(project, user, "read");
+        var key = $"inbox/{project}/{user}";
+        if (through < 0 || through > Count(key)) throw new Denied(400);
+        if (through > Count(key+"/seen")) Save(key+"/seen", new IssueCount(through));
+    }
+}

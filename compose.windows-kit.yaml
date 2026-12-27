@@ -1,0 +1,27 @@
+services:
+  web:
+    volumes:
+      - type: bind
+        source: ${DG_KIT_SOURCE:-./artifacts/distribution/windows-kit.zip}
+        target: /distribution/windows-kit.zip
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${DG_KIT_RELEASE:?Specify signed kit.release}
+        target: /distribution/kit.release
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${DG_KIT_TRUST:?Specify trusted signer DER}
+        target: /kit-trust/signer.der
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${DG_KIT_STARTER:-./artifacts/distribution/Start-Demiglace.exe}
+        target: /distribution/Start-Demiglace.exe
+        read_only: true
+        bind:
+          create_host_path: false

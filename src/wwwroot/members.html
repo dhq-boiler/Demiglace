@@ -1,0 +1,729 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>プロジェクト・課題・メンバー | Demiglace</title>
+<link rel="stylesheet" href="/members.css">
+<link rel="stylesheet" href="/dashboard.css">
+<link rel="stylesheet" href="/workspace.css">
+<link rel="stylesheet" href="/cloud.css">
+<link rel="stylesheet" href="/duties.css">
+<link rel="icon" type="image/png" sizes="128x128" href="/demiglace-128.png">
+<main>
+<div id="playUpdates" class="srOnly" role="status" aria-atomic="true"></div>
+<nav id="shortcuts" aria-label="ページ内の移動">
+<a href="#query">課題検索へ</a><a href="#issueHeading">開いている課題へ</a>
+<a href="#playVersion">再生設定へ</a><a href="#compareSummary">修正前後の比較へ</a>
+</nav>
+<header id="rail">
+<div class="brand"><img src="/demiglace-128.png" width="34" height="34" alt="">Demiglace</div>
+<div class="welcome"><h1>開発の判断に、<br>確かな証跡を。</h1>
+<p>要件から不具合の再現、修正後の検証まで。<br>ひとつのプロジェクトで追跡できます。</p>
+<img class="layers" alt="" src="/layers.svg" width="640" height="480"></div>
+<button id="menuToggle" type="button" aria-expanded="false" aria-controls="railNav">メニュー</button>
+<nav id="railNav" aria-label="プロジェクト内の移動"></nav>
+<div class="account"><div><span id="user"></span><div id="systemRole" hidden>システム管理者</div></div><button id="logout" hidden>ログアウト</button></div>
+<a class="statusLink" href="/index.html" target="_blank" rel="noopener">稼働状況 <span aria-hidden="true">↗</span><span class="srOnly">（別タブ）</span></a>
+</header>
+<div class="content">
+<div id="notice"><p id="message" role="status" aria-atomic="true" tabindex="-1"></p>
+<button id="backToAction" hidden>操作に戻る</button>
+<button type="button" id="dismissNotice" aria-label="通知を閉じる" hidden><svg class="workspaceIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+<form id="login">
+<div class="eyebrow">WORKSPACE</div>
+<h2>ログイン</h2>
+<p>管理者から受け取った個人用キーを入力してください。</p>
+<label>個人用キー<input id="key" type="password" autocomplete="off" required></label>
+<button class="enter">ログイン <span aria-hidden="true">→</span></button>
+<small>個人用キーは保存しません。同じタブでは再読み込み後も最長8時間ログインを維持します。</small>
+<details><summary>初めて使う場合</summary>ホストのプロジェクトフォルダーで次のコマンドを実行します。alice を自分のユーザー名に変更してください。<pre>docker compose exec web dotnet Demiglace.dll user create-admin alice</pre></details>
+</form>
+<div id="home" hidden>
+<details id="projectHub" open><summary id="catalogTitle">参加先</summary>
+<p id="catalogGuide"></p>
+<form id="create"><label>新しいプロジェクト名<input id="title" required maxlength="80"></label><button>作成</button></form>
+<div class="line"><h2>参加中・招待中</h2><button id="refresh">最新の情報に更新</button></div>
+<div id="projects"></div>
+<div id="unassigned" hidden><h3>未参加のプロジェクト</h3><p>名前のみ確認できます。開くにはプロジェクト管理者からの招待が必要です。</p><div id="otherProjects"></div></div></details>
+<section id="panel" hidden>
+<div class="projectTitle"><div><div class="eyebrow" id="projectRole"></div><h1 id="heading" tabindex="-1"></h1><a id="projectOverview">ダッシュボード</a></div>
+<div class="dutyChoice"><label id="dutyPicker" hidden>担当を切り替える<select id="duty"></select></label>
+<button type="button" id="openShortcuts" aria-haspopup="dialog">実行キー<span id="currentShortcut"></span></button>
+<details id="myRoles"><summary>自分の権限</summary><p id="mine"></p>
+<p>担当を選ぶと、その役割で使う画面と操作に絞り込みます。アカウントの権限は変わりません。複数の役割が必要な操作は「すべての担当」で行えます。</p>
+<div id="grantedViews"></div></details></div></div>
+<div class="dutyBar" role="status" aria-atomic="true"><strong id="dutyName"></strong><span id="dutyAction"></span></div>
+<section id="overview"><h2>プロジェクトダッシュボード</h2><button type="button" id="renameProject" hidden aria-haspopup="dialog">プロジェクト名を編集</button>
+<button type="button" id="openProjectTimeline" aria-haspopup="dialog">プロジェクトのタイムライン</button>
+<button type="button" id="openCharter" aria-haspopup="dialog">プロジェクト憲法</button>
+<div id="overviewLinks" class="overviewLinks"></div></section>
+<section id="viewReader" hidden aria-labelledby="viewHeading">
+<div class="line"><h2 id="viewHeading" tabindex="-1"></h2><button id="viewRefresh">再読み込み</button></div>
+<p id="viewHint"></p><div id="viewContent" aria-live="polite"></div>
+<div class="line"><button id="viewBack">前の40件</button><span id="viewPage"></span><button id="viewMore">次の40件</button></div>
+</section>
+<section id="decisions" hidden aria-labelledby="decisionHeading">
+<div class="line"><h2 id="decisionHeading" tabindex="-1">意思決定</h2>
+<span id="decisionTime"></span><button type="button" id="decisionRefresh">判断待ちを更新</button></div>
+<div id="decisionError" role="alert" hidden></div>
+<div id="decisionBody">
+<div class="decisionTotals">
+<div><span>判断待ち</span><strong id="waitingCount"></strong><small id="lateCount"></small></div>
+<div><span>要件充足率</span><strong id="coverageValue"></strong><small id="coverageRatio"></small>
+<progress id="coverageBar" aria-label="要件充足率" max="100"></progress></div>
+<div><span>推定費用</span><strong id="decisionCost"></strong><small>報告済みの累計</small></div>
+</div>
+<div id="wordmarkRequest" hidden></div>
+<div class="line decisionOrder"><strong>期限の近い順</strong>
+<label><input type="checkbox" id="decisionMine"> 自分が対応できるもの</label></div>
+<div id="decisionRows"></div>
+<button type="button" id="moreDecisions" hidden>次の5件を表示</button>
+<details id="decisionMetrics"><summary>要件ごとの根拠と改善指標</summary>
+<p>現行版が承認済みの要件が対象です。関連する全課題が独立試験に合格したとき、要件を1件だけ充足に数えます。</p>
+<dl id="decisionStats"></dl>
+<div id="decisionCoverage"></div>
+<details><summary>集計方法</summary>
+<p>未実施には課題のない要件を含みます。複数課題の判定が異なる場合は、不合格、再審議、判定不能、未実施の順で代表値を示します。</p>
+<p>差し戻しは統治課題の差し戻し回数、人の介入は投票・異議申立て・改善依頼の解決の累計です。手戻りは再試行と再委託後の着手を数えます。</p>
+<p>所要時間は終了した委託の着手から終了までの合計です。待機時間を含み、並行作業も加算します。推定費用は担当から報告された金額の合計です。実際の請求額とは異なる場合があります。</p>
+</details></details>
+</div>
+</section>
+<section id="chamber" hidden aria-labelledby="chamberHeading">
+<div class="line"><h2 id="chamberHeading">要件審議</h2><button id="billRefresh">最新の要件</button><button class="primary" id="billNew">要件を提案</button></div>
+<p id="billRules"></p><p id="billInfo"></p><div id="billList"></div>
+<div class="line"><button id="billPrev">前の20件</button><button id="billNext">次の20件</button></div>
+<article id="billDetail" hidden></article>
+<form id="ballot" hidden>
+<label>投票<select name="choice" required><option value="">選択してください</option><option value="yes">賛成</option><option value="no">反対</option><option value="hold">保留</option><option value="object">異議</option></select></label>
+<label>投票理由<textarea name="reason" required maxlength="500"></textarea></label>
+<p>1人につき各版1票です。送信後の変更はできません。</p>
+<button class="primary">投票を確定</button>
+</form>
+<form id="proposal" hidden>
+<h3 id="billMode"></h3>
+<label>件名<input name="title" maxlength="160" required></label>
+<label>実現したいこと<textarea name="body" rows="4" maxlength="8000" required></textarea></label>
+<label>受入条件<textarea name="acceptance" required maxlength="4000"></textarea></label>
+<label>提案・改正の理由<textarea name="reason" required maxlength="500"></textarea></label>
+<label>影響する課題のUUID（任意、複数は改行区切り）<textarea name="issues"></textarea></label>
+<fieldset id="electors"><legend>議決対象者と拒否権</legend></fieldset>
+<div class="line"><label>定足数<input type="number" name="quorum" min="2" max="32" value="2" required></label>
+<label>必要賛成数<input type="number" name="requiredYes" min="1" max="32" value="2" required></label></div>
+<label><input name="conflict" type="checkbox">未解決の矛盾がある</label>
+<p>保留は定足数に含みます。異議や矛盾があれば決定を保留します。改版後は全員の再投票が必要です。</p>
+<button class="primary" id="billSend">提案を記録</button> <button type="button" id="billCancel">キャンセル</button>
+</form>
+</section>
+<section id="journal" hidden>
+<h2>システム監査</h2>
+<p>操作履歴は監査機能の導入以降、権限変更はプロジェクト作成以降が対象です。課題本文・添付内容は含みません。</p>
+<details><summary>権限変更の履歴</summary><div id="auditGrants"></div></details>
+<h3>操作履歴（新しい順）</h3>
+<label>表示中の最大40件を操作名・利用者・対象IDで絞り込み<input type="search" id="auditQuery"></label>
+<div class="line"><button id="refreshAudit">最新の記録</button><button id="olderAudit">前の40件</button>
+<button id="exportAudit">全件をJSON出力</button></div>
+<p id="auditSummary" role="status"></p><div id="journalRows"></div>
+</section>
+<section id="tagManager" hidden>
+<div class="line"><h2>タグ管理</h2><button id="tagReload">最新の状態に更新</button><button id="tagReturn">課題一覧へ戻る</button></div>
+<p>このプロジェクトのタグを作成します。ラベルや色の変更は、使用中の課題すべてに反映されます。</p>
+<form id="tagForm">
+<label>ラベル<input id="tagLabel" required maxlength="40" placeholder="例　画面改善"></label>
+<label>色<input id="tagColor" type="color" value="#168574"></label>
+<button class="primary" id="tagSave">タグを追加</button>
+<button type="button" id="tagCancel" hidden>キャンセル</button>
+</form>
+<h3>登録済みのタグ</h3><div id="tagList"></div>
+</section>
+<section id="issues" hidden>
+<div class="line"><h2>課題一覧</h2><button id="configureFlow" hidden>状態遷移図</button><button id="manageTags" hidden>タグ管理</button><button id="loadIssues">課題を更新</button><button class="primary" id="newIssue">＋ 課題を登録</button></div>
+<div id="issueTools">
+<details id="gitImport" hidden>
+<summary>GitHub Issue を取り込む</summary>
+<p id="gitSetup"></p>
+<div id="gitImportForm">
+<label>Issue の URL<input id="gitUrl" type="url" placeholder="https://github.com/owner/repo/issues/123"></label>
+<p>初回は件名と本文を取り込みます。再取得時は手元の編集を維持し、GitHub の原文だけを更新します。</p>
+<button id="gitFetch">取り込んで開く</button>
+</div></details>
+<details id="inbox">
+<summary id="bell" aria-live="polite">通知</summary>
+<div class="line"><button id="readAll">すべて既読にする</button><button id="latest">最新の通知</button></div>
+<div id="notices"></div><button id="older" hidden>前の20件</button>
+</details>
+</div>
+<div id="workspace">
+<div id="statePicks" role="group" aria-label="状態から絞り込む"></div>
+<div id="viewBar" class="line">
+<div role="group" aria-label="表示方法"><button id="listView" aria-pressed="true">一覧</button><button id="boardView" aria-pressed="false">カンバン</button></div>
+<span id="matches" role="status"></span>
+</div>
+<div class="filters">
+<label>検索 <kbd aria-hidden="true">/</kbd><input type="search" aria-keyshortcuts="/" id="query" placeholder="番号・件名・担当・版・マイルストーン・タグ"></label>
+<label>状態<select id="statusFilter"></select></label>
+<label>担当<select id="ownerFilter"></select></label>
+<label>優先度<select id="priorityFilter"></select></label>
+<label>種別<select id="typeFilter"></select></label>
+<label>タグ<select id="tagFilter"></select></label>
+<button id="resetFilters">解除</button>
+</div>
+<div id="results"></div>
+</div>
+<dialog id="move" aria-labelledby="moveHeading">
+<form id="transition">
+<h2 id="moveHeading"></h2>
+<label>操作<select id="action"></select></label>
+<p id="explanation"></p>
+<label id="reasonBox">理由・確認内容（必須）<textarea id="reason" rows="3" maxlength="500"></textarea></label>
+<div class="line"><button id="applyMove">確定</button><button type="button" id="cancelMove">キャンセル</button></div>
+</form>
+</dialog>
+<div id="reportTop" hidden>
+<div class="line"><h3 id="issueHeading" tabindex="-1"></h3><button id="quickSave" form="report" class="primary">保存</button></div>
+<nav id="issueNav" aria-label="課題内の移動">
+<a href="#query">← 一覧</a><a href="#issueInfo">詳細</a><a href="#playVersion">再現と検証</a>
+<a href="#recipeSummary">再現手順</a><a href="#comments">タイムライン</a>
+</nav>
+<details id="gitPanel" hidden>
+<summary id="gitCount">GitHub</summary>
+<div id="gitLinks"></div>
+<details id="gitSource"><summary>取得時の原文</summary><pre id="gitText"></pre></details>
+<div id="gitAttach">
+<label>関連付ける Issue・PR・コミットの URL<input id="gitRef" type="url" placeholder="https://github.com/owner/repo/pull/42"></label>
+<p>Issue は1件まで。PR とコミット（40桁）は URL のみ保存し、存在確認は行いません。</p>
+<button id="gitAdd">この課題に関連付ける</button>
+</div>
+<div id="gitDelivery"></div>
+</details>
+<section id="playEmpty" aria-labelledby="emptyPlayTitle" hidden>
+<h3 id="emptyPlayTitle" tabindex="-1">再現と検証</h3>
+<p>この課題には、確定した再現手順がありません。</p>
+<p id="emptyPlayHint"></p>
+<div class="line"><button type="button" id="openRecipes">再現手順を開く</button>
+<button type="button" id="checkPublished">確定版を再確認</button></div>
+</section>
+<section id="playback" aria-labelledby="playTitle" hidden>
+<div class="line"><h3 id="playTitle">再現と検証</h3><span id="playBuild"></span>
+<button id="refreshAgents">端末・AIを更新</button></div>
+<div id="regressionStatus" hidden></div>
+<details id="regressionPanel" hidden>
+<summary>回帰ケースと実行履歴</summary>
+<label>固定した承認記録<select id="regressionCase"></select></label>
+<p id="caseMeta"></p>
+<div id="prepareBox">
+<label>検証する別ビルドのハッシュ（16進数40桁または64桁）<input id="regressionHash" maxlength="64" autocomplete="off" spellcheck="false"></label>
+<button id="prepareRegression">検証用の確定版を開く・新規作成</button>
+<p>手順と条件を固定し、ビルドだけを変更します。同じ組み合わせは既存版を開きます。実行は次の操作で開始します。</p>
+</div>
+<h4 id="resultTitle"></h4>
+<div id="regressionList"></div>
+<div class="line"><button id="firstResults">最新に戻る</button><button id="pastResults">過去10件へ</button></div>
+</details>
+<div class="playControls">
+<label>手順版<select id="playVersion"></select></label>
+<div id="queueEntry">
+<label>実行モード<select id="playMode"><option value="play">再生のみ</option><option value="ai">再生してAIで調査</option><option value="verify">修正を検証</option></select></label>
+<label>再生先<select id="playDevice"></select></label>
+<label>試行回数<select id="attempts"></select></label>
+<label id="agentRow" hidden>登録AI<select id="agent"></select></label>
+<label id="baselineRow" hidden>修正前の手順版<select id="baseline"></select></label>
+</div></div>
+<div id="scopeBox"><strong id="capability"></strong><p id="agentNote"></p><small id="estimate"></small></div>
+<div class="line"><button id="enqueue" aria-describedby="estimate" class="primary">▶ 再生を予約</button>
+<button id="cancelBatch" class="danger" hidden>この試行群を中止</button>
+<button id="rerun" hidden>同じ条件でもう一度実行（1回）</button>
+<button id="repeatBatch" hidden>この条件を再指定</button></div>
+<div id="progressBox" hidden><strong id="playStatus" tabindex="-1" aria-describedby="stepInfo"></strong>
+<span id="remaining" role="timer" aria-live="off"></span><div id="stepInfo"></div></div>
+<p id="syncWarning" hidden></p>
+<div class="line"><h4>実行履歴</h4><button id="olderBatch">前の試行群</button><button id="newerBatch">次の試行群</button><button id="latestBatch">最新を取得</button></div>
+<details id="runHistory">
+<summary>再現率と試行の比較</summary>
+<div class="line historyFilters">
+<label>試行の種類<select id="runSource"><option value="auto">自動再生</option><option value="manual">手動試行</option></select></label>
+<label>実行条件<select id="runGroup"></select></label>
+<label>判定で絞り込み<select id="runFilter"></select></label>
+<button id="reloadRuns">集計を更新</button></div>
+<div id="runRate" role="status"></div>
+<div id="runRows"></div>
+<div class="line"><button id="previousRuns">新しい10件</button><button id="nextRuns">過去の10件</button></div>
+<div id="runPicks" class="compareGrid"></div>
+<div class="line"><button id="compareRuns">再現回と正常回を比較</button><button id="closePair" hidden>比較を閉じる</button></div>
+<div id="pairPlayback" role="region" aria-label="選択した試行の証跡" tabindex="-1"></div>
+</details>
+<div id="batchInfo" tabindex="-1" role="region" aria-label="試行群の詳細"></div>
+<details id="comparison" hidden>
+<summary id="compareSummary">修正前後の証跡を比較・判定</summary>
+<div class="compareGrid" id="picks"></div>
+<div class="line"><button id="previewPair" class="primary">選んだ実行を比較</button>
+<button id="refreshPicks">試行を更新</button></div>
+<div id="compareResult" hidden>
+<div id="candidate" tabindex="-1" role="region" aria-labelledby="candidateTitle"></div>
+<nav id="changes" aria-label="相違点から手順へ移動"></nav>
+<div id="stepPairs"></div>
+<div id="reviewEntry" hidden>
+<label>判定理由（必須・500文字以内）<textarea id="reviewReason" required aria-describedby="reviewHint" rows="2" maxlength="500"></textarea></label>
+<div class="line"><button id="acceptFix" class="primary">承認して完了</button>
+<button id="sendBack" class="danger">差し戻して対応中に戻す</button></div>
+</div>
+<p id="reviewHint"></p>
+</div>
+<div class="line"><h4>判定履歴</h4><button id="olderReview">前の判定</button><button id="newerReview">次の判定</button></div>
+<div id="reviewLog" tabindex="-1" role="region" aria-label="判定履歴"></div>
+</details>
+</section></div>
+<details id="workPanel" hidden>
+<summary>行政AIの作業委託</summary>
+<div class="line"><button type="button" id="workRefresh">委託状況を更新</button><span id="workState" role="status"></span></div>
+<div id="workSummary"></div>
+<form id="workCancel" hidden>
+<label>中断理由<input name="reason" maxlength="500" required></label>
+<button type="submit" class="danger">作業の中断を要求</button>
+</form>
+</details>
+<form id="report" hidden>
+<p id="issueInfo" tabindex="-1"></p><div id="workflow" class="line"></div>
+<section id="rechecks" hidden aria-label="要件適合チェック" tabindex="-1"></section>
+<fieldset id="fields">
+<label class="wide">件名（必須）<input name="title" required maxlength="160" placeholder="例　変更を却下しても文書に差分が残る"></label>
+<div class="wide" id="tagArea" hidden><strong id="tagHeading">タグ</strong>
+<div class="tagGroup" role="group" aria-labelledby="tagHeading" id="tagChoices"></div></div>
+<label>種別<select name="type"><option value="bug">不具合</option><option value="feature">機能要求</option><option value="improvement">改善</option><option value="task">作業</option></select></label>
+<label>優先度<select name="priority"><option value="normal">通常</option><option value="urgent">緊急</option><option value="high">高</option><option value="low">低</option></select></label>
+<div class="wide" id="issueMarkdown">
+<div class="line"><strong>詳細</strong><span id="mdCount"></span>
+<label>ツールバー<select id="mdMode"><option value="auto">自動</option><option value="classic">クラシック</option></select></label>
+<button type="button" id="mdImage">画像を挿入</button>
+<button type="button" id="mdPreview">プレビュー</button></div>
+<small id="mdHelp">画像は貼り付け、またはファイルから挿入できます。保存時に通常添付として閲覧者に共有します（追加分は合計 1 MiB・12枚まで）。</small>
+<input type="file" hidden id="mdPicker" accept="image/png,image/jpeg,image/webp">
+<div id="mdHost"></div>
+<textarea name="body" aria-label="詳細の Markdown 原文" maxlength="8000" rows="8"></textarea>
+<p id="mdStatus" role="status"></p>
+</div>
+<label>担当（人間・AI）<select name="assignee"></select></label>
+<label>期限<input name="due" type="date"></label>
+<details class="wide fieldGroup" id="issueAgents"><summary>自分のAIエージェントを登録・解除</summary>
+<p>あなたが責任者になり、通知を受け取ります。担当の指定だけではAIの起動や権限付与は行いません。</p>
+<div><label>エージェント名<input id="issueAgentName" autocomplete="off" maxlength="32" placeholder="例　codex-builder"></label>
+<button type="button" id="registerIssueAgent">登録して担当にする</button></div>
+<small>半角英小文字で始まる英小文字・数字・ハイフン・下線。連携時と同じ名前を使用してください。</small>
+<div id="myIssueAgents"></div></details>
+<label>見積（時間）<input name="estimateHours" type="number" min="0" max="100000" step="0.01" inputmode="decimal" placeholder="未入力"></label>
+<label>残（時間）<input name="remainingHours" type="number" min="0" max="100000" step="0.01" inputmode="decimal" placeholder="未入力"></label>
+<details class="wide fieldGroup"><summary>バージョン・親課題・依存関係</summary><div>
+<label>対象版<input name="targetVersion" maxlength="160"></label>
+<label>マイルストーン<input name="milestone" maxlength="160"></label>
+<label>親課題<select name="parent"></select></label>
+<label>依存先の課題番号<input name="dependencies" placeholder="例　1, 3, 8" aria-describedby="dependencyHint"></label>
+<small id="dependencyHint" class="wide">先に完了してほしい課題の番号をコンマで区切ります。親課題とは別に指定できます。</small>
+</div></details>
+<details class="wide fieldGroup"><summary>再現条件・手順・観測結果</summary><div>
+<label>発生版<input name="foundVersion" maxlength="160"></label>
+<label>発生頻度<input name="frequency" maxlength="160" placeholder="例　10回中2回"></label>
+<label class="wide">環境<textarea name="environment" maxlength="8000" placeholder="OS、言語、DPI、使用機器など"></textarea></label>
+<label>期待値<textarea name="expected" maxlength="8000"></textarea></label>
+<label>実測<textarea name="actual" maxlength="8000"></textarea></label>
+<label class="wide">再現手順<textarea name="steps" maxlength="8000" rows="4" placeholder="分かっている操作だけで保存できます"></textarea></label>
+</div></details>
+</fieldset>
+<button id="saveIssue">保存</button>
+</form>
+<section id="activity" hidden>
+<div id="exports">
+<div class="line"><h3>保存済みの課題を出力</h3>
+<button id="exportJson">課題と手順（JSON）</button><button id="exportMd">報告書（Markdown）</button>
+</div>
+<small>閲覧できるコメントと添付情報を含みます。添付本体は含みません。出力ファイルは暗号化されません。</small>
+</div>
+<details id="recipes">
+<summary id="recipeSummary">再現手順の編集・手動判定</summary>
+<p>確定した版は変更できません。手動試行の記録と、端末での再生予約を選べます。</p>
+<div class="line"><button id="recipeLoad">手順を取得</button><button id="recipeNew">新しい手順案</button><button id="fixtureRecipe">保存例外のサンプル</button><button id="kitRecipe">Windows 録画サンプル</button></div>
+<div id="recipePanel" hidden>
+<div class="line"><label>手順版<select id="recipePick"></select></label><button id="recipeOpen">表示</button>
+<button id="recipeCopy">この版から新しい案を作る</button></div>
+<p id="recipeMeta"></p>
+<form id="recipeForm">
+<fieldset id="recipeInputs">
+<legend>固定する条件</legend>
+<small>秘密値は入力しないでください。機器や AI を使わない場合は「なし」と記入します。</small>
+<div id="fixedEnv" class="recipeGrid"></div>
+<div class="recipeGrid">
+<label>初期状態の復元方法<input name="restore" required maxlength="256"></label>
+<label>必要な能力<input name="capabilities" required maxlength="256" placeholder="例　UI Automation"></label>
+<label>全体の上限（秒）<input name="timeoutSeconds" type="number" required min="1" max="86400"></label>
+<label>秘密情報の参照 ID（任意）<input name="secretRef" pattern="ref:[a-zA-Z0-9._/\-]{1,100}" placeholder="ref:fixture/account"></label>
+<label>必要な有効試行数<input name="minTrials" type="number" required min="1" max="1000"></label>
+<label>許容再現数<input name="maxReproductions" type="number" required min="0" max="999"></label>
+</div>
+<label><input type="checkbox" id="safeRepeat">各回の初期状態を安全に復元できるため、連続実行を許可する</label>
+<h4>操作と期待値</h4>
+<small>不具合の特徴を最低1つ指定します。期待値と実測は完全一致で判定します。</small>
+<div id="recipeSteps"></div>
+<button type="button" id="addStep">＋ 手順を追加</button>
+</fieldset>
+<button id="saveRecipe">手順案を保存</button>
+<button id="publishRecipe" type="button" class="primary">内容を確定</button>
+</form>
+<section id="manualPanel" hidden>
+<h3>手動の試行履歴</h3>
+<div id="trialHistory" aria-live="polite"></div>
+<div class="line"><button id="previousTrial">前の試行</button><button id="nextTrial">次の試行</button></div>
+<details id="manualEntry">
+<summary>実測を記録して判定する</summary>
+<form id="trialForm">
+<label>実行結果<select id="trialStatus"><option value="completed">完走</option><option value="cancelled">中止</option><option value="environment">環境不備</option><option value="failed">実行失敗</option></select></label>
+<label><input type="checkbox" id="restored">初期状態を復元できた</label>
+<details><summary>実環境を確認・変更（初期値は手順版の条件）</summary><div id="actualEnv" class="recipeGrid"></div></details>
+<div id="observations"></div>
+<p>実測には秘密値を含めないでください。判定を保存しても、課題は自動で完了しません。</p>
+<button id="recordManual">判定を保存</button>
+</form>
+</details>
+</section>
+</div>
+</details>
+<section id="comments"><div class="line"><h3 tabindex="-1">タイムライン</h3>
+<button id="refreshTimeline" type="button">履歴を更新</button><button type="button" id="lastTimeline">最新へ</button></div>
+<small id="timelineStatus" role="status"></small>
+<ol id="entries" aria-label="課題の履歴（古い順）"></ol>
+<div id="timelineActions" hidden>
+<button type="button" id="timelinePlus" class="primary" aria-label="タイムラインに追加" aria-expanded="false" aria-controls="timelinePopup">＋</button>
+<div id="timelinePopup" role="group" aria-label="タイムラインの操作" hidden>
+<button type="button" id="newComment">コメントを追加</button>
+<button type="button" id="newReview" aria-describedby="timelineReviewHint">要件適合チェックを依頼</button>
+<small id="timelineReviewHint"></small>
+<button type="button" id="editTicket">チケットの編集</button>
+<button type="button" id="newAttachment">添付ファイルの添付</button>
+</div>
+</div>
+<form id="addNote" hidden><label>コメント<textarea id="note" maxlength="4000" required></textarea></label><button>コメントを追加</button>
+<button type="button" id="cancelNote">キャンセル</button></form>
+<form id="addFile" hidden><label>添付（1ファイル 1 MiB まで）<input type="file" id="file" required></label>
+<label>公開範囲<select id="kind"><option value="normal">通常（課題の閲覧者）</option><option value="log">機密ログ</option><option value="video">機密録画</option><option value="file">機密ファイル</option></select></label>
+<label>送信制御の種別<select id="category"><option value="">未分類（送信保留）</option></select></label>
+<p><small>機密添付は該当の閲覧許可を持つ人だけが確認できます。登録者も対象です。</small></p>
+<button>添付する</button><button type="button" id="cancelFile">キャンセル</button></form>
+</section>
+</section>
+</section>
+<details id="clients" hidden>
+<summary>REST・MCP 連携キー</summary>
+<p>このプロジェクト専用です。MCP 接続先　<code id="clientEndpoint"></code></p>
+<form id="clientForm">
+<label>利用者<select id="clientAgent"><option value="">通常の連携</option></select></label>
+<small id="agentLimits"></small>
+<div class="recipeGrid">
+<label>連携名<input id="clientName" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="例　local-ide"></label>
+<label>有効時間（分）<input id="clientMinutes" type="number" required min="1" max="1440" value="60"></label>
+</div>
+<small>連携名は小文字の英字で始め、英小文字・数字・ハイフン・下線で32文字以内。有効時間は最大1日です。</small>
+<label>利用目的<select id="clientMode"><option value="project">外部連携 ／ 課題・手順・実行の閲覧</option><option value="observe">調査用 AI ／ 1実行の観測のみ</option><option value="govern" disabled>統治担当 ／ 1課題のみ</option></select></label>
+<fieldset id="clientGovern" hidden disabled><legend>統治担当</legend>
+<label>課題 ID<input id="clientIssue" required></label><label>モデル名<input id="clientModel" required maxlength="80"></label></fieldset>
+<fieldset id="clientAccess">
+<legend>追加で許可する操作</legend>
+<label><input type="checkbox" id="clientRun">再生予約とこのキーでの予約の取消</label>
+<label><input type="checkbox" id="clientEvidence">機密ログの登録</label>
+</fieldset>
+<fieldset id="clientTarget" hidden disabled>
+<legend>実行履歴に表示された ID を指定</legend>
+<label>試行群 ID<input required id="clientBatch" maxlength="36"></label>
+<label>実行 ID<input required id="clientRunId" maxlength="36"></label>
+</fieldset>
+<p>外部連携は課題本文も読み取れます。調査用 AI には対象実行の状態と選別済みの診断結果だけを渡します。</p>
+<button class="primary">連携キーを発行</button>
+</form>
+<section id="newKey" hidden>
+<label>連携キー（60秒間だけ表示）<input readonly id="issuedKey" autocomplete="off" spellcheck="false"></label>
+<p>安全な保管先にコピーしてください。チャットや課題に貼らないでください。</p>
+<button id="dismissKey">キーを隠す</button>
+</section>
+<button id="refreshClients">自分の有効なキーを確認</button>
+<div id="clientList" aria-live="polite"></div>
+</details>
+<section id="trialBudget" hidden aria-labelledby="trialHeading">
+<div class="quoteBar"><h2 id="trialHeading" tabindex="-1">試験予算</h2><button id="trialReload" type="button">最新に更新</button></div>
+<p>模擬台帳です。クラウドへの送信、VM の起動、課金はありません。時刻は日本時間です。</p>
+<div id="trialSummary" aria-live="polite"></div>
+<div id="budgetHistory"></div>
+</section>
+<section id="cloud" hidden aria-labelledby="cloudHeading">
+<div class="quoteBar"><h2 id="cloudHeading">クラウド見積</h2><button type="button" id="quoteHistory">見積履歴</button></div>
+<p class="quoteNotice"><strong>シミュレーション</strong>　公開単価や仮定を使って Windows 環境を比較します。外部送信・VM 起動・課金はありません。</p>
+<details id="publicRates">
+<summary>Windows の公開単価・円換算</summary>
+<p>料金表は Windows 込みの通常従量単価（米ドル / 時間）です。円換算ではディスク・通信・税などを加算します。</p>
+<button type="button" id="readRates">保存済みの料金表を確認</button>
+<div id="rateCatalogs" aria-live="polite"></div>
+<form id="referenceForm" hidden>
+<h3>公開単価で円換算する</h3>
+<label>選定範囲<select name="selection" id="referenceSelection" aria-describedby="referenceHint">
+<option value="">3社の取得済み地域から最安を選ぶ</option>
+</select></label>
+<p id="referenceHint" aria-live="polite">各社の転送費を含む総額で比較します。</p>
+<p>AWS m6i.large・m7i.large、Azure Standard_D2s_v5、Google Cloud e2-standard-2（各 2 vCPU・8 GiB）を比較します。VM は分単位、128 GiB のディスクと IP は各回1時間分と仮定します。</p>
+<div class="quoteGrid">
+<label>共通の想定時間（分 / 回）<input name="minutes" type="number" min="1" max="30" required value="30"></label>
+<label>試行回数<input name="count" type="number" min="1" max="10" required value="1"></label>
+<label>全試行の制限時間（分）<input name="deadlineMinutes" type="number" min="1" max="300" placeholder="任意・1〜300" aria-describedby="deadlineHelp">
+<small id="deadlineHelp">各回の上限時間 × 試行回数で判定。空欄なら時間で絞り込みません。</small></label>
+<p class="quoteNotice wide" id="referenceCopy" role="status" hidden></p>
+<label>想定為替（円 / USD）<input name="yenPerUsd" type="number" min="0.0001" max="10000" step="0.0001" required></label>
+<label>想定税率（%）<input name="taxPercent" type="number" min="0" max="100" step="0.01" required></label>
+<label>当月の使用・予約額（円）<input name="usedYen" type="number" min="0" max="10000" step="0.01" required></label>
+</div>
+<details id="referenceTiming">
+<summary>会社別の想定時間・上限と同額時の優先順</summary>
+<p>起動から回収までの時間を分単位で入力してください。空欄なら想定は共通時間、上限は各社の想定時間を使います。予算は上限額で判定します。</p>
+<div id="timingFields" class="quoteGrid"></div>
+<p>同額なら想定時間が短い候補を優先します。時間も同じ場合は、上位から最初に一致した会社・地域を選びます。</p>
+<div id="priorityFields" class="quoteGrid"></div>
+</details>
+<p>以下は1回あたりの想定費用（税別 USD）です。費用が発生しない項目には 0 を入力してください。</p>
+<div class="quoteGrid">
+<label>AWS の IP<input name="awsIp" type="number" min="0" max="10000" step="0.000001" required></label>
+<label>AWS の動画・通信転送<input name="awsTransfer" type="number" min="0" max="10000" step="0.000001" required></label>
+<label>Azure の動画・通信転送<input name="azureTransfer" type="number" min="0" max="10000" step="0.000001" required></label>
+<label>Google Cloud の動画・通信転送<input name="gcpTransfer" type="number" min="0" max="10000" step="0.000001" placeholder="空欄なら比較対象外"></label>
+<label>共通の証跡保管<input name="videoStorage" type="number" min="0" max="10000" step="0.000001" required></label>
+<label><span id="commonCostLabel">共通のその他費用（AI 等）</span><input name="other" type="number" min="0" max="10000" step="0.000001" required></label>
+</div>
+<label><input type="checkbox" id="splitAi" aria-controls="aiFees"> AI 利用料を会社別に入力する</label>
+<fieldset id="aiFees" hidden disabled>
+<legend>AI 利用料（税別 USD / 回）</legend>
+<p>共通のその他費用から AI 利用料を除いてください。無料なら 0、費用が不明な会社は空欄にすると比較から外れます。</p>
+<div class="quoteGrid">
+<label>AWS<input id="awsAi" type="number" min="0" max="10000" step="0.000001"></label>
+<label>Azure<input id="azureAi" type="number" min="0" max="10000" step="0.000001"></label>
+<label>Google Cloud<input id="gcpAi" type="number" min="0" max="10000" step="0.000001"></label>
+</div>
+</fieldset>
+<button>円建てで比較して保存</button>
+</form>
+</details>
+<div id="quoteArchive" hidden></div>
+<form id="quoteForm" hidden>
+<h3>仮単価での試行条件</h3>
+<div class="quoteGrid">
+<label>選び方<select id="quoteMode"><option value="">条件を満たす最安候補</option><option value="X">AWS に固定</option><option value="Y">Azure に固定</option><option value="Z">Google Cloud に固定</option></select></label>
+<label>連続試行（回）<input id="quoteCount" type="number" required min="1" max="10" value="1"></label>
+<label>今月の使用・予約額（円）<input id="quoteUsed" type="number" required min="0" max="3000" step="0.01" value="0"></label>
+</div>
+<div class="quoteChecks"><label><input type="checkbox" id="quoteGpu" checked> GPU 必須</label>
+<label><input type="checkbox" id="quoteClear" checked> 前回の回収を確認済み</label></div>
+<p>1試行あたり30分・500円まで。3社合計で月3,000円まで。同時1台、通常料金のみ。</p>
+<details id="quoteSettings"><summary>3社の仮単価・時間・空き状況を調整</summary><div id="quoteInputs" class="quoteGrid"></div></details>
+<div class="quoteBar"><button id="quoteSubmit">比較して保存</button><button type="reset">初期値に戻す</button></div>
+</form>
+<div id="quoteOutput" hidden></div>
+</section>
+<details id="devices" hidden>
+<summary>Windows 端末の登録・事前検査</summary>
+<p>環境管理者向け。端末で登録コードを入力し、検査後に一覧を更新してください。アプリは起動しません。</p>
+<div class="line"><button id="issueCode">登録コードを発行</button><button id="reloadDevices">端末一覧を更新</button></div>
+<div id="pairBox" role="status" hidden><strong id="pairUntil"></strong>
+<p>5分間・1回限り。再発行すると以前のコードは無効になります。第三者と共有しないでください。</p>
+<code id="pairCode"></code>
+<div id="kitSetup" hidden>
+<p>このPCの合成録画試験用。ZIPを展開し、Start-Demiglace.exe を開いて、上のコードを入力してください。約233 MBを取得して端末を登録し、最長10分間、再生依頼を待ちます。</p>
+<button id="kitStarter" type="button">Windows Kit 起動ファイルを取得</button>
+</div></div>
+<div id="deviceList" aria-live="polite"></div>
+</details>
+<details id="protection" hidden>
+<summary>証跡の保護・容量・送信前検査</summary>
+<p>環境管理者向け。ファイルの閲覧には別途権限が必要です。外部への実送信は行いません。</p>
+<div class="line"><button id="reloadPolicy">設定と使用量を取得</button><strong id="usageLabel"></strong></div>
+<div id="policyBody" hidden>
+<form id="policyForm">
+<h3>新規添付の保存設定</h3>
+<label>容量上限（バイト）<input id="quota" type="number" min="1" max="1099511627776" required></label>
+<label>保存期間（秒・空欄は無期限）<input id="ttl" type="number" min="60" max="315360000" placeholder="例　30日間は2592000秒"></label>
+<h3>送信前検査の許可範囲</h3>
+<label>送信先（HTTPS・空欄はすべて保留）<input id="destination" type="url" placeholder="https://example.invalid/diagnostics"></label>
+<fieldset id="categories"><legend>検査対象として許可する種別</legend></fieldset>
+<small>映像・音声など範囲を確認できないデータは許可しても保留になります。</small>
+<p><button>設定を保存</button></p>
+</form>
+<h3>添付の管理</h3>
+<p>添付 ID は課題のコメントと添付欄で確認できます。保護期限は短縮できません。</p>
+<div id="inventory"></div>
+<form id="manageFile" hidden>
+<h3 id="fileId"></h3>
+<label>操作<select id="operation"><option value="extend">保護期限を延長</option><option value="inspect">送信前検査</option><option value="delete">理由を記録して削除</option></select></label>
+<label id="extendBox">保護期限（現地時刻）<input id="protectUntil" type="datetime-local"></label>
+<label id="deleteBox" hidden>削除理由（必須）<textarea id="deleteReason" maxlength="300"></textarea></label>
+<label id="inspectBox" hidden><input id="consent" type="checkbox"><span id="consentText"></span></label>
+<button id="applyPolicy">保護期限を延長</button>
+<p role="status" id="verdict"></p>
+</form>
+</div>
+</details>
+<div id="admin" hidden>
+<div id="memberDirectory">
+<div class="line"><h3>メンバー</h3><button class="primary" id="inviteMember" type="button">メンバーを招待</button><button id="adminFlow" type="button">状態遷移図</button></div>
+<nav class="line" aria-label="メンバーの種類">
+<button type="button" id="showHumans" aria-pressed="true">人間</button>
+<button type="button" id="showAgents" aria-pressed="false">AIエージェント</button>
+</nav>
+<section id="agentPanel" hidden>
+<h3>AIエージェント</h3>
+<p>人間の責任者ごとに操作を許可します。登録だけでは動作しません。責任者が「連携キー」でAIを選んでキーを発行してください。</p>
+<div id="agentRoster"></div>
+<form id="agentPolicy">
+<h3 id="agentMode">AIエージェントを登録</h3>
+<div class="recipeGrid">
+<label>責任者<select id="agentOwner" required></select></label>
+<label>AIエージェント名<input id="agentAlias" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="例　build-bot"></label>
+</div>
+<small>小文字の英字で始まる英小文字・数字・ハイフン・下線で32文字以内。</small>
+<fieldset id="agentPermissions"><legend>許可する操作</legend></fieldset>
+<label>統治上の担当（課題ごとに別途割り当て）<select id="agentDuty"></select></label>
+<p>未選択なら担当名のみ。登録後の変更・解除でこのAI専用のキーは失効します。責任者の所属や権限が変わると、AIの許可をリセットします。</p>
+<div class="line"><button id="saveAgent">登録する</button><button id="cancelAgent" type="button" hidden>編集をやめる</button></div>
+</form>
+</section>
+<div id="humanPanel">
+<div id="members"></div>
+</div>
+</div>
+<div id="memberForm" hidden>
+<button id="backToMembers" type="button">← メンバー一覧に戻る</button>
+<h3 id="mode">メンバーを招待</h3>
+<div id="inviteKind" class="line" role="group" aria-label="招待するメンバーの種類">
+<button type="button" id="inviteHuman" aria-pressed="true" aria-controls="edit">人間</button>
+<button type="button" id="inviteAgent" aria-pressed="false" aria-controls="agentPolicy">AIエージェント</button>
+</div>
+<p id="inviteAgentHelp" hidden>責任者を指定してAIを登録します。本人の承諾待ちはありません。実行には責任者が「連携キー」で専用キーを発行してください。</p>
+<form id="edit">
+<p id="inviteHelp">登録済みのユーザーを招待します。本人が承諾すると、選んだ権限が有効になります。</p>
+<label>登録済みのユーザー名<input id="name" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="例  alice"></label>
+<label>基本ロール<select id="profile"><option value="">個別に設定</option><option value="manager">プロジェクト管理者</option><option value="participant">プロジェクト参加者</option><option value="auditor">プロジェクト監査人</option></select></label>
+<small>選択すると基本の権限に戻ります。必要な担当だけ追加してください。監査人は単独です。</small>
+<fieldset id="roles"><legend>担当と操作権限</legend></fieldset>
+<div id="rolePreview" role="status" aria-atomic="true"></div>
+<small>登録・実行・検証には閲覧が含まれます。管理だけでは添付を読めません。</small>
+<fieldset id="sensitive"><legend>機密添付の閲覧を追加で許可</legend></fieldset>
+<label>有効期限（現地時刻・空欄は無期限）<input type="datetime-local" id="until" step="1"></label>
+<div class="line"><button id="save">招待する</button><button type="button" id="cancel" hidden>編集をやめる</button></div>
+</form>
+</div>
+</div>
+</section>
+</div>
+</div>
+</main>
+<dialog id="flowEditor" aria-labelledby="flowHeading">
+<div class="line"><h2 id="flowHeading">状態遷移図</h2><small id="flowVersion"></small><button type="button" id="closeFlow">閉じる</button></div>
+<p>通常の課題に適用されます。状態を2つ順に選ぶと、矢印を追加・解除できます。</p>
+<div id="flowViewport" role="region" aria-label="状態と遷移の編集" tabindex="0"><div id="flowGraph"></div></div>
+<div class="line flowLegend"><span>実線　通常・承認・終了</span><span>破線　差し戻し・再開</span></div>
+<p id="flowStatus" role="status"></p>
+<p id="flowGuidance">承認者を選んで追加すると、最終確認の直前に自動でつながります。複数段階にするには、順に別の承認者を指定してください。</p>
+<form id="flowNodeForm">
+<label>状態名<input id="flowLabel" required maxlength="24" placeholder="例　調査中"></label>
+<label>状態の種類<select id="flowType"><option value="normal">通常・承認</option><option value="end">終了</option></select></label>
+<label>承認者<select id="flowApprover" aria-describedby="flowGuidance"></select></label>
+<button id="applyNode">状態を追加</button><button type="button" id="removeNode" hidden>状態を削除</button>
+<button type="button" id="clearNode" hidden>選択を解除</button>
+</form>
+<details id="flowLinks"><summary>遷移の追加・編集</summary>
+<p>終了状態から通常状態へ矢印を引くと再開できます。矢印がなければ再開できません。</p>
+<form id="edgeForm">
+<div class="line">
+<label>遷移元<select id="edgeFrom" required></select></label>
+<label>遷移先<select id="edgeTo" required></select></label>
+<label>操作名<input id="edgeLabel" maxlength="32" placeholder="空欄なら自動"></label>
+<label>必要な権限<select id="edgeRole"><option value="">標準</option><option value="write">登録</option><option value="run">再現実行</option><option value="approve">検証</option></select></label>
+</div>
+<div class="line"><label><input id="edgeReason" type="checkbox"> 理由を必須にする</label>
+<button id="edgeSave">遷移を追加</button><button id="edgeCancel" type="button" hidden>編集をやめる</button></div>
+<p id="edgeHint" role="status"></p>
+</form>
+<div id="edgeList"></div>
+<p>承認は最終確認の前に直列で配置し、各承認と最終確認から通常状態への差し戻し先を1つ指定してください。承認・差し戻し・確認後の完了には検証権限と理由が必要です。追加の終了状態は修正の合格にはなりません。分掌済み課題は専用手順を使います。</p>
+</details>
+<div class="line flowFooter"><button type="button" id="reloadFlow">保存済みに戻す</button>
+<button type="button" class="primary" id="saveFlow">変更を保存</button></div>
+</dialog>
+<dialog id="shortcutDialog" aria-labelledby="shortcutTitle">
+<div class="line"><h2 id="shortcutTitle">実行キーの設定</h2><button type="button" id="closeShortcuts">閉じる</button></div>
+<p>入力欄から保存・登録・コメント送信を実行するキーを選びます。このブラウザーで共有される設定です。</p>
+<fieldset id="shortcutOptions"><legend>フォームの実行</legend>
+<label><input type="radio" name="submitMode" value="standard">標準（従来の操作）<small>通常のフォーム操作を使います。</small></label>
+<label><input type="radio" name="submitMode" value="ctrl">Ctrl + Enter<small>Enterで改行。単一行でもEnterだけでは送信しません。</small></label>
+<label><input type="radio" name="submitMode" value="enter">Enter<small>本文やコメントでもEnterで送信。改行はShift + Enterです。</small></label>
+</fieldset>
+<p>課題・タグ・プロジェクト名・メンバー編集などの入力欄が対象です。検索、ログイン、削除、投票、承認には適用しません。</p>
+<button type="button" class="primary" id="applyShortcuts">設定を保存</button>
+</dialog>
+<dialog id="projectHistory" aria-labelledby="projectHistoryTitle">
+<div class="line"><h2 id="projectHistoryTitle">プロジェクトのタイムライン</h2><button id="closeProjectHistory" type="button">閉じる</button></div>
+<form id="projectRename" hidden>
+<label>プロジェクト名<input id="nextProjectName" maxlength="80" required autocomplete="off"></label>
+<small>変更後もプロジェクトと課題のURLは変わりません。以前の名前は参加者が履歴から確認できます。</small>
+<button class="primary" id="submitProjectName">名前を保存</button>
+</form>
+<p role="status" id="projectHistoryStatus"></p>
+<h3>プロジェクト名の履歴</h3>
+<ol id="projectEvents"></ol>
+<button id="olderProjectEvents" hidden>以前の履歴を表示</button>
+</dialog>
+<dialog id="constitution" aria-labelledby="charterTitle">
+<div class="line"><h2 id="charterTitle">プロジェクト憲法</h2><button type="button" id="closeCharter">閉じる</button></div>
+<p>プロジェクト全体の原則です。要件審議では、ここで決めた最低条件を下げられません。</p>
+<div class="line"><button id="olderCharter">前の版</button><strong id="charterVersion"></strong><button id="newerCharter">次の版</button><button id="changeCharter">改正する</button></div>
+<p id="charterMeta"></p>
+<article id="charterRead"></article>
+<form id="charterEdit" hidden>
+<label>基本方針・禁止事項・品質基準<textarea id="principles" required rows="6" maxlength="8000" placeholder="例　顧客情報を試験に使わない。変更には再現手順を添える。"></textarea></label>
+<small>文書は人間と担当AIが参照します。システムが強制する条件は以下の設定です。</small>
+<fieldset><legend>新規・改版する要件の議決</legend>
+<div class="line"><label>定足数の下限（人）<input id="minQuorum" type="number" required min="2" max="32"></label>
+<label>必要賛成数の下限（票）<input id="minYes" type="number" required min="1" max="32"></label></div>
+<label><input id="separateAuthor" type="checkbox"> 提案者を議決対象から除く</label>
+<small>有権者が必要人数に満たない場合は提案できません。既存の議決は維持されます。</small></fieldset>
+<fieldset id="mandatoryTests"><legend>独立検証の必須試験</legend><div id="testOptions"></div>
+<small>追加には環境管理権限が必要です。一度必須にすると解除できず、進行中の試験計画も再確認が必要です。</small></fieldset>
+<label>制定・改正の理由<textarea id="charterReason" rows="2" maxlength="500" required></textarea></label>
+<div class="line"><button class="primary">この内容で確定</button><button type="button" id="cancelCharter">編集をやめる</button></div>
+</form>
+<p>統治課題の実装・監督・独立検証はそれぞれ別の責任者が担当します。この分離は解除できません。</p>
+<p id="charterMessage" role="status"></p>
+</dialog>
+<script src="/members.js"></script>
+<script src="/constitution.js"></script>
+<script src="/legislation.js"></script>
+<script src="/work.js"></script>
+<script src="/issue-markdown.js"></script>
+<script src="/issues.js"></script>
+<script src="/timeline.js"></script>
+<script src="/github.js"></script>
+<script src="/board.js"></script>
+<script src="/issue-flow.js"></script>
+<script src="/tags.js"></script>
+<script src="/dashboard.js"></script>
+<script src="/protection.js"></script>
+<script src="/devices.js"></script>
+<script src="/clients.js"></script>
+<script src="/agent-members.js"></script>
+<script src="/journal.js"></script>
+<script src="/recipes.js"></script>
+<script src="/queue.js"></script>
+<script src="/movies.js"></script>
+<script src="/playback.js"></script>
+<script src="/comparison.js"></script>
+<script src="/history.js"></script>
+<script src="/regressions.js"></script>
+<script src="/cloud.js"></script>
+<script src="/billing.js"></script>
+<script src="/trial-budget.js"></script>
+<script src="/duties.js"></script>
+<script src="/screen-views.js"></script>
+<script src="/project-timeline.js"></script>
+<script src="/shortcuts.js"></script>
+<script src="/workspace.js"></script>
+</html>

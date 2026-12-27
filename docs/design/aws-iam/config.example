@@ -1,0 +1,12 @@
+[profile demiglace-login]
+region = ap-northeast-1
+output = json
+
+[profile demiglace-trial]
+source_profile = demiglace-login
+role_arn = arn:aws:iam::ACCOUNT_ID:role/DemiglaceTrialPreflight
+role_session_name = demiglace-trial-check
+duration_seconds = 1800
+region = ap-northeast-1
+output = json
+max_attempts = 1

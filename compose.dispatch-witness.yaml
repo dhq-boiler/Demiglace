@@ -1,0 +1,11 @@
+services:
+  web:
+    environment:
+      DG_DISPATCH_WITNESS: "required"
+    volumes:
+      - type: bind
+        source: ${DG_DISPATCH_CLIENT:?Set DG_DISPATCH_CLIENT to the witness client directory}
+        target: /dispatch-client
+        read_only: true
+        bind:
+          create_host_path: false

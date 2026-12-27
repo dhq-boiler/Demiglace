@@ -1,0 +1,101 @@
+"""Execute one acceptance contract in a fresh local Compose project."""
+import argparse
+import base64
+import hashlib
+import os
+from pathlib import Path
+import secrets
+import socket
+import ssl
+import subprocess as sp
+import sys
+import tempfile
+import uuid
+from access_test import exercise
+
+number=int(sys.argv[1])
+if not __debug__ or number not in (*range(4,12),66,67):
+    raise ValueError('Expected a supported review and enabled assertions')
+project='dgtest'+uuid.UUID(os.environ['DG_TEST_UUID']).hex
+with socket.socket() as reserve:
+    reserve.bind(('127.0.0.1',0))
+    env=dict(os.environ,DEMIGLACE_PORT=str(reserve.getsockname()[1]))
+
+
+def compose(*args,failure=False,stdin=None):
+    proc=sp.run(['docker','compose','-p',project,*args],input=stdin,env=env,stdout=sp.PIPE,text=True)
+    if (proc.returncode!=0)!=failure:
+        raise RuntimeError('compose '+args[0]+' failed')
+    return proc.stdout.strip()
+
+
+def recovery(port,tls):
+    import backup
+    from self_restore import check,docker
+    from urllib.request import Request,urlopen
+    import json
+    owner=compose('exec','-T','web','dotnet','Demiglace.dll','user','create-admin','fixture')
+    def post(path,data):
+        req=Request(f'https://127.0.0.1:{port}/api/projects'+path,json.dumps(data).encode(),
+                    {'Content-Type':'application/json','Authorization':'Bearer '+owner})
+        with urlopen(req,context=tls,timeout=15) as response:
+            return json.load(response)['id']
+    root='/'+post('',dict(name='復元試験'))
+    ids=[]
+    files={}
+    for n in range(1,5):
+        fields=dict(title='synthetic '+str(n))
+        if n in (2,3):fields['parent']=ids[0]
+        if n==3:fields['dependencies']=[ids[1]]
+        item=post(root+'/issues',dict(fields=fields))
+        ids.append(item)
+        if n<=3:
+            blob=secrets.token_bytes(32)
+            name=f'sample-{n}.txt'
+            files[name]=hashlib.sha256(blob).hexdigest()
+            post(root+'/issues/'+item+'/attachments',dict(name=name,kind='normal',data=base64.b64encode(blob).decode()))
+    with tempfile.TemporaryDirectory() as tmp:
+        key=secrets.token_bytes(32)
+        path=Path(tmp)/'trial.dgb'
+        backup.create(argparse.Namespace(project=project,archive=path),key)
+        post(root+'/issues',dict(fields=dict(title='after backup')))
+        dst=project+'restore'
+        config=Path(tmp)/'isolated.yaml'
+        config.write_text(f"""services:
+  silverhamu:
+    network_mode: none
+    ports: !reset []
+    image: {project}-silverhamu:latest
+  web:
+    image: {project}-web:latest
+""")
+        target=['compose','-p',dst,'-f',str(backup.ROOT/'compose.yaml'),'-f',str(config)]
+        try:
+            backup.restore(argparse.Namespace(archive=path,engine='docker',project=dst),key)
+            docker(*target,'up','--no-build','--pull','never','--wait','web')
+            check(dst,target,False,(owner,'/api/projects'+root,files))
+        finally:
+            docker(*target,'down','-v')
+        assert not docker('volume','ls','-q','--filter','label=com.docker.compose.project='+dst)
+        print('PASS isolated encrypted recovery, 4 issues and 3 attachments, certificate rotation, cleanup')
+
+
+try:
+    if number==7:
+        sp.run([sys.executable,'-B','-X','utf8','ops/work_sandbox_test.py'],env=env,check=True)
+        print('PASS G03 sandbox isolation and cleanup',flush=True)
+    compose('up','--build','--wait','--wait-timeout','90')
+    port=int(compose('port','silverhamu','8443').rsplit(':',1)[1])
+    tls=ssl.create_default_context(cadata=compose('exec','-T','web','cat','/vault/server.pem'))
+    if number==4:
+        recovery(port,tls)
+    else:
+        checks=exercise(compose,port,tls,number)
+        if checks:
+            compose('down')
+            compose('up','--no-build','--wait','--wait-timeout','90')
+            for verify in checks:verify()
+finally:
+    compose('down','-v','--rmi','local')
+print('PASS review scope',number)
+

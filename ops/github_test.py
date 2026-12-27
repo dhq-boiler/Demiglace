@@ -1,0 +1,163 @@
+"""Run from the repository root with Docker Compose, Python and OpenSSL."""
+import json
+import os
+from pathlib import Path
+import socket
+import ssl
+import subprocess
+import tempfile
+from urllib.error import HTTPError
+from urllib.request import Request,urlopen
+import uuid
+
+def setup(folder):
+    folder=Path(folder).resolve()
+    (folder/"tls").mkdir(exist_ok=True)
+    (folder/"config").mkdir(exist_ok=True)
+    (folder/"tls"/"test.cnf").write_text("[req]\ndistinguished_name=dn\n[dn]\n")
+    subprocess.run(["openssl","req","-config","test.cnf","-x509","-newkey","rsa:2048","-nodes","-days","1",
+        "-subj","/CN=api.github.com","-addext","subjectAltName=DNS:api.github.com,IP:127.0.0.1",
+        "-keyout","key.pem","-out","cert.pem"],cwd=folder/"tls",check=True,stderr=subprocess.PIPE)
+    (folder/"mock.yaml").write_text(f"""services:
+  silverhamu:
+    networks: [default, port]
+  stub:
+    image: python:3.12-slim-bookworm
+    networks:
+      default:
+        aliases: [api.github.com]
+    volumes:
+      - ./ops/github_stub.py:/mock.py:ro
+      - {folder.as_posix()}/tls:/tls:ro
+    command: [python, /mock.py]
+  web:
+    depends_on:
+      stub: {{condition: service_started}}
+    environment:
+      SSL_CERT_FILE: /mock.pem
+      NO_PROXY: api.github.com
+    volumes:
+      - {folder.as_posix()}/config:/run/secrets/github:ro
+      - {folder.as_posix()}/tls/cert.pem:/mock.pem:ro
+networks:
+  port: {{}}
+  default:
+    internal: true
+""",encoding="utf-8")
+
+def exercise(compose,port,folder):
+    tls=ssl.create_default_context(cadata=compose("exec","-T","web","cat","/vault/server.pem"))
+    def user(name):
+        return compose("exec","-T","web","dotnet","Demiglace.dll","user","create-admin" if name=="gitowner" else "create",name)
+    owner=user("gitowner")
+    reader=user("gitreader")
+    def call(path,body=None,expect=200,token=owner,method=None):
+        headers={"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json, text/event-stream"}
+        if path=="/mcp":
+            headers["MCP-Protocol-Version"]="2025-06-18"
+        url=f"https://127.0.0.1:{port}"+("" if path=="/mcp" else "/api/projects")+path
+        req=Request(url,None if body is None else json.dumps(body).encode(),headers,method=method)
+        try:
+            response=urlopen(req,context=tls,timeout=12)
+        except HTTPError as error:
+            response=error
+        with response:
+            assert response.status==expect,(path,response.status,expect)
+            data=response.read().decode()
+            if data:return json.loads(next((s[6:] for s in data.splitlines() if s.startswith("data: ")),data))
+
+    def counts():
+        return json.loads(compose("exec","-T","stub","python","-c",
+            "import ssl,http.client; c=http.client.HTTPSConnection('127.0.0.1',timeout=5,context=ssl.create_default_context(cafile='/tls/cert.pem'));"
+            "c.request('GET','/counts');print(c.getresponse().read().decode())"))
+    p="/"+call("",dict(name="GitHub"))["id"]
+    git=p+"/github"
+    issue="https://github.com/demo/test/issues/"
+    post=dict(url=issue+"1")
+    call(git,post,403)
+    def configure(allow):
+        config=dict(repositories=["Demo/Test"],token="fixture",allowPost=allow)
+        (folder/"config"/(p[1:]+".json")).write_text(json.dumps(config))
+    configure(False)
+    call(p+"/members/gitreader",dict(roles=["read"],sensitive=[],revision=1),204,method="PUT")
+    call(p+"/accept?revision=2",{},204,reader)
+    call(git,post,403,reader)
+    call(git,dict(url="https://example.invalid/demo/test/issues/1"),400)
+    call(git,dict(url=issue.replace("demo","other")+"1"),403)
+    assert counts()==dict(gets=0,posts=0)
+    for url,code in [(issue+"2",422),(issue+"5",502),(issue+"6",502),(issue+"1?x",400),
+                     (issue.replace("demo","other")+"1",403),("https://github.com/aa/../issues/1",400)]:
+        call(git,dict(url=url),code)
+    result=call(git,post)
+    assert result["created"]
+    ident=result["issue"]
+    detail=p+"/issues/"+ident
+    assert call(detail)["item"]["fields"]["title"]=="保存に失敗する"
+    call(detail,dict(fields=dict(title="手元で修正"),revision=1),method="PUT")
+    assert call(git,post)["issue"]==ident and len(call(p+"/issues")["items"])==1
+    for suffix in ["pull/4","commit/"+"a"*40]:
+        link=dict(issue=ident,url="https://github.com/Demo/Test/"+suffix)
+        call(git,link)
+        assert call(git,link)["exists"]
+    call(git,dict(issue=ident,url=issue+"5"),502)
+    item=call(detail,token=reader)
+    assert item["item"]["fields"]["title"]=="手元で修正"
+    links=item["gitHub"]["links"]
+    assert len(links)==3 and links[0]["externalId"]=="9007199254740994"
+    ro=call(p+"/clients",dict(name="github",minutes=30,scopes=["read"]),token=reader)["token"]
+    rpc=dict(jsonrpc="2.0",id=1,method="tools/call",params=dict(name="get_issue",arguments=dict(issue=ident)))
+    answer=json.loads(call("/mcp",rpc,token=ro)["result"]["content"][0]["text"])
+    assert answer["github"]==links and answer["item"]==item["item"]
+    for name,status in [("request_replay",403),("post_comment",404)]:
+        denied=dict(rpc,params=dict(name=name,arguments={}))
+        reply=call("/mcp",denied,token=ro)["result"]
+        assert reply["isError"] and json.loads(reply["content"][0]["text"])["status"]==status
+    assert counts()["posts"]==0
+    target=git+"/"+ident+"/comment"
+    comment=dict(**post,revision=2,message=call(git)["message"],approved=True)
+    call(target,comment,403)
+    configure(True)
+    call(target,dict(comment,approved=False),403)
+    call(target,dict(comment,message="private"),403)
+    call(target,comment,403,reader)
+    call(target,dict(comment,revision=1),409)
+    assert counts()["posts"]==0
+    assert call(target,comment)["state"]=="sent"
+    call(target,comment,409)
+    assert counts()["posts"]==1
+    second=call(git,dict(url=issue+"4"))["issue"]
+    call(git,dict(post,issue=second),409)
+    unknown=dict(comment,url=issue+"4",revision=1)
+    call(git+"/"+second+"/comment",unknown,502)
+    call(git+"/"+second+"/comment",unknown,409)
+    assert call(p+"/issues/"+second)["gitHub"]["delivery"]["state"]=="unknown"
+    compose("restart","web")
+    compose("up","--wait")
+    assert call(detail)["gitHub"]["links"]==links
+    assert call(git,post)["issue"]==ident
+    call(p+"/members/gitreader?revision=3",expect=204,method="DELETE")
+    call(detail,expect=404,token=reader)
+    call("/mcp",rpc,expect=401,token=ro)
+    assert counts()["posts"]==2
+    print("PASS A11",ident,"zero automatic posts, one approved, one ambiguous without retry")
+    print("PASS GitHub import, permissions, external ID, MCP, links, failures, posting controls and restart")
+
+if __name__=="__main__":
+    if not __debug__:
+        raise RuntimeError("Assertions required")
+    with tempfile.TemporaryDirectory() as tmp:
+        folder=Path(tmp)
+        setup(folder)
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            port=sock.getsockname()[1]
+        project="dggh"+uuid.uuid4().hex
+        print("A11",project)
+        def compose(*args):
+            return subprocess.check_output(["docker","compose","-p",project,"-f","compose.yaml","-f",str(folder/"mock.yaml"),*args],
+               text=True,env=dict(os.environ,DEMIGLACE_PORT=str(port))).strip()
+        try:
+            compose("up","--build","--wait")
+            exercise(compose,port,folder)
+        finally:
+            compose("down","-v","--rmi","local")

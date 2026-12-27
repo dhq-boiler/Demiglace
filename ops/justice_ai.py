@@ -1,0 +1,284 @@
+"""Run only the installed, fixed acceptance suites. Never interpret ticket text."""
+from pathlib import Path
+import hashlib
+import json
+import os
+import re
+import subprocess as sp
+import sys
+import tempfile
+import time
+import uuid
+
+MODEL = 'gpt-6.2-sol'
+SUITES = {
+    1: ('DG-001 オフラインの兼任拒否と4区分、入力境界。人間の議決と公開は対象外', []),
+    87: ('入力欄からの実行キーの選択と改行。隔離環境のみ', ['shortcut modes','shortcut markdown']),
+    86: ('画面上部の通知の手動・自動消去。隔離環境のみ', ['notice dismissal','notice timeout']),
+    85: ('プロジェクト名の編集と作成・改名履歴。隔離環境のみ', ['project name UI','project name rights','project name persistence']),
+    84: ('ダッシュボード・課題一覧・カンバン・詳細のアイコン、文字ラベル、動きの低減。美観は本人確認', ['dashboard icons','issue icons','workspace 1440','workspace 390','workspace 320','workspace 960']),
+    83: ('プロジェクト憲法の閲覧・改正と議決条件。隔離環境のみ', ['charter screen','charter permissions','charter rules']),
+    82: ('一覧とカンバンの末尾から件名で詳細を開く。隔離環境のみ',
+         ['title navigation']),
+    81: ('複数の終了状態と個別の遷移条件。隔離環境のみ',
+         ['terminal editor','transition policy']),
+    80: ('一覧とカンバンの表示、詳細での状態操作。隔離環境のみ',
+         ['issue listing','detail transitions']),
+    79: ('本人向けの名称選択と記録。候補の採否は本人が決定する。隔離環境のみ',
+         ['choice privacy','choice screen','check name','choice history']),
+    78: ('メンバー一覧と招待画面の分離、招待と権限制御。隔離環境のみ',
+         ['invite navigation','invite kind','invite submit','invite access','invite pending']),
+    76: ('状態遷移図と段階承認、課題への適用と履歴。隔離環境のみ',
+         ['flow editor','flow validation','flow gates','flow history']),
+    77: ('AIメンバーの登録、権限の制限、専用キー失効と三権分掌。隔離環境のみ',
+         ['agent roster','agent permissions','agent revocation','agent duty']),
+    75: ('タイムライン末尾の追加操作、要件適合チェックの依頼と取消、編集差分、画像添付とダウンロード。隔離環境のみ',
+         ['timeline composer','timeline request','timeline edit','timeline attachment']),
+    74: ('未確定手順のタブ遷移、初回確定と閲覧者による再取得、チェック依頼の権限。隔離環境のみ',
+         ['empty playback navigation','draft, first publication','review handoff and permission']),
+    73: ('PostWP 由来の Markdown 編集、貼り付け画像の保存と閲覧。隔離環境のみ',
+         ['markdown toolbar, paste and preview','markdown attachment persistence and access']),
+    72: ('プロジェクトと課題・意思決定の一覧および詳細のパス。隔離環境のみ',
+         ['project paths, issue number','direct link isolation']),
+    71: ('課題の時系列、コメント・添付、意思決定と要件適合チェックの導線。隔離環境のみ',
+         ['timeline decision and comment order','timeline review chronology']),
+    69: ('意思決定の書体選定とParisienneの表示。隔離環境のみ',
+         ['Parisienne on login','mobile, desktop','owner, project','restart and unchanged']),
+    70: ('人間とAIの担当区分、割当と解除。自動起動は対象外。隔離環境のみ',
+         ['browser registration','write isolation']),
+    68: ('要件適合チェックの要件別表示、誤合格拒否と履歴。隔離環境のみ',
+         ['missing, duplicate, swapped','automatic review UI','scoped authentication','partial checklist']),
+    67: ('プロジェクト別の色とラベル、未設定時の導線、複数タグ、検索、管理・編集・閲覧権限、再起動。隔離環境のみ',
+         ['permissions, duplicate, stale, in use','empty tags','tag colors and labels','multiple tags',
+          'tag search','tag filter','reader access','separate catalogs','Chrome desktop, 375px','writer assigns tags','project isolation, deletion and restart']),
+    66: ('課題工数の登録・編集・一覧・進捗・再起動と合成移行。本番データ移行の証明は対象外',
+         ['hours creation','hours UI 390','hours UI 1440','hours progress','hours migration','hours versions','hours restart']),
+    2: ('DG-001 オフライン判定器の4区分と承認入力', []),
+    3: ('DG-001 事前8条件と承認票の反例', []),
+    4: ('隔離した合成案件の暗号化復元・親子/依存・添付照合と模擬本人証明書交換。実環境の鍵は対象外',
+        ['generation 1','generation 2','isolated encrypted recovery']),
+    5: ('G02 三権分離、兼任・失効・別名の拒否', ['G02 three-branch','G02 expired peer']),
+    6: ('G01 議決、改版、失効と監査', ['G01 A16 legislation roles','G01 concurrent']),
+    7: ('G03 委託、予算と取消、隔離作業', ['G03 sandbox isolation','G03 work orders','G03 cancellation','A22 expired order']),
+    8: ('G04/G05 計画固定と証拠、4区分', ['G04/G05 judiciary','G04/G05 mandatory']),
+    9: ('G06/G07 追跡と改善', ['G06/G07 bidirectional','G07 failed','A18 version-pinned']),
+    10: ('G08 充足率・保留と権限', ['G08 A23 dashboard','A23 distinct','G08 appeal resolved']),
+    11: ('A16〜A23 合成の独立受入。実参加者と実公開は対象外', ['G01 A16','A17 alternate','A18 version','G04/G05 judiciary','A20 original','A21 auditor','A22 expired','A23 distinct'])
+}
+
+
+def fingerprint(root):
+    h = hashlib.sha256()
+    for p in sorted(root.rglob('*')):
+        if p.is_file() and '__pycache__' not in p.parts:
+            h.update(p.relative_to(root).as_posix().encode()+b'\0'+hashlib.sha256(p.read_bytes()).digest())
+    return h.hexdigest()
+
+
+def run(args, cwd, seconds, env, data=None, active=lambda: True, capture=None):
+    with (capture.open('a+b') if capture else tempfile.TemporaryFile()) as output:
+        proc = sp.Popen(args, cwd=cwd, env=env, stdin=sp.PIPE if data else sp.DEVNULL,
+                        stdout=output, stderr=sp.STDOUT, creationflags=sp.CREATE_NO_WINDOW)
+        try:
+            if data:
+                proc.stdin.write(data)
+                proc.stdin.close()
+            until = time.monotonic()+seconds
+            while proc.poll() is None:
+                try:
+                    proc.wait(timeout=15)
+                except sp.TimeoutExpired:
+                    if time.monotonic() >= until or not active():
+                        raise TimeoutError()
+        finally:
+            if proc.poll() is None:
+                sp.run(['taskkill.exe','/T','/F','/PID',str(proc.pid)],capture_output=True)
+        output.seek(0)
+        return proc.returncode, output.read().decode('utf-8','replace')
+
+
+def codex(scope, facts, active):
+    exe=next((Path(os.environ['APPDATA'])/'npm/node_modules/@openai/codex').rglob('codex.exe'))
+    schema=dict(type='object',additionalProperties=False,required=['outcome','summary'],
+                properties=dict(outcome=dict(type='string',enum=['pass','fail','inconclusive']),
+                                summary=dict(type='string')))
+    prompt=('独立した要件適合チェック。与えた合成試験の観測結果だけを評価し、日本語で根拠と限界を300字以内で報告。'
+            'ツールを使わず、実運用・本番の合格を主張しない。検査未完了、証明不足ならinconclusive。'
+            '観測した要件違反だけfail。全必須条件を確認できた範囲のみpass。対象と証拠\n'+scope+'\n'+facts)
+    env={k:v for k,v in os.environ.items() if k.upper() in
+         ('SYSTEMROOT','WINDIR','PATH','PATHEXT','TEMP','TMP','USERPROFILE','APPDATA','LOCALAPPDATA','HOMEDRIVE','HOMEPATH','COMSPEC')}
+    with tempfile.TemporaryDirectory() as folder:
+        d=Path(folder)
+        (d/'format.json').write_text(json.dumps(schema))
+        args=[str(exe),'exec','--ignore-user-config','--ephemeral','--skip-git-repo-check',
+              '--sandbox','read-only','--disable','shell_tool','--disable','apps','--disable','plugins',
+              '-c','web_search="disabled"','-c','model_reasoning_effort="low"','-m',MODEL,
+              '--output-schema',str(d/'format.json'),'-o',str(d/'result.json'),'-']
+        code,log=run(args,d,150,env,prompt.encode(),active)
+        if code:
+            raise RuntimeError('Codex unavailable')
+        answer=json.loads((d/'result.json').read_text(encoding='utf8'))
+        if answer['outcome'] not in ('pass','fail','inconclusive') or not answer['summary'].strip():
+            raise ValueError()
+        return answer
+
+
+def preflight(env,number,partial,active):
+    checks=[['version','--format','{{.Server.Os}}']]
+    if number in (4,7,11,66):
+        checks.append(['image','inspect','python:3.12-slim-bookworm','--format','{{.Os}}'])
+    if number==4:
+        checks.append(['image','inspect','nginx:stable-alpine','--format','{{.Os}}'])
+    for args in checks:
+        for delay in (0,2,5):
+            time.sleep(delay)
+            if not active():
+                raise InterruptedError()
+            try:
+                proc=sp.run(['docker',*args],env=env,capture_output=True,timeout=12,
+                            creationflags=sp.CREATE_NO_WINDOW)
+                if proc.returncode==0 and proc.stdout.strip()==b'linux':
+                    break
+                reason=f'exit={proc.returncode}'
+            except sp.TimeoutExpired:
+                reason='timeout'
+            with partial.open('ab') as log:
+                log.write(('preflight '+str(args)+' '+reason+'\n').encode())
+        else:
+            raise ConnectionError('Docker preflight')
+
+
+def save_proof(evidence,log):
+    proof=hashlib.sha256(log).hexdigest()
+    dest=evidence/(proof+'.log')
+    if not dest.exists():
+        dest.write_bytes(log)
+    if hashlib.sha256(dest.read_bytes()).hexdigest()!=proof:
+        raise OSError('evidence verification failed')
+    return proof
+
+
+def evaluate(root, expected, number, active, request_id=None, findings=None):
+    evidence=root.parent/'evidence'
+    evidence.mkdir(exist_ok=True)
+    partial=evidence/(str(uuid.UUID(request_id) if request_id else uuid.uuid4())+'.partial')
+    partial.write_text(f'review={number} suite={expected}\n',encoding='ascii')
+    try:
+        return evaluate_scope(root,expected,number,active,partial,findings)
+    except Exception as exc:
+        with partial.open('ab') as output:
+            output.write(('\ninterrupted: '+type(exc).__name__+'\n').encode())
+        proof=save_proof(evidence,partial.read_bytes())
+        return 'inconclusive',expected,f'検証中断（{type(exc).__name__}）。検証ログ SHA-256 {proof}'
+
+
+def offline_results(root, code, log):
+    required=(root/'experiments/governance/required-tests.txt').read_text(encoding='utf-8').splitlines()
+    cases=re.findall(r'^test_\w+ \(((?:test_independent|test_boundary)\.\w+\.test_\w+)\) \.\.\. ok\s*$',log,re.M)
+    independent=sum(name.startswith('test_independent.') for name in required)
+    boundary=sum(name.startswith('test_boundary.') for name in required)
+    complete=(code==0 and (independent,boundary)==(26,4) and len(set(required))==len(required)
+              and sorted(cases)==sorted(required) and re.search(r'\nRan 30 tests in [\d.]+s\s+OK\s*\Z',log) is not None)
+    facts='DG-001 独立試験26件成功、実装側の入力境界回帰4件成功' if complete else 'DG-001 試験未完了'
+    return complete,facts,'\n'.join(cases)
+
+
+def evaluate_scope(root, expected, number, active, partial, findings=None):
+    digest=fingerprint(root)
+    if digest!=expected:
+        proof=save_proof(partial.parent,partial.read_bytes()+b'fingerprint mismatch')
+        return 'inconclusive',digest,'固定した検証環境が変更されたため実行を停止しました。検証ログ SHA-256 '+proof
+    scope,markers=SUITES.get(number,('対応する専用試験なし。汎用回帰のみ。証明不足。',[]))
+    offline=number in (1,2,3)
+    python=Path(sys.executable).with_name('python.exe')
+    tests=['ops/justice_scope.py',str(number)] if number in SUITES else ['ops/verify.py']
+    if number in (69,70):
+        tests=['ops/wordmark_test.py' if number==69 else 'ops/issue_agents_test.py','--scope']
+    if number==76:
+        tests=['ops/issue_flow_test.py','--scope']
+    if number==87:
+        tests=['ops/issue_agents_test.py','--scope','--shortcuts']
+    if number==86:
+        tests=['ops/issue_agents_test.py','--scope','--notice']
+    if number==85:
+        tests=['ops/issue_agents_test.py','--scope','--project-name']
+    if number==84:
+        tests=['ops/ux_test.py','--workspace','--scope']
+    if number==83:
+        tests=['ops/issue_agents_test.py','--scope','--charter']
+    if number==82:
+        tests=['ops/issue_flow_test.py','--scope','--titles']
+    if number==81:
+        tests=['ops/issue_flow_test.py','--scope','--flex']
+    if number==80:
+        tests=['ops/issue_flow_test.py','--scope','--listing']
+    if number==79:
+        tests=['ops/wordmark_test.py','--scope','--choices']
+    if number==78:
+        tests=['ops/issue_agents_test.py','--scope','--invite']
+    if number==77:
+        tests=['ops/issue_agents_test.py','--scope','--permissions']
+    if number==75:
+        tests=['ops/wordmark_test.py','--scope','--timeline']
+    if number==74:
+        tests=['ops/markdown_test.py','--scope','--navigation']
+    if number==73:
+        tests=['ops/markdown_test.py','--scope']
+    if number==72:
+        tests=['ops/wordmark_test.py','--scope','--routes']
+    if number==71:
+        tests=['ops/timeline_test.py','--scope']
+    if number==68:
+        tests=['ops/justice_test.py','--ui','--scope']
+    args=[str(python),'-u','-B','-X','utf8']+(
+        ['-m','unittest','discover','-s','experiments/governance','-v'] if offline else tests)
+    env=dict(os.environ,DG_WORK_UI='1',PYTHONDONTWRITEBYTECODE='1')
+    for name in ('COMPOSE_FILE','COMPOSE_PROJECT_NAME','PYTHONPATH','PYTHONHOME'):
+        env.pop(name,None)
+    env['DOCKER_CONTEXT']='desktop-linux'
+    # A killed test process cannot clean up its own isolated Compose project.
+    env['DG_TEST_UUID']=uuid.uuid4().hex
+    try:
+        if not offline:
+            preflight(env,number,partial,active)
+        code,log=run(args,root,850,env,active=active,capture=partial)
+    finally:
+        if not offline:
+            sp.run(['docker','compose','-p','dgtest'+env['DG_TEST_UUID'],'down','-v','--rmi','local'],
+                   cwd=root,env=env,capture_output=True,timeout=80,creationflags=sp.CREATE_NO_WINDOW)
+    if not active():
+        raise InterruptedError()
+    passes=[line for line in log.splitlines() if line.startswith('PASS ')]
+    if offline:
+        complete,facts,detail=offline_results(root,code,log)
+    else:
+        hits=[m for m in markers if any(line.startswith('PASS '+m) for line in passes)]
+        complete=bool(markers) and code==0 and hits==markers and f'PASS review scope {number}' in passes
+        facts=f'Docker統合試験 PASS {len(passes)}行。確認項目 '+', '.join(hits)
+        detail='\n'.join(line[:195] for line in passes if any(line.startswith('PASS '+m) for m in hits))
+        if number in (66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87):
+            complete=complete and all(sum(line.startswith('PASS '+m) for line in passes)==1 for m in markers)
+            detail+='\n'+f'PASS review scope {number}' if complete else '\n検査の欠落・重複または異常終了'
+    complete=complete and fingerprint(root)==digest
+    facts+=f'。終了コード {code}。必須検査充足={complete}'
+    proof=save_proof(partial.parent,partial.read_bytes())
+    # Keep the test output until the runner durably records the response.
+    try:
+        answer=codex(scope,facts+'\n'+detail,active)
+        outcome=answer['outcome'] if complete else 'inconclusive'
+        summary=answer['summary'][:1100]
+    except (RuntimeError,ValueError,OSError,KeyError,TypeError,TimeoutError):
+        outcome,summary='inconclusive','Codexの評価を取得できませんでした。再依頼が必要です。'
+    if findings is not None:
+        if offline:
+            findings.append(dict(key='offline',status='pass' if complete else 'inconclusive',evidence=facts[:240]))
+        for marker in markers:
+            matches=[line for line in passes if line.startswith('PASS '+marker)]
+            ok=len(matches)==1
+            if not ok:
+                outcome='inconclusive'
+            findings.append(dict(key=marker,status='pass' if ok else 'inconclusive',
+                                 evidence=matches[0][:220] if ok else '成功記録の欠落または重複'))
+        findings.append(dict(key='assessment',status=outcome,evidence=summary[:240]))
+    return outcome,digest,f'{scope}\n{facts}\n{summary}\n検証ログ SHA-256 {proof}'
+

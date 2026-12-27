@@ -1,0 +1,838 @@
+version: 3
+title: Demiglace 開発計画（要件定義書 v0.3）
+createdAt: 2026-12-26T11:03:00.3304725Z
+modifiedAt: 2026-12-27T14:01:16.0282546Z
+tasks:
+- id: gov-poc
+  title: デミグラス自身で三権分立を検証するための実験
+  notes: DG-001。終了条件の独立8条件と差し戻し・修正・再検証の一往復を達成。初回の境界誤合格で採用を停止し、修正後26件成功。実験終了、残り0h、延長なし。オフライン規則だけを採用候補とする。誤合格再発時は採用停止。委任元照合・人間の正式議決・サーバー強制は未実証。
+  children:
+  - id: gov-boot
+    title: 本人限定の自己開発案件を開始する
+    estimateHours: 3
+    remainingHours: 0
+    notes: Lightsail・Docker・相互TLS。親#1、行政#2、司法#3を登録。
+    predecessorIds:
+    - compose
+    - auth
+    - issue
+  - id: gov-gate
+    title: '行政 #2 要件版・担当・証拠を照合する判定器を試作'
+    estimateHours: 3
+    remainingHours: 0
+    notes: G02・G05。experiments/governance/gate.py。実サービスの判定権限は持たない。
+    predecessorIds:
+    - gov-boot
+  - id: gov-challenge
+    title: '司法 #3 事前設計した8条件と反例で検証する'
+    estimateHours: 3
+    remainingHours: 0
+    notes: 司法AIが24件と型境界2件を検証。#3 dg001-before.txt と dg001-after.txt に結果とSHA256を保存。修正後26件成功。
+    predecessorIds:
+    - gov-gate
+  - id: gov-cycle
+    title: '親 #1 判定から改善、再検証までの記録を確認する'
+    estimateHours: 4
+    remainingHours: 0
+    notes: 親#1に草案と改善結果を記録。#2差し戻し後に#3で再検証。オフライン試作に限定し製品の承認・リリースは未実施。
+    predecessorIds:
+    - gov-challenge
+- id: gov-product
+  title: 人間の意思決定と独立検証を製品に組み込む
+  notes: 要件v0.3草案。見積は暫定。未承認の要件版で自動実行しない。
+  children:
+  - id: gov-identity
+    title: G02 主体・委任元・役割の分離を全経路で強制
+    estimateHours: 16
+    remainingHours: 0
+    notes: '2026-12-27 自己開発 #5 DG-002。ローカル実装・回帰検査完了。独立設計の試験で同一割当の重複を発見して修正。新規統治課題で3委任元・セッション・失効・兼任・監査・版競合・再起動を検査。全体32項目成功。docs/design/governance.md。モデルは登録値。別アカウントの実利用者の同一性は判定しない。独立最終受入はgov-acceptance、共有環境は未反映。'
+    predecessorIds:
+    - gov-cycle
+    - audit
+  - id: gov-vote
+    title: G01 要件改版と複数人の議決を記録
+    estimateHours: 16
+    remainingHours: 0
+    notes: '2026-12-27 DG-003 #6。G01 ローカル実装と A16 検査完了。要件審議権限・議員と条件・投票理由・旧版・失効を記録。G02関連課題で着手と確認依頼を制限。docs/design/legislation.md。暫定議決規則の実運用承認と本番反映は未実施。'
+    predecessorIds:
+    - gov-identity
+  - id: trace
+    title: F11・G06 要件と成果物・CI・公開版の追跡を設計
+    estimateHours: 4
+    remainingHours: 0
+    notes: '2026-12-27 #6 docs/design/governance-flow.md 第3・5〜7節。Kudaki、Demiglace、GitHub・CI の正本と版固定ID、相互索引・閲覧制限・失効・復旧を設計。実装は gov-loop。'
+    predecessorIds:
+    - gov-cycle
+  - id: multi
+    title: G03・G04 複数AIの実装・監督・独立検証を設計
+    estimateHours: 6
+    remainingHours: 0
+    notes: '2026-12-27 #6 docs/design/governance-flow.md 第2〜4・6〜7節。実装・監督・司法の委任、隔離、利用枠、中断、閲覧前の試験計画固定を設計。実装は gov-do と gov-check。'
+    predecessorIds:
+    - gov-cycle
+  - id: gov-do
+    title: G03 行政AIの分解・割当・監督・中断を実装
+    estimateHours: 24
+    remainingHours: 0
+    notes: '2026-12-27 DG-004 #7。G03 ローカル実装・回帰確認済み。承認版とKudaki ID、手順・担当・先行課題、期限・推定枠、隔離実行、自己試験付き差分、監督確認、中断・失効を記録。docs/design/work-orders.md。IDは参照、料金は申告値。独立判定は gov-check。実モデル常駐・本番反映は未実施。'
+    predecessorIds:
+    - multi
+    - gov-vote
+  - id: gov-check
+    title: G04・G05 司法AIの試験計画と独立判定を実装
+    estimateHours: 24
+    remainingHours: 0
+    notes: >-
+      2026-12-27 DG-005 #8。G04・G05・A19 ローカル実装。9区分の計画を初回開示前に固定。提出版、環境、反証、試行、暗号化証拠を照合し4区分判定。改版、破損、差し戻し、監査履歴と再起動を検証。docs/design/judiciary.md。外部観測の真偽や実モデルの稼働は未検証。本番反映、公開なし。
+
+      2026-12-27 recheck-20261227 本番反映。三権未割当の確認待ち課題に参考審査の依頼、取消、再依頼、依頼票、独立回答、証拠と履歴を追加。正式判定・自動完了なし。統合試験66 PASS行、画面4幅。本人限定本番で #2〜#11 の適格性を照合。実依頼・担当追加なし。独立した委任元と別途のAI起動が回答に必要。docs/design/judiciary.md。
+
+      2026-12-27 justice-20261227 本番反映。本人Windowsログオン中の専用ランナーを起動。自動受取・固定版試験・Codex判読・回答・取消・20分失効。合成課題で実Codexの26件試験と回答登録、画面自動更新、固定版Dockerで66 PASS行を確認。本番は専用認証の接続と #2〜#11 の適格性のみ確認。#4・未登録版は証拠不足に限定。正式判定・完了・公開なし。docs/design/judiciary.md。
+
+
+      2026-12-27 司法再審査。期限満了と手動削除を区別し、Docker事前確認と診断、課題別試験（#4は模擬証明書と隔離復元）、中断ログ保全と回答再送を追加。全体回帰66 PASS行。本番Web・Workerと本人PCの司法ランナーを更新。#4〜#11 の8件すべて合成試験の範囲で参考合格。回答・ログ・固定版ハッシュを照合。正式判定・自動完了なし。docs/design/judiciary.md。
+    predecessorIds:
+    - gov-vote
+    - multi
+  - id: gov-loop
+    title: G06・G07 原本の相互参照と改善サイクルを実装
+    estimateHours: 20
+    remainingHours: 0
+    notes: '2026-12-27 DG-006 #9。G06・G07・F11 ローカル実装。A18 双方向追跡、権限、期限・削除・破損、A20 差し戻しから再検証・改善解決、異議・改版による除外、公開版から障害・回帰結果を検証。docs/design/improvement.md。CI・文書・公開承認は明示取り込み。外部原本照合、旧記録一括索引化、本番反映なし。画面は gov-view。'
+    predecessorIds:
+    - trace
+    - gov-do
+    - gov-check
+  - id: gov-view
+    title: G08 人間の決定待ちと根拠・指標を表示
+    estimateHours: 12
+    remainingHours: 0
+    notes: '2026-12-27 DG-007 #10。G08 判断待ち・投票・異議解決・要件別根拠・手戻り等をローカル実装。A23 未測定と50%、再判定・複数課題・改版、権限とPC・狭幅の画面操作を検証。docs/design/dashboard.md。現行の承認済み要件を全件必須扱い。独立受入は gov-acceptance。本番反映なし。'
+    predecessorIds:
+    - gov-loop
+- id: gov-accept
+  title: 自己開発環境の保全と独立受入
+  notes: 本人限定運用の保全は先行実施。製品合格と公開判断を区別。
+  children:
+  - id: gov-ops
+    title: 本人用証明書の更新と暗号化バックアップ・復元を検証
+    estimateHours: 6
+    remainingHours: 0
+    notes: '2026-12-27 自己開発 #4 確認待ち。暗号化退避・隔離復元で課題4件、関係、添付3件の一致、試験用本人証明書の新旧切替を実証。Compose再開互換性を修正、隔離環境で回帰確認。docs/gov-ops-004.txt。本番証明書の交換・端末全損対策は別途。'
+    predecessorIds:
+    - gov-boot
+  - id: gov-acceptance
+    title: A16〜A23 独立検証・監査・改善効果を確認
+    estimateHours: 16
+    remainingHours: 0
+    notes: '2026-12-27 DG-008 #11。A16〜A23 合成試験と独立回帰。Windows実機の同一課題で委託取消・差し戻し・修正版の合格・模擬公開版・障害・要件改版を往復。監査専用アカウントで時系列を確認。録画の削除・満了・閲覧制限を区別。不具合版はgapあり。docs/design/acceptance-followup.md。実装・受入設計を別担当に分け、Kataの指摘1→0・ソース不変・パス拒否、提出物照合・証拠判定・監査を検証。本人決定でKataのみ固定合成データの読み取り専用試験に採用。Kudaki・STREAM DIRECTORは保留。実参加者の議決・監査は保留。合成課題で担当別の直接委任・判定・監査9操作・委任取消後の3件401を確認。合成範囲は完了。同一Windowsユーザーで実施、別端末での分離は未検証。参加者調整期間は未定。本番適用・公開なし。'
+    predecessorIds:
+    - gov-view
+    - gov-ops
+- id: local-poc
+  title: 手元のAIによるワンクリック調査のための実験
+  notes: 終了条件はA02・A06の一往復と証跡の確認。権限分離不能、誤合格、または計28h到達で打ち切り、方式を再判断する。2026-12-26 手元のVS操作と読み取り専用AI診断を条件付き採用。2026-12-26 実験終了。残り0h、延長なし。版別判定と試行別MP4回収の基本動作を確認。実製品の競合・描画負荷は未確定。操作と収録の分離は製品実装へ。A02・A06・A13・A14全体の受入は後続工程。
+  children:
+  - id: agent-poc
+    title: 手元のAI起動とVS接続の可否を判定する
+    estimateHours: 10
+    remainingHours: 0
+    notes: L01・L03・A02。既知の例外を持つ隔離WPFサンプルでCLIまたはSDKからvs-mcpを操作。認証、取消、例外位置とスタックの返却を確認する。 2026-12-26 実現性判断完了。C# / .NET 10・ASP.NET Core、WPF検体。直接操作はCLIの非対話承認不可。固定ランナーでvs-mcpを操作し、既存ログインのCodex CLIが読取専用MCPで例外型・SaveDraft・Program.cs:28を正しく報告。取消時の隔離VS終了を確認。製品認証・A02全体の受入は後続。詳細は experiments/agent-poc/README.md。
+  - id: replay-poc
+    title: 同じ手順で修正と再発を見分けられるか判定する
+    estimateHours: 18
+    remainingHours: 0
+    notes: A06。初期状態を復元して不具合版・修正版・再発版を照合。観測不足で誤合格しないことを確かめ、採否と残課題を記録する。 A13・A14。録画あり／なしを分け、再現率・実行時間への影響と異常終了時の映像回収を確認する。 2026-12-26 完了。19試行。録画有無とも再現→正常→再現、既定の断続失敗は各2/6。初回は終了時の録画欠落。VSの状態遷移を待ちMP4を確定し、異常終了を判定不能に分類。終了後10本全編デコード。記録は experiments/replay-poc/README.md。
+    predecessorIds:
+    - agent-poc
+- id: silver-poc
+  title: SilverHamuの採用可否を判断するための実験
+  notes: 終了条件は規模・応答、整合性、復旧、Docker永続性の結果と採否を記録すること。データ破損・重複確定・12h到達で打ち切り。現時点は行数制限の変更を確認、性能と運用は未検証。残り12h、延長見込み不明。条件変更と再測定は各L2に集約する。 2026-12-26 実験終了、残り0h、延長なし。362018cは単一履歴表の8 MiB走査制限で採用保留。初版はPostgreSQLを維持。分割時の資源不足原因と大規模障害復旧は未確定。再判定条件はexperiments/silverhamu/README.md。 3点の改善を受け再開。追加4hを上限に単一表・同時書込・復旧を再判定し、破損や重複確定で中止。残り4h、追加延長未定。 2026-12-26 再検証完了、残り0h、延長なし。362018cに未コミットの改善を加えた版で単一表10万件の条件を満たし、初版に条件付き採用可。保持予算・混雑制御と実環境での運用確認が必要。再検証記録はexperiments/silverhamu/retest.md。
+  children:
+  - id: silver-load
+    title: 課題1万件・操作10万件の保存と5クライアントの応答性を測る
+    estimateHours: 8
+    remainingHours: 0
+    notes: N06。一覧・実行受付p95各2秒以内、欠落なし。 Windows・Linuxとも履歴5万件保存後の追加に失敗。分割5表と予算増のDocker版で10万件全件照合。5接続・SQL最大4並列・書込直列で一覧p95 502.06ms、登録552.71ms。製品N06は未判定。 更新版で単一表10万件・5接続のp95と余力を再測定する。 単一表10万件でDocker 5接続、一覧p95 498/491ms、登録626/595ms。256バイト追加時は128MiBで9万件、512MiBで10万件。
+    predecessorIds:
+    - design
+  - id: silver-safety
+    title: データ制約・排他・復旧・Docker永続化を検証して採否を決める
+    estimateHours: 8
+    remainingHours: 0
+    notes: N01・R06。重複取得、異常終了、再読込とバックアップ復元を検査。採用時の製品対応は別工程。 複合制約・ロールバック合格。5接続のジョブ確定1件。コンテナ再作成で全件照合、別の課題1万件DBの強制終了復旧・バックアップ復元成功。採用保留。 同規模の再起動、競合再試行、更新削除、復旧を再検証する。 単一表で全列照合、追加更新削除、5接続の100件並行登録と再送、SIGKILL復旧、バックアップ復元、設計の9制約を確認。
+    predecessorIds:
+    - silver-load
+- id: core
+  title: Dockerで配布できる課題管理基盤を作る
+  notes: 初版必須。docs/requirements.md 第0.2版を基準とする。全工数は暫定の人時で、日程・担当は未確定。
+  children:
+  - id: design
+    title: データ構造と権限・実行境界を決める
+    estimateHours: 10
+    remainingHours: 0
+    notes: F01・R05・N02。実証結果を反映し、課題、手順版、実行、証跡、比較、判定の関連と権限表を確定する。 2026-12-26 設計完了。docs/design/README.md にデータ関連、6役割、端末・AI・録画の実行境界、後続の受入条件を記載。当初案のPostgreSQLをcompose工程でSilverHamuに変更。非公開ボリュームは維持。docs/design/verify.sql をPGlite 0.6.4で検証。実DB・認可の実装検証は後続。
+    predecessorIds:
+    - replay-poc
+  - id: compose
+    title: Docker ComposeでWeb・API・ジョブ・永続ストレージを起動する
+    estimateHours: 16
+    remainingHours: 0
+    notes: >-
+      N01。2026-12-26 完了。改善版SilverHamuを固定しSQL Host、Web/API、証跡検査WorkerをComposeで起動。ops/verify.pyで認証拒否、v1→v2移行、保持予算、DB強制停止後の再作成、証跡改変検出に合格。手順はREADME.md。利用者権限はauth、別ホスト復元はbackupで扱う。
+
+      2026-12-27 Visual Studio 2026 用の Demiglace.slnx に Web 本体と SilverHamu.Client を登録。README.md に初回展開手順を記載。dotnet build で Debug・Release とも警告0・エラー0。起動は引き続き Compose。
+    predecessorIds:
+    - design
+    - silver-safety
+  - id: auth
+    title: プロジェクト別のメンバーと操作権限を管理する
+    estimateHours: 16
+    remainingHours: 0
+    notes: >-
+      F01・N02。閲覧、登録、実行、承認、環境管理を分け、添付にも適用する。 2026-12-26 完了。人専用キー、プロジェクト作成、招待・参加、6役兼任、期限・失効・監査、最後の管理者保護を実装。ops/access_test.pyで権限表、機密種別、越境、添付Range再認可、再起動後の保持を確認。画面で招待から失効まで確認。添付は現時点でプロジェクト単位の1 MiB API。課題紐付け・画面はissue、実行・承認・MCP等の業務接続は後続工程。
+
+
+      2026-12-27 F01a 職務別の初期画面・ナビ・操作案内、兼任者の担当切替、監査排他と招待時プレビューを追加。8ロール別のChrome試験、URL直指定、権限剥奪後の再読込、議決画面回帰を確認。docs/design/duties.md、artifacts/duty-duties.log、artifacts/duty-legislation.log。表示切替でサーバー権限は変更しない。本番未反映。
+
+
+      2026-12-27 F01a 兼務時の画面上部・権限一覧・招待プレビューで役割ごとの操作を分けて表示。375pxの課題一覧と8役割を隔離Chromeで検査。artifacts/role-guide.log、artifacts/duty-combined.png。本番未反映。
+
+
+      2026-12-27 F01a 基本4ロールと8担当を分離。全件一覧・作成はシステム管理者に限定。未参加案件は名前のみ、参加者は意思決定集計、監査人は業務変更不可の要約を表示。docs/design/duties.md。隔離Dockerの統合試験78 PASS行、Chromeで昇降格・兼任・失効・監査要約・投票・320pxと200%表示を確認。artifacts/roles-full.log、artifacts/duties-roles.log。本番未反映。更新時は既存のシステム管理者をCLIで明示指定。
+
+
+      2026-12-27 F01a 職務別画面を本番Webに反映、demiglace-ownerのみシステム管理者に昇格。総合78 PASS行＋職務別試験、112ファイルと課題11件を照合。本人限定、Worker・DB維持。docs/self-development.md。
+    predecessorIds:
+    - compose
+  - id: issue
+    title: 課題・依存関係・不具合報告を登録できるようにする
+    estimateHours: 24
+    remainingHours: 0
+    notes: F01・F03。種別、担当、優先度、期限、版、マイルストーン、コメント、添付、環境、期待値を保存。未完成の報告も受け付ける。 2026-12-26 完了。件名のみで4種別を登録し、担当、期限、再現条件、実測、手順、親・依存、コメント、添付を追記可能。ops/issue_test.pyで同時採番、競合、越境・循環拒否、機密添付の非表示、DB強制停止後の保持を検証。PC・スマートフォン幅で画面確認。添付は1件1 MiBまで。検索・カンバン・通知はboard、実行可能な手順版と大容量録画は後続工程。
+    predecessorIds:
+    - auth
+  - id: board
+    title: 一覧・検索・カンバンと通知を連動させる
+    estimateHours: 18
+    remainingHours: 0
+    notes: F02。絞り込み、差し戻し、再開、終了理由を含む状態遷移を統一する。 2026-12-26 完了。一覧・カンバンの共通検索と4条件絞り込み、権限別の状態遷移、理由付き終了・差し戻し・再開、担当変更・調査終了・確認依頼・差し戻し等の個人別アプリ内通知と既読を実装。ops/board_test.pyで遷移・権限・競合・通知・強制停止後の保持を確認。実画面でキーボード、狭幅、同時編集を検証。調査終了は手動記録。実行群の比較承認は後続工程。
+    predecessorIds:
+    - issue
+  - id: protect
+    title: 証跡の送信制御・暗号化・保存期限を実装する
+    estimateHours: 20
+    remainingHours: 0
+    notes: N03・N04。秘密値と対象外画面を除外し、除外不能なら送信保留。削除権限、容量、理由を記録する。 2026-12-26 ローカル添付基盤完了。HTTPS、添付本体のAES-GCM暗号化・旧版移行、宛先・種別・許可・内容による送信前検査、プロジェクト別容量、期限・保護延長・理由付き削除と再試行を実装。ops/protection_test.pyと画面で検証。未確認映像や自由文は保留、外部実送信なし。対象窓の選別と実送信時の再検査は録画・連携工程。DBメタデータと内部DB接続は添付暗号化の範囲外。backupはvault鍵の復元も必要。
+    predecessorIds:
+    - auth
+  - id: backup
+    title: バックアップ・復元・エクスポートを実装する
+    estimateHours: 12
+    remainingHours: 0
+    notes: >-
+      N01。別ホストで権限と証跡ハッシュを復元し、JSON・Markdownを出力する。 2026-12-26 実装完了。ops/backup.pyで停止型暗号化バックアップと新規環境への復元、起動前の所属・鍵・添付照合を実装。課題から権限別JSON・Markdownを出力。ops/recovery_test.pyと既存統合試験に合格。Docker Desktopから同一PCのWSL Ubuntu上の別Podmanホストでも復元・権限外拒否を確認。別物理機での確認はA01に残す。端末実行権の失効は実行機能追加時に対応。手順はdocs/recovery.md。
+
+      2026-12-27 本番画面切替後に停止退避（20261227T024823Z）。再開後3サービス正常。隔離復元で課題11件照合、添付21件取得、既知3件ハッシュ一致、模擬証明書交換を確認。初回復元点も回帰合格。docs/self-development.md。
+    predecessorIds:
+    - issue
+    - protect
+  - id: audit
+    title: システム監査人が権限・操作・実行の記録を検査できるようにする
+    estimateHours: 12
+    remainingHours: 0
+    notes: F16・A15。2026-12-27 完了。監査専用の単独役割、権限履歴、導入後のプロジェクト操作・権限拒否・端末実行の記録、ハッシュ連鎖の照合、検索とJSON出力。統合試験で兼任拒否・他案件・失効・ページ境界を、Chromeで実行後の監査と出力を確認。外部保全とDB全体の巻き戻し検知は別途必要。
+    predecessorIds:
+    - auth
+    - queue
+- id: runner
+  title: Windowsで再現手順を実行してAIの診断を返す
+  notes: 手元の実行先だけで初版を利用可能にする。AI未登録でも定型再生と手動記録を提供する。
+  children:
+  - id: recipe
+    title: 手順の版管理・環境固定・期待値判定を実装する
+    estimateHours: 16
+    remainingHours: 0
+    notes: F05・R01〜R05。SHA、データ、ツール版、操作対象を固定。再現、今回未再現、判定不能を区別する。 2026-12-26 完了。共有案と不変の確定版、対象ハッシュ・環境・操作条件の固定、版別の手動試行履歴、3判定と条件差・理由、確定版JSONを実装。ops/recipe_test.pyで21試行、画面で2版・中止・旧版参照、復元試験で履歴・機密証跡の権限を確認。実環境と初期化は手動申告。自動実行・端末検査はqueue以降、修正比較と断続障害の集計はdiff・historyで扱う。
+    predecessorIds:
+    - issue
+  - id: queue
+    title: 実行キューと取消・再試行・後処理を実装する
+    estimateHours: 24
+    remainingHours: 0
+    notes: R06・N04・N06。二重要求を集約し、実行・判定・回収状態を分離。再接続と期限、並列数を制御する。 R08。意図した再実行ごとに新IDを発行し、連続試行の上限、取消、初期化失敗時の停止を扱う。 SilverHamu使用時はSQL同時数制限、明示的な混雑・競合の限定再試行、同一要求の内容照合と成否不明時の照会を実装する。 2026-12-26 完了。確定版の予約、要求ID照合・応答消失時の照会、本人取消、安全な初期化を許可した版の連続試行、実行権と期限、回収・後処理の分離、復元時の停止を実装。ops/verify.pyで同時5要求の集約、模擬端末による失敗・切断・再接続・再起動後履歴、ops/recovery_test.pyで復元、Chromeで応答消失・権限・360px表示を確認。暫定上限は同時1件・32群・各10回・受付から24時間。実機登録はpair以降、録画・クラウド費用・1万課題の負荷検証は後続。
+    predecessorIds:
+    - recipe
+    - protect
+  - id: pair
+    title: 端末を登録し、能力・隔離・競合を事前検査する
+    estimateHours: 16
+    remainingHours: 0
+    notes: L01・L02・L04。端末からの認証接続、登録解除、別作業領域、画面ロック、固定ポート、機器の検査を実装する。 2026-12-26 完了。環境管理者の一回コード、DPAPI保護鍵と署名付きHTTPS照会、解除・復元失効、競合・セッション・機器・VS検査、専用領域へのGit版とデータの照合を実装。隔離Composeと実機でKudakiの予約を取得し常駐・ポート競合を検出。Kataとvaraも単体検査。Windows試験5件・全体・復元・Chrome通常と360pxで確認。実画面ロックは模擬。vs-mcpは一覧111件、get_status失敗を要確認とした。予約は待機のまま、VS接続・起動・操作はvsで扱う。
+    predecessorIds:
+    - queue
+  - id: vs
+    title: VS 2026とvs-mcpで起動・UI操作・診断を行う
+    estimateHours: 24
+    remainingHours: 0
+    notes: L03・L04・R02。対象プロセスと要素を照合し、スタック・許可変数を取得。入力先喪失時は停止し、自分の資源のみ解放する。 2026-12-27 完了。固定WPF保存例外を署名付きで取得し、専用VS 2026 Expとvs-mcpでビルド・操作・診断・解放。対象PID・画面・フォーカス・要素を照合し、例外行と許可フレーム、空タイトル判定だけを返却。Chromeから予約しProgram.cs 28行、3フレーム、解放済みを実測。Windows試験10件と全体試験合格。実行は保存サンプル限定、録画・AI・3製品への適用は後続。
+    predecessorIds:
+    - pair
+  - id: capture
+    title: 試行ごとに対象アプリをMP4録画し、証跡を保管する
+    estimateHours: 20
+    remainingHours: 0
+    notes: F14・R07・N03・N04。初回操作前から終了まで対象窓のみ無音で記録。手順時刻、異常終了、マスキング、保存失敗、期限と容量を扱う。 実験でUI操作応答中のフレーム取得停止を確認。録画を入力処理から独立させ、対象消失時にも最後の取得分を確定する。 2026-12-27 完了。固定保存サンプルで専用プロセスから対象窓を取得し、タイトルをマスク。無音H.264、実行別の暗号化保存、操作位置への移動、機密録画の権限・期限・保護・容量と部分録画理由を実装。実機は例外停止で画面更新が途切れ、2.63秒の部分録画。Chromeで0.406秒への移動・再視聴・360px表示、Windows単体15件、統合試験で容量拒否・削除・再起動後の動画一致を確認。上限30秒・1 MiB。旧版は設定を維持。3製品やクラウドでのA13実機検証は後続。
+    predecessorIds:
+    - vs
+  - id: api
+    title: REST・MCPで課題・実行・証跡を扱えるようにする
+    estimateHours: 16
+    remainingHours: 0
+    notes: F09。Webと同じ権限を適用し、人・AI・端末の操作と判定を監査できる。 2026-12-27 完了。REST・MCP共通で課題と確定版の照会、再生予約・結果・取消、機密ログ登録、単一実行のAI観測を提供。Webで期限付き委任キーを発行・失効し、操作と拒否を監査。ops/integration_test.py、全体回帰、復元時失効、画面の発行・失効と狭幅表示を確認。AI自動起動・報告は後続aiで扱う。
+    predecessorIds:
+    - queue
+  - id: ai
+    title: 登録AIの調査開始から根拠付き報告までを自動化する
+    estimateHours: 20
+    remainingHours: 0
+    notes: F06。観測と仮説、未確認事項、追加操作を分離。未許可の編集、外部送信、承認を禁止する。 2026-12-27 完了。保存例外サンプルで署名済み端末にOllamaモデルを登録・版固定し、再生からVS観測、根拠リンク付き仮説・未確認事項・次の検証案の保存まで自動化。追加操作は観測解析のみ。隔離環境でqwen3.5:2b、Program.cs 28行、2.75秒の部分録画とシーク、監査表示を確認。ランナー20件とops/verify.py通過。対象拡大・再生画面統合は後続。
+    predecessorIds:
+    - vs
+    - api
+  - id: play
+    title: 再生先・送信範囲・進行状況・中止を課題画面にまとめる
+    estimateHours: 16
+    remainingHours: 0
+    notes: F05・N05。再生のみ、AI調査、修正検証を選択。待機理由、残時間、再接続後の履歴を表示する。 2026-12-27 完了。課題上部に確定版・端末・モード・送信範囲・上限・進捗・中止・履歴再指定を統合。端末指定と修正検証のビルド以外の同一性をサーバーで検査。自動再接続、再読込、キーボード、狭幅、拡大、動きの低減、VS実機とAI報告・部分録画、ops/verify.py通過。自動操作は保存例外サンプル限定。証跡比較と承認はdiff。
+    predecessorIds:
+    - ai
+    - board
+- id: verify
+  title: 修正確認・回帰テスト・GitHub連携を仕上げる
+  notes: 修正確認は人が行い、PRマージやAIの報告だけで完了させない。
+  children:
+  - id: diff
+    title: 修正前後の証跡を比較して承認・差し戻しを記録する
+    estimateHours: 18
+    remainingHours: 0
+    notes: F07・R04。条件差、画像、ログ、期待値、時間、試行数を比較。差異から該当手順に移動できる。 2026-12-27 完了。手動・自動の実行IDで手順別の期待値、実測、時間、条件、画像・ログを比較し、相違点から移動。確認待ちの課題を理由付きで承認・差し戻し、判定者・日時・両実行ID・集計と監査履歴を保存。条件、試行数、証跡と更新版を再検査。ops/verify.py、再起動後の履歴、削除済み証跡、画面の左右・縦並びとキーボード操作を確認。観測明細のない旧実行は再実行が必要。
+    predecessorIds:
+    - play
+  - id: history
+    title: 録画の見返しと同条件での再実行・再現率表示を実装する
+    estimateHours: 16
+    remainingHours: 0
+    notes: F14・F15・R07・R08。動画視聴と実行を分離し、手順へシーク。正常回と再現回を比較し、判定不能や中止を分母から除く。 2026-12-27 完了。版・端末・AI・検証条件別に再現率と除外内訳を表示。判定絞り込み、実測・ログ・MP4比較と操作位置シーク、同じ端末で1回再実行、許可版の連続試行に対応。VS保存例外サンプル実機2回と部分録画、合成MP4の2本再生、A14の2/8（25%）、全件無効、権限・取消・障害復旧を確認。クラウドと他製品の自動操作は後続。
+    predecessorIds:
+    - diff
+    - capture
+  - id: regress
+    title: 承認した手順を回帰ケースに固定し再発候補を通知する
+    estimateHours: 12
+    remainingHours: 0
+    notes: F08。別ビルドで再実行し、元課題から履歴を参照できる。再開は人が決める。 2026-12-27 完了。承認した版を固定しビルドのみ変更。履歴・証跡・担当通知・監査を実装。ops/verify.py 25項目通過。修正前後は手動記録で比較し、再発版はVS保存例外サンプルで連続2回再現、通知1件・完了維持・スタック表示を確認。画面更新中断でMP4は部分録画。任意ビルドの自動操作は対象外。
+    predecessorIds:
+    - diff
+  - id: github
+    title: GitHub Issueの取込とPR・コミットの関連付けを実装する
+    estimateHours: 14
+    remainingHours: 0
+    notes: F04。外部IDで重複を防ぎ、投稿は明示操作のみ。同期失敗でもローカル記録を残す。 2026-12-27 完了。案件別許可、Issue外部ID重複防止、原文再取得、PR・コミットURL、MCP参照、定型投稿の確認・重複防止・監査を実装。ops/github_test.pyで模擬HTTPS・失敗時保持・再起動を検証。ops/verify.py 25項目通過、Chromeで入力維持・投稿中止・360pxを確認。通常環境は未設定で無効。実GitHubへの接続・投稿は未実施。
+    predecessorIds:
+    - issue
+    - api
+  - id: ux
+    title: キーボード・読み上げ・拡大・動きの低減に対応する
+    estimateHours: 12
+    remainingHours: 0
+    notes: >-
+      N05。状態表示を色だけに依存させず、狭い画面の比較と中断・再開を検証可能にする。 2026-12-27 完了。課題内移動・操作後のフォーカス復帰・再生状態と再接続の通知・比較の読み分けを実装。ops/ux_test.pyでChrome 200%のキーボード予約、通信断からの復帰、中止、手動試行の比較、差し戻し、幅320 CSS pxの縦並びと動き低減を確認。読み上げはアクセシビリティツリーで確認、実音声は未確認。
+
+      2026-12-27 ux-20261227 本人限定本番へ反映。トップからログイン、権限別ナビ、状態絞り込み、検索とフォーカス復帰。合成案件で320・390・960・1440px、拡大200%、動き低減、投票・改版・通信復旧を確認。本番は3サービス正常、課題11件照合、証明書なし・キーなしの拒否確認。転送中の一時503と復旧手順は docs/self-development.md。
+
+
+      2026-12-27 Webログイン維持。本番Webのみ更新。同じタブで最長8時間、選択プロジェクトを再読み込み時に復元。個人用キーを保存せず、Cookieと一時IDを併用。Chrome 4幅、ログアウト、キー交換を試験。本番で片方だけの認証を拒否、再取得成功、ログアウト後401を確認。
+
+
+      2026-12-27 作業画面の分割。課題一覧、通知、意思決定、要件審議、監査、プロジェクトと各設定を独立表示。課題内は詳細、再現と検証、再現手順、コメント・添付。履歴移動、再読込、同一課題の下書き保持、4幅、200%拡大、動き低減、司法審査を確認。統合回帰66 PASS行。Webのみ pages-20261227 へ反映、配信9ファイルと認証を照合。docs/self-development.md。
+    predecessorIds:
+    - diff
+    - board
+- id: accept
+  title: ローカル初版を受け入れて配布する
+  notes: A01〜A06・A10〜A14を合成データと隔離環境で実施。対象版、実行ID、証跡、判定、後処理を記録する。
+  children:
+  - id: restore-test
+    title: A01　別ホスト復元と権限外アクセス拒否を確認する
+    estimateHours: 8
+    remainingHours: 0
+    notes: 手順、履歴、添付、権限を照合し、外部SaaSなしで起動する。 2026-12-27 完了。Docker Desktopの再作成と同一PCのWSL Ubuntu rootless Podmanへのオフライン復元で手順・下書き・試行・添付・権限、401/403/404、旧連携キー・端末失効、予約停止を確認。ops/recovery_test.py通過。証跡はdocs/acceptance-a01.md。別物理機のWSL Ubuntu上のDocker Engineに復元し、初回とコンテナ再作成後の両方でops/a01.py probe合格。試験環境を撤去、通常環境正常。
+    predecessorIds:
+    - backup
+    - regress
+  - id: flow-test
+    title: A02・A06・A13・A14　再調査・録画・再現率と再発通知を確認する
+    estimateHours: 18
+    remainingHours: 0
+    notes: 二重押下、端末オフライン、条件不一致、証跡不足を含めて判定を確認する。 MP4を再起動後も視聴し、視聴だけで実行されないこと、混在結果の分母、別条件の分離、二重送信、権限、録画失敗を検証する。 2026-12-27 ローカル受入完了。VS Expで5試行。AI二重押下は1件、修正確認後の再発2回で通知1件。再起動後もMP4全5本（部分録画4本）のハッシュ一致、視聴で追加実行なし。合成データで2/8（25%）と全件無効を確認。統合27項目・単体24件成功。実行IDと証跡はdocs/acceptance-flow.md。VM破棄後の視聴は各社のクラウド実証で確認。
+    predecessorIds:
+    - regress
+    - history
+  - id: kudaki
+    title: A03　Kudakiの保存・フォーカス・提案却下を確認する
+    estimateHours: 8
+    remainingHours: 0
+    notes: テスト文書と表示を照合。常用インスタンスとの衝突時に停止し、実際の承認は代行しない。 2026-12-27 A03検証完了。常用Kudakiと27650番の競合を検出。55e82bbの隔離WPF試験で保存、合成提案の却下、ファイル・内部文書・表示の不変を確認。F2のENTER-2が単発失敗、診断追加後の再試験は10/10成功。原因未確定。本体変更なし。docs/acceptance-a03.md。
+    predecessorIds:
+    - flow-test
+  - id: kata
+    title: A04　Kataの検出結果と変更案を確認する
+    estimateHours: 8
+    remainingHours: 0
+    notes: テストソリューションの対象型、件数、差分を照合。未承認時のソース不変を確認する。 2026-12-27 A04検証完了。b760067のKataToolsで合成2型を検査。Invoice.TotalのLongParameterListは6引数で1件、試験用変更案の5引数で0件。2ファイルの期待差分・計算結果・元ファイルの不変を確認。Pro未認可の提案と適用は拒否。Proでの差分生成・承認後の適用は未検証。docs/acceptance-a04.md。
+    predecessorIds:
+    - flow-test
+  - id: stream
+    title: A05　STREAM DIRECTORの結線と音声レベルを確認する
+    estimateHours: 12
+    remainingHours: 0
+    notes: x64・模擬音源で検査。実WASAPI・GPU必須の条件とモック合格を区別する。 2026-12-27 A05模擬試験完了。6d71511の一時コピーで未使用定数の式を同値に補正しv145 Debug x64で3件成功。左右のピーク・RMSは2入力で0.4/0.2、B切断後0.6/0.1。VM候補除外4件を含むランナー28件成功。固定版そのままのビルドはC2131。実WASAPI・GPUと実VM選定は未検証。docs/acceptance-a05.md。
+    predecessorIds:
+    - flow-test
+  - id: safety
+    title: A10・A11　情報保護・停止条件・外部連携を確認する
+    estimateHours: 10
+    remainingHours: 0
+    notes: 秘密値、未承認送信、画面・ファイルロック、GitHub再取込、MCP権限、誤投稿防止を確認する。 2026-12-27 A10・A11完了。秘密値入り合成ログ、未承認送信拒否、画面ロック模擬と実ファイル排他ロックで停止確認。隔離HTTPSのGitHub模擬先で再取込1件、Web・MCP権限一致、自動投稿0件、結果不明時の再送なし。ランナー35件・統合27項目、実機回帰5試行成功。docs/acceptance-safety.md。
+    predecessorIds:
+    - play
+    - github
+  - id: quality
+    title: A12・N06　操作性と応答性を測定する
+    estimateHours: 10
+    remainingHours: 0
+    notes: キーボード、200%拡大、動き低減、再接続。5名・1万件で一覧と受付のp95各2秒以内を確認する。 2026-12-27 A12・N06完了。Chromeで200%拡大・キーボード・動き低減・再接続・タブを閉じた後の実行履歴復元を確認。読み上げはアクセシビリティツリーで検証、実音声は未確認。取得を集約しカードを40件ずつ表示。ローカル5アカウント同時・1万件で各100回、p95一覧更新1142.3ms、再生受付278.1ms。統合27項目成功。docs/acceptance-quality.md、docs/acceptance-quality.csv。
+    predecessorIds:
+    - ux
+    - regress
+  - id: value
+    title: 過去の不具合10〜20件で調査時間と誤合格を評価する
+    estimateHours: 20
+    remainingHours: 8
+    notes: 人手調査は先生の指示で保留。3製品の従来手順と比較。証拠までの人手時間中央値30%短縮、誤合格0件を暫定目標に未再現と判定不能も報告する。 2026-12-27 3製品13件（実行8・静的5）で修正前の異常と修正後の一致を確認。未再現0、判定不能0。合成負例は再発13・証跡欠落13、誤合格0/26。STREAM DIRECTORの旧履歴だけでは実働時間を特定できず。残12hは静的5件の動作確認、従来・デミグラス各13件の人手計測と判定の暫定見積。30%短縮は未判定、公開保留。docs/acceptance-value.md、docs/acceptance-time.csv。 2026-12-27 静的5件もWPF・C++形式初期化・模擬入出力・模擬IPCで修正前後を実行確認。実機音声・外部AIは対象外。docs/acceptance-probe.jsonl。担当別の計測・再開・集計をops/value_clock.pyに実装、回帰2件通過。残8hは従来・デミグラス各13件の人手実測と証跡確認・判定の暫定見積。実測0組、担当者と実施時期は未定。 2026-12-27 先生の指定で人手調査を一時保留。0/13組、短縮率未判定のまま評価版の配布検証のみ先行。
+    predecessorIds:
+    - kudaki
+    - kata
+    - stream
+    - safety
+  - id: local-release
+    title: ローカル初版の公開可否を判定して配布する
+    estimateHours: 10
+    remainingHours: 2
+    notes: >-
+      未達項目を整理し、合格後にイメージ、導入・端末登録・復旧手順、制約を公開する。 2026-12-27 ローカル評価版 rc-a33d9d340434 を作成。ZIPのハッシュ・4イメージID・ビルド不要の起動・課題・添付・端末登録・暗号化バックアップ・別プロジェクト復元・証明書更新・端末失効を確認。試験環境撤去済み。docs/release-decision.md、docs/local-release.md。人手比較の保留に伴い一般公開は保留。残2hは実測後の再判定と正式配布の見積。
+
+
+      2026-12-27 F01a対応のローカル評価版rc-2a6920118e4eを再作成。ZIPのハッシュ・4イメージ・初期管理者・同一キーでの昇降格と所属維持・復元後の権限と一覧・課題と添付・証明書更新と端末失効を確認。docs/release-decision.md、artifacts/rc-role-test.log。外部配布と本番反映なし。人手比較保留のため残2h維持。
+    predecessorIds:
+    - restore-test
+    - quality
+    - value
+- id: cloud-design
+  title: クラウド実行の共通仕様と検証条件を決める
+  notes: WinDesktopAppOnCloudの単独サービス化は保留。Demiglace内の任意機能として設計する。
+  children:
+  - id: boundary
+    title: 既存のWindows実行基盤から再利用する範囲を決める
+    estimateHours: 14
+    remainingHours: 0
+    notes: F10。Session 0と対話画面、UI操作、スタック収集、重複ツール名、廃止API、ライセンスを確認。各社共通の作成・照会・回収契約を定める。 2026-12-27 ローカル一般公開保留のまま設計を先行。WinDesktopAppOnCloud 0c27efaの対話分離・UI・.NET観測を候補に、重複get_debug_outputの経路を一本化する方針とbuild_project除外、依存ライセンスの制約を記録。docs/design/cloud.md、experiments/cloud-contract。3社共通の作成・照会・回収判断と診断制約のオフライン83チェック通過。実装・実VM・実課金は未実施。policyで許可条件を決めるまで起動不可。
+    predecessorIds:
+    - local-release
+  - id: policy
+    title: 実課金試験の許可条件と費用上限を確定する
+    estimateHours: 8
+    remainingHours: 0
+    notes: C02・C05・N04。各社のアカウント、地域、OS利用条件、転送範囲、予算、期限、回収責任者を確定。未設定なら起動禁止。 2026-12-27 条件決定。3社とも別名demiglace-trial、海外含む総額比較、合成サンプル・専用バイナリとシンボルのみ送信。500円/試行、3社合算月3000円、30分、同時1台、Spot・自動再試行なし、先生が回収責任者。docs/design/cloud-trial.md。実ID・OS利用許諾・回収通知・個別承認の確認前は起動禁止。
+    predecessorIds:
+    - boundary
+- id: cloud-poc
+  title: Windows VMの自動選定と安全な回収のための実験
+  notes: >-
+    実課金・公開は保留。自己開発を優先。終了条件はA08と各社のA07・A09の採否記録。予算到達、回収不能、未許可送信のおそれで中止し残存資源の回収を優先。2026-12-27 A08合格。実課金なし。各社の実ID紐付け・OS利用条件・削除と通知経路・個別承認未確認のため実VM起動禁止。3社の対話画面・診断・回収・実費は未実証。AWSのオフライン準備済み。AWSは専用IAMロールで提供状況の照会まで確認済み。AWS公開単価で小計を比較済み、総額と実機は未判定。AWS起動・回収権限案とオフライン回収判定を検証。独立監視と通知2経路を模擬検証。AWS実効権限・実通知先・実機未確認。転送込み試算とAWS権限案の公開仕様照合済み。AWS操作契約を模擬検証。ローカル中継と合成検体の録画分離を確認。無変更の合成WPFで別プロセス連続録画3条件を確認。既存エージェントの認証・操作クラスと録画をローカル結合。別プロセス通信とローカルゲスト撤去後の録画3件の再生を確認。残り33h、描画解放遅延と実機条件のため延長幅は未定。各条件・再試行は該当L2に追記し、延長理由と残工数を更新する。 2026-12-27 同一PCの監視停止・転送停止と未回収時の起動禁止判定を合成試験で確認。別物理機とSession 0の検証環境が未確保のため継続。残33h暫定、延長幅未定。実VM起動と公開は保留。 2026-12-27 最終報告の受領確認を同一PCで実証。AWS残4h、3社合計残32h暫定。別物理機への接続と非管理者の隔離環境が未確保のため継続、延長幅未定。実課金・公開は保留。 2026-12-27 別物理機の終了報告と監視・転送停止試験に合格。指定先Windowsの標準ユーザーと録画環境、実機の許可条件が未充足で継続。AWS残3h、合計31h暫定、延長幅未定。課金と公開は保留。 A07 ツール配置は手元で合格。未導入端末と非管理者の実機確認を継続。実機確保まで延長幅未定。 物理機でツール自動配置・回収を実証。AWS残3h暫定、非管理者環境・課金承認待ちの延長幅未定。 Windows KitはWeb予約から録画登録までローカル合格。自動配布との一貫実証・非管理者環境とクラウド実機の待ち期間は未定。 初期導入の合成試験合格。配布版での実画面再試験はロック解除待ち、非管理者Session 0は引き続き環境待ち。 同一PCの初期導入から実画面まで合格。前回のロック推定を撤回。別物理機での配布はSSH再認証待ち、非管理者環境の確保時期は未定。
+
+
+    2026-12-27 Azure・Google Cloudの残存照会を合成応答で先行検証。共通契約255件、AWS回帰58件成功。実機は保留、非管理者Windows・試験先の準備と課金許可待ち。AWS3h、Azure12h、Google Cloud12hの合計27h暫定。待ち期間は未定。
+
+
+    2026-12-27 A09 送信台帳と作成結果照会の合成試験まで進行。共通契約329件・AWS58件成功。非管理者Windows、各社の試験環境と課金許可待ち。AWS3h、Azure10h、Google Cloud10h、合計23h暫定。待ち期間は未定。実課金・公開は保留。
+
+
+    2026-12-27 A09 台帳の別領域照合と実プロセス再起動を合成環境で確認。373件成功、追加3回も成功。AWS回帰58件。AWS3h、Azure9h、Google Cloud9h、合計21h暫定。非管理者Windows・実環境と課金許可待ち、待ち期間未定。公開・実課金は保留。
+
+
+    2026-12-27 A09 模擬送信の一回限りの受付を追加。共通契約405件、AWS58件、Docker画面込み78 PASS行。SilverHamu強制終了・再作成後の拒否と監査記録を確認。実送信なし。実機条件未充足、合計21h暫定を維持。
+
+
+    2026-12-27 A09 Azure・Google Cloudの模擬受付から復元保全まで隔離Composeで確認。AWS3h、Azure8h、Google Cloud8h、合計19h暫定。実機条件と課金許可待ち、待ち期間未定。本番未反映。
+  children:
+  - id: mock
+    title: A08　模擬料金で最安候補と除外理由を検証する
+    estimateHours: 12
+    remainingHours: 0
+    notes: C01〜C04。GPU不足を除外し15円のY、追加8円時は20円のXを選択。全件期限切れなら起動しない。 2026-12-27 A08合格。基本Y15円、Yに8円追加でX20円、ZはGPU不足、全件期限切れは保留。experiments/cloud-contract で予算・選定を含めDebug/Release各199チェック通過。docs/design/cloud-trial.md。模擬料金のみ。
+    predecessorIds:
+    - boundary
+  - id: aws-poc
+    title: AWSで既存資産の転用と障害時の回収可否を判定する
+    estimateHours: 20
+    remainingHours: 3
+    notes: >-
+      A07・A09。隔離WPFで画面・要素・例外ログを取得。中断、応答消失、再起動後の回収と残存資源を照合する。 2026-12-27 AWS SDK型で起動要求・応答消失・再読込・残存照合等のオフライン23件通過。WPF送付候補4点の2回ビルドとPDB照合に成功。docs/design/aws-poc.md。既存アカウントで専用IAMロールと一時認証情報を使う方針に変更。docs/design/aws-iam/ に専用ブラウザー認証・照会用ロール・CLIのテンプレートと手順を作成、設定間の整合性とPowerShell構文を確認。2026-12-27 利用者の実行結果で専用IAMユーザーと照会ロールの本人確認、東京のt3.medium提供照会に成功。2026-12-27 AWS公開料金4地域×6機種でWindowsとgp3の小計を22通り算出、大阪t3aは2件欠測。T3系の起動要求案はstandard。料金4件・AWS26件・共通199件通過。docs/design/aws-poc.md、aws-rates.json。実行先未決定。2026-12-27 docs/design/aws-recovery.md に起動・回収のIAM分離案と30分回収設計。25分で回収開始、台帳IDとタグを照合し、30秒間隔で残存ゼロ2回確認。AWSオフライン58件、IAM構造3件通過。未適用。2026-12-27 ops/aws_watch_test.py で独立監視、管理者通知と模擬Webhookを結合検証。応答断・再起動・片経路障害・重複抑止・入力異常と期限超過・回収完了を確認。AWS接続・外部送信なし。2026-12-27 docs/design/aws-poc.md にS3・転送等を含む22候補の試算。回収1GBの仮定で東京t3.mediumは31円。公開料金8表再照合、EC2条件キー18組と回帰12件通過。アカウント接続なし。2026-12-27 docs/design/aws-desktop.md に同一AZのEIC接続案と操作契約。専用EXEを含む5点の再ビルド一致、操作模擬11件通過。管理通信0.01GBを仮計上。実接続なし。2026-12-27 ops/aws_guest_test.py で相互TLS・再起動後の重複拒否、合成WPFの保存・例外検出・同名窓重畳前後の画素一致とMP4をローカル確認。2026-12-27 ops/aws_recorder_test.py で無変更の合成WPFを別プロセスから連続録画。相互TLS経由で保存失敗・正常・異常終了の3条件を確認。同名窓の重なり中にも進捗更新、終了後の別窓への切替なし。docs/design/aws-desktop.md。2026-12-27 ops/aws_recorder_test.py --agent でSandboxAgent認証・中継とDesktopSessionServiceをメモリ内で結合。保存失敗・成功・異常終了の録画と試験ホスト強制終了時の検体回収を確認。録画8秒超過1回の原因未確定、計測追加後3条件各2回通過。2026-12-27 ops/aws_transfer_test.py で同一対話セッションの名前付きパイプ通信・相互TLS転送と、ゲスト領域撤去・Web再作成後の3本の復号と権限を確認。描画解放待ちの時間超過を観測し記録確定と分離。docs/design/aws-desktop.md。実VM削除後の再生・Session 0・S3・実機診断、付帯費・実効権限・別ホスト監視・実通知と承認後のA07・A09・A13が残る。残5hを暫定維持、実機条件と解放遅延で延長幅未定。 2026-12-27 ops/aws_transfer_test.py --mock-s3 で合成WPF3条件、模擬S3回収・削除、Web再作成後の再生と権限を確認。ops/aws_s3_test.py でPUT・削除応答消失、再開、差替え、残存等8件通過。docs/design/aws-desktop.md。実AWS未接続。実S3・VM・Session 0・別ホスト監視等は未検証のため残5hは暫定維持、延長幅未定。 2026-12-27 ops/aws_supervisor_test.py で監視子プロセスの強制終了・60秒応答停止・監視のみ1回再起動・同一台帳と未送信通知保持を隔離Dockerで確認。ops/aws_watch_test.py で回収移行・管理者と模擬Webhookの重複抑止、AWSオフライン58件通過。Windows記録置換の競合対策と試験を追加。docs/design/aws-recovery.md。別物理ホスト・親停止の外部検知・Session 0・実AWSは残る。残5h暫定維持、延長幅未定。 2026-12-27 ops/aws_observer_test.py でWSL Podmanの監視コンテナ停止、Windowsの常駐受信側による定期報告途絶の警報・再起動後の未配信保持まで64.9秒。通知・監視回帰とAWSオフライン58件通過。docs/design/aws-recovery.md。許可済み別物理機はSSHタイムアウトで未配置。別ホストでの継続転送・実証、Session 0、実AWS等が残り、残5h暫定維持、延長幅未定。
+
+      2026-12-27 Session 0 分離実験。S4U通常権限指定でも制御側に管理者ロールがあり、コード17で再生前に拒否。一時タスク撤去、誤セッション・試行不一致の拒否および従来録画3試験通過。docs/design/aws-desktop.md。非管理者の隔離環境での分離成功は未確認。別物理機もSSHタイムアウト。残5h暫定維持、環境準備の期間未定。
+
+
+      2026-12-27 A09 継続転送と回収禁止条件を検証。監視停止後Docker 59.1秒、WSL Podman 58.9秒、転送のみ停止59.7秒で警報・再起動後の未配信保持を確認。転送境界4件、AWSオフライン58件、模擬通知2経路とcleanup-check通過。別物理機はSSH接続タイムアウトで未配置。docs/design/aws-recovery.md。残5h暫定維持。別物理機、非管理者Session 0、正常終了報告の確実な回収と実機での起動禁止連携・費用の実証が残るため、延長幅未定。
+
+
+      2026-12-27 A09 最終報告を受信側で照合するまで監視側を最大60秒維持。Dockerで正常終了、受領確認なしのタイムアウトと起動禁止、監視停止を検証。WSL Podmanで誤った受領確認を拒否し転送再開後の再送に成功。転送境界7件、AWSオフライン58件、模擬通知回帰通過。docs/design/aws-recovery.md。別物理機はSSHタイムアウトで配置なし。残4h暫定は別物理機、非管理者Session 0、実機の回収と起動禁止連携・費用の実証。環境待ちに伴う延長幅未定。
+
+
+      2026-12-27 A09 別物理機で3試験合格。継続転送・正常終了報告と受領確認、監視停止58.5秒、転送停止59.4秒で警報と未配信保持。両機撤去済み。A07は指定先Windowsの対話ユーザーが管理者所属、Python実体・Pillow未確認、ffmpeg・ffprobe不足。実行主体の照合、事前検査、試験一式の展開・同一セッションMP4を検証。docs/design/aws-recovery.md、docs/design/aws-desktop.md。残3h暫定は非管理者のSession 0実証とAWS実機の費用・起動禁止・回収。環境待ち・実機承認に伴う延長幅未定。
+
+
+      2026-12-27 A07 Windows用ツール一式のローカル配置を実証。ops/windows_kit.py と ops/windows_kit.ps1。開発ツールをPATHから外し、PowerShell 5.1で同梱Python、Pillow、FFmpeg、ffprobe、.NETを利用。合成MP4検査、改変・欠損等3条件の拒否と展開先撤去に成功。別端末への転送なし。管理者所属でSession 0は引き続き保留。docs/design/aws-desktop.md。
+
+
+      2026-12-27 A07・A13 別物理機のWSL経由でツール自動配置、合成WPF操作、MP4とsteps.json回収に成功。64KiB中断で展開拒否。回収追加時の映像時間不一致1回を記録。Bフレーム無効化後は差22ms、撤去後に全編復号、残置0。単発成功、原因・安定性は未確定。docs/design/aws-desktop.md。非管理者Session 0・AWS実機は保留。
+
+
+      2026-12-27 A07・A13 Chromeから合成WPF手順を確定し2回予約。WSLなしの登録済みWindows端末で2本の署名付き試行、動画の保管庫登録、Web再作成後のSHA-256一致と全編復号、Range・権限拒否を確認。docs/design/aws-desktop.md。端末Pythonと固定ZIPは事前配置。非管理者Session 0、実機費用と回収の残3h暫定は維持。
+
+
+      2026-12-27 A07 ChromeからWindows起動アプリを取得し、空の利用者フォルダ・OS標準PATHで自動導入、署名付き事前照会、内側1603ファイル照合、合成色H.264検査に成功。対話画面を利用できず配布版の実画面録画は未証明。docs/design/aws-desktop.md。AWS残3hは暫定維持。
+
+
+      2026-12-27 A07・A13 追記。前回の操作不可は画面ロックを意味せず原因不明。Session 2の入力先と前面ウィンドウを再確認、診断を分離。配布版で実画面録画が2件×2回成功し、Web再作成後も動画のSHA-256一致と復号を確認。操作不可時は予約不変。非管理者Session 0と実機回収は引き続き残3h暫定。
+    predecessorIds:
+    - policy
+    - mock
+  - id: azure-poc
+    title: Azureで共通手順と回収方式の適合性を判定する
+    estimateHours: 14
+    remainingHours: 5
+    notes: >-
+      A07・A09。同じWPFと障害条件で対話画面、ログ、残存ディスク・IP、費用を確認する。
+
+
+      2026-12-27 A09 専用グループ内のVM・ディスク・NIC・公開IP・スナップショットと継続先検査を合成HTTPで実証。部分応答・所有不明・2回の空照会・再起動時再確認を検査。docs/design/cloud.md、artifacts/inventory-contract.log。実接続、実削除、WPF、費用は未検証。残12h暫定。
+
+
+      2026-12-27 A09 操作URLと専用VMの状態照合を合成試験。送信台帳の競合・応答消失・破損・再読込、未確定のまま期限超過、作成失敗後のディスク残存を確認。docs/design/cloud.md、artifacts/creation-lookup.log。実送信・実削除、台帳消失、実機WPFと費用は未検証。残10h暫定。
+
+
+      2026-12-27 A09 送信予定・操作ID保存後に子プロセスを強制終了し、新規プロセスで再送拒否を確認。片側の消失・巻き戻り、印のみ残存、整合復元を検査。docs/design/cloud.md、artifacts/dispatch-guard.log。両領域同時消失・実送信・実回収・WPFと費用は未検証。残9h暫定。
+
+
+      2026-12-27 A09 端末両領域消失・応答消失を合成クライアントで検査。管理側は模擬dispatchを初回のみ受理、競合と再送拒否をDockerで確認。docs/design/cloud.md、artifacts/dispatch-web.log。クライアントと実APIの一貫試験、管理DB巻き戻り、実機・課金は未検証。残9h暫定を維持。
+
+
+      2026-12-27 A09 C#実験クライアントとローカルWebの模擬受付を接続。暗号化バックアップから受付前へ復元、枠と金額保持・再送拒否・監査・再起動・旧見積拒否と再見積成功を確認。docs/design/cloud.md、artifacts/dispatch-cutoff.log。直接DB差戻し、外部履歴照合、実機と課金は未検証。残8h暫定。
+
+
+      2026-12-27 模擬送信の照合値をSilverHamuと別のvaultに保存。送信直前へDBだけを戻し、再送・取消・新規予約を拒否し予約額を維持。一致するDBで精算再開。照合値欠損・短縮・差異、正規バックアップ復元、390px停止表示を検証。Docker回帰78 PASS行、表示案内の修正後に試験予算と見積の画面試験も再確認。docs/design/cloud.md、docs/recovery.md、artifacts/dispatch-guard-rollback.log、dispatch-guard-restore.log、dispatch-guard-ui.log、dispatch-guard-full.log。DBと保管庫の同時巻き戻し、独立した外部履歴、実機と課金は未検証。残7h暫定。
+
+
+      2026-12-27 DBとvaultの両方を同時点に戻しても、専用dispatch_logの模擬送信履歴と照合して再送・取消を禁止。履歴欠損・過去部分のみの改変・余剰等を含め15 PASS行。全体回帰78 PASS行。復元時の照合を追加後、正常・不一致の暗号化バックアップ復元と再起動を確認。不一致時も課題は閲覧でき、新規予約は拒否。docs/design/cloud.md、docs/recovery.md、artifacts/dispatch-history-rollback.log、dispatch-history-full.log、dispatch-history-final.log、dispatch-history-archive.log。履歴は同一ホストの別ボリューム。全媒体の巻き戻し、別ホストや各社操作履歴との照合、実機と課金は未検証。残6h暫定。
+
+
+      2026-12-27 新規の模擬試験向けにDocker外で送信履歴を相互TLS照合。DB・vaultの末尾・送信履歴の同時巻き戻し後に再送と取消を拒否し、一致する状態への復旧を確認。誤った証明書、競合、応答喪失、停止・再起動を含め統合5 PASS行、境界2件成功。通常構成の全体回帰78 PASS行。docs/design/cloud.md、docs/recovery.md、artifacts/dispatch-witness-{test,boundary,full}.log。同一PC限定。照合DB自体を含む巻き戻しは対象外。別ホスト、事業者操作履歴、実機と課金は未検証。残5h暫定。
+    predecessorIds:
+    - aws-poc
+  - id: gcp-poc
+    title: Google Cloudで共通手順と回収方式の適合性を判定する
+    estimateHours: 14
+    remainingHours: 5
+    notes: >-
+      A07・A09。同じWPFと障害条件で対話画面、ログ、残存ディスク・IP、費用を確認する。
+
+
+      2026-12-27 A09 専用プロジェクトのVM・ディスク・予約IP・グローバルスナップショットと同名再作成検査を合成HTTPで実証。部分応答・所有不明・2回の空照会・再起動時再確認を検査。docs/design/cloud.md、artifacts/inventory-contract.log。実接続、実削除、WPF、費用は未検証。残12h暫定。
+
+
+      2026-12-27 A09 要求IDとゾーン操作一覧の照合・予約IP応答型の訂正を合成試験。送信台帳の競合・応答消失・破損・再読込、未確定のまま期限超過、作成失敗後のディスク残存を確認。docs/design/cloud.md、artifacts/creation-lookup.log。実送信・実削除、台帳消失、実機WPFと費用は未検証。残10h暫定。
+
+
+      2026-12-27 A09 送信予定・操作ID保存後に子プロセスを強制終了し、新規プロセスで再送拒否を確認。片側の消失・巻き戻り、印のみ残存、整合復元を検査。docs/design/cloud.md、artifacts/dispatch-guard.log。両領域同時消失・実送信・実回収・WPFと費用は未検証。残9h暫定。
+
+
+      2026-12-27 A09 端末両領域消失・応答消失を合成クライアントで検査。管理側は模擬dispatchを初回のみ受理、競合と再送拒否をDockerで確認。docs/design/cloud.md、artifacts/dispatch-web.log。クライアントと実APIの一貫試験、管理DB巻き戻り、実機・課金は未検証。残9h暫定を維持。
+
+
+      2026-12-27 A09 C#実験クライアントとローカルWebの模擬受付を接続。暗号化バックアップから受付前へ復元、枠と金額保持・再送拒否・監査・再起動・旧見積拒否と再見積成功を確認。docs/design/cloud.md、artifacts/dispatch-cutoff.log。直接DB差戻し、外部履歴照合、実機と課金は未検証。残8h暫定。
+
+
+      2026-12-27 模擬送信の照合値をSilverHamuと別のvaultに保存。送信直前へDBだけを戻し、再送・取消・新規予約を拒否し予約額を維持。一致するDBで精算再開。照合値欠損・短縮・差異、正規バックアップ復元、390px停止表示を検証。Docker回帰78 PASS行、表示案内の修正後に試験予算と見積の画面試験も再確認。docs/design/cloud.md、docs/recovery.md、artifacts/dispatch-guard-rollback.log、dispatch-guard-restore.log、dispatch-guard-ui.log、dispatch-guard-full.log。DBと保管庫の同時巻き戻し、独立した外部履歴、実機と課金は未検証。残7h暫定。
+
+
+      2026-12-27 DBとvaultの両方を同時点に戻しても、専用dispatch_logの模擬送信履歴と照合して再送・取消を禁止。履歴欠損・過去部分のみの改変・余剰等を含め15 PASS行。全体回帰78 PASS行。復元時の照合を追加後、正常・不一致の暗号化バックアップ復元と再起動を確認。不一致時も課題は閲覧でき、新規予約は拒否。docs/design/cloud.md、docs/recovery.md、artifacts/dispatch-history-rollback.log、dispatch-history-full.log、dispatch-history-final.log、dispatch-history-archive.log。履歴は同一ホストの別ボリューム。全媒体の巻き戻し、別ホストや各社操作履歴との照合、実機と課金は未検証。残6h暫定。
+
+
+      2026-12-27 新規の模擬試験向けにDocker外で送信履歴を相互TLS照合。DB・vaultの末尾・送信履歴の同時巻き戻し後に再送と取消を拒否し、一致する状態への復旧を確認。誤った証明書、競合、応答喪失、停止・再起動を含め統合5 PASS行、境界2件成功。通常構成の全体回帰78 PASS行。docs/design/cloud.md、docs/recovery.md、artifacts/dispatch-witness-{test,boundary,full}.log。同一PC限定。照合DB自体を含む巻き戻しは対象外。別ホスト、事業者操作履歴、実機と課金は未検証。残5h暫定。
+    predecessorIds:
+    - aws-poc
+- id: cloud
+  title: クラウドWindows実行と最安自動選択を製品化する
+  notes: 実課金・公開は保留。自己開発を優先。実証で採用可能と判断した環境だけを有効化する。観測と対話デバッグを区別する。
+  children:
+  - id: guest
+    title: 共通のWindowsイメージ作成・起動・証跡回収を実装する
+    estimateHours: 32
+    remainingHours: 26
+    notes: >-
+      F10。各社別イメージ生成、検証済み成果物とシンボルの転送、対話セッション確認、.NET観測を実装する。 A07・A13。各社でVM破棄前にMP4を回収し、破棄後も視聴できることを確認する。 F10 新規端末に手動インストール不要のツールを自動配置。ローカル試作から、版・署名・配布条件・空き容量照合、レシピ別転送、起動前の不足原因表示、取消・中断後の回収へ。3社の未導入端末でA07を確認。32hは暫定、配布条件確定後に再見積もり。 LAN内の別物理機でWSL経由の転送・MP4回収・撤去成功。Web連携・証拠保管庫・WSL非依存の3社実装は未完。 2026-12-27 固定済みZIPのWindowsネイティブ展開、Webからの端末指定と反復、試行別MP4の保管庫連携を実証。ops/windows_kit_queue_test.py。残作業は端末の初期導入とZIP自動取得、別物理機との一貫実証、強制中断回収、3社のイメージと配布条件。32hは暫定維持。 2026-12-27 F10 同一PC限定の配布機能を実装。端末コードで取得、改変・再取得・上書き拒否、DPAPI登録と配布済みツール検査に成功。ops/windows_kit_queue_test.py。残りは実画面、未導入の別PC、起動アプリ署名、外部配布と3社実機。32hは暫定維持。 2026-12-27 配布版のWeb予約・実録画・証拠保管庫の通し試験に合格。WSL経由の通信終了時に撤去、重複受領拒否に成功。別PC用のSSH中継を実装、認証未成立のため通し試験は未実施。署名・電源断回収・3社は未完。暫定32h維持。docs/design/aws-desktop.md。
+
+
+      2026-12-27 F10 試行領域の回収を実装。強制停止・子の存続・管理記録不一致・ジャンクション等5試験成功。同梱Pythonの試験プロセスを強制停止し、次回起動で1件回収。実画面2回の録画、保管庫照合、試行フォルダ残存0を確認。docs/design/aws-desktop.md。実録画中の強制停止、電源断、別PCの配布、署名、クラウド3社は未完。32h暫定維持。
+
+
+      2026-12-27 F10 実録画中のRun.exe強制終了で子プロセス停止と期限切れを確認。DPAPIで保持した試行を次回起動時に照合して残置1件を回収し、失敗確定。中断分の再送・再試行なし。新規2件は録画・Web再作成後の保管庫照合・復号に成功。復旧4試験も成功。docs/design/aws-desktop.md。取得直後の保存前の中断、電源断、別PC配布、署名、3社実機は未検証。32h暫定維持。
+
+
+      2026-12-27 F10 予約取得前に実行権をDPAPIで保存。未到達・受付後の応答消失を署名付きAPIで検証し、遅延取得409、別端末403、受付済みは再実行なしで解放。実録画中断後の再予約2件の動画照合に合格。端末側53件、画面込みDocker回帰PASS66行。docs/design/aws-desktop.md、artifacts/kit-claim.log、artifacts/kit-claim-regression.log。実電源断、別PC配布、署名、3社実機は未検証。32h暫定維持。
+
+
+      2026-12-27 F10 Windows Kit初回取得前にユーザー別空き容量・curl/tar・並行起動を検査。拒否後の同一コード登録、同梱ツールと中断後回収を含む隔離導入9 PASS行。Rust境界1件と容量超過の合成ランチャーも成功。docs/design/aws-desktop.md、artifacts/kit-preflight-{install,unit,quota}.log。別物理機、配布物の署名、3社実機は未検証。残31h暫定。
+
+
+      2026-12-27 F10 Windows Kitの起動EXEとZIPを同じ署名付き配布台帳でWeb配信前に照合。別鍵・改変・署名済みの誤版拒否、拒否後の取得権保持と配信後の再取得禁止を検証。隔離導入12 PASS行、画面込み全体回帰78 PASS行、終了0。docs/design/aws-desktop.md、artifacts/kit-signed-{install,full}.log。ビルドごとの試験鍵限定。独立鍵管理、Authenticode、別物理機と3社実機は未完。残29h暫定。
+
+
+      2026-12-27 F10 ビルドから台帳発行と信頼設定を分離。Windows CNGの署名専用・書出不可鍵で承認済みEXEとZIPのハッシュ、鍵指紋を照合。Composeは台帳と公開鍵の両方必須。試験鍵の削除を含む署名・導入16 PASS行、合成導入12 PASS行、片方指定拒否。docs/design/aws-desktop.md、artifacts/kit-separated-{sign,synthetic,partial}.log。同一ユーザー限定、別アカウント運用、失効、Authenticode、別物理機と3社実機は未検証。残28h暫定。
+
+
+      2026-12-27 F10 署名鍵の照会と失効をシステム管理者限定APIに追加。取得済み未登録コード拒否、Web再作成、交代鍵での登録、旧配布一式差し戻し拒否、失効記録のスナップショット検査を確認。署名・導入21 PASS行、画面込み全体回帰78 PASS行。docs/design/aws-desktop.md、docs/recovery.md、artifacts/kit-revoke-final.log、kit-revocation-full.log。失効前DBの復元は別保管記録との照合が必要。別ユーザー・物理機、Authenticode、3社実機は未検証。残27h暫定。
+
+
+      2026-12-27 F10 失効前の暗号化バックアップ復元でKit配布を自動停止。管理者が別保管の失効一覧、現行署名鍵、確認IDを照合した後のみ再開。別Dockerプロジェクトへの復元・再起動、欠落や重複拒否、交代鍵、同一コードの1回取得と確認記録保存を実証。復元5 PASS行、画面込み全体回帰78 PASS行。docs/design/aws-desktop.md、docs/recovery.md、artifacts/kit-recovery-final.log、kit-recovery-full.log。外部記録自体の最新性は管理者確認。物理機・別ユーザー、Authenticode、3社実機未検証。残26h暫定。
+    predecessorIds:
+    - aws-poc
+    - capture
+  - id: cleanup
+    title: 実行期限と独立した残存資源監視を実装する
+    estimateHours: 24
+    remainingHours: 9
+    notes: >-
+      C05・C06。取消、通信断、再起動時も実行IDで照会し、二重作成防止、ディスク・IP回収、失敗通知を行う。
+
+
+      2026-12-27 C06 模擬予約と独立監視を接続。監視ID省略・手動解放拒否、停止通知後にWeb再起動、30秒間隔の空確認2回、重複・遅延通知、モバイルの操作制限を確認。docs/design/aws-recovery.md、artifacts/monitor-final.log。実資源の削除・確認、3社の運用設定と失効時引き継ぎは未実施。残20h暫定。
+
+
+      2026-12-27 C06 Azure・Google Cloudの模擬監視を予約に接続。通常・暗号化復元で会社違い、手動解放、未確定・残存の拒否と30秒間隔の空確認2回を検査。監視なしも回帰。既存AWS監視とモバイル成功。C#の完了報告生成は別途合成検証、共通契約439件。docs/design/cloud.md、artifacts/provider-monitor.log、provider-plain.log、provider-proof.log、watch-provider.log。実資源の削除と外部照合、常駐監視・設定引継ぎは未実施。残18h暫定。
+
+
+      2026-12-27 C06 C#の合成残存照会からHTTPS回収報告とWebの精算待ちまで接続。Azure・Google Cloud各通常時と暗号化復元後の4経路、重複・確認日時を検査。HTTP 503/200受領拒否、残存ディスク再検出と再確認を含むDebug・Release各459件、AWS58件。docs/design/cloud.md、artifacts/recovery-wire.log、delivery-release.log。監視用台帳と操作IDは合成。作成側からの引き継ぎ・実資源回収・常駐設定と失効対応は未実施。残17h暫定。
+
+
+      2026-12-27 C06 模擬受付済みの台帳と操作IDを別プロセスの独立監視に引き継ぎ。Azure・Google Cloudの通常時と復元後で、ダイジェスト・実行・再見積・試行の不一致拒否と回収完了を確認。再受信で監視進捗を保持。Debug・Release各507件、AWS58件成功。docs/design/cloud.md、artifacts/handoff-wire.log、handoff-release.log。親プロセスと合成操作応答を使用。親停止時の保全・別ホスト認証・実回収と常駐運用は未検証。残16h暫定。
+
+
+      2026-12-27 C06 送信を管理する親の強制終了をAzure・Google Cloud各2段階で実施。保存途中は復旧拒否、操作ID保存後は専用台帳から再送せず復旧。通常・復元後の回収報告、5ファイル個別欠損と2ファイル改変の拒否を確認。Debug・Release各541件、AWS58件成功。docs/design/cloud.md、artifacts/supervisor-wire.log、supervisor-copy-azure.log、supervisor-copy-gcp.log。試験上位の保存先IDと監視設定は保持。全面消失、電源断、ホスト間認証、実回収、常駐設定は未検証。残15h暫定。
+
+
+      2026-12-27 C06 Azure・Google Cloudの合成台帳を隔離Docker間で相互TLS転送。親停止からの復旧後とWeb復元後、双方の証明書・実行ID・期限の拒否、受信再起動、重複と破損の拒否、C#監視の2回の空確認と回収報告を検査。境界試験5件。docs/design/cloud.md、artifacts/c06-mtls.log、artifacts/c06-boundary.log。設定配布は試験親に依存。別物理機での転送、実回収、電源断、証明書運用・常駐は未検証。残14h暫定。
+
+
+      2026-12-27 C06 受信ポートを公開しない相互TLS転送を追加。Azure・Google Cloudの合成台帳で手元Dockerの通常・Web復元後の引き継ぎと回収確認（26 PASS行）、境界7件。分離・拒否検査の追加後はDockerとWSL rootless Podmanで転送単体を再確認。両機能の一時タグ・受信コンテナ残置なし。別物理機は一時利用許可あり、SSH認証前にタイムアウトし未配置。docs/design/cloud.md、artifacts/c06-pipe.log、c06-pipe-boundary.log、c06-peer-local.log、c06-peer-wsl.log、c06-ssh-preflight.log。別物理機・常駐・実回収は未完、残14h暫定維持。
+
+
+      2026-12-27 C06 AWS回収監視の照会アダプターを追加。SDK模擬応答とwatch-onceで9件通過。照会欠落時の保留と31秒間隔の終了確認を検査。docs/design/aws-recovery.md、artifacts/aws-inventory.log。Azure・GCP合成台帳はローカルmTLSで再確認し撤去。別物理機はSSH認証前のタイムアウトで未配置。実AWS・常駐接続・実削除未実証。残13h暫定。
+
+
+      2026-12-27 C06 AWS定期照会を監視に接続。15秒周期、単一書込、台帳差替拒否、期限切れからの次回復帰。合成SDKと常駐superviseで終了報告を確認。12件＋更新1件成功。artifacts/aws-inventory-loop.log、aws-inventory-renew.log。実資格発行・照会側の停止通知・実削除は未接続。別PCはWSLからもSSHタイムアウト。残12h暫定。
+
+
+      2026-12-27 C06 照会途絶を監視停止と区別。最終観測から60秒以上で警報。隔離Dockerで管理者通知・Webhook片側再送、実行枠保留、再起動と復旧後2回の空確認、モバイル表示・精算まで成功。SDK合成13件、監督5 PASS行。docs/design/aws-recovery.md、artifacts/aws-watch-stale.log、aws-supervisor-stale.log、aws-inventory-stale.log。実資格発行・実削除・別物理機の引継ぎ未確認。残11h暫定。
+
+
+      2026-12-27 C06 AWS回収操作の直前照合と再送防止。監視判定から30秒以内の再照会で接続先・所有タグ・対象を再確認。送信前の排他記録と応答消失後の保留を実装。SDK合成13件、照会回帰13件、AWSオフライン58件成功。docs/design/aws-recovery.md、artifacts/aws-reclaim.log、aws-inventory-reclaim.log。常駐からの自動呼出・復元後の送信履歴照合・実AWS操作は未接続。残10h暫定。
+
+
+      2026-12-27 C06 常駐判定から回収操作を自動呼出。SDK合成でVM終了とディスク削除を各1回、空確認2回、完了報告まで成功。常駐4件・回収14件。artifacts/aws-recovery-auto.log、aws-reclaim.log。実接続・復元後の送信履歴照合は未実証、実操作の本番配備なし。残9h暫定。
+    predecessorIds:
+    - guest
+  - id: aws
+    title: AWS EC2のVM操作と価格取得を実装する
+    estimateHours: 20
+    remainingHours: 15
+    notes: >-
+      C03・F10。AMI、Windows区分、通常料金とSpot履歴を照合する。
+
+
+      2026-12-27 C06 AWS回収監視の照会アダプターを追加。SDK模擬応答とwatch-onceで9件通過。照会欠落時の保留と31秒間隔の終了確認を検査。docs/design/aws-recovery.md、artifacts/aws-inventory.log。Azure・GCP合成台帳はローカルmTLSで再確認し撤去。別物理機はSSH認証前のタイムアウトで未配置。実AWS・常駐接続・実削除未実証。残19h暫定。
+
+
+      2026-12-27 C06 AWS定期照会を監視に接続。15秒周期、単一書込、台帳差替拒否、期限切れからの次回復帰。合成SDKと常駐superviseで終了報告を確認。12件＋更新1件成功。artifacts/aws-inventory-loop.log、aws-inventory-renew.log。実資格発行・照会側の停止通知・実削除は未接続。別PCはWSLからもSSHタイムアウト。残18h暫定。
+
+
+      2026-12-27 C06 照会途絶を監視停止と区別。最終観測から60秒以上で警報。隔離Dockerで管理者通知・Webhook片側再送、実行枠保留、再起動と復旧後2回の空確認、モバイル表示・精算まで成功。SDK合成13件、監督5 PASS行。docs/design/aws-recovery.md、artifacts/aws-watch-stale.log、aws-supervisor-stale.log、aws-inventory-stale.log。実資格発行・実削除・別物理機の引継ぎ未確認。残17h暫定。
+
+
+      2026-12-27 C06 AWS回収操作の直前照合と再送防止。監視判定から30秒以内の再照会で接続先・所有タグ・対象を再確認。送信前の排他記録と応答消失後の保留を実装。SDK合成13件、照会回帰13件、AWSオフライン58件成功。docs/design/aws-recovery.md、artifacts/aws-reclaim.log、aws-inventory-reclaim.log。常駐からの自動呼出・復元後の送信履歴照合・実AWS操作は未接続。残16h暫定。
+
+
+      2026-12-27 C06 常駐判定から回収操作を自動呼出。SDK合成でVM終了とディスク削除を各1回、空確認2回、完了報告まで成功。常駐4件・回収14件。artifacts/aws-recovery-auto.log、aws-reclaim.log。実接続・復元後の送信履歴照合は未実証、実操作の本番配備なし。残15h暫定。
+    predecessorIds:
+    - cleanup
+  - id: azure
+    title: Azure Virtual MachinesのVM操作と価格取得を実装する
+    estimateHours: 24
+    remainingHours: 24
+    notes: C03・F10。Windows SKU、地域、従量・Spot単価、付随資源を照合する。
+    predecessorIds:
+    - cleanup
+    - azure-poc
+  - id: gcp
+    title: Google Compute EngineのVM操作と価格取得を実装する
+    estimateHours: 24
+    remainingHours: 22
+    notes: >-
+      C03・F10。CPU・メモリとWindows追加料金、Spot、付随資源を照合する。
+
+
+      2026-12-27 C03・C05・A08 Google Cloud通常料金の取得ツール、承認済みSKU照合、CPU・メモリ・Windows・ディスク・IPと転送費を含む3社12地域の参考試算を実装。合成収集3件、画面を含む料金試験10 PASS行。欠測、期限、最安逆転、内訳保存、375px・1360px。docs/design/cloud-trial.md、artifacts/gcp-collector.log、gcp-reference.log。実APIキー・実SKU未使用。実料金照合、起動・回収、最終受入未完。残22h暫定。
+    predecessorIds:
+    - cleanup
+    - gcp-poc
+  - id: price
+    title: 条件を満たすVMを推定総額で選定する
+    estimateHours: 28
+    remainingHours: 6
+    notes: >-
+      C01〜C05。課金丸め、OS、転送、為替、再試行、AI料金を反映。価格不明、同額、容量不足、期限切れを扱い、起動直前に再判定する。 連続試行の全回分の見積に動画転送・保管を含める。
+
+
+      2026-12-27 模擬見積APIを製品側に実装。条件・手動指定・最低課金・Windows・動画・為替・連続試行・上限時間と試行/月予算・再見積・監査履歴を検証。A08 Y15円→追加8円でX20円、全件失効で選定なし。Web再起動後も両版一致。画面込み全体回帰PASS68行。docs/design/cloud-trial.md、ops/cloud_quote_test.py。残18h暫定。実価格と信頼済み条件の取得、起動直前の再判定と台帳枠確保、実行経路連携は未完。実課金なし。
+
+
+      2026-12-27 C03 AWS公開Windows時間単価22件とAzure 8件を取得し、読み取り専用の料金表・API・クラウド見積画面を照合。大阪2件は欠測。単体9件、画面込みDocker回帰PASS70行、件数表示修正後の破損・期限・表示試験成功。docs/design/cloud-trial.md。Google Cloudの公開料金APIはキー未設定。残15h暫定。実総額と為替、信頼済みの候補条件、予算確保・実行連携は未完。実課金なし。
+
+
+      2026-12-27 C04 公開Windows・ディスク・Azure IP単価と手入力の仮定による円建て参考試算を実装。8地域の独立計算照合と転送費による逆転、予算境界、欠測・失効、保存値の維持、375/1360pxでの表示を確認。画面込み全体回帰PASS70行。docs/design/cloud-trial.md、artifacts/yen-limits.log、artifacts/yen-regression.log。残12h暫定。GCP、為替・転送料等の自動取得、実行可否の照合、台帳枠確保、起動連携は未完。
+
+
+      2026-12-27 C05/A09 3社・全案件共通の模擬予算台帳をSilverHamuに実装。2案件の同時要求で1件だけ予約、上限見込額切上げ、再見積、成否不明・回収失敗から再起動後の占有維持、未確定3000円で追加拒否、超過精算・重複防止を確認。画面込み全体回帰PASS72行。docs/design/cloud-trial.md、artifacts/reservation-regression.log。残9h暫定。単一Web・単発模擬試行限定。実承認、外部料金・請求・権限・回収照会と実行アダプター連携は未完。実課金なし。
+
+
+      2026-12-27 C03・C05・A08 Google Cloud通常料金の取得ツール、承認済みSKU照合、CPU・メモリ・Windows・ディスク・IPと転送費を含む3社12地域の参考試算を実装。合成収集3件、画面を含む料金試験10 PASS行。欠測、期限、最安逆転、内訳保存、375px・1360px。docs/design/cloud-trial.md、artifacts/gcp-collector.log、gcp-reference.log。実APIキー・実SKU未使用。実料金照合、起動・回収、最終受入未完。残8h暫定。
+
+
+      2026-12-27 C05・A08 公開料金の自動選定、3社別・12地域別の指定と参考額との差、選定範囲の履歴保存を追加。予算超過・欠測・期限切れ時に範囲外へ切替なし。他社の費用未入力をゼロ扱いせず。375px・1360pxで確認。公開料金12 PASS行、従来の120候補を含む回帰4 PASS行。docs/design/cloud-trial.md、artifacts/scope-final.log、scope-matrix.log。実接続・実請求・最終受入未完。残7h暫定。
+
+
+      2026-12-27 C04・A08 公開料金に会社別の所要時間・上限、同額同時間時の地域・会社優先順3件を追加。上限総額で試行・月予算を判定、想定時間を優先した同額選定、入力不備拒否、保存再表示、375px・1360pxを確認。合成試験を含む14 PASS行。docs/design/cloud-trial.md、artifacts/timing-reference.log、yen-timing-375.png。実測時間、実接続と請求、最終受入は未完。残6h暫定。
+    predecessorIds:
+    - mock
+    - policy
+  - id: cloud-ui
+    title: 手動指定・最安選択・見積根拠と回収状態を画面に表示する
+    estimateHours: 16
+    remainingHours: 3
+    notes: >-
+      F10・C01。除外理由、データ送信先、予算、期限、実績との差を表示。無断のクラウド切替を防ぐ。
+
+
+      2026-12-27 見積APIを使う模擬比較画面と12件単位の履歴を先行実装。管理者の最安・固定・空き不足・再見積と監査人の履歴読取、閲覧者拒否、再起動後の全ページ照合に成功。Chrome 1360px / 375px、動き低減、横溢れなし。Docker回帰PASS69行。docs/design/cloud-trial.md、artifacts/cloud-ui-final.log。実際の送信先・回収状態・請求差額と許可確認の接続はprice・guest待ち。残8h暫定。
+
+
+      2026-12-27 F10 試験予算画面を追加。合成単価の予約・再計算・回収未確認・回収・精算差額、共通残高、案件別履歴を検証。PC管理者と375px監査、13件のページ境界、二重送信、他案件の秘匿、強制停止後の照合を含むDocker回帰73 PASS行、終了0。docs/design/cloud-trial.md、artifacts/rehearsal-ui.log。旧実験の索引移行なし。実送信先・本人承認・実回収と請求の接続はprice・guest待ち。残5h暫定。
+
+
+      2026-12-27 C03・C05・A08 Google Cloud通常料金の取得ツール、承認済みSKU照合、CPU・メモリ・Windows・ディスク・IPと転送費を含む3社12地域の参考試算を実装。合成収集3件、画面を含む料金試験10 PASS行。欠測、期限、最安逆転、内訳保存、375px・1360px。docs/design/cloud-trial.md、artifacts/gcp-collector.log、gcp-reference.log。実APIキー・実SKU未使用。実料金照合、起動・回収、最終受入未完。残4h暫定。
+
+
+      2026-12-27 C05・A08 公開料金の自動選定、3社別・12地域別の指定と参考額との差、選定範囲の履歴保存を追加。予算超過・欠測・期限切れ時に範囲外へ切替なし。他社の費用未入力をゼロ扱いせず。375px・1360pxで確認。公開料金12 PASS行、従来の120候補を含む回帰4 PASS行。docs/design/cloud-trial.md、artifacts/scope-final.log、scope-matrix.log。実接続・実請求・最終受入未完。残3h暫定。
+
+
+      2026-12-27 C04・A08 公開料金に会社別の所要時間・上限、同額同時間時の地域・会社優先順3件を追加。上限総額で試行・月予算を判定、想定時間を優先した同額選定、入力不備拒否、保存再表示、375px・1360pxを確認。合成試験を含む14 PASS行。docs/design/cloud-trial.md、artifacts/timing-reference.log、yen-timing-375.png。実測時間、実接続と請求、最終受入は未完。残3h暫定。
+    predecessorIds:
+    - price
+    - guest
+- id: cloud-accept
+  title: クラウド実行を各社別に受け入れて公開する
+  notes: 実課金・公開は保留。自己開発を優先。各社の合格後に個別公開。全社の合格前に3社対応とは表示しない。
+  children:
+  - id: price-test
+    title: A08　製品の価格比較と予算制限を回帰試験する
+    estimateHours: 8
+    remainingHours: 1
+    notes: >-
+      欠損・期限切れ・為替・OS二重加算・Spot許可・再見積を含め、模擬試験の結果を照合する。
+
+
+      2026-12-27 A08 合成見積の製品APIを分数計算と照合。3回合計の循環小数誤差を再現・修正。120候補、円換算・OS込別・欠損・期限・再見積・500円/3000円境界・Spot予約禁止、公開料金表の合成試験を通過。共通契約のSpot許可4組を含む202件、画面込みDocker回帰77 PASS行、終了0。docs/design/cloud-trial.md、artifacts/price-regression.log、price-reference.log、price-contract.log。cloud-ui 完成後の最終再確認を残1hとする。実課金・公開なし。
+
+
+      2026-12-27 C03・C05・A08 Google Cloud通常料金の取得ツール、承認済みSKU照合、CPU・メモリ・Windows・ディスク・IPと転送費を含む3社12地域の参考試算を実装。合成収集3件、画面を含む料金試験10 PASS行。欠測、期限、最安逆転、内訳保存、375px・1360px。docs/design/cloud-trial.md、artifacts/gcp-collector.log、gcp-reference.log。実APIキー・実SKU未使用。実料金照合、起動・回収、最終受入未完。残1h暫定。
+
+
+      2026-12-27 C05・A08 公開料金の自動選定、3社別・12地域別の指定と参考額との差、選定範囲の履歴保存を追加。予算超過・欠測・期限切れ時に範囲外へ切替なし。他社の費用未入力をゼロ扱いせず。375px・1360pxで確認。公開料金12 PASS行、従来の120候補を含む回帰4 PASS行。docs/design/cloud-trial.md、artifacts/scope-final.log、scope-matrix.log。実接続・実請求・最終受入未完。残1h暫定。
+
+
+      2026-12-27 C04・A08 公開料金に会社別の所要時間・上限、同額同時間時の地域・会社優先順3件を追加。上限総額で試行・月予算を判定、想定時間を優先した同額選定、入力不備拒否、保存再表示、375px・1360pxを確認。合成試験を含む14 PASS行。docs/design/cloud-trial.md、artifacts/timing-reference.log、yen-timing-375.png。実測時間、実接続と請求、最終受入は未完。残1h暫定。
+    predecessorIds:
+    - cloud-ui
+  - id: aws-test
+    title: A07・A09　AWSで受入試験後に個別公開する
+    estimateHours: 10
+    remainingHours: 10
+    notes: 同一WPFで操作・診断・回収、Spot中断、容量不足、応答消失、再起動、回収失敗通知を確認する。
+    predecessorIds:
+    - aws
+    - price-test
+  - id: azure-test
+    title: A07・A09　Azureで受入試験後に個別公開する
+    estimateHours: 10
+    remainingHours: 10
+    notes: AWSと同じ受入条件を適用し、証跡と残存資源ゼロを確認する。
+    predecessorIds:
+    - azure
+    - price-test
+  - id: gcp-test
+    title: A07・A09　Google Cloudで受入試験後に個別公開する
+    estimateHours: 10
+    remainingHours: 10
+    notes: AWSと同じ受入条件を適用し、証跡と残存資源ゼロを確認する。
+    predecessorIds:
+    - gcp
+    - price-test
+  - id: cloud-release
+    title: 3社横断の最安選択と運用手順を公開する
+    estimateHours: 10
+    remainingHours: 10
+    notes: 実績との差、起動時間、中断率、回収失敗を監視し、利用制限と停止・復旧手順を明記する。
+    predecessorIds:
+    - aws-test
+    - azure-test
+    - gcp-test
+- id: future
+  title: 後続候補の採否を決める
+  notes: 初版・クラウド公開の必須範囲外。工数は採否検討のみ。採用後に実装を別途見積もる。
+  children:
+  - id: customer
+    title: F12　顧客別の適用・確認管理の採否を決める
+    estimateHours: 4
+    remainingHours: 4
+    notes: 顧客間の情報分離と公開条件を定める。
+    predecessorIds:
+    - local-release
+  - id: dap
+    title: クラウドでの対話デバッガ導入を判断する
+    estimateHours: 6
+    remainingHours: 6
+    notes: 観測だけでは解決できない事例を集計し、DAP等の必要性と利用条件を評価する。
+    predecessorIds:
+    - aws-poc

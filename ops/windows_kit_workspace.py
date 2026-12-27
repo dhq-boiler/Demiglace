@@ -1,0 +1,135 @@
+"""Windows Kit trial storage. Only reclaim our own inactive, unchanged workspaces."""
+from contextlib import contextmanager
+import ctypes as c
+from ctypes import wintypes as w
+import msvcrt
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import subprocess
+from uuid import uuid4
+
+_create = c.WinDLL("kernel32", use_last_error=True).CreateFileW
+_create.argtypes = [w.LPCWSTR,w.DWORD,w.DWORD,w.LPVOID,w.DWORD,w.DWORD,w.HANDLE]
+_create.restype = w.HANDLE
+
+
+def _plain(path, directory):
+    info = path.lstat()
+    kind = stat.S_ISDIR if directory else stat.S_ISREG
+    if not kind(info.st_mode) or info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT:
+        raise ValueError("Unsafe Windows Kit workspace")
+    return info
+
+
+def trial_base():
+    profile = Path(os.environ["LOCALAPPDATA"]).resolve(strict=True)
+    base = profile
+    for part in ("Demiglace", "Trials"):
+        base = base/part
+        base.mkdir(exist_ok=True)
+        _plain(base, True)
+    if base.resolve(strict=True) != profile/"Demiglace/Trials":
+        raise ValueError("Unexpected Windows Kit location")
+    return base
+
+
+def _exclusive(path, new):
+    # PID reuse cannot prove that a recording process has exited.
+    handle = _create(str(path), 0xC0000000, 0, None, 1 if new else 3, 0x00200000, None)
+    if handle == w.HANDLE(-1).value:
+        raise c.WinError(c.get_last_error())
+    try:
+        fd = msvcrt.open_osfhandle(handle, os.O_RDWR | os.O_BINARY)
+    except BaseException:
+        c.windll.kernel32.CloseHandle(w.HANDLE(handle))
+        raise
+    return os.fdopen(fd, "r+b")
+
+
+def _identity(root):
+    info = _plain(root, True)
+    if not info.st_ino or root.resolve(strict=True) != root:
+        raise ValueError("Unexpected Windows Kit directory")
+    return f"Demiglace/trial/v1 {root.name} {info.st_dev} {info.st_ino} {info.st_ctime_ns}\n".encode()
+
+
+def _remove(root, lock):
+    lock.seek(0)
+    identity = _identity(root)
+    if lock.read(257) != identity:
+        raise ValueError("Windows Kit directory changed")
+    def failed(error):
+        raise error
+    for folder, dirs, files in os.walk(root, onerror=failed):
+        for name in dirs:
+            _plain(Path(folder)/name, True)
+        for name in files:
+            _plain(Path(folder)/name, False)
+    if _identity(root) != identity:
+        raise ValueError("Windows Kit directory replaced")
+    shutil.rmtree(root)
+
+
+def recover():
+    base = trial_base()
+    recovered = 0
+    for marker in base.glob("*.lease"):
+        if not re.fullmatch(r"[0-9a-f]{32}\.lease",marker.name):
+            continue
+        try:
+            _plain(marker, False)
+            with _exclusive(marker, False) as lock:
+                _remove(base/marker.stem, lock)
+            marker.unlink(missing_ok=True)
+            recovered += 1
+        except (OSError, ValueError) as error:
+            if getattr(error, "winerror", None) not in (2, 3, 32):
+                print("Windows Kit: 回収保留",marker.stem,type(error).__name__,flush=True)
+    if recovered:
+        print("Windows Kit: 残置回収", recovered,flush=True)
+    return recovered
+
+
+@contextmanager
+def workspace(attempt=None):
+    base = trial_base()
+    root = base/(attempt or uuid4()).hex
+    marker = root.with_suffix(".lease")
+    created = _exclusive(marker, True)
+    try:
+        with created as lock:
+            root.mkdir()
+            lock.write(_identity(root))
+            lock.flush()
+            os.fsync(lock.fileno())
+            try:
+                yield root, lock
+            finally:
+                _remove(root, lock)
+    finally:
+        if not root.exists():
+            marker.unlink(missing_ok=True)
+
+
+def run_child(lock, args, *, timeout, **options):
+    # A child may outlive the runner. Keep the exclusive lease until its last handle closes.
+    handle = msvcrt.get_osfhandle(lock.fileno())
+    startup = subprocess.STARTUPINFO(lpAttributeList={"handle_list":[handle]})
+    os.set_handle_inheritable(handle, True)
+    try:
+        process = subprocess.Popen(args, startupinfo=startup, close_fds=True, **options)
+    finally:
+        os.set_handle_inheritable(handle, False)
+    with process:
+        try:
+            stdout, _ = process.communicate(timeout=timeout)
+        except BaseException:
+            process.kill()
+            process.wait()
+            raise
+        if process.returncode:
+            raise subprocess.CalledProcessError(process.returncode,args)
+        return stdout

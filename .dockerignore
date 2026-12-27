@@ -1,0 +1,10 @@
+**
+!vendor/
+!vendor/silverhamu.tar.gz
+!vendor/SilverHamu.LICENSE
+!ops/
+!ops/usage.rs
+!src/
+!src/**
+src/**/bin
+src/**/obj

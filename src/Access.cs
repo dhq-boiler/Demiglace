@@ -1,0 +1,200 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+record Human(Guid Id, string Name, string Digest);
+record Grant(string Name, string[] Roles, string[] Sensitive, DateTimeOffset? Until, bool Pending)
+{
+    public bool Current => Until is null || Until > DateTimeOffset.UtcNow;
+    public bool Allows(string action) => !Pending && Current && action switch
+    {
+        "read" => Roles.Any(r => r is "read" or "write" or "run" or "approve"),
+        "write" or "run" or "approve" or "environment" or "manage" or "audit" or "legislate" => Roles.Contains(action),
+        _ => false
+    };
+    public bool CanRead(string kind) => Allows("read") && (kind == "normal" || Sensitive.Contains(kind));
+}
+record Project(Guid Id, string Name, int Revision, Dictionary<Guid,Grant> Members);
+record Change(int Revision, string[] Roles, string[] Sensitive, DateTimeOffset? Until);
+record Audit(DateTimeOffset At, Guid Actor, Guid Target, string Action, Grant? Grant);
+record Attachment(string Kind, string Digest, long Bytes=0, DateTimeOffset? Expires=null,
+    DateTimeOffset? ProtectUntil=null, string? DeleteReason=null, Guid? DeletedBy=null,
+    DateTimeOffset? DeletedAt=null, string Category="unknown")
+{
+    public bool Expired => Expires <= DateTimeOffset.UtcNow && !(ProtectUntil > DateTimeOffset.UtcNow);
+}
+record NewProject(string Name);
+sealed class Denied(int status,string? auditReason=null) : Exception
+{
+    public string? AuditReason => auditReason;
+    public int Status => status;
+}
+
+sealed partial class Store
+{
+    static byte[] Key(string key) => Encoding.UTF8.GetBytes("demiglace/v1/" + key);
+    T? Load<T>(string key) where T : class =>
+        db.Get(Key(key)) is byte[] data ? JsonSerializer.Deserialize<T>(data) : null;
+    void Save<T>(string key, T value) => db.Put(Key(key), JsonSerializer.SerializeToUtf8Bytes(value));
+    public void BeginAccess() => db.Begin();
+    public void AbortAccess() => db.Rollback();
+    public void FinishAccess() => db.Commit();
+
+    static bool ValidName(string name) => Regex.IsMatch(name, @"\A[a-z][a-z0-9_-]{0,31}\z");
+    public int AccountCommand(string command, string name)
+    {
+        if (!ValidName(name) || command is not ("create" or "create-admin" or "promote" or "demote" or "rotate" or "disable")) return 2;
+        db.Begin();
+        var old = Load<Human>("user/" + name);
+        if ((old is null) != (command is "create" or "create-admin")) return 3;
+        if(command is "promote" or "demote")
+        {
+            if(old!.Digest.Length==0)return 3;
+            Save("system-admin/"+old.Id,new SystemRole(command=="promote"));
+            db.Commit();
+            return 0;
+        }
+        if (command == "disable" && old != null)
+        {
+            foreach (var id in Index(old.Id))
+            {
+                var p = Load<Project>($"project/{id}")!;
+                if (p.Members[old.Id].Allows("manage") && !HasManager(p, old.Id)) return 4;
+            }
+        }
+        var token = name + "." + Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var digest = command == "disable" ? "" : Hash(Encoding.UTF8.GetBytes(token));
+        var account=new Human(old?.Id ?? Guid.NewGuid(), name, digest);
+        Save("user/" + name,account);
+        if(command is "create-admin" or "disable")
+            Save("system-admin/"+account.Id,new SystemRole(command=="create-admin"));
+        if(command=="disable" && old!=null)
+            foreach(var project in Index(old.Id)) ResetElector(project,old.Id);
+        db.Commit();
+        if (command != "disable") Console.WriteLine(token);
+        return 0;
+    }
+
+    public Human Authenticate(string header)
+    {
+        if (!header.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase)) throw new Denied(401);
+        var token = header[7..];
+        var name = token.Split('.')[0];
+        if (!ValidName(name)) throw new Denied(401);
+        var user = Load<Human>("user/" + name);
+        if (user is null || !CryptographicOperations.FixedTimeEquals(
+            Convert.FromHexString(user.Digest), SHA256.HashData(Encoding.UTF8.GetBytes(token))))
+            throw new Denied(401);
+        return user;
+    }
+
+    HashSet<Guid> Index(Guid user) => Load<HashSet<Guid>>($"index/{user}") ?? [];
+    Project Find(Guid id, Guid user, bool pending = false)
+    {
+        var project = Load<Project>($"project/{id}");
+        if (project is null || !project.Members.TryGetValue(user, out var member) ||
+            !member.Current || member.Pending != pending) throw new Denied(404);
+        return project;
+    }
+
+    public IEnumerable<object> Projects(Guid user)
+    {
+        foreach (var id in Index(user))
+        {
+            var p = Load<Project>($"project/{id}");
+            if (p != null && p.Members.TryGetValue(user, out var g) && g.Current)
+                yield return new { id, p.Name, p.Revision, grant = g };
+        }
+    }
+
+    public Project Require(Guid id, Guid user, string action)
+    {
+        var p = Find(id, user);
+        if (!p.Members[user].Allows(action)) throw new Denied(403);
+        return p;
+    }
+
+    public static readonly string[] Roles = ["read","write","run","approve","environment","manage"];
+    public static readonly string[] Kinds = ["log","video","file"];
+
+    public Guid Create(Human actor, NewProject input)
+    {
+        if(!SystemAdmin(actor.Id))throw new Denied(403);
+        if (string.IsNullOrWhiteSpace(input.Name) || input.Name.Length > 80) throw new Denied(400);
+        var p = new Project(Guid.NewGuid(), input.Name.Trim(), 0, []);
+        Record(p, actor.Id, actor.Id, "create", new Grant(actor.Name, Roles, [], null, false));
+        return p.Id;
+    }
+
+    bool HasManager(Project p, Guid? except = null) =>
+        p.Members.Any(m => m.Key != except && m.Value.Allows("manage") && m.Value.Until is null &&
+            Load<Human>("user/" + m.Value.Name)?.Digest.Length > 0);
+
+    void Record(Project p, Guid actor, Guid target, string action, Grant? next)
+    {
+        var previous=p.Members.GetValueOrDefault(target);
+        if((previous?.Allows("legislate")==true)!=(next?.Allows("legislate")==true))
+            ResetElector(p.Id,target);
+        var index = Index(target);
+        if (next is null)
+        {
+            p.Members.Remove(target);
+            index.Remove(p.Id);
+        }
+        else
+        {
+            p.Members[target] = next;
+            index.Add(p.Id);
+        }
+        if (!HasManager(p)) throw new Denied(409);
+        if(p.Revision>0)
+        {
+            InvalidateClients(p.Id,target,actor);
+            ResetAgentPermissions(p.Id,target,actor);
+        }
+        var revision = checked(p.Revision + 1);
+        Save($"index/{target}", index);
+        Save($"project/{p.Id}", p with { Revision = revision });
+        Log(p.Id,actor,"member."+action,target,$"v{revision}");
+        Save($"audit/{p.Id}/{revision}", new Audit(DateTimeOffset.UtcNow, actor, target, action, next));
+    }
+
+    public void Accept(Guid id, Guid actor, int revision)
+    {
+        var p = Find(id, actor, true);
+        if (p.Revision != revision) throw new Denied(409);
+        Record(p, actor, actor, "accept", p.Members[actor] with { Pending = false });
+    }
+
+    public void ChangeMember(Guid id, Guid actor, string name, Change change, bool remove)
+    {
+        var p = Require(id, actor, "manage");
+        if (p.Revision != change.Revision) throw new Denied(409);
+        if (!ValidName(name)) throw new Denied(400);
+        var target = Load<Human>("user/" + name) ?? throw new Denied(404);
+        var old = p.Members.GetValueOrDefault(target.Id);
+        if (remove)
+        {
+            if (old is null) throw new Denied(404);
+            Record(p, actor, target.Id, "revoke", null);
+            return;
+        }
+        if (target.Digest.Length == 0 || change.Roles is not {Length: >0 and <=7} ||
+            change.Sensitive is not {Length: <=3} || change.Roles.Except([..Roles,"audit","legislate"]).Any() ||
+            (change.Roles.Contains("audit") && (change.Roles.Length!=1 || change.Sensitive.Length!=0)) ||
+            change.Sensitive.Except(Kinds).Any() || change.Until <= DateTimeOffset.UtcNow)
+            throw new Denied(400);
+        var pending = old is null || old.Pending || !old.Current;
+        var grant = new Grant(name, change.Roles.Distinct().ToArray(), change.Sensitive.Distinct().ToArray(),
+            change.Until?.ToUniversalTime(), pending);
+        Record(p, actor, target.Id, pending ? "invite" : "change", grant);
+    }
+
+    public Audit History(Guid id, Guid actor, int revision)
+    {
+        Require(id, actor, "manage");
+        return Load<Audit>($"audit/{id}/{revision}") ?? throw new Denied(404);
+    }
+
+}

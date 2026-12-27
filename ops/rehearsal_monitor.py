@@ -1,0 +1,191 @@
+"""Local rehearsal worker. Consume synthetic scans over a private pipe, never a cloud endpoint."""
+from datetime import datetime, timezone
+from contextlib import contextmanager
+from pathlib import Path
+from queue import Queue
+from threading import Thread, Timer
+import hashlib
+import http.client
+import json
+import ssl
+import subprocess
+import sys
+import time
+
+
+class CapacityHold(RuntimeError):
+    pass
+
+
+@contextmanager
+def monitored_rehearsal(config, submit, check_capacity):
+    """Start the loopback observer, submit once, then feed it synthetic inventory."""
+    command = [sys.executable, "-I", str(Path(__file__).resolve())]
+    with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
+        replies = Queue()
+
+        def read_replies():
+            for line in child.stdout:
+                replies.put(line.strip())
+            replies.put(None)
+
+        reader = Thread(target=read_replies, daemon=True)
+        reader.start()
+
+        def exchange(data):
+            child.stdin.write(json.dumps(data)+"\n")
+            child.stdin.flush()
+            result = replies.get(timeout=14)
+            if result is None:
+                raise RuntimeError("Monitor stopped")
+            return result
+
+        try:
+            scope = json.loads(exchange(config))
+            answer = exchange(check_capacity(scope))
+            if answer in ("capacity","quota","unknown"):
+                raise CapacityHold(answer)
+            if answer!="ready" or child.poll() is not None:
+                raise RuntimeError("Monitor not ready")
+            # Never retry a submission whose response might have been lost.
+            try:
+                submit()
+                state = "submitted"
+            except (OSError, http.client.HTTPException):
+                state = "unknown"
+            yield exchange, state
+            if child.wait(timeout=5)!=0:
+                raise RuntimeError("Monitor did not confirm closure")
+        finally:
+            if child.poll() is None:
+                child.kill()
+                child.wait(timeout=5)
+            reader.join(timeout=2)
+
+
+def run(config, scans):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    scope = {field:config[field] for field in ("attempt","run","region","provider")}
+
+    def post(route, body, expected=204):
+        connection = http.client.HTTPSConnection("127.0.0.1",config["port"],context=context,timeout=5)
+        try:
+            connection.connect()
+            pin = hashlib.sha256(connection.sock.getpeercert(binary_form=True)).hexdigest()
+            if pin != config["pin"].lower():
+                raise ValueError("Unexpected server certificate")
+            connection.request("POST","/api/projects/"+route,json.dumps({**scope,**body}),
+                               {"Authorization":"Bearer "+config["token"],"Content-Type":"application/json"})
+            response = connection.getresponse()
+            if response.status == 200 and expected == 204 and route=="recovery-ready":
+                return json.load(response)["reason"]
+            if response.status != expected:
+                raise ValueError("Monitor request rejected")
+            if expected == 200:
+                return json.load(response)
+        finally:
+            connection.close()
+
+    probe = dict(refresh=config["refresh"])
+    challenge = post("recovery-ready",probe,200)
+    print(json.dumps(challenge["scope"]), flush=True)
+    observation = json.loads(next(scans))
+    reason = post("recovery-ready",dict(probe,challenge=challenge["challenge"],observation=observation))
+    if reason:
+        print(reason,flush=True)
+        return
+    print("ready",flush=True)
+    observe_inventory(scope, scans, post)
+
+
+RESOURCE_KINDS = frozenset(("Vm","Disk","NetworkInterface","Address","Snapshot","Unknown"))
+
+
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields)!=len(pairs):
+        raise ValueError("Ambiguous inventory")
+    return fields
+
+
+def observe_inventory(scope, scans, post):
+    started = time.monotonic()
+    # Submission can succeed without a reply, so waiting for its acknowledgement leaves a blind spot.
+    previous = started
+    first = None
+    scans = iter(scans)
+    while True:
+        alarms = []
+        def warn():
+            try:
+                post("recovery-alerts",dict(at=datetime.now(timezone.utc).isoformat(),
+                     elapsedSeconds=int(time.monotonic()-started),reason="inventory-stale",remaining=["Unknown"]))
+                alarms.append(True)
+            except Exception as exc:
+                alarms.append(exc)
+
+        # The pipe can stay open indefinitely after the producer stops sending scans.
+        timer = Timer(max(0,60-(time.monotonic()-previous)),warn)
+        timer.start()
+        try:
+            try:
+                line = next(scans,None)
+            except (OSError,UnicodeError):
+                line = None
+        finally:
+            timer.cancel()
+            timer.join()
+        if alarms and alarms[0] is not True:
+            raise alarms[0]
+        tick = time.monotonic()
+        stamp = datetime.now(timezone.utc).isoformat()
+        report = dict(at=stamp,elapsedSeconds=int(tick-started),observed=stamp)
+        if line is None:
+            post("recovery-alerts",dict(report,reason="invalid-input",remaining=["Unknown"]))
+            break
+        try:
+            scan = json.loads(line,object_pairs_hook=unique_fields)
+        except (ValueError,RecursionError):
+            scan = None
+        if isinstance(scan,dict) and any(k in scan and scan[k]!=v for k,v in scope.items()):
+            post("recovery-alerts",dict(report,reason="invalid-input",remaining=["Unknown"]))
+            raise ValueError("Wrong trial")
+        stale = bool(alarms) or tick-previous >= 60
+        previous = tick
+        if stale:
+            first = None
+            if not alarms:
+                post("recovery-alerts",dict(at=stamp,elapsedSeconds=report["elapsedSeconds"],
+                                            reason="inventory-stale",remaining=["Unknown"]))
+        remaining = scan.get("remaining") if isinstance(scan,dict) else None
+        if (not isinstance(remaining,list) or len(remaining)>6 or
+                any(not isinstance(kind,str) or kind not in RESOURCE_KINDS for kind in remaining) or
+                not scope.keys()<=scan.keys() or scan.get("complete") is not True or
+                scan.get("creationSettled") is not True):
+            first = None
+            post("recovery-alerts",dict(report,reason="invalid-input",remaining=["Unknown"]))
+            print("uncertain",flush=True)
+        elif remaining:
+            first = None
+            post("recovery-alerts",dict(report,reason="cleanup-failed",remaining=remaining))
+            print("blocked",flush=True)
+        elif stale:
+            # A scan at the warning timestamp cannot also start the new clean sequence.
+            print("uncertain",flush=True)
+        elif first is None or tick-first[0]<30:
+            first = first or (tick,stamp)
+            print("observing",flush=True)
+        else:
+            post("recovery-alerts",dict(report,reason="closed",remaining=[],creationSettled=True,firstEmpty=first[1]))
+            print("closed",flush=True)
+            return
+    raise ValueError("Input stopped before confirmation")
+
+
+if __name__=="__main__":
+    try:
+        run(json.loads(sys.stdin.readline()),sys.stdin)
+    except Exception:
+        sys.exit("Rehearsal monitor stopped without confirmation")

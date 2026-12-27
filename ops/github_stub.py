@@ -1,0 +1,58 @@
+"""Isolated HTTPS fixture, only reachable on the test Compose network."""
+import json
+import ssl
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+class Handler(BaseHTTPRequestHandler):
+    posts = 0
+    attempts = 0
+    gets = 0
+
+    def reply(self, status, value):
+        self.send_response(status)
+        self.send_header("Content-Type","application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps(value).encode())
+
+    def do_GET(self):
+        if self.path=="/counts" and self.client_address[0]=="127.0.0.1":
+            return self.reply(200,dict(gets=Handler.gets,posts=Handler.attempts))
+        Handler.gets+=1
+        if self.headers.get("Authorization") != "Bearer fixture":
+            return self.reply(403,{})
+        number=int(self.path.split("/")[-1])
+        if number==5:
+            return self.reply(503,{})
+        if number==6:
+            self.send_response(302)
+            self.send_header("Location","/repos/demo/test/issues/1")
+            return self.end_headers()
+        data=dict(id=9007199254740993+number,html_url=f"https://github.com/Demo/Test/issues/{number}",
+                  title="保存に失敗する",body="<img src=x onerror=alert(1)>\nテスト用原文")
+        if number==2:
+            data["pull_request"]={}
+        self.reply(200,data)
+
+    def do_POST(self):
+        Handler.attempts+=1
+        if self.headers.get("Transfer-Encoding")=="chunked":
+            body=bytearray()
+            while size:=int(self.rfile.readline(),16):
+                body.extend(self.rfile.read(size))
+                self.rfile.readline()
+            message=json.loads(body)
+        else:
+            message=json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        assert message==dict(body="Demiglace でこの課題を追跡しています。")
+        assert self.headers.get("Authorization")=="Bearer fixture"
+        if self.path=="/repos/demo/test/issues/4/comments":
+            return self.reply(503,{})
+        assert self.path=="/repos/demo/test/issues/1/comments"
+        Handler.posts+=1
+        self.reply(201 if Handler.posts==1 else 409,{})
+
+server=ThreadingHTTPServer(("0.0.0.0",443),Handler)
+ctx=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+ctx.load_cert_chain("/tls/cert.pem","/tls/key.pem")
+server.socket=ctx.wrap_socket(server.socket,server_side=True)
+server.serve_forever()

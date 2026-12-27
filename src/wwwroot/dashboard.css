@@ -1,0 +1,71 @@
+#decisions{margin-block:1.4rem;border:1px solid #bdcdc5;border-radius:1.15rem;background:#fff;overflow:hidden}
+#decisions>.line{padding:.8rem 1.2rem}
+#decisionTime,.decisionImpact,.decisionMeta,.decisionOrder{font-size:.9rem;color:#445f56}
+#decisionError{padding:1rem;color:#923419}
+.decisionTotals{display:grid;grid-template-columns:1fr 1.2fr 1fr;background:#164638;color:#fff;padding:1rem .3rem}
+.decisionTotals>div{display:flex;flex-direction:column;padding:0 1.1rem;min-width:0}
+.decisionTotals>div+div{border-inline-start:1px solid #608375}
+.decisionTotals span,.decisionTotals small{font-size:.875rem;color:#e1eee7}
+.decisionTotals strong{font-size:clamp(1.2rem,3.3vw,1.8rem);font-variant-numeric:tabular-nums;line-height:1.4;margin:.25rem 0}
+#coverageBar{height:.55rem;accent-color:#b7edaf;width:100%;margin-top:.6rem;border:0;border-radius:1rem;overflow:hidden;background:#507267}
+#coverageBar::-webkit-progress-bar{background:#507267}
+#coverageBar::-webkit-progress-value{background:#b7edaf}
+#coverageBar::-moz-progress-bar{background:#b7edaf}
+.decisionOrder,.decisionMeta{display:flex;align-items:center;justify-content:space-between;gap:.4rem;flex-wrap:wrap}
+.decisionOrder{background:#f0f5f1;padding:.65rem 1.2rem}
+.decisionOrder label{cursor:pointer}
+#decisions article,.decisionEmpty{margin:0;padding:1rem 1.2rem;border-bottom:1px solid #d5dfda}
+.decisionMeta strong{color:#145b42;background:#e7f4ea;padding:.15rem .6rem;border-radius:.4rem}
+.decisionLate{color:#962e11;font-weight:bold}
+#decisions h3{margin:.55rem 0 .25rem;font-size:1.1rem}
+#decisions article p{margin:.3rem 0;white-space:pre-line}
+#decisions article .line:not(:empty){margin-top:.75rem}
+#decisionRows details{margin-bottom:0}
+#decisionRows form{background:#f6f9f7;padding:1rem}
+#decisionRows form label{margin-top:0}
+#moreDecisions{margin:.75rem 1.2rem}
+#decisionMetrics{margin:0;padding:1rem 1.2rem}
+#decisionStats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:#cddbd4;border:1px solid #cddbd4;border-radius:.6rem;overflow:hidden}
+#decisionStats div{background:#f6f9f7;padding:.65rem}
+#decisionStats dt{font-size:.86rem;color:#425e51}
+#decisionStats dd{margin:0;font-weight:bold;font-variant-numeric:tabular-nums}
+#decisions #decisionCoverage article{padding:1rem 0}
+.decisionEvidence{padding:.6rem 0;border-top:1px solid #d5dfda;font-size:.9rem}
+.decisionEvidence details{margin:0}
+#decisions summary{padding:.35rem 0}
+@media(max-width:36rem){
+  #decisions>.line{padding:.65rem;gap:.5rem}
+  #decisionTime{order:3;width:100%}
+  .decisionTotals{grid-template-columns:1fr 1.15fr;padding:.8rem .1rem}
+  .decisionTotals>div{padding:0 .65rem}
+  .decisionTotals>div:last-child{grid-column:1/-1;flex-direction:row;align-items:center;flex-wrap:wrap;border:0;gap:.5rem;margin-top:.6rem}
+  .decisionOrder,#decisions article,.decisionEmpty,#decisionMetrics{padding:.8rem}
+  #decisionStats{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #decisions button,#decisions summary{min-height:44px}
+}
+@media(prefers-reduced-motion:no-preference){
+  #decisionRows article,#decisionRows details[open] form,#decisionMetrics[open] dl{animation:reveal .16s ease-out}
+  #coverageBar::-webkit-progress-value{transition:width .16s ease-out}
+}
+
+@font-face{font-family:MarkA;src:url(wordmarks/playfairdisplay.ttf)}
+@font-face{font-family:MarkB;src:url(wordmarks/cormorantgaramond.ttf)}
+@font-face{font-family:MarkC;src:url(wordmarks/bodonimoda.ttf)}
+#wordmarkRequest{padding:clamp(12px,2vw,24px);border-bottom:1px solid #bdcdc5}
+#wordmarkRequest h3{margin:0 0 4px}
+#wordmarkRequest fieldset{border:0;min-inline-size:0;margin:14px 0 0;padding:0}
+#wordmarkRequest legend{padding:0 0 10px}
+.markGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(280px,100%),1fr));gap:12px;max-width:860px}
+#wordmarkRequest .markOption{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:8px;background:#102e30;color:white;border:3px solid transparent;border-radius:12px;padding:12px;cursor:pointer;font:600 .86rem/1.4 system-ui}
+.choiceDescription{grid-column:2;color:#e0efeb;font-weight:400;line-height:1.6;overflow-wrap:anywhere}
+#wordmarkRequest .markOption:has(.choiceDescription){align-content:start;overflow-wrap:anywhere}
+.markOption input[type=radio]{margin:0;width:18px;height:18px;accent-color:#14765a}
+#wordmarkRequest .markOption:has(:checked){border-color:#82edbd;box-shadow:0 0 0 2px #0a6458}
+.markOption:focus-within{outline:3px solid #98610c;outline-offset:3px}
+.playfairdisplay{--face:MarkA}.cormorantgaramond{--face:MarkB;--size:26px}.bodonimoda{--face:MarkC}.parisienne{--face:Parisienne;--size:26px}
+.markSample,.markMenu{grid-column:1/-1;display:flex;align-items:center;gap:10px;font:400 var(--size,23px)/1.4 var(--face),serif}
+.markSample{justify-content:center;font-size:clamp(32px,8vw,44px);min-height:78px}
+.markMenu{border-top:1px solid #426063;padding-top:10px}
+.markMenu img{width:30px}
+#wordmarkRequest button{white-space:normal;max-width:100%}
+@media(prefers-reduced-motion:no-preference){.markOption{transition:box-shadow .16s ease-out,border-color .16s ease-out}}

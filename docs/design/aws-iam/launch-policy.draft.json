@@ -1,0 +1,149 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "PinnedDependencies",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": [
+        "arn:aws:ec2:REGION::image/AMI_ID",
+        "arn:aws:ec2:REGION:ACCOUNT_ID:subnet/SUBNET_ID",
+        "arn:aws:ec2:REGION:ACCOUNT_ID:security-group/SG_ID"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "REGION"
+        },
+        "DateLessThan": {
+          "aws:CurrentTime": "CREATE_UNTIL_UTC"
+        }
+      }
+    },
+    {
+      "Sid": "TrialInstance",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:REGION:ACCOUNT_ID:instance/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "REGION",
+          "aws:RequestTag/Project": "PROJECT_VALUE",
+          "aws:RequestTag/Run": "RUN_VALUE",
+          "aws:RequestTag/Attempt": "ATTEMPT_VALUE",
+          "aws:RequestTag/Expires": "EXPIRES_VALUE",
+          "ec2:InstanceType": "INSTANCE_TYPE",
+          "ec2:MetadataHttpTokens": "required",
+          "ec2:Tenancy": "default",
+          "ec2:InstanceMarketType": "on-demand"
+        },
+        "ForAllValues:StringEquals": {
+          "aws:TagKeys": [
+            "Project",
+            "Run",
+            "Attempt",
+            "Expires"
+          ]
+        },
+        "DateLessThan": {
+          "aws:CurrentTime": "CREATE_UNTIL_UTC"
+        }
+      }
+    },
+    {
+      "Sid": "PrivateInterface",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:REGION:ACCOUNT_ID:network-interface/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "REGION",
+          "aws:RequestTag/Project": "PROJECT_VALUE",
+          "aws:RequestTag/Run": "RUN_VALUE",
+          "aws:RequestTag/Attempt": "ATTEMPT_VALUE",
+          "aws:RequestTag/Expires": "EXPIRES_VALUE",
+          "ec2:Subnet": "arn:aws:ec2:REGION:ACCOUNT_ID:subnet/SUBNET_ID"
+        },
+        "ForAllValues:StringEquals": {
+          "aws:TagKeys": [
+            "Project",
+            "Run",
+            "Attempt",
+            "Expires"
+          ]
+        },
+        "Bool": {
+          "ec2:AssociatePublicIpAddress": "false"
+        },
+        "DateLessThan": {
+          "aws:CurrentTime": "CREATE_UNTIL_UTC"
+        }
+      }
+    },
+    {
+      "Sid": "BoundedRootDisk",
+      "Effect": "Allow",
+      "Action": "ec2:RunInstances",
+      "Resource": "arn:aws:ec2:REGION:ACCOUNT_ID:volume/*",
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "REGION",
+          "aws:RequestTag/Project": "PROJECT_VALUE",
+          "aws:RequestTag/Run": "RUN_VALUE",
+          "aws:RequestTag/Attempt": "ATTEMPT_VALUE",
+          "aws:RequestTag/Expires": "EXPIRES_VALUE",
+          "ec2:VolumeType": "gp3"
+        },
+        "ForAllValues:StringEquals": {
+          "aws:TagKeys": [
+            "Project",
+            "Run",
+            "Attempt",
+            "Expires"
+          ]
+        },
+        "Bool": {
+          "ec2:Encrypted": "true"
+        },
+        "NumericEquals": {
+          "ec2:VolumeSize": 50,
+          "ec2:VolumeIops": 3000,
+          "ec2:VolumeThroughput": 125
+        },
+        "DateLessThan": {
+          "aws:CurrentTime": "CREATE_UNTIL_UTC"
+        }
+      }
+    },
+    {
+      "Sid": "TagAtCreationOnly",
+      "Effect": "Allow",
+      "Action": "ec2:CreateTags",
+      "Resource": [
+        "arn:aws:ec2:REGION:ACCOUNT_ID:instance/*",
+        "arn:aws:ec2:REGION:ACCOUNT_ID:network-interface/*",
+        "arn:aws:ec2:REGION:ACCOUNT_ID:volume/*"
+      ],
+      "Condition": {
+        "StringEquals": {
+          "aws:RequestedRegion": "REGION",
+          "ec2:CreateAction": "RunInstances",
+          "aws:RequestTag/Project": "PROJECT_VALUE",
+          "aws:RequestTag/Run": "RUN_VALUE",
+          "aws:RequestTag/Attempt": "ATTEMPT_VALUE",
+          "aws:RequestTag/Expires": "EXPIRES_VALUE"
+        },
+        "ForAllValues:StringEquals": {
+          "aws:TagKeys": [
+            "Project",
+            "Run",
+            "Attempt",
+            "Expires"
+          ]
+        },
+        "DateLessThan": {
+          "aws:CurrentTime": "CREATE_UNTIL_UTC"
+        }
+      }
+    }
+  ]
+}

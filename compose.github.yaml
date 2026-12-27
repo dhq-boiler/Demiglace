@@ -1,0 +1,9 @@
+services:
+  web:
+    volumes:
+      - type: bind
+        source: ${DEMIGLACE_GITHUB_DIR:?Set DEMIGLACE_GITHUB_DIR to the project configuration directory}
+        target: /run/secrets/github
+        read_only: true
+        bind:
+          create_host_path: false

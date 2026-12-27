@@ -1,0 +1,136 @@
+"""Isolated HTTPS review lifecycle. --codex uses a real model on synthetic DG-001 test outcomes."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import ssl
+import subprocess as sp
+import sys
+import tempfile
+import uuid
+from urllib.error import HTTPError
+from urllib.request import Request,urlopen
+from justice_runner import once,fingerprint
+
+name='dgtest'+uuid.UUID(os.environ['DG_TEST_UUID']).hex if '--scope' in sys.argv else 'dgjudge'+uuid.uuid4().hex
+env=dict(os.environ,DEMIGLACE_PORT='0')
+root=Path(__file__).resolve().parents[1]
+override=None
+
+def compose(*args):
+    files=['-f','compose.yaml']
+    if override: files+=['-f',str(override)]
+    return sp.check_output(['docker','compose','-p',name,*files,*args],env=env,text=True,cwd=root).strip()
+
+
+def call(key,path,body=None,status=200):
+    req=Request(url+path, json.dumps(body).encode() if body is not None else None,
+                {'Authorization':'Bearer '+key,'Content-Type':'application/json'})
+    try:
+        res=urlopen(req,context=tls,timeout=15)
+    except HTTPError as e:
+        res=e
+    with res:
+        assert res.status==status,(path,res.status,status)
+        return json.load(res) if status==200 else None
+
+
+try:
+    compose('up','--build','--wait','web')
+    port=compose('port','silverhamu','8443').rsplit(':',1)[1]
+    url='https://127.0.0.1:'+port+'/api/projects'
+    tls=ssl.create_default_context(cadata=compose('exec','-T','web','cat','/vault/server.pem'))
+    owner=compose('exec','-T','web','dotnet','Demiglace.dll','user','create-admin','owner')
+    project=call(owner,'',{'name':'Synthetic'})['id']
+    base='/'+project
+    path=base+'/review-runner'
+    token='dj1.'+secrets.token_hex(32)
+    with tempfile.TemporaryDirectory() as tmp:
+        override=Path(tmp)/'runner.json'
+        override.write_text(json.dumps({'services':{'web':{'environment':dict(DG_JUDGE_PROJECT=project,
+            DG_JUDGE_DIGEST=hashlib.sha256(token.encode()).hexdigest(),DG_JUDGE_ACTOR=str(uuid.uuid4()))}}}))
+        compose('up','-d','--no-deps','--no-build','--wait','web')
+        def post(body):return call(token,path,body)
+        claim=dict(action='claim')
+        call(owner,path,claim,401)
+        call(token,base+'/issues',None,401)
+        call(token,'/'+str(uuid.uuid4())+'/review-runner',claim,401)
+        assert not post(claim)['available']
+        for number in [1,2]:
+            issue=call(owner,base+'/issues',dict(fields=dict(title='synthetic')))['id']
+        item=base+'/issues/'+issue
+        for i,a in enumerate(['start','review'],1):call(owner,item+'/transition',dict(action=a,revision=i))
+        reviews=item+'/rechecks'
+        def update(action,n):return call(owner,reviews,dict(action=action,sequence=n,entries=0,revision=3))
+        first=update('request',0)
+        assert first['online'] and first['automatic']
+        job=post(claim)
+        assert job['available'] and not post(claim)['available']
+        assert call(owner,reviews)['state']=='running'
+        update('cancel',1)
+        call(token,path,dict(action='answer',issue=issue,requestId=job['requestId']),409)
+        ui=None
+        if '--ui' in sys.argv:
+            ui=sp.Popen(['node','ops/justice_ux.cjs'],stdin=sp.PIPE,stdout=sp.PIPE,
+                        env=dict(env,NODE_PATH=str(root/'artifacts/ui/node_modules')))
+            ui.stdin.write(json.dumps(dict(port=port,key=owner,issue=issue)).encode())
+            ui.stdin.close()
+            assert ui.stdout.readline().strip()==b'ready'
+        else:
+            second=update('request',1)
+            assert second['state']=='pending'
+        if '--codex' in sys.argv:
+            work=Path(tmp)/'suite'
+            import shutil
+            shutil.copytree(root/'experiments/governance',work/'experiments/governance',ignore=shutil.ignore_patterns('__pycache__'))
+            verdict=once(post,work,dict(versions={issue:[2,3]},sha256=fingerprint(work)))
+            report=call(owner,reviews)['request']['response']['report']
+            print(verdict,report[:390],flush=True)
+            assert 'Codexの評価を取得できません' not in report and '26件成功' in report
+        else:
+            job=post(claim)
+            if ui:assert ui.stdout.readline().strip()==b'running'
+            rows=[dict(key=c['key'],status='pass',evidence='検証済み <b>sample</b>') for c in job['criteria']]
+            assert len(rows)==2
+            answer=dict(action='answer',issue=issue,requestId=job['requestId'],artifact='a'*64,outcome='pass',report='ok')
+            call(token,path,answer,400)
+            for wrong in [[],rows[:1],rows[::-1],[rows[0]]*2,[None,rows[1]],
+                          *[[dict(rows[0],**patch),rows[1]] for patch in
+                            [dict(status='inconclusive'),dict(status='fail'),dict(evidence=' '),dict(key='fake')]]]:
+                call(token,path,dict(answer,findings=wrong),400)
+            post(dict(answer,findings=rows))
+            assert call(owner,reviews)['request']['response']['findings']==rows
+            print('PASS missing, duplicate, swapped, unknown and unsupported checks rejected')
+            if ui:
+                assert ui.wait(timeout=30)==0 and b'PASS automatic review UI and timeline history' in ui.stdout.read()
+                print('PASS timeline review chronology, cancellation, outcome and report link')
+                print('PASS automatic review UI')
+        assert not post(claim)['available']
+        assert call(owner,reviews)['state']=='answered' and call(owner,item)['item']['state']=='review'
+        assert call(owner,reviews)['request']['response']['account']=='demiglace-justice'
+        print('PASS scoped authentication, cancellation, exclusive claim, automatic answer and no completion')
+        if '--codex' not in sys.argv:
+            for n,status in enumerate(['fail','inconclusive'],2):
+                update('request',n)
+                job=post(claim)
+                mixed=[rows[0],dict(rows[1],status=status,evidence='insufficient or negative evidence')]
+                post(dict(answer,requestId=job['requestId'],outcome=status,findings=mixed))
+                assert call(owner,reviews)['request']['response']['outcome']==status
+            assert call(owner,reviews+'?sequence=2')['request']['response']['findings']==rows
+            extra=call(owner,base+'/issues',dict(fields=dict(title='extra',body='- [x] 手動記入の要件')))['id']
+            item=base+'/issues/'+extra
+            for i,a in enumerate(['start','review'],1):call(owner,item+'/transition',dict(action=a,revision=i))
+            reviews=item+'/rechecks'
+            plan=update('request',0)['request']['criteria']
+            assert plan[1]==dict(key='unmapped-1',label='手動記入の要件')
+            job=post(claim)
+            forged=[dict(key=c['key'],status='pass',evidence='ok') for c in plan]
+            call(token,path,dict(answer,issue=extra,requestId=job['requestId'],findings=forged),400)
+            update('cancel',1)
+            print('PASS partial checklist, failed and inconclusive, previous results preserved')
+finally:
+    override=None
+    compose('down','-v','--rmi','local')
+if '--scope' in sys.argv:print('PASS review scope 68')
+

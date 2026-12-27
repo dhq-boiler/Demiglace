@@ -1,0 +1,211 @@
+"""Live signed device, temporary Docker/SilverHamu project, synthetic desktop only."""
+from hashlib import sha256
+from contextlib import ExitStack
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from uuid import uuid4
+
+from aws_transfer_test import setup_project
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"runner"))
+from device import Runner
+from visual_studio import Lease
+from windows_kit_runner import run_kit
+
+PORTABLE = os.getenv("DG_KIT_BOOTSTRAP")=="1"
+
+
+def exercise_claim_loss(client, device, outsider, api, queue, digest, folder):
+    from unittest.mock import patch
+    from urllib.error import HTTPError
+    import windows_kit_runner as kit
+
+    def denied(lease, action, expected):
+        try:
+            lease.send(action,windowsKit=True)
+        except HTTPError as e:
+            assert e.code==expected, e.code
+        else:
+            raise AssertionError("Unexpected lease access")
+
+    with patch.dict(os.environ, LOCALAPPDATA=str(folder)):
+        path = kit.pending_path(device)
+        assert kit.claim(Lease(client,device),None)["idle"] and not path.exists()
+        batch = api(queue,"POST",dict(count=1,requestId=str(uuid4()),digest=digest,deviceId=device["device"]))
+        for delivered in (False,True):
+            lease = Lease(client, device)
+            original = client.send
+            def drop(action, msg):
+                assert path.is_file() and lease.lease.encode() not in path.read_bytes()
+                if delivered:
+                    assert original(action,msg)["batchId"]==batch["id"]
+                raise TimeoutError()
+            with patch.object(client,"send",drop):
+                try:
+                    kit.claim(lease,None)
+                except TimeoutError:
+                    pass
+                else:
+                    raise AssertionError("Lost response accepted")
+            assert path.exists()
+            kit.reconcile(client,device)
+            assert not path.exists()
+            foreign = Lease(client, outsider)
+            foreign.lease = lease.lease
+            denied(foreign,"resolveClaim",403)
+            if not delivered:
+                assert lease.send("resolveClaim",windowsKit=True)=={"unclaimed":True}
+                denied(lease,"claim",409)
+                assert api(queue)["batch"]==batch
+                print("PASS undelivered claim retired, late claim and foreign device denied",flush=True)
+            else:
+                after = api(queue)["batch"]
+                run, = after["runs"]
+                assert after["id"]==batch["id"] and after["state"]=="failed"
+                assert run["cleanup"]=="released" and run["verdict"]=="inconclusive"
+                assert [e["action"] for e in run["events"]]==["claim","failed","released"]
+                print("PASS missing claim response reconciled without duplicate execution",flush=True)
+
+
+def exercise(compose, folder, stack):
+    url, cert, web, api, project, reader, owner = setup_project(compose, folder)
+    client = Runner(url.removesuffix("/api/projects"), str(cert))
+    def enroll(name):
+        return client.enroll(name, api(project+"/devices/code","POST")["code"])
+
+    other = enroll("Other")
+    if PORTABLE:
+        from windows_kit_bootstrap_test import install
+        api(project+"/devices/starter",expect=403,user=reader)
+        subprocess.run(["node","ops/windows_kit_ux.cjs"],check=True,
+            env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())),
+            input=json.dumps(dict(url=client.server,key=owner,starter=str(folder/"Start-Demiglace.zip"))).encode())
+        transport = os.getenv("DG_KIT_TRANSPORT", "native")
+        if transport in ("ssh","wsl"):
+            from windows_kit_remote import remote_install
+            disconnect = os.getenv("DG_KIT_DISCONNECT")=="1"
+            if disconnect and os.getenv("DG_INSTALL_ONLY")!="1":
+                raise ValueError("Disconnection test is only valid before a replay")
+            state, launch = stack.enter_context(remote_install(client.server,cert,api,project,folder,
+                                                               local=transport=="wsl",disconnect=disconnect))
+        elif transport=="native":
+            state, launch = install(client.server, cert, api, project, folder)
+        else:
+            raise ValueError("Unsupported transport")
+        if os.getenv("DG_INSTALL_ONLY")=="1":
+            if transport=="native":
+                from windows_kit_revocation_test import exercise_revocation
+                exercise_revocation(compose,client,api,web,project,reader,owner)
+            web.close()
+            return
+    else:
+        state = enroll("Windows Kit")
+    issue = api(project+"/issues","POST",dict(fields=dict(title="Kit")))["id"]
+    base = project+"/issues/"+issue+"/recipes"
+    recipe = api(base+"/fixture?kit=1")
+    assert recipe["safeRepeat"] and recipe["capabilities"]=="Windows Kit"
+    queue = base+"/1/queue"
+    subprocess.run(["node","ops/windows_kit_ux.cjs"],check=True,
+        env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())),
+        input=json.dumps(dict(url=client.server,key=owner,device=state["device"])).encode())
+    batch = api(queue)["batch"]
+    assert batch["request"]["deviceId"]==state["device"] and batch["request"]["count"]==2
+    api(queue,"POST",dict(count=1,requestId=str(uuid4()),digest=batch["request"]["digest"]),400)
+    assert Lease(client,other).send("claim",windowsKit=True)["idle"]
+    if not PORTABLE:
+        assert Lease(client,state).send("claim",supportsVariants=True)["idle"]
+    print("PASS explicit device and kit-only claims", flush=True)
+    if PORTABLE and transport=="native" and os.getenv("DG_KIT_LOCKED")=="1":
+        import windows_probe
+        assert not windows_probe.desktop(), "This test requires an unavailable desktop"
+        try:
+            launch()
+        except subprocess.CalledProcessError as error:
+            assert error.returncode==20, error.returncode
+        else:
+            raise AssertionError("Locked device accepted a job")
+        after = api(queue)
+        assert after["batch"]==batch and batch["state"]=="waiting" and not batch["runs"]
+        assert not after["movies"]
+        assert api(queue+"/"+batch["id"]+"/cancel","POST")["state"]=="cancelled"
+        web.close()
+        print("PASS unavailable desktop preserves queue, no run or recording, cancellation accepted",flush=True)
+        return
+    if PORTABLE and transport=="native" and os.getenv("DG_KIT_INTERRUPT")=="1":
+        import time
+        interrupted = launch(interrupt=True)
+        deadline = time.monotonic()+45
+        while (old:=api(queue)["batch"])["state"]!="blocked":
+            assert time.monotonic()<deadline
+            time.sleep(1)
+        run, = old["runs"]
+        assert run["id"].replace("-","")==interrupted and run["execution"]=="expired"
+        launch(resume=True)
+        old = api(queue)["batch"]
+        run, = old["runs"]
+        assert old["id"]==batch["id"] and old["state"]=="failed" and run["cleanup"]=="released"
+        assert run["execution"]=="expired" and run["verdict"]!="reproduced"
+        assert all(e["action"]!="recording" for e in run["events"])
+        print("PASS expired trial released without replay or upload",flush=True)
+        batch = api(queue,"POST",dict(count=2,requestId=str(uuid4()),digest=batch["request"]["digest"],
+                                      deviceId=state["device"]))
+    receipts = None
+    if PORTABLE:
+        receipts = launch()
+    else:
+        run_kit(client,state,0)
+    before = api(queue)
+    assert before["batch"]["state"]=="completed"
+    assert len(before["movies"])==len(before["batch"]["runs"])==2
+    web.close()
+    compose("up","-d","--no-deps","--force-recreate","--wait","web")
+    for run in before["batch"]["runs"]:
+        assert run["verdict"]=="reproduced" and run["cleanup"]=="released"
+        assert run["deviceId"]==state["device"] and run["collection"]=="collected"
+        video = f"{queue}/{batch['id']}/runs/{run['id']}/video"
+        api(video,expect=403,user=reader)
+        data = api(video)
+        if receipts is not None:
+            assert len(receipts)==2 and receipts[run["id"]]==sha256(data).hexdigest()
+        assert api(video,partial=True,expect=206)==data[16:48]
+        subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-i","pipe:0","-f","null","-"],
+                       input=data,check=True,timeout=10)
+        print("PASS vault playback", run["id"], sha256(data).hexdigest(), flush=True)
+    assert api(queue)["batch"]==before["batch"]
+    if os.getenv("DG_KIT_CLAIM_LOSS")=="1":
+        exercise_claim_loss(client,other,enroll("Outsider"),api,queue,batch["request"]["digest"],folder)
+    web.close()
+
+
+if __name__=="__main__":
+    if not __debug__:
+        raise RuntimeError("Assertions required")
+    name = "dgkit"+uuid4().hex
+    files = ["-f","compose.yaml","-f","compose.windows-kit.yaml"] if PORTABLE else []
+    def compose(*args):
+        return subprocess.check_output(["docker","compose","-p",name,*files,*args],
+            cwd=Path(__file__).resolve().parents[1], env=dict(os.environ,DEMIGLACE_PORT="0"),
+            encoding="utf8").strip()
+    with TemporaryDirectory() as scratch:
+        if PORTABLE:
+            from windows_kit_portable import DIST
+            from windows_kit_bootstrap_test import synthetic_release
+            starter = DIST.parent/"Start-Demiglace.exe"
+            if "DG_KIT_RELEASE" in os.environ or "DG_KIT_TRUST" in os.environ:
+                if not (os.getenv("DG_KIT_RELEASE") and os.getenv("DG_KIT_TRUST")):
+                    raise SystemExit("Specify both DG_KIT_RELEASE and DG_KIT_TRUST")
+                release,trust = Path(os.environ["DG_KIT_RELEASE"]),Path(os.environ["DG_KIT_TRUST"])
+            else:
+                release,trust = synthetic_release(Path(scratch),DIST,starter)
+            for mount,source in [("SOURCE",DIST),("RELEASE",release),("TRUST",trust),("STARTER",starter)]:
+                os.environ["DG_KIT_"+mount] = shutil.copyfile(str(source),str(Path(scratch)/mount))
+        try:
+            compose("up","--build","--wait","--wait-timeout","90")
+            with TemporaryDirectory() as tmp, ExitStack() as stack:
+                exercise(compose,Path(tmp),stack)
+        finally:
+            compose("down","-v","--rmi","local")

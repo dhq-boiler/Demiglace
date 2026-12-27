@@ -1,0 +1,73 @@
+"""Pair the portable runner once, or wait for a single Windows Kit batch."""
+import json
+import os
+import subprocess
+from windows_kit_workspace import recover, run_child, workspace
+from pathlib import Path
+import sys
+from uuid import UUID
+
+from device import Runner
+from windows_kit_runner import ARCHIVE, run_kit
+from windows_kit_receive import extract, receive
+import windows_probe as win
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def check_tools():
+    with workspace() as (root, lock):
+        with ARCHIVE.open("rb") as source:
+            receive(source,root/"kit.zip")
+        extract(root/"kit.zip",root)
+        env = dict(os.environ, DOTNET_ROOT=str(root/"dotnet"), DOTNET_ROOT_X64=str(root/"dotnet"),
+                   DOTNET_MULTILEVEL_LOOKUP="0", PATH=str(Path(os.environ["SystemRoot"])/"System32"))
+        def run(tool,*args):
+            return run_child(lock,[root/tool,*args],stdout=subprocess.PIPE,cwd=root,env=env,timeout=30,stdin=subprocess.DEVNULL)
+        run("python/python.exe","-B","-c","import aws_recorder; from PIL import Image, ImageChops")
+        versions=run("dotnet/dotnet.exe","--list-runtimes")
+        for runtime in ("NETCore","AspNetCore","WindowsDesktop"):
+            if f"Microsoft.{runtime}.App 10.0.16 ".encode() not in versions:
+                raise RuntimeError("Missing .NET runtime")
+        run("media/ffmpeg.exe","-nostdin","-v","error","-f","lavfi","-i","color=size=64x64:rate=2:duration=1",
+            "-c:v","libx264","probe.mp4")
+        codec=run("media/ffprobe.exe","-v","error","-show_entries","stream=codec_name","-of","csv=p=0","probe.mp4")
+        if codec.strip()!=b"h264":
+            raise RuntimeError("Unexpected output")
+    print("PASS bundled Python, Pillow, .NET and H264",flush=True)
+
+
+def main():
+    server = (ROOT/"server.txt").read_text(encoding="ascii").strip()
+    client = Runner(server,str(ROOT/"server.pem"))
+    identity = ROOT/"device.bin"
+    if sys.argv[1:] == ["pair"]:
+        if identity.exists():
+            raise FileExistsError("Already paired")
+        code = sys.stdin.readline(80).strip()
+        state = client.enroll("Windows Kit",code)
+        with identity.open("xb") as output:
+            output.write(win.protect(json.dumps(state).encode()))
+        print("Paired",UUID(state["device"]),flush=True)
+    elif sys.argv[1:] == ["check"]:
+        state = json.loads(win.protect(identity.read_bytes(),True))
+        recover()
+        response = client.send("probe",client.sign(state,"fixture",[]))
+        if response["mode"] not in ("idle","preflight"):
+            raise ValueError("Unexpected preflight state")
+        print("PASS portable device signed probe",flush=True)
+        check_tools()
+    elif sys.argv[1:] in ([],["once"]):
+        state = json.loads(win.protect(identity.read_bytes(),True))
+        problem = win.desktop_problem()
+        if problem:
+            recover()
+            print(problem+"再生依頼は取得していません。操作できる状態で Run.exe を開いてください。",flush=True)
+            raise SystemExit(20)
+        run_kit(client,state,0 if sys.argv[1:] else 600)
+    else:
+        raise ValueError("Unknown action")
+
+
+if __name__=="__main__":
+    main()

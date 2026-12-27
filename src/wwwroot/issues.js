@@ -1,0 +1,338 @@
+'use strict'
+let dirty = false
+let issueAgents=[]
+let current, refs=[], candidates=[], writable=false
+const fields = el('report').elements
+const issueRoot = () => '/'+selected+'/issues'
+el('report').oninput = ()=>{dirty = true}
+function discardDraft(){
+  return !(dirty || recipeDirty || el('note').value || el('file').value) ||
+    confirm('未保存の課題、手順案、実測、コメント、添付を破棄して画面を切り替えますか？')
+}
+window.addEventListener('beforeunload',event=>{
+  if(decisionDraft() || billDirty || dirty || recipeDirty || el('note').value || el('file').value){
+    event.preventDefault()
+    event.returnValue = true
+  }
+})
+function clearIssues(){
+  resetTimelineActions()
+  clearMarkdown()
+  timelineGeneration++
+  clearTimeout(timelineTimer)
+  el('timelineStatus').textContent=''
+  timelineImages.disconnect()
+  delete el('entries').dataset.path
+  el('rechecks').replaceChildren()
+  el('rechecks').hidden=true
+  resetWork()
+  resetGit()
+  clearRecipe()
+  initProtection()
+  clearBoard()
+  resetTags()
+  dirty = false
+  current = null
+  refs = []
+  candidates = []
+  issueAgents=[]
+  el("myIssueAgents").replaceChildren()
+  el('issues').hidden = el('reportTop').hidden = el('report').hidden = el('activity').hidden = true
+  for(const id of ['report','addNote','addFile']) el(id).reset()
+  for(const id of ['entries','issueInfo','issueHeading']) el(id).replaceChildren()
+  for(const name of ['assignee','parent']) fields.namedItem(name).replaceChildren()
+}
+async function initIssues(roles){
+  boardRoles = roles
+  el('configureFlow').hidden=!roles.includes('manage')
+  el('issues').hidden = !roles.some(r=>['read','write','run','approve'].includes(r))
+  writable = roles.includes('write')
+  const desk=issueDesk(roles)
+  el('issues').querySelector('h2').textContent=desk.title
+  el('statusFilter').value=desk.state
+  if(writable)await initGit()
+  el('kitRecipe').hidden=el('fixtureRecipe').hidden=el('recipeNew').hidden=!writable
+  for(const id of ['newIssue','quickSave','saveIssue']) el(id).hidden = !writable
+  el('fields').disabled = !writable
+  if(!el('issues').hidden){ await loadRefs(); await loadInbox() }
+  else if(roles.includes('manage'))await reloadTags()
+}
+async function loadRefs(){
+  const all = []
+  let catalog
+  const pages=25
+  for(let page = 0;;page+=pages){
+    const data = await api(issueRoot()+'?page='+page+'&pages='+pages)
+    if(!page){ applyIssueFlow(data.flow,data.viewer); candidates = data.candidates; issueAgents=data.agents||[]; catalog=data.tags }
+    all.push(...data.items)
+    if(!data.more) break
+  }
+  refs = all.reverse()
+  displayTags(catalog)
+  drawBoard()
+}
+function showEntries(entries){
+  evidenceOptions=entries.filter(e=>e.kind && !e.unavailable)
+  if(page==='comments')loadTimeline()
+}
+let timelineGeneration=0,timelineTimer
+const eventLabels={authorize:'承認',step:'状態を変更',created:'課題を登録',edit:'課題を編集',progress:'進捗を更新',governance:'担当を分掌',
+  comment:'コメント',attachment:'添付',recheck:'要件適合チェックを依頼',rechecked:'要件適合チェックの結果',cancelled:'要件適合チェックを取消',
+  published:'再現手順を公開',manual:'手動試行を記録',resolved:'改善を解決',finding:'正式な司法判定',
+  order:'作業を委託',claimed:'作業を開始',submitted:'成果物を提出',
+  decision:'意思決定を依頼',decided:'意思決定が確定',proposal:'要件を提案',vote:'要件に投票'}
+function timelineRow(event){
+  const item=node('li','','eventRow')
+  item.dataset.kind=event.kind
+  item.tabIndex=-1
+  const when=node('time',new Date(event.at).toLocaleString('ja-JP'))
+  when.dateTime=event.at
+  const header=node('div','','line')
+  header.append(node('strong',eventLabels[event.kind]||actions[event.kind]||event.kind),node('span',event.actor||'旧メンバー'),when)
+  item.append(header,node('p',event.text))
+  const e=event.entry
+  if(e?.kind){
+    item.append(node('small',(e.kind==='normal'?'通常':'機密'+kinds[e.kind])+' ／ '+e.id+' ／ '+
+      (e.unavailable?'配信停止 ／ '+e.unavailable:expiryText(e))))
+    if(!e.unavailable)timelineAttachment(item,e)
+  }
+  if(event.changes?.length)timelineDiff(item,event.changes)
+  if(event.canCancel){
+    item.append(button('依頼をキャンセル',()=>run(()=>timelineReview('cancel',event.sequence))))
+  }
+  if(event.destination&&allowedPages().some(([id])=>id===event.destination)){
+    const link=node('a',event.destination==='decisions'?'意思決定を開く':'要件審議を開く')
+    link.href=projectPath(event.destination,event.decisionNumber)
+    item.append(link)
+  }
+  if(event.sequence)item.append(button(event.kind==='rechecked'?'要件適合チェックの報告を開く':'依頼を開く',()=>run(async()=>{
+    await refreshRechecks(event.sequence)
+    showPage('reportTop')
+    moveFocus(el('rechecks'))
+  })))
+  return item
+}
+async function loadTimeline(auto=false){
+  clearTimeout(timelineTimer)
+  if(!current||page!=='comments')return
+  const generation=++timelineGeneration
+  const path=issueRoot()+'/'+current.id+'/timeline'
+  const list=el('entries'),status=el('timelineStatus')
+  if(list.dataset.path!==path){
+    timelineImages.disconnect()
+    list.replaceChildren()
+    list.dataset.path=path
+    status.textContent='履歴を読み込み中…'
+  }
+  const valid=()=>generation===timelineGeneration&&page==='comments'&&current&&path===issueRoot()+'/'+current.id+'/timeline'
+  try{
+    if(!auto||(!busy&&!document.hidden)){
+      const data=await api(path)
+      if(!valid())return
+      syncTimelineActions(data)
+      const rows=data.items
+      {
+        const first=rows.findIndex((e,i)=>list.children[i]?.timelineKey!==JSON.stringify(e))
+        const keep=first<0?rows.length:first
+        while(list.childElementCount>keep){
+          timelineImages.unobserve(list.lastElementChild)
+          list.lastElementChild.remove()
+        }
+        for(const event of rows.slice(keep)){
+          const item=timelineRow(event)
+          item.timelineKey=JSON.stringify(event)
+          list.append(item)
+        }
+        status.textContent=rows.length+'件 ／ 古い順・最新は一番下'
+      }
+    }
+  }catch{
+    if(!valid())return
+    timelineImages.disconnect()
+    syncTimelineActions(null)
+    list.replaceChildren()
+    status.textContent='履歴を取得できません。権限と接続を確認し、履歴を更新してください。'
+  }
+  if(valid())timelineTimer=setTimeout(()=>loadTimeline(true),20000)
+}
+el('refreshTimeline').onclick=()=>loadTimeline()
+el('lastTimeline').onclick=()=>moveFocus(el('entries').lastElementChild||el('note'))
+function ownerValue(owner,agent){
+  return agent?'ai:'+owner+':'+agent:owner||''
+}
+function populateAssignees(value){
+  const select=fields.namedItem('assignee')
+  const people=node('optgroup'),agents=node('optgroup')
+  people.label='人間'
+  agents.label='AIエージェント'
+  for(const m of candidates)people.append(new Option('人間　'+m.name,m.id))
+  el('myIssueAgents').replaceChildren()
+  for(const a of issueAgents){
+    const id=ownerValue(a.owner,a.name)
+    agents.append(new Option('AI　'+a.name+'（責任者 '+a.account+'）',id))
+    if(!a.mine)continue
+    const remove=button(a.name+' の登録を解除',()=>run(async()=>{
+      if(!confirm('登録を解除しますか？ 既存の課題には担当履歴が残ります。連携キーは失効しません。'))return
+      await api('/'+selected+'/issue-agents','POST',{name:a.name,remove:true})
+      issueAgents=issueAgents.filter(x=>x!==a)
+      const previous=select.value
+      populateAssignees(previous===id?'':previous)
+      if(previous===id)dirty=true
+      return 'AIの登録を解除しました。課題の担当変更は保存時に反映します。'
+    }))
+    remove.type='button'
+    el('myIssueAgents').append(remove)
+  }
+  select.replaceChildren(new Option('未割り当て',''),people,agents)
+  select.value=value
+}
+el('registerIssueAgent').onclick=()=>run(async()=>{
+  const name=el('issueAgentName').value.trim()
+  if(!/^[a-z][a-z0-9_-]{0,31}$/.test(name))throw Error('エージェント名の形式を確認してください。')
+  const added=await api('/'+selected+'/issue-agents','POST',{name})
+  issueAgents.push({...added,mine:true})
+  populateAssignees(ownerValue(added.owner,added.name))
+  dirty=true
+  el('issueAgentName').value=''
+  moveFocus(fields.namedItem('assignee'))
+  return 'AIを登録しました。課題を保存すると担当が反映されます。'
+})
+async function openReport(id,keepActivity=false,scroll=true){
+  const detail = id ? await api(issueRoot()+'/'+id) : null
+  if(!id || current?.id!==id){
+    resetTimelineActions()
+    clearRecipe()
+    for(const group of el('fields').querySelectorAll('.fieldGroup'))group.open=false
+  }
+  if(detail && current?.id===id && current.revision!==detail.item.revision)clearPreview()
+  current = detail?.item
+  resetWork(!!current && boardRoles.includes('manage'))
+  const locked=approvalLocked(current?.state)
+  el('fields').disabled=!writable||locked
+  for(const key of ['quickSave','saveIssue'])el(key).hidden=!writable||locked
+  const f = current?.fields
+  dirty = false
+  el('report').reset()
+  chooseTags(f?.tags||[])
+  if(!keepActivity) for(const name of ['addNote','addFile']) el(name).reset()
+  el('reportTop').hidden = el('report').hidden = false
+  el('activity').hidden = !id
+  el('issueHeading').textContent = id ? '#'+current.number+'　'+f.title : '課題を登録'
+  el('issueInfo').textContent = id ? '報告者 '+current.reporterName+' ／ '+new Date(current.created).toLocaleString('ja-JP')+' ／ 更新版 '+current.revision :
+    '件名だけで保存できます。コメントと添付は保存後に追加できます。'
+  const assignee = fields.namedItem('assignee')
+  el('issueAgents').hidden=!writable||locked
+  const owner=ownerValue(f?.assignee,f?.agentName)
+  populateAssignees(owner)
+  if(owner&&!assignee.value){
+    const label=assignmentLabel({...f,assigneeName:detail.assigneeName})
+    assignee.add(new Option(label+(writable?'（再割り当てが必要）':''),owner,false,true))
+  }
+  fields.namedItem('parent').replaceChildren(new Option('なし',''),
+    ...refs.filter(x=>x.id!==id).map(x=>new Option('#'+x.number+'　'+x.title,x.id)))
+  if(id){
+    for(const [name,value] of Object.entries(f)){
+      if(['tags','assignee','agentName'].includes(name))continue
+      fields.namedItem(name).value = name==='dependencies' ?
+        (value||[]).map(dep=>refs.find(r=>r.id===dep)?.number).join(', ') : value ?? ''
+    }
+    showEntries(detail.entries)
+  }
+  mountMarkdown(detail?.entries||[])
+  drawGit(detail?.gitHub)
+  showWorkflow(current)
+  await refreshRechecks()
+  if(id && !playConfig) await openPlayback()
+  else if(id && playConfig.latest>=2)await loadRegressions()
+  if(scroll){
+    showPage('reportTop',location.pathname.endsWith('/issues/new')?'replace':'push')
+    moveFocus(id?el('issueHeading'):fields.namedItem('title'))
+  }
+}
+el('loadIssues').onclick = ()=>run(async()=>{
+  await loadRefs()
+  await loadInbox()
+  if(!refs.length) return 'まだ課題がありません。'
+  if(current){
+    if(refs.find(x=>x.id===current.id)?.revision!==current.revision){
+      if(dirty) return '編集中の課題に新しい版があります。入力を控えてから詳細を開き直してください。'
+      await openReport(current.id,true)
+    }
+  }
+})
+el('newIssue').onclick = ()=>run(async()=>{if(discardDraft()){await loadRefs();await openReport()}})
+form('report',async()=>{
+  const images=await markdownImages()
+  const f = Object.fromEntries(new FormData(el('report')))
+  f.agentName=''
+  if(f.assignee.startsWith('ai:'))[,f.assignee,f.agentName]=f.assignee.split(':')
+  f.tags=checkedTags()
+  for(const name of ['due','assignee','parent']) f[name] ||= null
+  for(const name of ['estimateHours','remainingHours']) f[name]=f[name]===''?null:Number(f[name])
+  f.dependencies = f.dependencies.trim() ? f.dependencies.trim().split(/[,、，\s]+/).map(number=>{
+    const ref = refs.find(r=>String(r.number)===number)
+    if(!ref) throw new Error('依存先の課題番号が見つかりません。課題一覧を更新してください。')
+    return ref.id
+  }) : []
+  if(new Set(f.dependencies).size!==f.dependencies.length) throw new Error('依存先の番号が重複しています。')
+  const saved = await api(issueRoot()+(current?'/'+current.id:''),current?'PUT':'POST',
+    {revision:current?.revision||0,fields:f,replaceHours:true,images})
+  current=saved
+  await loadRefs()
+  const back=timelineEdit===saved.id
+  timelineEdit=null
+  await openReport(saved.id,true,!back)
+  if(back){
+    showPage('comments')
+    await loadTimeline()
+    moveFocus(el('entries').lastElementChild)
+  }
+  await loadInbox()
+  return '課題 #'+saved.number+' を保存しました。'
+})
+async function append(path,body){
+  const base = issueRoot()+'/'+current.id
+  await api(base+path,'POST',body)
+  evidenceOptions=(await api(base)).entries.filter(e=>e.kind&&!e.unavailable)
+  await loadTimeline()
+  await refreshRechecks()
+  moveFocus(el('entries').lastElementChild||el('note'))
+}
+form('addNote',async()=>{
+  await append('/comments',{text:el('note').value})
+  closeComposer('addNote')
+  return 'コメントを追加しました。'
+})
+function syncCategory(){
+  const kind=el('kind').value
+  el('category').disabled=['log','video'].includes(kind)
+  el('category').value=el('category').disabled?kind:''
+}
+el('kind').onchange=syncCategory
+el('addFile').onreset=()=>{el('category').disabled=false}
+form('addFile',async()=>{
+  const file = el('file').files[0]
+  if(!file.size || file.size>1048576) throw new Error('空ファイル、または1 MiBを超えるファイルは添付できません。')
+  const data = await new Promise((resolve,reject)=>{
+    const reader = new FileReader()
+    reader.onload=()=>resolve(reader.result.split(',')[1])
+    reader.onerror=reject
+    reader.readAsDataURL(file)
+  })
+  await append('/attachments',{name:file.name,kind:el('kind').value,category:el('category').value||null,data})
+  closeComposer('addFile')
+  return '添付しました。機密添付は閲覧許可がある場合のみ表示されます。'
+})
+
+for(const [control,format] of [['exportJson','json'],['exportMd','md']]){
+  el(control).onclick=()=>run(async()=>{
+    if(dirty) throw Error('編集中の課題を保存してから出力してください。')
+    const blob=await api(issueRoot()+'/'+current.id+'/export/'+format+'?revision='+current.revision,'GET',undefined,true)
+    const link=document.createElement('a')
+    link.href=URL.createObjectURL(blob)
+    link.download='issue-'+current.number+'-v'+current.revision+'.'+format
+    link.click()
+    setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+    return '課題 #'+current.number+' のダウンロードを開始しました。'
+  })
+}

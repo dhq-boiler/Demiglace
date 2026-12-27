@@ -1,0 +1,62 @@
+static partial class AccessApi
+{
+    static void MapIssues(RouteGroupBuilder group)
+    {
+        group.MapGet("/{id:guid}/issue-flow",(HttpContext c,Guid id)=>
+            Results.Ok(Db(c).ReadFlow(id,Actor(c).Id)));
+        group.MapPut("/{id:guid}/issue-flow",(HttpContext c,Guid id,IssueFlow input)=>
+            Results.Ok(Db(c).SaveFlow(id,Actor(c).Id,input)));
+        var routes = group.MapGroup("/{id:guid}/issues");
+        group.MapGet("/{id:guid}/tags", (HttpContext c, Guid id) =>
+            Results.Ok(Db(c).ManagedTags(id, Actor(c))));
+        group.MapPost("/{id:guid}/tags", (HttpContext c, Guid id, TagEdit input) =>
+            Results.Ok(Db(c).EditTag(id, Actor(c), input)));
+        group.MapGet("/{id:guid}/issue-agents",(HttpContext c,Guid id,bool? mine)=>
+            Results.Ok(Db(c).AgentDirectory(id,Actor(c),mine==true)));
+        group.MapPut("/{id:guid}/issue-agents",(HttpContext c,Guid id,AgentUpdate input)=>
+            Results.Ok(Db(c).UpdateAgent(id,Actor(c),input)));
+        group.MapPost("/{id:guid}/issue-agents",(HttpContext c,Guid id,AgentRegistration input)=>
+            Results.Ok(Db(c).RegisterAgent(id,Actor(c),input)));
+        routes.MapGet("/{issue:guid}/timeline",(HttpContext c,Guid id,Guid issue)=>
+            Results.Ok(Db(c).Timeline(id,Actor(c).Id,issue)));
+        MapRecipes(routes);
+        MapTrace(group);
+        MapWork(routes);
+        MapCourt(routes);
+        routes.MapGet("/{issue:guid}/rechecks",(HttpContext c,Guid id,Guid issue,int? sequence)=>
+            Results.Ok(Db(c).ReviewHistory(id,issue,Actor(c),sequence)));
+        routes.MapPost("/{issue:guid}/rechecks",(HttpContext c,Guid id,Guid issue,ReviewCommand input)=>
+            Results.Ok(Db(c).ChangeReview(id,issue,Actor(c),input)));
+        MapCycle(routes);
+        routes.MapPut("/{issue:guid}/governance", (HttpContext c,Guid id,Guid issue,RoleAssignment input) =>
+            Results.Ok(Db(c).AssignRoles(id,issue,Actor(c),input)));
+        routes.MapGet("/{issue:guid}/governance", (HttpContext c,Guid id,Guid issue) =>
+            Results.Ok(Db(c).AssignedRoles(id,issue,Actor(c))));
+        routes.MapGet("/", (HttpContext c, Guid id, int? page, int? pages) =>
+            Results.Ok(Db(c).IssueList(id, Actor(c).Id, page ?? 0, pages ?? 1)));
+        routes.MapPost("/{issue:guid}/transition", (HttpContext c, Guid id, Guid issue, Transition change) =>
+            Results.Ok(Db(c).Move(id, Actor(c), issue, change)));
+        group.MapGet("/{id:guid}/notifications", (HttpContext c, Guid id, int? before) =>
+            Results.Ok(Db(c).Inbox(id, Actor(c).Id, before)));
+        group.MapPost("/{id:guid}/notifications/read", (HttpContext c, Guid id, Receipt input) =>
+        {
+            Db(c).ReadThrough(id, Actor(c).Id, input.Through);
+            return Results.NoContent();
+        });
+        routes.MapPost("/", (HttpContext c, Guid id, IssueEdit input) =>
+            Results.Ok(Db(c).SaveIssue(id, Actor(c), null, input)));
+        routes.MapGet("/{issue:guid}", (HttpContext c, Guid id, Guid issue) =>
+            Results.Ok(Db(c).Detail(id, Actor(c).Id, issue)));
+        routes.MapGet("/{issue:guid}/export/{format}", (HttpContext c, Guid id, Guid issue, string format, int? revision) =>
+            Export(c, id, issue, format, revision));
+        routes.MapPut("/{issue:guid}", (HttpContext c, Guid id, Guid issue, IssueEdit input) =>
+            Results.Ok(Db(c).SaveIssue(id, Actor(c), issue, input)));
+        routes.MapPost("/{issue:guid}/progress", (HttpContext c, Guid id, Guid issue, IssueProgress input) =>
+            Results.Ok(Db(c).ReportProgress(id,Actor(c),issue,input)));
+        routes.MapPost("/{issue:guid}/comments", (HttpContext c, Guid id, Guid issue, NoteInput input) =>
+            Results.Ok(new { id = Db(c).Append(id, Actor(c), issue, input.Text, null) }));
+        routes.MapPost("/{issue:guid}/attachments", (HttpContext c, Guid id, Guid issue, FileInput input) =>
+            Results.Ok(new { id = Db(c).Append(id, Actor(c), issue, input.Name, input) }));
+    }
+}
+

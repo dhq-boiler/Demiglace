@@ -1,0 +1,68 @@
+#trialBudget,#cloud{margin:1.1rem 0;min-width:0;overflow-wrap:anywhere}
+.trialTotals{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,8rem),1fr));gap:.6rem}
+.trialTotals div,#budgetHistory article{background:white;border:1px solid var(--line);border-radius:.85rem;padding:1rem;min-width:0}
+.trialTotals div:first-child{background:#e1f3ed;color:#155444}
+.trialTotals strong{display:block;font-size:1.4rem;font-variant-numeric:tabular-nums}
+#trialBudget p{color:var(--muted);font-size:.93rem}
+#trialBudget .trialStop{color:#893614;background:#fff0df;padding:.75rem;border-radius:.6rem}
+#trialBudget :is(h3,h4){scroll-margin-top:6rem;margin:.9rem 0}
+#budgetHistory article{margin-bottom:.8rem}
+#budgetHistory h4{margin-top:0}
+#budgetHistory :is(input,label,button){max-width:100%;min-width:0;white-space:normal}
+#budgetHistory .quoteChecks{margin-top:.85rem}
+.trialQuotes{display:flex;gap:.6rem;flex-wrap:wrap}
+@media(prefers-reduced-motion:no-preference){#budgetHistory article{animation:reveal .16s ease-out}}
+#cloud :is(h2,h3,h4){margin:.2rem 0 .6rem}
+#cloud p{font-size:.91rem;color:var(--muted);margin:.65rem 0}
+#cloud .quoteNotice{background:#e1f3ed;color:#155444;padding:.7rem 1rem;border-radius:.6rem}
+#cloud .priceDeadline{font-variant-numeric:tabular-nums;color:#245248;border-left:3px solid var(--teal);padding:.4rem .8rem}
+#cloud .priceDeadline.expired{background:#fff0df;border-color:#a84916;color:#79320f}
+#cloud button.requiresFreshQuote:disabled{background:#edf1f1;color:#526366;border:1px dashed #839599;cursor:not-allowed;box-shadow:none;transform:none;opacity:1}
+@media(prefers-reduced-motion:no-preference){
+  #cloud .priceDeadline{transition:background-color .16s ease-out,border-color .16s ease-out,color .16s ease-out}
+}
+.quoteBar,.quoteChecks{display:flex;align-items:center;gap:.75rem;flex-wrap:wrap}
+.quoteBar{justify-content:space-between}
+#quoteForm button[type=reset]{background:white;color:var(--teal);border-color:var(--line)}
+#quoteForm button[type=reset]:hover{background:#edfaf5}
+#quoteOutput>p:first-child{margin-top:0;font-weight:600;color:var(--teal)}
+.capacityNotice{margin:1rem 0;padding:1rem;background:#fff6e2;color:#573b0d;border-inline-start:.25rem solid #a05b08;border-radius:.45rem;overflow-wrap:anywhere}
+#cloud .capacityNotice p{margin:.35rem 0;color:inherit}
+.capacityNotice button{margin-top:.4rem}
+#cloud .billing{border:1px solid var(--line);padding:.85rem;border-radius:.7rem;margin:.8rem 0;min-width:0;overflow-wrap:anywhere;scroll-margin-top:6rem}
+#cloud .billing summary{font-weight:700;color:var(--teal)}
+#cloud .billing input{max-width:100%;min-width:0;width:100%}
+#cloud .billing button{white-space:normal}
+#cloud .billing .overEstimate{color:#813b12;background:#fff2da;padding:.65rem;border-radius:.5rem}
+.quoteGrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,15rem),1fr));gap:.85rem;align-items:start}
+#cloud :is(label,select){display:block;width:100%;min-width:0}
+#cloud label{margin:.55rem 0;font-size:.91rem}
+#cloud .quoteChecks label{width:auto}
+#cloud select{margin-top:.35rem;min-height:2.8rem}
+#cloud :is(fieldset,article,#quoteArchive,#quoteOutput){min-width:0;padding:1rem;background:white;border:1px solid var(--line);border-radius:.85rem}
+#cloud :is(#quoteArchive,#quoteOutput){margin:1rem 0;scroll-margin-top:6rem}
+#cloud :is(legend,h4){font-weight:700}
+#cloud article strong{font-size:1.45rem;line-height:1.3;font-variant-numeric:tabular-nums}
+#cloud article.quoteBest{background:#edfaf5;border-color:var(--teal);box-shadow:inset 0 3px var(--teal)}
+#cloud .quoteBest strong,#cloud .quoteBest>p{color:var(--teal);font-weight:700}
+#cloud article details{margin-bottom:0}
+#quoteArchive button{display:block;text-align:left;width:100%;margin:.35rem 0}
+#quoteOutput h3,#referenceTiming{scroll-margin-top:6rem}
+#timingFields fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,6rem),1fr));gap:.6rem}
+#timingFields input{width:100%;min-width:0}
+#timingFields label{min-width:0;margin:.2rem 0}
+#priorityFields select{max-width:100%}
+#cloud .scopeDifference{border-inline-start:.25rem solid #ad530b;background:#fff0df;color:#76300d;padding:.65rem 1rem}
+@media(prefers-reduced-motion:no-preference){
+  #referenceSelection{transition:border-color .16s ease-out,background-color .16s ease-out}
+}
+#referenceSelection:has(option:checked:not([value=""])){background-color:#edfaf5;border-color:var(--teal)}
+@media(prefers-reduced-motion:no-preference){
+  #quoteOutput:not([hidden]),#quoteArchive:not([hidden]),#cloud details[open]>:not(summary){animation:reveal .16s ease-out}
+}
+@media(max-width:560px){#cloud :is(form,#quoteOutput,#quoteArchive){padding:.8rem}#cloud .quoteBar button{flex:auto}}
+#publicRates{padding:.85rem 1rem;background:white;border:1px solid var(--line);border-radius:.85rem}
+#rateCatalogs h3{margin-top:1rem;scroll-margin-top:6rem}
+#rateCatalogs article strong{font-size:1rem}
+.rateLine{display:flex;flex-wrap:wrap;justify-content:space-between;gap:.2rem;padding:.55rem 0;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.rateLine small{width:100%;color:var(--muted);font-size:.78rem}

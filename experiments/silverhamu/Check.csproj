@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <SilverRoot Condition="'$(SilverRoot)'==''">$(MSBuildThisFileDirectory)../../../SilverHamu</SilverRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="$(SilverRoot)/dotnet/SilverHamu.Sql/SilverHamu.Sql.csproj" />
+    <ProjectReference Include="$(SilverRoot)/clients/dotnet/SilverHamu.Client/SilverHamu.Client.csproj" />
+  </ItemGroup>
+</Project>

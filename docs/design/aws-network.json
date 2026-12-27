@@ -1,0 +1,133 @@
+{
+  "retrieved": "2026-12-26T20:55:29.679964+00:00",
+  "regions": {
+    "ap-northeast-1": {
+      "AmazonS3": {
+        "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/20261214230727/ap-northeast-1/index.csv",
+        "rates": {
+          "Requests-Tier2": {
+            "usd": "3.7E-7",
+            "code": "9C7873KU3ZQBD6BJ.JRTCKXETXF.6YS6EN2CT7",
+            "unit": "Requests"
+          },
+          "TimedStorage-ByteHrs": {
+            "usd": "0.025",
+            "code": "CCBFTMENTDWZHXHX.JRTCKXETXF.PGHJ3S3EYE",
+            "unit": "GB-Mo"
+          },
+          "Requests-Tier1": {
+            "usd": "0.0000047",
+            "code": "XAKHUSC46NWC9PPM.JRTCKXETXF.6YS6EN2CT7",
+            "unit": "Requests"
+          }
+        }
+      },
+      "AWSDataTransfer": {
+        "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/20261216201215/ap-northeast-1/index.csv",
+        "rates": {
+          "DataTransfer-Out-Bytes": {
+            "usd": "0.114",
+            "code": "9ESU2G5WSY6FMZR3.JRTCKXETXF.Q3Z75P77EN",
+            "unit": "GB"
+          }
+        }
+      }
+    },
+    "ap-northeast-3": {
+      "AmazonS3": {
+        "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/20261214230727/ap-northeast-3/index.csv",
+        "rates": {
+          "Requests-Tier1": {
+            "usd": "0.0000047",
+            "code": "3VFP3QBE5N8CKEHH.JRTCKXETXF.6YS6EN2CT7",
+            "unit": "Requests"
+          },
+          "TimedStorage-ByteHrs": {
+            "usd": "0.025",
+            "code": "FZJPRKCZ5H2HPU55.JRTCKXETXF.PGHJ3S3EYE",
+            "unit": "GB-Mo"
+          },
+          "Requests-Tier2": {
+            "usd": "3.7E-7",
+            "code": "Z32ZAMGY3C9XT7UD.JRTCKXETXF.6YS6EN2CT7",
+            "unit": "Requests"
+          }
+        }
+      },
+      "AWSDataTransfer": {
+        "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/20261216201215/ap-northeast-3/index.csv",
+        "rates": {
+          "DataTransfer-Out-Bytes": {
+            "usd": "0.114",
+            "code": "DGR6MKFHTAYJ3QHP.JRTCKXETXF.Q3Z75P77EN",
+            "unit": "GB"
+          }
+        }
+      }
+    },
+    "us-east-1": {
+      "AmazonS3": {
+        "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/20261214230727/us-east-1/index.csv",
+        "rates": {
+          "Requests-Tier1": {
+            "usd": "0.000005",
+            "code": "E9YHNFENF4XQBZR6.JRTCKXETXF.6YS6EN2CT7",
+            "unit": "Requests"
+          },
+          "TimedStorage-ByteHrs": {
+            "usd": "0.023",
+            "code": "WP9ANXZGBYYSGJEA.JRTCKXETXF.PGHJ3S3EYE",
+            "unit": "GB-Mo"
+          },
+          "Requests-Tier2": {
+            "usd": "4E-7",
+            "code": "ZWQ6Q48CRJXX4FXE.JRTCKXETXF.6YS6EN2CT7",
+            "unit": "Requests"
+          }
+        }
+      },
+      "AWSDataTransfer": {
+        "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/20261216201215/us-east-1/index.csv",
+        "rates": {
+          "DataTransfer-Out-Bytes": {
+            "usd": "0.09",
+            "code": "HQEH3ZWJVT46JHRG.JRTCKXETXF.Q3Z75P77EN",
+            "unit": "GB"
+          }
+        }
+      }
+    },
+    "us-west-2": {
+      "AmazonS3": {
+        "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/20261214230727/us-west-2/index.csv",
+        "rates": {
+          "Requests-Tier1": {
+            "usd": "0.000005",
+            "code": "D4PMUVH6F64HK2D6.JRTCKXETXF.6YS6EN2CT7",
+            "unit": "Requests"
+          },
+          "Requests-Tier2": {
+            "usd": "4E-7",
+            "code": "E77AQEM2DC4VV3FC.JRTCKXETXF.6YS6EN2CT7",
+            "unit": "Requests"
+          },
+          "TimedStorage-ByteHrs": {
+            "usd": "0.023",
+            "code": "Z3FQZG73HYSPVABR.JRTCKXETXF.PGHJ3S3EYE",
+            "unit": "GB-Mo"
+          }
+        }
+      },
+      "AWSDataTransfer": {
+        "url": "https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/20261216201215/us-west-2/index.csv",
+        "rates": {
+          "DataTransfer-Out-Bytes": {
+            "usd": "0.09",
+            "code": "5M4327XEUKBBTWAT.JRTCKXETXF.Q3Z75P77EN",
+            "unit": "GB"
+          }
+        }
+      }
+    }
+  }
+}

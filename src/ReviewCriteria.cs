@@ -1,0 +1,195 @@
+record ReviewCriterion(string Key, string Label);
+record ReviewFinding(string Key, string Status, string Evidence);
+
+sealed partial class Store
+{
+    static ReviewCriterion[] ReviewPlan(Guid project,Issue issue)
+    {
+        var lines=(issue.Fields.Body??"").Split('\n').Select(x=>x.Trim())
+            .Where(x=>x.StartsWith("- [ ] ") || x.StartsWith("- [x] ",StringComparison.OrdinalIgnoreCase))
+            .Select(x=>x[6..].Trim()).Where(x=>x.Length>0).ToArray();
+        if(lines.Length>64) throw new Denied(400);
+        if(!AutomaticReview(project,out _))
+            return lines.Length==0 ? [new("issue",issue.Fields.Expected is {Length:>0} e ? e : issue.Fields.Title)]
+                : lines.Select((x,i)=>new ReviewCriterion($"item-{i+1}",x)).ToArray();
+        return AutomatedPlan(issue.Number,lines);
+    }
+
+    static ReviewCriterion[] AutomatedPlan(int number,string[] lines)
+    {
+        ReviewCriterion[] tests=number switch {
+            1 or 2 or 3 => [new("offline","DG-001 独立試験26件と境界回帰4件")],
+            87 => [
+                new("shortcut modes","EnterとCtrl+Enterを選択でき、再読込後も設定を保持し、変換中と連打で誤送信しない"),
+                new("shortcut markdown","Markdownから保存でき、設定に応じて改行と送信を区別できる")],
+            86 => [
+                new("notice dismissal","上部の保存通知を右端の閉じるボタンやキーボードで消せる"),
+                new("notice timeout","時間経過でアニメーションして閉じ、動きの低減と新しい通知を尊重する")],
+            85 => [
+                new("project name UI","管理者が名前を変更でき、閲覧者はモバイルでも変更前後と変更者を確認できる"),
+                new("project name rights","権限外の変更、不正な名前、競合する改名を拒否する"),
+                new("project name persistence","再起動後も作成・変更履歴と課題の紐付けを維持する")],
+            84 => [
+                new("dashboard icons","ダッシュボードの文字とアイコンを併記し、動きの低減設定に従う"),
+                new("issue icons","課題種別を絵柄と文字で表示し、一覧・カンバン・詳細を操作できる"),
+                new("workspace 1440","幅1440pxで表示と画面移動を確認する"),
+                new("workspace 390","幅390pxで表示と画面移動を確認する"),
+                new("workspace 320","幅320pxで表示と画面移動を確認する"),
+                new("workspace 960","幅960pxで表示と画面移動を確認する")],
+            83 => [
+                new("charter screen","憲法を制定・改正し、閲覧者が旧版を確認できる"),
+                new("charter permissions","他案件・権限外・競合・必須試験の解除を拒否する"),
+                new("charter rules","議決の下限と提案者分離を強制し、再起動後も版を保持する")],
+            82 => [new("title navigation","一覧末尾の選択欄と詳細ボタンを除き、一覧・カンバンで続きを表示した後も件名から詳細を開ける")],
+            81 => [
+                new("terminal editor","完了と別に終了状態を追加し、遷移の操作名と理由を課題詳細に反映できる"),
+                new("transition policy","権限・理由・版を検査し、再開は矢印がある場合だけ許可する")],
+            80 => [
+                new("issue listing","一覧・カンバンから状態変更ボタンを除き、件名から詳細を開ける"),
+                new("detail transitions","詳細で着手・確認依頼・完了・差し戻し・再開を選べる")],
+            79 => [
+                new("choice privacy","本人だけが選択依頼を閲覧でき、以前の決定を保持する"),
+                new("choice screen","名称案と説明を表示し、明示的な選択を一度だけ受け付ける"),
+                new("check name","依頼ボタンとタイムラインに「要件適合チェック」と表示する"),
+                new("choice history","選択結果を課題の本人用履歴から確認できる")],
+            78 => [
+                new("invite navigation","一覧と招待画面を分け、戻る・進む・再読み込みができる"),
+                new("invite kind","招待画面で人間とAIを切り替え、責任者と許可を指定したAIを人間のメンバーと分けて登録できる"),
+                new("invite submit","招待後は一覧に戻り、招待中のメンバーを表示する"),
+                new("invite access","閲覧者が招待URLを開いてもフォームを表示しない"),
+                new("invite pending","本人の承諾まで招待状態を保持し、管理権限のない変更を拒否する")],
+            76 => [
+                new("flow editor","役職を固定せず任意名の承認段階を順に追加し、一覧とカンバンに反映する"),
+                new("flow validation","管理権限、案件分離、古い版、承認の飛ばしを検査する"),
+                new("flow gates","指定承認者と理由を確認し、編集中の差替えを拒否して差し戻せる"),
+                new("flow history","再起動後も定義を保持し、承認者の履歴から完了を追跡できる")],
+            77 => [
+                new("agent roster","メンバー画面でAIを登録・編集し、連携キー画面にも許可範囲を反映する"),
+                new("agent permissions","管理者以外の変更・責任者を超える許可・兼任・旧版による変更を拒否する"),
+                new("agent revocation","権限縮小と解除で専用キーを失効し、無関係なキーを維持する"),
+                new("agent duty","実装・監督の入替を拒否し、独立した3者を割り当て、責任者の権限変更で許可を解除する")],
+            75 => [
+                new("timeline composer","末尾の＋からコメントを追加でき、キャンセル時には破棄する"),
+                new("timeline request","確認待ちの課題で要件適合チェックを即時依頼し、履歴からキャンセルできる"),
+                new("timeline edit","詳細で保存後にタイムラインへ戻り、変更前後の差分を安全に表示する"),
+                new("timeline attachment","添付をキャンセルでき、画像を表示し、元ファイルをダウンロードできる")],
+            74 => [
+                new("empty playback navigation","手順のない課題でも再現と検証タブが選択状態になり、再読込と戻る操作ができる"),
+                new("draft, first publication","手順の作成・確定後、別の閲覧者も確定版を再取得でき、実行権限は変わらない"),
+                new("review handoff and permission","詳細から確認待ちへの進み方が分かり、適格な利用者だけが要件適合チェックを依頼できる")],
+            73 => [
+                new("markdown toolbar, paste and preview","PostWP と同じ Markdown エディタで画像を貼り付け、プレビューとツールバーを切り替えられる"),
+                new("markdown attachment persistence and access","画像を通常添付として保存し、再起動後も参照でき、閲覧者による編集を拒否する")],
+            72 => [
+                new("project paths, issue number","プロジェクト・課題・意思決定の5種類のパス、再読込と履歴移動"),
+                new("direct link isolation","権限外のプロジェクト・他人の意思決定の拒否と旧リンクの互換性")],
+            71 => [
+                new("timeline decision and comment order","意思決定の依頼・結果とリンク、末尾コメント、添付の閲覧制限"),
+                new("timeline review chronology","要件適合チェックの依頼・取消・再依頼・結果の時系列と報告へのリンク")],
+            69 => [
+                new("Parisienne on login","選定書体をログイン・メニュー・稼働状況のロゴに限定"),
+                new("mobile, desktop","4書体の表示と明示的な選択・二重確定拒否"),
+                new("owner, project","本人・プロジェクト・課題版の分離"),
+                new("restart and unchanged","再起動後の保持と課題の保全")],
+            70 => [
+                new("browser registration","AI担当の登録・保存・再表示と一覧の絞り込み"),
+                new("write isolation","権限・他案件・登録解除・再起動・人間への再割当")],
+            68 => [
+                new("missing, duplicate, swapped","欠落・重複・不一致による誤合格の防止"),
+                new("automatic review UI","進捗・充足件数・項目別の根拠を画面に表示"),
+                new("scoped authentication","チェック権限・取消・判定と完了の分離"),
+                new("partial checklist","未達と未確認の区別・過去の回答の保持")],
+            67 => [
+                new("permissions, duplicate, stale, in use", "管理権限・重複・競合・使用中タグの保護"),
+                new("empty tags", "未設定の表示と初回作成時の下書き保持"),
+                new("tag colors and labels", "色・ラベルの変更を一覧に反映"),
+                new("multiple tags", "複数タグの付け外し"),
+                new("tag search", "変更後のラベルで検索"),
+                new("tag filter", "タグ・未設定の絞り込みとボード表示"),
+                new("reader access", "閲覧者の表示と操作制限"),
+                new("separate catalogs", "プロジェクト間のタグ分離"),
+                new("Chrome desktop, 375px", "PC・幅375px・動きの低減"),
+                new("writer assigns tags", "編集者のタグ付けと管理権限の分離"),
+                new("project isolation, deletion and restart", "削除と再起動後の保持")],
+            66 => [
+                new("hours creation", "工数の登録"),
+                new("hours UI 390", "幅390pxの工数欄"),
+                new("hours UI 1440", "幅1440pxの工数欄"),
+                new("hours progress", "残工数と進捗"),
+                new("hours migration", "合成データの移行"),
+                new("hours versions", "工数の版履歴"),
+                new("hours restart", "再起動後の保持")],
+            4 => [
+                new("generation 1", "初回復元"),
+                new("generation 2", "次世代の復元"),
+                new("isolated encrypted recovery", "隔離環境での暗号化復元")],
+            5 => [
+                new("G02 three-branch", "三権の分離"),
+                new("G02 expired peer", "期限切れの委任を拒否")],
+            6 => [
+                new("G01 A16 legislation roles", "議決権と議案の管理"),
+                new("G01 concurrent", "同時投票の競合")],
+            7 => [
+                new("G03 sandbox isolation", "作業領域の隔離"),
+                new("G03 work orders", "委託と利用枠"),
+                new("G03 cancellation", "取消と停止"),
+                new("A22 expired order", "期限超過時の制御")],
+            8 => [
+                new("G04/G05 judiciary", "独立した司法計画と判定"),
+                new("G04/G05 mandatory", "必須項目の強制")],
+            9 => [
+                new("G06/G07 bidirectional", "証跡の双方向追跡"),
+                new("G07 failed", "不合格からの改善"),
+                new("A18 version-pinned", "対象版の固定")],
+            10 => [
+                new("G08 A23 dashboard", "充足率の表示と権限"),
+                new("A23 distinct", "重複集計の防止"),
+                new("G08 appeal resolved", "異議の解決")],
+            11 => [
+                new("G01 A16", "A16 人間による議決"),
+                new("A17 alternate", "A17 兼任の防止"),
+                new("A18 version", "A18 版別の追跡"),
+                new("G04/G05 judiciary", "A19 独立検証"),
+                new("A20 original", "A20 旧証拠の保全"),
+                new("A21 auditor", "A21 監査"),
+                new("A22 expired", "A22 期限超過"),
+                new("A23 distinct", "A23 充足率")],
+            _ => [new("unmapped","この課題に対応する専用試験の登録")]
+        };
+        var extra=lines.Where(line=>!tests.Any(t=>t.Label==line))
+            .Select((line,i)=>new ReviewCriterion($"unmapped-{i+1}",line));
+        return [..tests,..extra,new("assessment","独立したAIによる証拠の評価")];
+    }
+
+    static ReviewCriterion[]? LegacyObservations(Guid project,Issue item,ReviewRequest? request)
+    {
+        if(request is not {Criteria:null,Lease:not null,Response:{Account:"demiglace-justice"} response} ||
+            !AutomaticReview(project,out _)) return null;
+        var tests=AutomatedPlan(item.Number,[])[..^1];
+        if(tests.Length==0 || tests[0].Key is "unmapped" or "offline") return null;
+        var line=response.Report.Split('\n').ElementAtOrDefault(1);
+        var expected="行。確認項目 "+string.Join(", ",tests.Select(c=>c.Key))+"。終了コード 0。必須検査充足=True";
+        return line!=null && line.StartsWith("Docker統合試験 PASS ",StringComparison.Ordinal) &&
+            line.EndsWith(expected,StringComparison.Ordinal) ? tests : null;
+    }
+
+    static void ValidateFindings(ReviewCriterion[]? plan,ReviewFinding[]? results,string outcome)
+    {
+        if(plan is not {Length:>0} || results==null)
+        {
+            if(outcome!="inconclusive" || results!=null) throw new Denied(400);
+            return;
+        }
+        if(results.Length!=plan.Length) throw new Denied(400);
+        for(int i=0;i<plan.Length;i++)
+        {
+            var r=results[i];
+            if(r==null || plan[i].Key!=r.Key || r.Status is not ("pass" or "fail" or "inconclusive") ||
+                string.IsNullOrWhiteSpace(r.Evidence) || r.Evidence.Length>500 ||
+                r.Key.StartsWith("unmapped",StringComparison.Ordinal) && r.Status!="inconclusive") throw new Denied(400);
+        }
+        var expected=results.Any(r=>r.Status=="inconclusive") ? "inconclusive" :
+            results.Any(r=>r.Status=="fail") ? "fail" : "pass";
+        if(outcome!=expected) throw new Denied(400);
+    }
+}

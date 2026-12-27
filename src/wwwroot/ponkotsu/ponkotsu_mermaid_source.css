@@ -1,0 +1,89 @@
+#ponkotsu-mermaid-guide .pmd-source {
+  --source-bg: #fff;
+  --source-error: #ffebe6;
+  --source-error-ink: #98381d;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid #99b4a5;
+  border-radius: .6rem;
+  background: var(--source-bg);
+  color: var(--ink);
+  font: 400 1rem/1.6 Consolas, Menlo, "Liberation Mono", monospace;
+  font-variant-ligatures: none;
+  direction: ltr;
+}
+#ponkotsu-mermaid-guide .pmd-source:focus-within { outline: 3px solid var(--accent); outline-offset: 2px; }
+#ponkotsu-mermaid-guide .pmd-source:has([aria-invalid="true"]) { border-color: var(--source-error-ink); }
+.pmd-source-viewport { position: relative; min-width: 0; overflow: hidden; }
+.pmd-line-numbers, .pmd-highlight { user-select: none; pointer-events: none; }
+.pmd-line-numbers {
+  overflow: hidden;
+  background: var(--wash);
+  color: var(--muted);
+  border-inline-end: 1px solid var(--line);
+  text-align: right;
+}
+.pmd-number-rows { padding-block: .65rem; }
+.pmd-number-rows .pmd-source-row { padding-inline: .45rem; }
+.pmd-source-row { height: 1.6em; }
+.pmd-highlight {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: max-content;
+  min-width: 100%;
+  box-sizing: border-box;
+}
+#ponkotsu-mermaid-guide .pmd-source .pmd-input,
+#ponkotsu-mermaid-guide .pmd-highlight {
+  margin: 0;
+  border: 0;
+  padding: .65rem .75rem;
+  font: inherit;
+  font-variant-ligatures: none;
+  letter-spacing: normal;
+  tab-size: 4;
+  text-align: left;
+  white-space: pre;
+  overflow-wrap: normal;
+}
+#ponkotsu-mermaid-guide .pmd-source .pmd-input {
+  position: absolute;
+  inset: 0;
+  border-radius: 0;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  resize: none;
+  overflow: auto;
+  outline: none;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--ink);
+}
+.pmd-source .pmd-input::selection { color: HighlightText; background: Highlight; }
+.pmd-source .pmd-token-diagram { color: #733591; }
+.pmd-source .pmd-token-keyword { color: #165c8c; }
+.pmd-source .pmd-token-string { color: #805013; }
+.pmd-source .pmd-token-arrow { color: #943c51; }
+.pmd-source .pmd-token-comment { color: #52695f; }
+.pmd-source .pmd-error-line { background: var(--source-error); }
+.pmd-number-rows .pmd-error-line { color: var(--source-error-ink); box-shadow: inset 3px 0 currentColor; font-weight: bold; }
+#ponkotsu-mermaid-guide .pmd-composing .pmd-input { background: var(--source-bg); color: var(--ink); }
+@media (prefers-color-scheme: dark) {
+  #ponkotsu-mermaid-guide .pmd-source { --source-bg: #222e26; --source-error: #52342d; --source-error-ink: #ffae98; }
+  .pmd-source .pmd-token-diagram { color: #dfb6ff; }
+  .pmd-source .pmd-token-keyword { color: #9ad6ff; }
+  .pmd-source .pmd-token-string { color: #ebcd91; }
+  .pmd-source .pmd-token-arrow { color: #ffb1c0; }
+  .pmd-source .pmd-token-comment { color: #b4cbbd; }
+}
+@media (forced-colors: active) {
+  .pmd-source .pmd-highlight { visibility: hidden; }
+  #ponkotsu-mermaid-guide .pmd-source .pmd-input { color: CanvasText; background: Canvas; caret-color: auto; }
+  .pmd-number-rows .pmd-error-line { text-decoration: underline; }
+}

@@ -1,0 +1,42 @@
+const {chromium}=require('playwright-core')
+const assert=require('node:assert/strict')
+const {port,key,reader,project,save}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+;(async()=>{
+ const browser=await chromium.launch({channel:'chrome'})
+ const url='https://127.0.0.1:'+port+'/projects/'+project
+ async function open(token,width){
+   const p=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width,height:850},reducedMotion:width<500?'reduce':'no-preference'})
+   p.setDefaultTimeout(9000)
+   await p.goto(url)
+   await p.fill('#key',token)
+   await p.press('#key','Enter')
+   await p.waitForSelector('#home:not([inert]) #openProjectTimeline')
+   return p
+ }
+ try{
+   const p=await open(key,1360)
+   await p.click('#renameProject')
+   await p.waitForSelector('#projectRename')
+   assert(await p.isDisabled('#submitProjectName'))
+   await p.fill('#nextProjectName','  新しい <img> 名前  ')
+   await p.click('#submitProjectName')
+   await p.waitForSelector('#projectHistoryStatus:text("保存しました")')
+   assert.equal(await p.textContent('#heading'),'新しい <img> 名前')
+   assert.equal(await p.locator('#projectEvents img').count(),0)
+   assert.match(await p.textContent('#projectEvents'),/owner.*変更前　Synthetic変更後　新しい <img> 名前/)
+   if(save)await p.screenshot({path:'artifacts/85-wide.png'})
+   await p.keyboard.press('Escape')
+   await p.waitForSelector('#projectHistory',{state:'hidden'})
+   assert.equal(p.url(),url)
+   assert.match(await p.textContent('#projects'),/新しい <img> 名前/)
+   const r=await open(reader,320)
+   assert(await r.isHidden('#renameProject'))
+   await r.click('#openProjectTimeline')
+   await r.waitForSelector('#projectEvents li')
+   assert(await r.isHidden('#projectRename'))
+   assert.equal(await r.locator('#projectEvents li').count(),2)
+   assert(await r.locator('#projectHistory').evaluate(e=>e.scrollWidth<=e.clientWidth))
+   if(save)await r.screenshot({path:'artifacts/85-narrow.png'})
+   console.log('PASS project name UI: manager, escaped history, stable URL and read-only mobile')
+ }finally{await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1})

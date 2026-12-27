@@ -1,0 +1,43 @@
+record CharterInput(int Revision, string Principles, string Reason, int Quorum, int RequiredYes,
+    bool SeparateAuthor, int PolicyRevision, string[] Mandatory);
+record ProjectCharter(int Revision, string Principles, string Reason, int Quorum, int RequiredYes,
+    bool SeparateAuthor, CourtPolicy Policy, string? Author, DateTimeOffset? At);
+
+sealed partial class Store
+{
+    static string CharterKey(Guid project)=>$"constitution/{project}";
+
+    ProjectCharter Charter(Guid project,int? revision=null)
+    {
+        var key=CharterKey(project);
+        var version=revision??Count(key);
+        if(version==0 && revision==null)return new(0,"","",2,1,false,PolicyFor(project),null,null);
+        return Load<ProjectCharter>($"{key}/{version}")??throw new Denied(404);
+    }
+
+    public object ReadCharter(Guid project,Human actor,int? revision=null)
+    {
+        var member=Find(project,actor.Id).Members[actor.Id];
+        return new {document=Charter(project,revision),latest=Count(CharterKey(project)),
+            policy=PolicyFor(project),canEdit=member.Allows("manage"),canSetTests=member.Allows("environment")};
+    }
+
+    public object AmendCharter(Guid project,Human actor,CharterInput input)
+    {
+        Require(project,actor.Id,"manage");
+        var key=CharterKey(project);
+        var policy=PolicyFor(project);
+        if(Count(key)!=input.Revision || policy.Revision!=input.PolicyRevision)throw new Denied(409);
+        if(!Filled(input.Principles,8000)||!Filled(input.Reason,500)||
+            input.Quorum is <2 or >32 || input.RequiredYes is <1 or >32 ||
+            input.Mandatory==null)throw new Denied(400);
+        if(!policy.Mandatory.SequenceEqual(input.Mandatory))
+            policy=SetCourtPolicy(project,actor,new(input.PolicyRevision,input.Mandatory));
+        var next=new ProjectCharter(checked(input.Revision+1),input.Principles.Trim(),input.Reason.Trim(),
+            input.Quorum,input.RequiredYes,input.SeparateAuthor,policy,actor.Name,DateTimeOffset.UtcNow);
+        Save($"{key}/{next.Revision}",next);
+        Save(key,new IssueCount(next.Revision));
+        Log(project,actor.Id,"constitution.amend",project,$"v{next.Revision} court={policy.Revision} quorum={next.Quorum} yes={next.RequiredYes} separate={next.SeparateAuthor}");
+        return ReadCharter(project,actor);
+    }
+}

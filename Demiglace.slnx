@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="src/Demiglace.csproj" />
+  <Project Path="clients/dotnet/SilverHamu.Client/SilverHamu.Client.csproj" />
+  <Folder Name="/Solution Items/">
+    <File Path="README.md" />
+    <File Path="compose.yaml" />
+    <File Path="Dockerfile" />
+  </Folder>
+</Solution>

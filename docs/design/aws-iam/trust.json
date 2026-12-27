@@ -1,0 +1,14 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "OnlyDedicatedLogin",
+      "Effect": "Allow",
+      "Principal": {"AWS": "arn:aws:iam::ACCOUNT_ID:user/demiglace-login"},
+      "Action": "sts:AssumeRole",
+      "Condition": {
+        "StringEquals": {"sts:RoleSessionName": "demiglace-trial-check"}
+      }
+    }
+  ]
+}

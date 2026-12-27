@@ -1,0 +1,53 @@
+using System.Text.Json;
+
+record FixtureTrace(int Line,string[] Frames,bool EmptyTitle);
+static class SaveFixture
+{
+    public static readonly Recipe Kit=new(
+        new Conditions("ce758d5e54cfe2da31e2fe69c5819e161ed8369f0a68a0df0d9f1f71b532b6b7","Release",
+            "e1c317586b073c0b6169fa1571dfe3920e0bfb7cf7630ba5727ddc3cdfebbd96","Windows","ja-JP",
+            96,"none",".NET 10 DesktopHelper WGC","none","Windows x64","Fixture.exe","Demiglace  /  Replay",true),
+        "ResetFixture / Original","Windows Kit",180,1,0,
+        [new("invoke","automationId","SaveFixture","enabled",30,"保存完了  ·  無題","保存失敗  ·  Draft title is empty.",false)],
+        SafeRepeat:true);
+    public static bool IsKit(Recipe recipe)=>JsonSerializer.Serialize(recipe)==JsonSerializer.Serialize(Kit);
+    public static readonly Recipe Template=new(
+        new Conditions("cf0db4ff4db9d9c057f35d92754c98f4594c0ece91bad1f6f9b1a402a85b8296","Debug",
+            "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","Windows","ja-JP",
+            96,"none","VS 2026 Community / .NET 10","none","VS Exp","Fixture.exe","Demiglace · 保存テスト",true),
+        "空のタイトルで新規起動","vs-mcp",180,1,0,
+        [new("invoke","automationId","SaveFixture","enabled",30,"saved","System.InvalidOperationException",false)]);
+    public const string Fixed="f4885cd9d113c9c9079b2f0c4b412f5bd21ac906db6fa7e8f1b651d22865f98a";
+    public const string Recurrence="8e83de89246b8e89c5c31ecf4c1ff58fdfb5e988d24893f80721539e7be38450";
+    public static bool Matches(Recipe recipe,bool variants=true)
+    {
+        var env=recipe.Environment;
+        if(env.BuildHash!=Template.Environment.BuildHash && !(variants && env.BuildHash is Fixed or Recurrence))
+            return false;
+        var standard=recipe with {SafeRepeat=false,Environment=env with {Recording=true,BuildHash=Template.Environment.BuildHash}};
+        return JsonSerializer.Serialize(standard)==JsonSerializer.Serialize(Template);
+    }
+    public static bool SupportsAgent(Recipe recipe)=>Matches(recipe,false);
+    public static void Validate(Dispatch input,Recipe recipe)
+    {
+        if(input.Action!="diagnosed") return;
+        if(IsKit(recipe))
+        {
+            if(input.Trace!=null || input.Trial?.Observations is not [{Evidence:null,Actual:"保存失敗  ·  Draft title is empty." or "保存完了  ·  無題"}])
+                throw new Denied(400);
+            return;
+        }
+        if(recipe.Environment.BuildHash==Fixed)
+        {
+            if(input.Trace!=null || input.Trial?.Observations is not [{Evidence:null,Actual:"saved"}])
+                throw new Denied(400);
+            return;
+        }
+        if(input.Trace is not {Line:28,EmptyTitle:true,Frames.Length:>0 and <=3} t ||
+            t.Frames[0]!="Demiglace.Fixture.Program.SaveDraft" ||
+            t.Frames.Any(f=>f is not ("Demiglace.Fixture.Program.SaveDraft" or
+                "Demiglace.Fixture.Program.Main.AnonymousMethod__0_0" or "Demiglace.Fixture.Program.Main")) ||
+            input.Trial?.Observations is not [{Evidence:null,Actual:"System.InvalidOperationException"}])
+            throw new Denied(400);
+    }
+}

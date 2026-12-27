@@ -1,0 +1,35 @@
+"""Stage a new review suite without copying the working tree's credentials or user data."""
+from pathlib import Path
+import json
+import shutil
+import sys
+from justice_ai import fingerprint
+
+root=Path(__file__).resolve().parents[1]
+
+
+def stage(target):
+    target.mkdir(exist_ok=False,parents=True)
+    for name in ('justice_ai.py','justice_runner.py','justice_request.ps1'):
+        shutil.copyfile(root/'ops'/name,target/name)
+    suite=target/'suite'
+    for name in ('src','experiments/governance','artifacts/ui/node_modules/playwright-core'):
+        shutil.copytree(root/name,suite/name,ignore=shutil.ignore_patterns('__pycache__','obj','*.user','.vs',
+            *(['bin'] if name=='src' else [])))
+    for name in ('Dockerfile','compose.yaml','.dockerignore','vendor/silverhamu.tar.gz','vendor/SilverHamu.LICENSE',
+                 'ops/usage.rs','ops/verify.py','ops/work_ux.cjs','ops/workspace_ux.cjs','ops/dashboard_ux.cjs',
+                 'ops/justice_runner.py','ops/justice_ai.py','ops/justice_ux.cjs','ops/wordmark_ux.cjs','ops/issue_agents_ux.cjs','ops/invite_ux.cjs','ops/constitution_ux.cjs','ops/project_name_ux.cjs','ops/notice_ux.cjs','ops/shortcut_ux.cjs','ops/issue_flow_ux.cjs','ops/markdown_ux.cjs',
+                 'ops/tags_ux.cjs','ops/cloud_quote_ux.cjs','ops/hours_review.cjs','ops/self-hours.ps1','ops/hours_fixture.ps1',
+                 'ops/work_runner.py','ops/work_sandbox.py','ops/justice_scope.py','ops/backup.py',
+                 'ops/volume_archive.py','ops/self_probe.py','ops/self_snapshot.py','ops/self_restore.py'):
+        (suite/name).parent.mkdir(parents=True,exist_ok=True)
+        shutil.copyfile(root/name,suite/name)
+    for source in (root/'ops').glob('*_test.py'):
+        shutil.copyfile(source,suite/'ops'/source.name)
+    return fingerprint(suite)
+
+
+if __name__=='__main__':
+    out=Path(sys.argv[1])
+    print(stage(out))
+

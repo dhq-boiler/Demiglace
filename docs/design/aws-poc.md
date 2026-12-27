@@ -1,0 +1,94 @@
+# AWS Windows 実証の準備
+
+### 2026-12-28 合成セッションZIPの回収（#50）
+
+模擬S3を使う環境で `python -B -X utf8 ops/aws_transfer_test.py --session-s3-fixture` を実行。ビルド済みのFixtureとFFmpegのテストパターンを使用し、実画面の録画やAWSへの接続は行わない。試行ID・ハッシュ・DPI違いを拒否し、同じZIPの二重送信後、録画登録と条件付き削除の各応答直前に制御プロセスを強制終了。再開後に録画イベント1件、模擬バケット内0件、Web再作成後の再生・Range・権限拒否を確認した。実機でのS4U登録と実クラウドの回収は未判定。
+
+2026-12-27 ｜ [試験条件](cloud-trial.md) ｜ WBS aws-poc ｜ **実機未判定**
+
+## 既存アカウントでの一時認証
+
+[専用IAMユーザー・ロールの設定例と接続確認](aws-iam/README.md) を参照。AWS Organizations と IAM Identity Center の新設は見送り、専用のブラウザー認証から `demiglace-trial` で照会ロールを引き受ける。既存のプロファイルは使用しない。照会用テンプレートに起動・削除権限は含めていない。
+
+2026-12-27 利用者提供のPowerShell実行結果で、専用IAMユーザー `demiglace-login` とロール `DemiglaceTrialPreflight` のアカウント・ARN照合、`demiglace-trial` からの DescribeInstanceTypeOfferings 成功を確認。東京（ap-northeast-1）で t3.medium の提供が確認できた。空き容量、請求額、実際の起動・削除権限は未確認。アカウントIDと認証URLは記録しない。
+
+## AWS公開料金での一次比較
+
+2026-12-27 05:35 JST、認証不要の[AWS EC2地域別料金表](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/region_index.json) から同一版 20261224172308 を取得。[保存した単価と各CSVの出典](aws-rates.json) は過去の比較用。AWSアカウントとの接続、VMの作成、課金承認は行っていない。
+
+対象は2 vCPU、4 GiBの t3.medium・t3a.medium と8 GiBの t3.large・t3a.large・m6i.large・m7i.large。Windows、共有、通常従量、追加ソフトなし、RunInstances:0002 のみ。予約、BYOL、ライセンスを除いた価格、ローカルゾーンを除外。4地域24通り中、大阪のt3a 2種は該当行なし。提供不可とは断定せず欠測とする。
+
+### 30分間の比較用小計（USD）
+
+|地域|t3.medium|t3a.medium|t3.large|t3a.large|m6i.large|m7i.large|
+|---|---:|---:|---:|---:|---:|---:|
+|東京|0.039733|0.037033|0.071533|0.066083|0.111333|0.114433|
+|大阪|0.039733|欠測|0.071533|欠測|0.111333|0.114433|
+|バージニア北部|0.032778|0.030778|0.058178|0.054178|0.096778|0.099178|
+|オレゴン|0.032778|0.030778|0.058178|0.054178|0.096778|0.099178|
+
+[Windowsの時間単価](https://aws.amazon.com/ec2/pricing/on-demand/) × 0.5 時間 ＋ [gp3の月単価](https://aws.amazon.com/ebs/pricing/) × 50 GiB × 1800 ÷ (30 × 86400)。OS料金は加算しない。双方とも最低60秒。ディスク容量は仮定で、必要なルートディスク容量と追加IOPS等はAMI決定後に照合する。T3/T3aはCPUクレジットの追加課金を避けるため[起動要求案](../../experiments/aws-poc/Ec2Probe.cs)を standard とした。高負荷時の速度と30分以内の完了は未実証。
+
+**起動先は未決定。** 米国2地域のt3a.mediumと提供確認済みの東京t3.mediumの差は1回約0.009 USD。専用の通信経路、転送、証跡保管、付帯費用、税、為替を含めると順序が変わり得る。実行予算には流用しない。特に公開IPを持たない構成でのゲスト疎通、対象AMI、容量、性能、期限内の回収を確認する。料金表の掲載はアカウントでの利用可能性を保証しない。
+
+### 再計算
+
+Python 3.11 以降と requests を使用。[料金取得処理](../../ops/aws_rates.py) の既定動作は保存済み単価のオフライン再計算。`--download` のみ公開CSVを取得する。4地域のCSVは大きいため、必要なときだけ新しいファイルに保存する。
+
+```powershell
+python ops/aws_rates.py
+python ops/aws_rates_test.py
+python ops/aws_rates.py --download artifacts/aws-rates-new.json
+python ops/aws_rates.py --snapshot artifacts/aws-rates-new.json --seconds 900 --gib 50
+```
+
+[料金回帰試験](../../ops/aws_rates_test.py) 4件で予約・BYOL等の混入、重複価格、最低課金、欠測、保存値での順位を検査。取得失敗や異なる版の混在時は比較を中断する。
+
+## 転送を含む試算
+
+2026-12-27 05:55 JST。4地域の [S3 と AWSDataTransfer の単価・版固定URL](aws-network.json) を取得し、8つのCSVを再取得して保存値と照合した。[試算処理](../../ops/aws_total.py) は上記のEC2小計に次の費用を加算する。22候補を計算し、大阪の欠測2候補は除外した。試行承認や予算予約には使えない。
+
+- 公開IPを付けず、同一リージョンの [S3ゲートウェイエンドポイント](https://docs.aws.amazon.com/vpc/latest/privatelink/vpc-endpoints-s3.html) を通じて受け渡す案。ゲートウェイ自体の追加料金と[同一地域内のS3・EC2間の転送](https://aws.amazon.com/s3/pricing/)は0で計算。NAT、PrivateLinkのインターフェイス型、リージョン間転送、加速機能は使わない仮定。対話操作経路は別途必要。
+- 送付1 GBと回収量をS3 Standardに丸1日保存する想定で月単価を28日で割る。PUT等100回とGET等1,000回、インターネットへの回収量に最初の有料帯の単価を適用。無料枠は見込まない。回収対象は許可済み合成証跡のみ。数量は試算値であり送信許可ではない。
+- 税抜USDに仮の160円/USD、為替余裕10%、税相当10%を掛け、最後に円単位で切り上げる。実勢為替や請求税率を示すものではない。追加費用は `--extra` で試行あたりの税抜USDを加算する。初期値0は未計上を意味する。
+
+|試算対象|回収1 GBの税抜USD|1 GBの概算円|25 GBの概算円|
+|---|---:|---:|---:|
+|バージニア北部・オレゴン t3a.medium|0.123321|24|446|
+|東京 t3.medium|0.156359|31|565|
+
+東京の例では回収量だけで500円枠の判定が変わる。実行先は未決定。専用AMIの準備・保管、監視基盤、操作通信、ログ、暗号鍵、回収遅延等の配賦、実際の転送上限、為替・税、月次残枠の確定が必要。試行時は[共通の条件](cloud-trial.md)に従って最新の見積もりを作り直す。試算に合わせてバケットや経路を新設していない。
+
+```powershell
+python -X utf8 ops/aws_total.py
+python -X utf8 ops/aws_total.py --outbound 25 --fx 160 --margin 0.1 --tax 0.1 --extra 0
+python -X utf8 ops/aws_total_test.py
+```
+
+既定は保存値を使う。`--download <新規ファイル>` はS3と転送の公開料金のみ更新する。EC2の版は別管理。
+
+## 操作経路と追加費用
+
+2026-12-27 [非公開Windows試験機の操作経路](aws-desktop.md) に同一AZの接続、ゲスト内の固定操作、証跡分離、管理通信の試算を記録。模擬11件通過。続いてローカル相互TLS中継と合成WPFの保存操作、例外検出、同名窓の映り込み防止を検証した。[別プロセス連続録画](aws-desktop.md#別プロセスからのウィンドウ連続録画)でも無変更の再現試験用アプリで保存失敗・正常・異常終了を確認。[既存クラスと録画の結合](aws-desktop.md#windesktopapponcloud-の既存クラスと録画の結合)はローカルで3条件を確認。[名前付きパイプと録画転送](aws-desktop.md#名前付きパイプと録画転送)で同一対話セッションの別プロセス通信と、試験用ゲスト領域撤去・Web再作成後の3本の再生を確認。EC2実機とSession 0の常駐構成は未確認。
+
+## 起動と回収
+
+[試行ごとの権限と30分回収の設計](aws-recovery.md) を参照。起動と独立監視を分離し、既存の照会権限を維持する。AWSへの適用や実際の削除は行っていない。
+
+## オフライン試験
+
+[EC2用の要求と照会変換](../../experiments/aws-poc/Ec2Probe.cs) は AWSSDK.EC2 3.7.556.5 の型だけを利用し、AWSクライアントを生成しない。起動要求の下書きは試行IDをClientTokenに指定し、台数1、パブリックIP自動付与なし、IMDSv2必須。VM・EBS・NICに案件・実行・作成試行・期限のタグを設定する。実行可能なネットワーク構成や許可検査は未実装。
+
+[模擬応答の試験](../../experiments/aws-poc/Program.cs) 58件通過（今回の追加はルートディスク設定1件と回収判定31件）。作成応答の消失、送信記録の保存・再読込、一覧の続きあり、停止要求、証跡転送失敗、時間超過、削除後のEBS・NIC・IP・スナップショット残存、所有タグの欠落と重複を検査。入力は対象試行の照会結果に限定する前提。実APIの絞り込み、全ページ取得、再起動後の常駐監視、容量不足と中断の実証、回収・通知は残る。
+
+[WPF送付候補の検査](../../ops/aws_fixture.py) は固定したソースとプロジェクトだけを一時展開。DesktopHelperの起動条件に合わせ、Windows x64 の Fixture.exe、DLL、Portable PDB、runtimeconfig.json、deps.jsonの5点に限定し、既知のローカルパス、PDBの文書名3件、埋め込みソースとSource Linkの有無、DLLとの対応を検査。異なる一時ディレクトリで2回のSHA-256が一致した。EXEは `70d1c0728cb4940613cddfaed335235f7e0b6aed10e9a5424c03a8330f470cac`。DLLは `E5F0B78B255270ED18B331B4768F258F31E5DC767B6484685A7FC9D9B8457321`。出力は撤去済み。ゲスト側に.NET 10 Desktop Runtimeが必要。
+
+```powershell
+dotnet restore experiments/aws-poc
+dotnet run --project experiments/aws-poc -c Release --no-restore
+python -X utf8 ops/aws_fixture.py
+```
+
+A07・A09・A13の実VM検証は未実施。認証・費用・削除条件の確認後も、明示的な試行承認までは起動しない。
+
+2026-12-27 [独立監視と通知の結合試験](aws-recovery.md#独立監視と通知)で管理プロセスの応答断、再起動、片方の通知経路の障害、回収完了を模擬検証。実宛先への送信とAWS資源の変更は行っていない。

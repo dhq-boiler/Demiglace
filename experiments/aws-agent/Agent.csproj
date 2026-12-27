@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <UseWindowsForms>true</UseWindowsForms>
+    <UseWPF>true</UseWPF>
+    <WindowsAgentRoot Condition="'$(WindowsAgentRoot)' == ''">../../../WinDesktopAppOnCloud</WindowsAgentRoot>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../aws-recorder/Recorder.csproj" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" Version="10.0.9" />
+    <PackageReference Include="FlaUI.Core" Version="4.0.0" />
+    <PackageReference Include="FlaUI.UIA3" Version="4.0.0" />
+    <PackageReference Include="SixLabors.ImageSharp" Version="3.1.12" />
+    <Compile Include="$(WindowsAgentRoot)/DesktopHelper/Services/DesktopSessionService.cs" Link="DesktopHelper/DesktopSessionService.cs" />
+    <Compile Include="$(WindowsAgentRoot)/DesktopHelper/Services/DisplayResolution.cs" Link="DesktopHelper/DisplayResolution.cs" />
+    <Compile Include="$(WindowsAgentRoot)/DesktopHelper/Services/InputTrace.cs" Link="DesktopHelper/InputTrace.cs" />
+    <Compile Include="$(WindowsAgentRoot)/DesktopHelper/Services/MouseDragSequencer.cs" Link="DesktopHelper/MouseDragSequencer.cs" />
+    <Compile Include="$(WindowsAgentRoot)/DesktopHelper/Services/MouseInputCalc.cs" Link="DesktopHelper/MouseInputCalc.cs" />
+    <Compile Include="$(WindowsAgentRoot)/DesktopHelper/Services/UiFrameworkDetector.cs" Link="DesktopHelper/UiFrameworkDetector.cs" />
+    <Compile Include="$(WindowsAgentRoot)/DesktopHelper/Services/WindowCapture.cs" Link="DesktopHelper/WindowCapture.cs" />
+    <Compile Include="$(WindowsAgentRoot)/SandboxAgent/Controllers/DesktopController.cs" Link="SandboxAgent/DesktopController.cs" />
+    <Compile Include="$(WindowsAgentRoot)/SandboxAgent/Middleware/SharedSecretAuthMiddleware.cs" Link="SandboxAgent/SharedSecretAuthMiddleware.cs" />
+  </ItemGroup>
+</Project>
