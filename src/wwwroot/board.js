@@ -372,7 +372,7 @@ async function loadInbox(before){
   el('older').hidden=!data.more
   const list=el('notices')
   list.replaceChildren()
-  for(const {seq,notice:n} of data.items){
+  for(const {seq,notice:n} of oldestFirst(data.items)){
     const x=refs.find(x=>x.id===n.issue)||{number:n.number,id:n.issue,title:'詳細を表示'}
     row('notices',(seq>data.seen?'未読　':'')+(n.action.startsWith('go:')?'状態変更':actions[n.action])+(n.version?' ／ 手順 v'+n.version:'')+' ／ '+n.by+' ／ '+new Date(n.at).toLocaleString('ja-JP'),detailButton(x))
   }

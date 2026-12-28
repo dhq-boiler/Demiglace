@@ -74,8 +74,8 @@ async function loadRegressions(before){
   if(cases.some(c=>String(c.review)===previous))select.value=previous
   showCase()
   el('prepareBox').hidden=!canRun()||!boardRoles.includes('write')
-  el('resultTitle').textContent='全テストケースの試行（新しい順・全'+total+'件）'
-  el('regressionList').replaceChildren(...results.map(resultRow))
+  el('resultTitle').textContent='全テストケースの試行（古い順・全'+total+'件）'
+  el('regressionList').replaceChildren(...oldestFirst(results).map(resultRow))
   el('firstResults').hidden=!before
   el('pastResults').hidden=!data.before
   el('pastResults').onclick=()=>run(()=>loadRegressions(data.before))

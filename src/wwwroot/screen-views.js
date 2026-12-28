@@ -54,7 +54,7 @@ function renderView(view,data){
     line.append(node('strong',title),node('span',detail))
     box.append(line)
   }
-  for(const x of data.items){
+  for(const x of view==='inbox'?oldestFirst(data.items):data.items){
     switch(view){
       case 'issues':add('#'+x.number+'　'+x.title,(data.flow?.nodes.find(n=>n.id===x.state)?.label||states[x.state]||x.state)+' ／ 優先度 '+(priorities[x.priority]||x.priority)+' ／ 第'+x.revision+'版');break
       case 'admin':add(x.name+' ・ '+profileName(x.roles),(!x.current?'期限切れ':x.pending?'招待中':'参加中')+' ／ '+roles(x));break
@@ -69,12 +69,14 @@ function renderView(view,data){
 async function openReader(id,n=0){
   const generation=++readerGeneration
   if(id==='decisions')showDocumentTask()
+  el('viewBack').textContent=id==='inbox'?'新しい40件':'前の40件'
+  el('viewMore').textContent=id==='inbox'?'以前の40件':'次の40件'
   readerView=id
   readerPage=n
   el('viewHeading').textContent=railItems.find(([key])=>key===id)[1]
   el('viewHint').textContent=({clients:'現在の登録情報のみ表示します。キー本体は表示しません。',protection:'ファイルの内容や削除理由は表示しません。',
     decisions:'承認済み要件と議決待ちの概要です。',issues:'課題本文や添付は表示しません。',admin:'招待・変更・失効は管理者の担当です。',
-    inbox:'本人への通知のみ表示します。'})[id]
+    inbox:'本人への通知を古い順に表示します。'})[id]
   el('viewContent').textContent='読み込み中…'
   el('viewPage').textContent=''
   el('viewBack').hidden=el('viewMore').hidden=true

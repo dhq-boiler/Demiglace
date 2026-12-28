@@ -37,12 +37,82 @@
 .docField{padding:.8rem 0;border-top:1px solid var(--line)}
 .docField label+label,.docField p+label{margin-top:.7rem}
 #docError{color:#9c2814}
+.codeExplain{margin:.75rem 0;padding:0 .9rem;background:#f3f7fc;border:1px solid #c6d8e7;border-radius:.7rem}
+.codeExplain summary{padding:.75rem 0;color:#244e70;cursor:pointer;font-weight:650;scroll-margin-top:5rem}
+.codeExplain>div{padding-bottom:.8rem}
+.codeExplain p{line-height:1.6;margin:.55rem 0}
+.codeExplain .line{justify-content:flex-start}
+.explainFlow{list-style:none;margin:.8rem 0;padding:0;counter-reset:step}
+.explainFlow li{display:grid;grid-template-columns:2rem 1fr auto;align-items:center;gap:.6rem;padding:.65rem;background:white;border:1px solid #c6d8e7;border-radius:.6rem;counter-increment:step;position:relative}
+.explainFlow li:before{content:counter(step);border-radius:50%;background:#265a70;color:white;line-height:2rem;text-align:center;font-weight:650}
+.explainFlow li+li{margin-top:1.5rem}
+.explainFlow li+li:after{content:"↓";position:absolute;top:-1.55rem;left:1.25rem;color:#265a70;font-weight:bold}
+.explainQuiz,.explainSource{background:white;padding:0 .75rem;margin:.55rem 0;border-radius:.5rem}
+.explainQuiz[open],.explainSource[open]{padding-bottom:.75rem}
+.explainSource pre{tab-size:4}
+.explainSource span{display:block;scroll-margin-top:5rem}
+.explainSource .selectedLine{background:#ffe7bc;color:#583607;outline:2px solid #966318;outline-offset:-2px}
+.docTrace{background:#f3f8f7;border:1px solid #c7deda;border-radius:.7rem;margin:.75rem 0;padding:.1rem .9rem}
+.docTrace summary{padding:.7rem 0;cursor:pointer;font-weight:650;color:#15574c}
+.docTrace summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.docTrace[open]{padding-bottom:.8rem}
+.docTrace p{margin:.3rem 0 .75rem;line-height:1.6}
+.docTrace input:not([type=checkbox]){max-width:26rem;margin:.25rem .6rem .6rem 0}
+.docTrace button{margin:.4rem .5rem .2rem 0}
+.traceBody>[role=status]{display:inline-block;color:var(--muted);font-size:.9rem}
+.traceRow{margin:.45rem 0;background:white;border:1px solid var(--line);border-radius:.55rem;padding:0 .8rem}
+.traceRow summary span{margin-left:.75rem;font-weight:500}
+.traceRow summary .docCaution{padding:.1rem .35rem;border-radius:.3rem}
+.traceRow .traceChange{font-size:.9rem;color:#345561}
+.traceRow summary .traceRisk{display:block;margin:.35rem 0 0;color:#78460b}
+.traceCheck{padding:.85rem;background:#eef7f5;border-left:.2rem solid #287766;border-radius:.3rem;margin-bottom:1rem}
+.traceCheck p:last-child{margin-bottom:0}
+.traceCheck summary{padding:.25rem 0}
+.docTrace,.traceRow,.docTrace summary{scroll-margin-top:5rem}
+.traceIssues{background:#fff5df;color:#714509;border-radius:.4rem;padding:.65rem .6rem .65rem 1.8rem;margin:0 0 .75rem}
+.traceRow dl{display:grid;grid-template-columns:minmax(7rem,24%) minmax(0,1fr);margin:.35rem 0 1rem}
+.traceRow dt,.traceRow dd{margin:0;padding:.4rem .5rem;border-top:1px solid var(--line);white-space:pre-wrap}
+.traceRow dt{color:#31555b;background:var(--paper);font-weight:600}
+.traceRow>details{border-top:1px solid var(--line)}
+.gitStatus{margin:.75rem 0;padding:.9rem 1rem;gap:.65rem;border:1px solid #c3ded4;border-radius:.75rem;background:#eff8f5;color:#184d44}
+.gitStatus>div{flex:1 1 19rem;min-width:0}
+.gitStatus>div>div,.gitPin,.gitFile{font-size:.88rem;line-height:1.7}
+.gitStatus.gitOffline{background:#fff6e4;color:#714509;border-color:#e8c995}
+.gitPin,.gitPreview,.gitSettings{margin:.75rem 0;overflow-wrap:anywhere}
+.gitPin summary,.gitDiff summary{color:#21565a;cursor:pointer;padding:.35rem 0}
+.gitPin>div{padding:.25rem .65rem;background:var(--paper)}
+.gitReader{display:grid;grid-template-columns:minmax(10rem,26%) minmax(0,1fr);gap:1.2rem;margin-top:1.15rem;align-items:start}
+.gitToc{display:grid;gap:.3rem;max-height:min(60vh,35rem);overflow:auto;background:#f3f7f7;border:1px solid var(--line);border-radius:.8rem;padding:.6rem}
+.gitToc strong{padding:.3rem .5rem;font-size:.9rem}
+.gitToc button{font-size:.92rem;border:1px solid transparent;min-width:0;line-height:1.5;text-align:left;display:block;padding:.55rem .65rem;background:transparent;white-space:normal;overflow-wrap:anywhere}
+.gitToc small{display:block;margin-top:.2rem}
+.gitToc button:hover{background:#fff}
+.gitToc button[aria-current=page]{background:#fff;color:#0f574a;font-weight:650;border-color:#a6cec4;box-shadow:inset .2rem 0 #24796a}
+.gitPage,.gitToc{min-width:0}
+.gitFile{color:#345561;font-family:ui-monospace,monospace}
+.gitPage .docBody{margin-top:.45rem}
+.gitPreview>strong{display:block;margin-top:1rem}
+.gitSettings select,#docInputs>label select{display:block;max-width:100%;width:100%;margin:.35rem 0 .8rem}
+.gitPreview .docCompare pre{max-height:17rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(prefers-reduced-motion:no-preference){
+  .gitPage .docBody,.gitPreview>details,.gitPin[open]>div{animation:reveal .16s ease-out}
+  .gitToc button{transition:background-color .15s ease-out,border-color .15s ease-out}
+  .codeExplain[open]>div,.explainQuiz[open] p,.explainSource[open] pre{animation:reveal .16s ease-out}
+  .docTrace[open]>.traceBody,.traceRow[open]>dl,.traceSources[open]>dl,.traceCheck details[open]>p{animation:reveal .16s ease-out}
   #docDialog[open],.docSheet,.docReview details[open] .docCompare,.docField label:not([hidden]){animation:reveal .16s ease-out}
 }
 @media(max-width:42rem){
+  .gitReader{grid-template-columns:minmax(0,1fr);gap:.7rem}
+  .gitToc{max-height:13rem}
+  .gitStatus button{width:100%}
+  .explainFlow li{grid-template-columns:2rem minmax(0,1fr)}
+  .explainFlow button{grid-column:2;justify-self:start}
+  .docTrace,.traceRow{padding-inline:.65rem}
+  .traceRow dl{grid-template-columns:minmax(0,1fr)}
+  .traceRow dd{border-top:0}
+  .traceRow summary span{display:block;margin:.35rem 0 0}
   .docCompare{grid-template-columns:minmax(0,1fr)}
-  .docHead button,.docVote span,.docHistory strong{width:100%}
+  .docHead button:not(.gitJump),.docVote span,.docHistory strong{width:100%}
   .docVote button{flex:1 1 9rem}
   #docForm .line:last-child button{flex:1 1 auto}
 }

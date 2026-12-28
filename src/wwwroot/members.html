@@ -114,7 +114,7 @@
 <section id="chamber" hidden aria-labelledby="chamberHeading">
 <div class="line"><h2 id="chamberHeading">要件審議</h2><button id="billRefresh">最新の要件</button><button class="primary" id="billNew">要件を提案</button></div>
 <p id="billRules"></p><p id="billInfo"></p><div id="billList"></div>
-<div class="line"><button id="billPrev">前の20件</button><button id="billNext">次の20件</button></div>
+<div class="line"><button id="billNext">以前の20件</button><button id="billPrev">新しい20件</button></div>
 <article id="billDetail" hidden></article>
 <form id="ballot" hidden>
 <label>投票<select name="choice" required><option value="">選択してください</option><option value="yes">賛成</option><option value="no">反対</option><option value="hold">保留</option><option value="object">異議</option></select></label>
@@ -140,10 +140,10 @@
 <section id="journal" hidden>
 <h2>システム監査</h2>
 <p>操作履歴は監査機能の導入以降、権限変更はプロジェクト作成以降が対象です。課題本文・添付内容は含みません。</p>
-<details><summary>権限変更の履歴</summary><div id="auditGrants"></div></details>
-<h3>操作履歴（新しい順）</h3>
+<details><summary>権限変更の履歴（古い順）</summary><div id="auditGrants"></div></details>
+<h3>操作履歴（古い順）</h3>
 <label>表示中の最大40件を操作名・利用者・対象IDで絞り込み<input type="search" id="auditQuery"></label>
-<div class="line"><button id="refreshAudit">最新の記録</button><button id="olderAudit">前の40件</button>
+<div class="line"><button id="olderAudit">以前の40件</button><button id="refreshAudit">最新の記録</button>
 <button id="exportAudit">全件をJSON出力</button></div>
 <p id="auditSummary" role="status"></p><div id="journalRows"></div>
 </section>
@@ -178,7 +178,7 @@
 <details id="inbox">
 <summary id="bell" aria-live="polite">通知</summary>
 <div class="line"><button id="readAll">すべて既読にする</button><button id="latest">最新の通知</button></div>
-<div id="notices"></div><button id="older" hidden>前の20件</button>
+<button id="older" hidden>以前の20件</button><small>通知は古い順</small><div id="notices"></div>
 </details>
 </div>
 <div id="workspace">
@@ -250,8 +250,8 @@
 <p>手順と条件を固定し、ビルドだけを変更します。同じ組み合わせは既存版を開きます。実行は次の操作で開始します。</p>
 </div>
 <h4 id="resultTitle"></h4>
+<div class="line"><button id="pastResults">以前の10件</button><button id="firstResults">最新に戻る</button></div>
 <div id="regressionList"></div>
-<div class="line"><button id="firstResults">最新に戻る</button><button id="pastResults">過去10件へ</button></div>
 </details>
 <div class="playControls">
 <label>手順版<select id="playVersion"></select></label>
@@ -279,8 +279,8 @@
 <label>判定で絞り込み<select id="runFilter"></select></label>
 <button id="reloadRuns">集計を更新</button></div>
 <div id="runRate" role="status"></div>
+<div class="line"><small>古い順</small><button id="nextRuns">以前の10件</button><button id="previousRuns">新しい10件</button></div>
 <div id="runRows"></div>
-<div class="line"><button id="previousRuns">新しい10件</button><button id="nextRuns">過去の10件</button></div>
 <div id="runPicks" class="compareGrid"></div>
 <div class="line"><button id="compareRuns">再現回と正常回を比較</button><button id="closePair" hidden>比較を閉じる</button></div>
 <div id="pairPlayback" role="region" aria-label="選択した試行の証跡" tabindex="-1"></div>
@@ -473,7 +473,7 @@
 <label>有効時間（分）<input id="clientMinutes" type="number" required min="1" max="1440" value="60"></label>
 </div>
 <small>連携名は小文字の英字で始め、英小文字・数字・ハイフン・下線で32文字以内。有効時間は最大1日です。</small>
-<label>利用目的<select id="clientMode"><option value="project">外部連携 ／ 課題・手順・実行の閲覧</option><option value="observe">調査用 AI ／ 1実行の観測のみ</option><option value="impact" disabled>文書の影響分析専用</option><option value="govern" disabled>統治担当 ／ 1課題のみ</option></select></label>
+<label>利用目的<select id="clientMode"><option value="project">外部連携 ／ 課題・手順・実行の閲覧</option><option value="observe">調査用 AI ／ 1実行の観測のみ</option><option value="impact" disabled>文書の影響分析専用</option><option value="explain" disabled>コードの説明専用</option><option value="govern" disabled>統治担当 ／ 1課題のみ</option></select></label>
 <fieldset id="clientGovern" hidden disabled><legend>統治担当</legend>
 <label>課題 ID<input id="clientIssue" required></label><label>モデル名<input id="clientModel" required maxlength="80"></label></fieldset>
 <fieldset id="clientAccess">
@@ -744,8 +744,8 @@
 <button type="button" id="memberHistory" aria-pressed="false">メンバー</button>
 </div>
 <h3 id="historyLabel">プロジェクト名の履歴</h3>
+<div class="line"><button id="olderProjectEvents" hidden>以前の履歴を表示</button><button id="lastProjectEvent" hidden>最新へ</button></div>
 <ol id="projectEvents"></ol>
-<button id="olderProjectEvents" hidden>以前の履歴を表示</button>
 </dialog>
 <dialog id="docDialog" aria-labelledby="docDialogHeading">
 <form id="docForm">
@@ -760,8 +760,8 @@
 <div class="line"><h2 id="charterTitle">プロジェクト憲法</h2><button type="button" id="closeCharter">閉じる</button></div>
 <section id="amendments" hidden>
 <p id="historyState" role="status"></p>
-<ol id="amendmentList" aria-label="制定・改正のタイムライン"></ol>
-<button id="earlierAmendments" type="button" hidden>以前の履歴を表示</button>
+<div class="line"><button id="earlierAmendments" type="button" hidden>以前の履歴を表示</button><button id="lastAmendment" type="button" hidden>最新へ</button></div>
+<ol id="amendmentList" aria-label="制定・改正のタイムライン（古い順）"></ol>
 </section>
 <div id="charterDetail">
 <button id="backToAmendments" type="button" hidden>改正履歴に戻る</button>
@@ -819,6 +819,9 @@
 <script src="/cloud.js"></script>
 <script src="/billing.js"></script>
 <script src="/trial-budget.js"></script>
+<script src="/document-trace.js"></script>
+<script src="/code-explanations.js"></script>
+<script src="/git-documents.js"></script>
 <script src="/documents.js"></script>
 <script src="/duties.js"></script>
 <script src="/screen-views.js"></script>

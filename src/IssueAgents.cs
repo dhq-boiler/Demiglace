@@ -1,5 +1,5 @@
 record IssueAgent(Guid Owner,string Name);
-record AgentPolicy(IssueAgent Agent,string[] Permissions);
+record AgentPolicy(IssueAgent Agent,string[] Permissions,Guid? ExplanationTerm=null);
 record AgentUpdate(int Revision,Guid Owner,string Name,string[] Permissions,bool Remove=false);
 record IssueAgents(List<IssueAgent> Items,int Revision=0,List<AgentPolicy>? Policies=null);
 record AgentRegistration(string Name,bool Remove=false);
@@ -15,7 +15,7 @@ sealed partial class Store
 
     static string[] AgentPermissions(Grant grant)
     {
-        var permissions=new List<string>{"read","observe","impact"};
+        var permissions=new List<string>{"read","observe","impact","explain"};
         if(grant.Allows("run"))permissions.Add("run");
         if(grant.Allows("write"))permissions.AddRange(["evidence","builder","supervisor"]);
         if(grant.Allows("approve"))permissions.Add("judge");
@@ -58,8 +58,11 @@ sealed partial class Store
                 throw new Denied(403);
             var allowed=AgentPermissions(grant);
             if(edit.Permissions.Except(allowed).Any())throw new Denied(403);
-            if(edit.Permissions.Contains("impact") && edit.Permissions.Length!=1)throw new Denied(400);
-            if(edit.Permissions.Contains("impact") && rules.Any(r=>r.Permissions.Contains("impact")))throw new Denied(409);
+            foreach(var scope in edit.Permissions.Where(x=>x is "impact" or "explain"))
+            {
+                if(edit.Permissions.Length!=1)throw new Denied(400);
+                if(rules.Any(r=>r.Permissions.Contains(scope)))throw new Denied(409);
+            }
             if(edit.Permissions.Distinct().Count()!=edit.Permissions.Length ||
                edit.Permissions.Any(x=>x is "run" or "evidence") && !edit.Permissions.Contains("read") ||
                edit.Permissions.Count(x=>x is "builder" or "supervisor" or "judge")>1)throw new Denied(400);
@@ -68,7 +71,7 @@ sealed partial class Store
                 if(agents.Items.Count>=128)throw new Denied(409);
                 agents.Items.Add(agent);
             }
-            rules.Add(new(agent,edit.Permissions));
+            rules.Add(new(agent,edit.Permissions,edit.Permissions.Contains("explain")?Guid.NewGuid():null));
         }
         foreach(var id in ClientList(project,edit.Owner).Items)
         {

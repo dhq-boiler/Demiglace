@@ -2,16 +2,16 @@ using System.Text.Json;
 
 record DocumentEdit(string Kind,string Body);
 record DocumentProposal(int Latest,string Origin,string Reason,DocumentEdit[] Changes,Guid? Replace=null);
-record DocumentDecision(Guid RequestId,string Action,string? Role=null,string? Reason=null);
-record DocumentVersion(string Kind,int Revision,int Source);
-record DocumentHead(int Latest,DocumentVersion[] Current);
+record DocumentDecision(Guid RequestId,string Action,string? Role=null,string? Reason=null,string? IntegratedCommit=null);
+record DocumentVersion(string Kind,int Revision,int Source,bool Git=false);
+record DocumentHead(int Latest,DocumentVersion[] Current,GitPin? Git=null);
 record DocumentApproval(string Role,Guid Actor,string Name,Guid Term,DateTimeOffset At);
 record DocumentImpact(string Kind,string Impact,string Evidence,string Recommendation);
 record ImpactReport(Guid Client,string Agent,DateTimeOffset At,DocumentImpact[] Items);
 record DocumentChange(int Number,Guid Id,Guid Author,string AuthorName,DateTimeOffset Created,string Reason,
     string Origin,DocumentVersion[] Before,string[] Changed,string Status,ImpactReport? Analysis,
     DocumentApproval[] Approvals,string? ClosedBy=null,string? ClosedRole=null,string? ClosureReason=null,
-    DateTimeOffset? ClosedAt=null);
+    DateTimeOffset? ClosedAt=null,GitPin? Git=null);
 
 
 sealed partial class Store
@@ -25,7 +25,7 @@ sealed partial class Store
     void UpdateDocumentTerms(Guid p,Guid person,Grant? before,Grant? after)
     {
         // Reassigning a role must not revive approvals made during the previous term.
-        foreach(var role in DocumentRoles)
+        foreach(var role in DocumentRoles.Append("write"))
             if((before?.Allows(role)==true)!=(after?.Allows(role)==true))
                 Save(DocumentTerm(p,person,role),new GuidRef(Guid.NewGuid()));
     }
@@ -43,10 +43,12 @@ sealed partial class Store
     static readonly System.Text.UTF8Encoding DocumentEncoding=new(false,true);
     string SourceAt(Guid p,int number,string kind)=>number==0?"":DocumentEncoding.GetString(
         db.Get(Key($"{DocumentsKey(p)}/{number}/{kind}"))??throw new Denied(409));
-    object[] TextsAt(Guid project,DocumentVersion[] refs)=>refs.Select(v=>(object)new {
-        v.Kind,v.Revision,v.Source,body=SourceAt(project,v.Source,v.Kind)}).ToArray();
-    DocumentEdit[] ProposedTexts(Guid p,DocumentChange change)=>change.Changed
-        .Select(k=>new DocumentEdit(k,SourceAt(p,change.Number,k))).ToArray();
+    object[] TextsAt(Guid project,DocumentVersion[] refs)=>refs.Select(v=>v.Git?
+        (object)new {v.Kind,v.Revision,v.Source,chapters=ChaptersAt(project,v.Source,v.Kind)}:
+        new {v.Kind,v.Revision,v.Source,body=SourceAt(project,v.Source,v.Kind)}).ToArray();
+    object[] ProposedTexts(Guid p,DocumentChange change)=>change.Changed.Select(k=>change.Git!=null?
+        (object)new {kind=k,chapters=ChaptersAt(p,change.Number,k)}:
+        new DocumentEdit(k,SourceAt(p,change.Number,k))).ToArray();
 
     DocumentChange PendingChange(Guid p,DocumentHead head,Guid request)
     {
@@ -64,6 +66,7 @@ sealed partial class Store
         if(head.Latest==0 || ChangeAt(project,head.Latest) is not {Status:"pending"} c)
             return new {pending=false};
         return new {pending=true,c.Number,c.Origin,c.Changed,
+            git=c.Git==null?null:GitComparison(ReadGit(project),c.Git),
             analyzed=c.Analysis!=null,uncertain=c.Analysis?.Items.Any(x=>x.Impact=="uncertain")==true,
             waiting=DocumentRoles.Where(r=>!c.Approvals.Any(a=>a.Role==r && LiveApproval(p,a))).ToArray()};
     }
@@ -78,13 +81,13 @@ sealed partial class Store
         var prior=change!=null && !change.Before.SequenceEqual(head.Current);
         var analyst=Agents(project).Policies?.SingleOrDefault(r=>r.Permissions.Contains("impact"))?.Agent;
         return new {
-            head.Latest,current=TextsAt(project,head.Current),
+            head.Latest,current=TextsAt(project,head.Current),git=GitOverview(project,grant,head,change),
             canPropose=!grant.Allows("audit"),roles=DocumentRoles.Where(grant.Allows).ToArray(),
             missing=DocumentRoles.Where(role=>!p.Members.Keys.Any(id=>DocumentReviewer(p,id,role))).ToArray(),
             agent=analyst?.Name,stopped=Control(project).Stopped,
             change=change==null?null:new {
                 change.Number,change.Id,change.AuthorName,change.Created,change.Reason,change.Origin,change.Status,
-                change.Analysis,change.ClosedAt,change.ClosedBy,change.ClosedRole,change.ClosureReason,
+                change.Analysis,change.ClosedAt,change.ClosedBy,change.ClosedRole,change.ClosureReason,change.Git,
                 mine=change.Author==actor.Id,before=prior?TextsAt(project,change.Before):null,
                 changes=ProposedTexts(project,change),
                 approvals=change.Approvals.Select(a=>new {a.Role,a.Name,a.At,
@@ -97,7 +100,7 @@ sealed partial class Store
         var grant=Find(project,actor.Id).Members[actor.Id];
         if(grant.Allows("audit"))throw new Denied(403);
         var head=DocumentIndex(project);
-        if(input.Latest!=head.Latest)throw new Denied(409);
+        if(input.Latest!=head.Latest || head.Git!=null)throw new Denied(409);
         if(!Filled(input.Reason,500) || !DocumentKinds.Contains(input.Origin) ||
             input.Changes is not {Length:>=1 and <=3} ||
             input.Changes.Any(x=>x==null || !DocumentKinds.Contains(x.Kind) || !Filled(x.Body,48000)) ||
@@ -107,7 +110,7 @@ sealed partial class Store
         var prior=head.Latest==0?null:ChangeAt(project,head.Latest);
         if(prior is {Status:"pending"})
         {
-            if(input.Replace!=prior.Id)throw new Denied(409);
+            if(input.Replace!=prior.Id || prior.Git!=null)throw new Denied(409);
             if(prior.Author!=actor.Id)throw new Denied(403);
             Save($"{DocumentsKey(project)}/{prior.Number}",prior with {Status="superseded",ClosedBy=actor.Name,ClosedAt=now});
             Log(project,actor.Id,"document.replace",prior.Id,$"proposal={prior.Number}");
@@ -139,7 +142,15 @@ sealed partial class Store
         var change=PendingChange(project,head,input.RequestId);
         var now=DateTimeOffset.UtcNow;
         var role=input.Role;
-        if(input.Action=="withdraw")
+        if(input.Action=="publish")
+        {
+            if(change.Git==null || !DocumentRoles.All(r=>change.Approvals.Any(a=>a.Role==r && LiveApproval(p,a))))
+                throw new Denied(409);
+            var match=CheckGit(project,change.Git);
+            if(!match.Integrated || input.IntegratedCommit!=match.Commit)throw new Denied(409);
+            change=PublishDocuments(project,head,change,now,match);
+        }
+        else if(input.Action=="withdraw")
         {
             if(actor.Id!=change.Author)throw new Denied(403);
             change=change with {Status="withdrawn",ClosedBy=actor.Name,ClosedAt=now};
@@ -162,19 +173,23 @@ sealed partial class Store
                 if(term==Guid.Empty || votes.Any(a=>a.Role==role))throw new Denied(409);
                 votes.Add(new(role,actor.Id,actor.Name,term,now));
                 change=change with {Approvals=votes.ToArray()};
-                if(DocumentRoles.All(r=>votes.Any(a=>a.Role==r)))
-                {
-                    // A single head update publishes exactly the reviewed versions, including cross-document edits.
-                    var next=head.Current.Select(v=>change.Changed.Contains(v.Kind)?
-                        new DocumentVersion(v.Kind,checked(v.Revision+1),change.Number):v).ToArray();
-                    Save(DocumentsKey(project),head with {Current=next});
-                    change=change with {Status="approved",ClosedAt=now};
-                }
+                var match=change.Git==null?null:CheckGit(project,change.Git);
+                if(DocumentRoles.All(r=>votes.Any(a=>a.Role==r)) && (match==null || match.Integrated))
+                    change=PublishDocuments(project,head,change,now,match);
             }
         }
         Save($"{DocumentsKey(project)}/{change.Number}",change);
         Log(project,actor.Id,"document."+input.Action,change.Id,$"proposal={change.Number} {role} {change.Status}");
         return Documents(project,actor);
+    }
+
+    DocumentChange PublishDocuments(Guid project,DocumentHead head,DocumentChange change,DateTimeOffset now,GitMatch? match)
+    {
+        var pin=change.Git==null?null:change.Git with {IntegratedCommit=match!.Commit,IntegratedAt=match.At};
+        var next=head.Current.Select(v=>change.Changed.Contains(v.Kind)?
+            new DocumentVersion(v.Kind,checked(v.Revision+1),change.Number,pin!=null):v).ToArray();
+        Save(DocumentsKey(project),head with {Current=next,Git=pin});
+        return change with {Status="approved",ClosedAt=now,Git=pin};
     }
 
     object ImpactRequest(ClientKey client)
@@ -183,6 +198,7 @@ sealed partial class Store
         var head=DocumentIndex(p);
         if(head.Latest==0 || ChangeAt(p,head.Latest) is not {Status:"pending",Analysis:null} c)
             return new {pending=false};
+        if(c.Git!=null && !GitComparison(ReadGit(p),c.Git).Valid)return new {pending=false};
         return new {pending=true,requestId=c.Id,c.Origin,c.Reason,current=TextsAt(p,c.Before),changes=ProposedTexts(p,c)};
     }
 
@@ -190,6 +206,7 @@ sealed partial class Store
     {
         var p=client.Project;
         var change=PendingChange(p,DocumentIndex(p),id);
+        if(change.Git!=null)CheckGit(p,change.Git);
         if(change.Analysis!=null)throw new Denied(409);
         if(!input.TryGetProperty("impacts",out var rows) || rows.ValueKind!=JsonValueKind.Array ||
             rows.GetArrayLength()!=3)throw new Denied(400);
@@ -216,6 +233,11 @@ static partial class AccessApi
     static void MapDocuments(RouteGroupBuilder group)
     {
         var routes=group.MapGroup("/{id:guid}/documents");
+        MapExplanations(routes);
+        routes.MapPost("/git/preview",(HttpContext c,Guid id,GitDocumentInput input)=>
+            Results.Ok(Db(c).GitDocuments(id,Actor(c),input,true)));
+        routes.MapPost("/git",(HttpContext c,Guid id,GitDocumentInput input)=>
+            Results.Ok(Db(c).GitDocuments(id,Actor(c),input,false)));
         routes.MapGet("/pending",(HttpContext c,Guid id)=>Results.Ok(Db(c).PendingDocumentTask(id,Actor(c))));
         routes.MapGet("/",(HttpContext c,Guid id,int? number)=>Results.Ok(Db(c).Documents(id,Actor(c),number)));
         routes.MapPost("/",(HttpContext c,Guid id,DocumentProposal input)=>Results.Ok(Db(c).ProposeDocuments(id,Actor(c),input)));

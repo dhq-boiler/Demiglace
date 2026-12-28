@@ -24,8 +24,8 @@ async function loadChamber(page=0){
   el('billRules').textContent=rules.revision?'憲法 第'+rules.revision+'版 ／ 定足数 '+rules.quorum+'人以上・必要賛成 '+rules.requiredYes+'票以上'+(rules.separateAuthor?' ／ 提案者は投票不可':''):''
   el('billNew').disabled=available<minimum
   el('billInfo').textContent=available<minimum?'提案には「要件審議」の参加者が'+minimum+'人以上必要です。':
-    data.items.length?'新しい提案順 ／ '+(page+1)+'ページ':'まだ提案はありません。'
-  for(const item of data.items)
+    data.items.length?'提案の古い順 ／ '+(page+1)+'ページ':'まだ提案はありません。'
+  for(const item of oldestFirst(data.items))
     row('billList',chamberState[item.status]+'　'+item.title+'　v'+item.revision,
       button('審議を開く',()=>run(()=>openBill(item.id))))
   el('billPrev').hidden=!page

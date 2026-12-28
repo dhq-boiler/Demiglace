@@ -29,7 +29,7 @@ function drawJournal(){
   const q=el('auditQuery').value.trim().toLowerCase()
   const box=el('journalRows')
   box.replaceChildren()
-  for(const {entry:e} of journalPage.rows){
+  for(const {entry:e} of oldestFirst(journalPage.rows)){
     const title='#'+e.sequence+'　'+(auditNames[e.action]||'')+'　'+e.action+'　'+e.name
     const detail=localDate(e.at)+' ／ '+e.target+'　'+e.outcome
     if(!(title+detail).toLowerCase().includes(q))continue
@@ -52,7 +52,7 @@ async function loadJournal(before){
   el('olderAudit').disabled=!page.next
   el('auditGrants').replaceChildren()
   const names=new Map(page.grants.filter(x=>x.record.grant).map(x=>[x.record.target,x.record.grant.name]))
-  for(const {revision,record:r} of page.grants){
+  for(const {revision,record:r} of oldestFirst(page.grants)){
     const target=names.get(r.target)||r.target
     el('auditGrants').append(node('p','v'+revision+' ／ '+localDate(r.at)+' ／ '+(names.get(r.actor)||r.actor)+' → '+target+
       ' ／ '+r.action+(r.grant?' ／ '+roles(r.grant)+(r.grant.pending?' ／ 招待中':''):'')))

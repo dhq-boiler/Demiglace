@@ -53,15 +53,15 @@ async function loadTrials(before){
     '他のプロジェクトが実行枠を使用中です。'):(balance.remaining<=0?'今月の予算を使い切りました。':'実行枠は空いています。')
   summary.replaceChildren(node('h3',month.slice(0,7)+'　全プロジェクト共通 ・ 月 3,000 円'),amounts,
     node('p',reason,dispatchBlocked||busy||balance.remaining<=0?'trialStop':''))
-  const heading=node('h3','このプロジェクトの試行　'+data.total+' 件（予約が新しい順）')
+  const heading=node('h3','このプロジェクトの試行　'+data.total+' 件（予約が古い順）')
   heading.tabIndex=-1
   box.replaceChildren(heading)
   if(!data.total)box.append(node('p','クラウド見積で1回分の模擬見積を作成すると、ここで予約状況を確認できます。'))
-  for(const item of data.items)box.append(trialCard(item,before,dispatchBlocked,requested))
   const nav=node('div','','quoteChecks')
   if(before)nav.append(button('最新の試行に戻る',()=>run(()=>loadTrials())))
   if(data.next)nav.append(button('さらに前の試行',()=>run(()=>loadTrials(data.next))))
   box.append(nav)
+  for(const item of oldestFirst(data.items))box.append(trialCard(item,before,dispatchBlocked,requested))
   if(before)nextFocus=heading
 }
 function observationFacts(r){

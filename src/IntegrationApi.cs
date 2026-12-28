@@ -18,7 +18,7 @@ sealed class IntegrationApi(SemaphoreSlim slots)
                     .Where(x=>client.Scopes.Contains(x.Value.Scope))
                     .Select(x=>new Tool {Name=x.Key,Description=x.Value.Description,
                         InputSchema=JsonSerializer.SerializeToElement(x.Value.Schema(),Json),
-                        Annotations=new ToolAnnotations {ReadOnlyHint=x.Value.Scope is "read" or "observe" || x.Key=="get_document_impact",
+                        Annotations=new ToolAnnotations {ReadOnlyHint=x.Value.Scope is "read" or "observe" || x.Key is "get_document_impact" or "get_explanation",
                             DestructiveHint=x.Key=="cancel_replay",OpenWorldHint=false}}).ToList()});
             })
             .WithCallToolHandler(async (request,ct)=>{
@@ -119,6 +119,8 @@ sealed class IntegrationApi(SemaphoreSlim slots)
         });
         app.MapMcp("/mcp");
         var api=app.MapGroup("/api/integration");
+        api.MapGet("/explanation",(Func<HttpContext,Task<IResult>>)(c=>Get(c,"get_explanation",new {})));
+        api.MapPost("/explanation",(HttpContext c,JsonElement body)=>Rest(c,"answer_explanation",body));
         Task<IResult> Get(HttpContext c,string name,object args)=>Rest(c,name,JsonSerializer.SerializeToElement(args,Json));
         api.MapGet("/document-impact",(Func<HttpContext,Task<IResult>>)(c=>Get(c,"get_document_impact",new {})));
         api.MapPost("/document-impact",(HttpContext c,JsonElement body)=>Rest(c,"answer_document_impact",body));
