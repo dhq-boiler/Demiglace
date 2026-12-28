@@ -8,10 +8,12 @@ import os
 from pathlib import Path
 import socket
 import ssl
+import stat
 import sys
 import tempfile
 
 MAX = 65536
+RETAINED = b"DG-C06-receipt-v1\0"
 
 
 def unique(items):
@@ -31,6 +33,8 @@ def verify(packet, expected):
     lookup=expected.get("lookupOnly",False)
     if type(lookup)!=bool or row.get("lookupOnly",False) is not lookup:
         raise ValueError("unexpected handoff mode")
+    if "transferUntil" in expected and (not expected["run"] or row.get("monitorRun")!=expected["run"]):
+        raise ValueError("unmonitored retained receipt")
     if lookup:
         if row["operation"] is not None or row.get("notBefore") is not None or row.get("monitorRun")!=expected["run"]:
             raise ValueError("unbound lookup receipt")
@@ -42,11 +46,27 @@ def verify(packet, expected):
         scope["region"]!=expected["region"] or scope["accountRef"]!="demiglace-trial" or
         row["acceptedRefresh"]!=expected["refresh"] or row["state"]!="Unknown"):
         raise ValueError("unapproved scope")
-    return bytes.fromhex(expected["digest"])
+    return acknowledgement(expected)
 
 
-def live(expected):
-    if datetime.fromisoformat(expected["until"])<=datetime.now(timezone.utc):
+def acknowledgement(expected):
+    if "transferUntil" not in expected:
+        return bytes.fromhex(expected["digest"])
+    # The same packet approved for a different transfer window must not acknowledge this one.
+    scope = json.dumps(expected, sort_keys=True, separators=(",",":"), allow_nan=False).encode()
+    return hashlib.sha256(RETAINED + scope).digest()
+
+
+def live(expected, *, reading=False):
+    now = datetime.now(timezone.utc)
+    until = datetime.fromisoformat(expected["until"])
+    if now>=until:
+        raise ValueError("expired monitor")
+    if "transferUntil" not in expected:
+        return
+    issued = datetime.fromisoformat(expected["issuedAt"])
+    cutoff = datetime.fromisoformat(expected["transferUntil"])
+    if not issued < cutoff <= until or now<issued or (not reading and now>=cutoff):
         raise ValueError("expired transfer")
 
 
@@ -70,19 +90,59 @@ def read_exact(stream, size):
     return bytes(buf)
 
 
+def slot(folder, expected):
+    digest=expected["digest"]
+    if len(digest)!=64 or len(bytes.fromhex(digest))!=32:
+        raise ValueError("invalid digest")
+    if "transferUntil" in expected:
+        return folder/"accepted.receipt", RETAINED+acknowledgement(expected)
+    return folder/(digest+".packet"), b""
+
+
+def contents(path, limit):
+    flags = os.O_RDONLY | getattr(os,"O_BINARY",0) | getattr(os,"O_NOFOLLOW",0) | getattr(os,"O_NONBLOCK",0)
+    if not stat.S_ISREG(path.lstat().st_mode):
+        raise ValueError("not a regular receipt")
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("invalid receipt")
+        data = stream.read(limit+1)
+        if len(data)>limit:
+            raise ValueError("oversized receipt")
+        return data
+
+
+def read_receipt(folder, expected):
+    live(expected,reading=True)
+    path, prefix = slot(folder, expected)
+    data = contents(path, len(prefix)+MAX)
+    if not data.startswith(prefix):
+        raise ValueError("changed receipt binding")
+    packet = data[len(prefix):]
+    verify(packet,expected)
+    receipt=dict(Packet=base64.b64encode(packet).decode("ascii"),Digest=expected["digest"],
+                 Refresh=expected["refresh"],IssuedAt=expected["issuedAt"])
+    if expected.get("lookupOnly"):
+        receipt["LookupOnly"]=True
+    return receipt
+
+
 def store(folder, packet, expected):
-    path=folder/(expected["digest"]+".packet")
-    with tempfile.NamedTemporaryFile(dir=folder,delete=False) as out:
-        temp=Path(out.name)
+    path, prefix = slot(folder, expected)
+    data = prefix+packet
+    temp = None
     try:
-        with temp.open("wb") as out:
-            out.write(packet)
+        with tempfile.NamedTemporaryFile(dir=folder,delete=False) as out:
+            temp=Path(out.name)
+            out.write(data)
             out.flush()
             os.fsync(out.fileno())
+        if prefix:
+            live(expected)
         try:
             os.link(temp,path)
         except FileExistsError:
-            if path.read_bytes()!=packet:
+            if contents(path,len(data))!=data:
                 raise ValueError("conflicting durable packet")
         if os.name=="posix":
             fd=os.open(folder,os.O_RDONLY|os.O_DIRECTORY)
@@ -91,10 +151,15 @@ def store(folder, packet, expected):
             finally:
                 os.close(fd)
     finally:
-        temp.unlink(missing_ok=True)
+        if temp is not None:
+            temp.unlink(missing_ok=True)
 
 
 def receive(stream, inbox, expected):
+    if "transferUntil" in expected:
+        header = RETAINED+acknowledgement(expected)
+        if read_exact(stream,len(header))!=header:
+            raise ValueError("unexpected transfer binding")
     length = int.from_bytes(read_exact(stream, 4), "big")
     if not 0 < length <= MAX:
         raise ValueError("invalid packet size")
@@ -105,8 +170,9 @@ def receive(stream, inbox, expected):
     stream.sendall(b"stored:"+digest)
 
 
-def transmit(stream, packet, digest):
-    stream.sendall(len(packet).to_bytes(4, "big")+packet)
+def transmit(stream, packet, digest, *, retained=False):
+    header = RETAINED+digest if retained else b""
+    stream.sendall(header+len(packet).to_bytes(4, "big")+packet)
     if read_exact(stream, 39) != b"stored:"+digest:
         raise ValueError("receipt mismatch")
 
@@ -171,7 +237,7 @@ def send(folder, address, port, expected, packet):
         with context.wrap_socket(sock,server_hostname=address) as stream:
             if stream.getpeercert(binary_form=True)!=peer:
                 raise ValueError("untrusted receiver")
-            transmit(stream, packet, digest)
+            transmit(stream, packet, digest, retained="transferUntil" in expected)
 
 
 def main():
@@ -192,17 +258,7 @@ def main():
         send(args.config,args.address,args.port,expected,sys.stdin.buffer.read(MAX+1))
         print("stored")
     else:
-        live(expected)
-        digest=expected["digest"]
-        if len(digest)!=64 or len(bytes.fromhex(digest))!=32:
-            raise ValueError("invalid digest")
-        packet=(args.inbox/(digest+".packet")).read_bytes()
-        verify(packet,expected)
-        receipt=dict(Packet=base64.b64encode(packet).decode("ascii"),Digest=digest,
-                     Refresh=expected["refresh"],IssuedAt=expected["issuedAt"])
-        if expected.get("lookupOnly"):
-            receipt["LookupOnly"]=True
-        print(json.dumps(receipt))
+        print(json.dumps(read_receipt(args.inbox, expected)))
 
 
 if __name__=="__main__":

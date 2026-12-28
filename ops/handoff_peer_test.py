@@ -15,7 +15,7 @@ from uuid import uuid4
 
 from aws_pulse import SSH, ENGINES
 from handoff_transport import PipeTLS, live, transmit, verify
-from handoff_transport_test import certificate, IMAGE, SCRIPT
+from handoff_transport_test import certificate, expected_receipt, IMAGE, SCRIPT
 
 
 def command(target, *args):
@@ -109,7 +109,7 @@ def deliver(cmd, folder, packet, expected, *, refuse=False):
         timer.start()
         try:
             stream = PipeTLS(folder, proc.stdout, proc.stdin, False)
-            transmit(stream, packet, digest)
+            transmit(stream, packet, digest, retained="transferUntil" in expected)
             if proc.wait(timeout=5):
                 raise RuntimeError("Receiver did not finish")
             if refuse:
@@ -125,10 +125,7 @@ def deliver(cmd, folder, packet, expected, *, refuse=False):
 
 def transport(target, image, binding, handoff):
     packet = base64.b64decode(handoff["Packet"], validate=True)
-    expected = {k:binding[k] for k in ("project","attempt","run","provider","region","until")}
-    expected.update(lookupOnly=binding.get("lookupOnly",False),
-                    quote=binding["rehearsalQuote"], digest=handoff["Digest"],
-                    refresh=handoff["Refresh"], issuedAt=handoff["IssuedAt"])
+    expected = expected_receipt(binding, handoff)
     verify(packet, expected)
     live(expected)
     name = "dgwire"+uuid4().hex
@@ -190,7 +187,8 @@ def smoke(target):
             plan = dict(key=key, quoteId=ids["rehearsalQuote"])
             refresh = str(uuid4())
             for lookup in (False,True):
-                row=dict(request=dict(plan=plan),state="Unknown",operation="synthetic",acceptedRefresh=refresh)
+                row=dict(request=dict(plan=plan),state="Unknown",operation="synthetic",acceptedRefresh=refresh,
+                         monitorRun=key["run"])
                 if lookup:
                     row.update(operation=None,lookupOnly=True,monitorRun=key["run"],notBefore=None)
                 data=json.dumps(row).encode()

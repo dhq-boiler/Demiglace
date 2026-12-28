@@ -67,11 +67,16 @@ def peers():
             docker("network", "rm", network)
 
 
-def transfer(binding, handoff):
+def expected_receipt(binding, handoff):
     expected = {k:binding[k] for k in ("project","attempt","run","provider","region","until")}
     expected.update(lookupOnly=binding.get("lookupOnly",False),
                     quote=binding["rehearsalQuote"], digest=handoff["Digest"],
                     refresh=handoff["Refresh"], issuedAt=handoff["IssuedAt"])
+    return expected
+
+
+def transfer(binding, handoff):
+    expected = expected_receipt(binding, handoff)
     packet = base64.b64decode(handoff["Packet"], validate=True)
     with tempfile.TemporaryDirectory() as tmp, peers() as (sender, receiver):
         root = Path(tmp)
