@@ -2,8 +2,9 @@
 const trialPath=()=>'/'+selected+'/cloud/rehearsals'
 const trialLabels={held:'予約中',submitted:'送信済み',unknown:'起動結果不明',blocked:'回収未確認',
   pending:'回収済み・精算待ち',settled:'精算済み',void:'取消済み'}
-let trialOperator=false,trialFrozen=false
+let trialOperator=false,trialFrozen=false,trialDeadlineTimer
 function initTrials(roles){
+  clearTimeout(trialDeadlineTimer)
   trialFrozen=false
   trialOperator=roles.includes('manage') && roles.includes('run')
   el('trialBudget').hidden=!roles.includes('manage')&&!roles.includes('audit')
@@ -39,7 +40,9 @@ function offerTrial(q,grid){
 async function loadTrials(before){
   const box=el('budgetHistory'),summary=el('trialSummary')
   const requested=performance.now()
-  const data=await api(trialPath()+'/history'+(before?'?before='+before:''))
+  const data=await api(trialPath()+'/history?withRecovery=true'+(before?'&before='+before:''))
+  const clock={asOf:Date.parse(data.asOf),received:performance.now()}
+  clearTimeout(trialDeadlineTimer)
   const {balance,month,busy,own,dispatchBlocked}=data.summary
   trialFrozen=dispatchBlocked===true
   if(page==='trialBudget')describeDuty(page)
@@ -57,7 +60,7 @@ async function loadTrials(before){
   heading.tabIndex=-1
   box.replaceChildren(heading)
   if(!data.total)box.append(node('p','クラウド見積で1回分の模擬見積を作成すると、ここで予約状況を確認できます。'))
-  for(const item of data.items)box.append(trialCard(item,before,dispatchBlocked,requested))
+  for(const item of data.items)box.append(trialCard(item,before,dispatchBlocked,requested,clock))
   const nav=node('div','','quoteChecks')
   if(before)nav.append(button('最新の試行に戻る',()=>run(()=>loadTrials())))
   if(data.next)nav.append(button('さらに前の試行',()=>run(()=>loadTrials(data.next))))
@@ -147,16 +150,92 @@ function trialObservation(t,r,requested,dispatchBlocked,confirmation){
   update()
   return panel
 }
-function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterruption,readiness},before,dispatchBlocked,requested){
+function recoveryRecord(warnings){
+  const log=node('div','','recoveryLog')
+  const list=node('ol','')
+  for(const w of warnings){
+    const row=node('li','')
+    const at=node('time',quoteDate(w.at))
+    at.dateTime=w.at
+    row.append(at,node('span',w.label))
+    list.append(row)
+  }
+  log.append(node('strong','警告の初回記録（日本時間）'),list)
+  return log
+}
+function trialTiming(t,warnings,clock,active,canAct){
+  const panel=node('div','','trialTiming')
+  const title=node('strong','')
+  title.setAttribute('role','status')
+  const hint=node('p','')
+  panel.append(title,hint)
+  const closed=Boolean(t.confirmedAt)
+  const exceeded=warnings.some(w=>w.reason==='deadline')
+  const limit=Date.parse(t.deadline)
+  if(closed){
+    panel.classList.add('recovered')
+    title.textContent='独立監視で回収確認'+(exceeded?' ・ 期限超過の記録あり':'')
+    hint.className='trialMeta'
+    hint.append(node('span','回収確認 '+quoteDate(t.confirmedAt)))
+    if(t.submittedAt)hint.append(node('span','回収期限 '+quoteDate(t.deadline)))
+  }else if(active&&!t.submittedAt){
+    panel.classList.add('attention')
+    title.textContent='送信時刻が未確認'
+    hint.textContent='回収期限を確定できません。送信履歴と残存資源を確認してください。'
+  }else{
+    const deadline=node('time',(active?'回収期限 ':'送信期限 ')+quoteDate(t.deadline))
+    deadline.dateTime=t.deadline
+    title.after(deadline)
+    const expired=exceeded||limit<=clock.asOf
+    const needsCheck=active && (t.state==='blocked'||t.state==='unknown')
+    const update=()=>{
+      const left=limit-clock.asOf-(performance.now()-clock.received)
+      const reached=!(left>0)
+      panel.classList.toggle('attention',expired||reached||needsCheck)
+      title.textContent=expired?(active?'回収期限を超過':'送信期限を超過'):
+        reached?'最新の状態を確認してください':
+        !active?'送信前':needsCheck?'回収状況の確認が必要':'回収確認待ち'
+      hint.textContent=!expired && reached?
+        '表示中に期限を迎えました。「最新に更新」で状態を確認してください。':
+        active?'回収を確認するまで新規予約は停止します。':
+        expired?(canAct?'予約を取り消し、新しい見積を作成してください。':'この予約は送信できません。'):''
+      hint.hidden=!hint.textContent
+      if(!expired&&!reached)trialDeadlineTimer=setTimeout(()=>{
+        if(panel.isConnected){
+          update()
+          if(!active)panel.closest('article').querySelectorAll('.beforeDispatch').forEach(b=>b.disabled=true)
+        }
+      },left+1)
+    }
+    update()
+  }
+  if(active&&warnings.length)panel.append(recoveryRecord(warnings))
+  return panel
+}
+function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterruption,readiness,recoveryWarnings},before,dispatchBlocked,requested,clock){
   const card=node('article',''),s=t.scope
-  const title=node('h4',trialLabels[t.state]+'　'+(quoteProviders[s.provider]||s.provider)+' ／ '+s.region+'　'+t.attempt.slice(0,8))
+  const title=node('h4',trialLabels[t.state]+'　'+(quoteProviders[s.provider]||s.provider)+' ／ '+s.region)
+  title.append(node('span',t.attempt.slice(0,8),'trialShortId'))
   title.tabIndex=-1
   card.dataset.attempt=t.attempt
-  card.append(title,node('p',quoteDate(t.heldAt)+' 予約 ・ 見積 '+quoteMoney(estimate)+' ・ 確保額 '+quoteMoney(t.heldYen)))
-  if(t.state==='settled')card.append(node('strong','模擬実績 '+quoteMoney(t.actualYen)+' ／ 見積との差 '+quoteMoney(t.actualYen-estimate)))
+  const amounts=node('p','','trialMeta')
+  amounts.append(node('span',quoteDate(t.heldAt)+' 予約'),node('span','見積 '+quoteMoney(estimate)),node('span','確保額 '+quoteMoney(t.heldYen)))
+  card.append(title,amounts)
+  if(t.state==='settled'){
+    const actual=node('strong','','trialMeta')
+    actual.append(node('span','模擬実績 '+quoteMoney(t.actualYen)),node('span','見積との差 '+quoteMoney(t.actualYen-estimate)))
+    card.append(actual)
+  }
   const open=(label,id)=>button(label,()=>openQuote(id,true))
+  const active=['submitted','unknown','blocked'].includes(t.state)
+  const warnings=recoveryWarnings||[]
+  const expired=!(Date.parse(t.deadline)>clock.asOf)
+  if(active||t.state==='held'||t.confirmedAt)card.append(trialTiming(t,warnings,clock,active,trialOperator&&!dispatchBlocked))
+  if(t.monitorRun&&t.submittedAt&&!recoveryWarnings)
+    card.append(node('p','この試行は監視の登録記録を参照できないため、警告履歴を照合できません。','trialStop'))
   const detail=node('details','')
-  detail.append(node('summary','模擬送信先と記録'),node('p',[s.account,s.region,s.sku,s.image,s.purchase].join(' ／ ')),
+  const archive=!active&&warnings.length
+  detail.append(node('summary','模擬送信先と記録'+(archive?' ・ 警告 '+warnings.length+' 件':'')),node('p',[s.account,s.region,s.sku,s.image,s.purchase].join(' ／ ')),
     node('p','試行 '+t.attempt+' ・ 版 '+t.revision))
   if(t.replaces)detail.append(node('p','切替前の試行 '+t.replaces))
   const quotes=node('div','','trialQuotes')
@@ -166,12 +245,9 @@ function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterrupti
     detail.append(node('p','送信記録 '+quoteDate(t.submittedAt)+'（日本時間）'))
     quotes.append(open('送信時の見積を見る',t.refresh))
   }
+  if(archive)detail.append(recoveryRecord(warnings))
   detail.append(quotes)
   card.append(detail)
-  const active=['submitted','unknown','blocked'].includes(t.state)
-  const expired=Date.parse(t.deadline)<=Date.now()
-  if(active||t.state==='held')card.append(node('p',(expired?'期限超過 ・ ':'')+
-    (active?'回収期限 ':'送信期限 ')+quoteDate(t.deadline)+(active?' ・ 回収を確認するまで新規予約は停止します。':''),expired?'trialStop':''))
   if(t.state==='blocked' && lastInterruption){
     const names={Vm:'VM',Disk:'ディスク',Address:'IPアドレス',NetworkInterface:'ネットワークインタフェース',Snapshot:'スナップショット',Unknown:'種類不明'}
     const reasons={'inventory-stale':'照会が60秒以上途絶','invalid-input':'照会結果が不完全','contradictory-inventory':'照会結果に矛盾','cleanup-failed':'回収に失敗'}
@@ -185,12 +261,13 @@ function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterrupti
   const confirmation=!expired && trialOperator && confirmationTarget && (!dispatchBlocked || confirmationTarget.confirmed)
     ? open(confirmationTarget.confirmed?'確認済みの再見積を開く':'模擬送信の条件を確認する',confirmationTarget.refresh)
     : null
+  if(confirmation&&!confirmationTarget.confirmed)confirmation.classList.add('beforeDispatch')
   const sameQuote=confirmation && readiness?.refresh===confirmationTarget.refresh
   if(readiness){
     const parent=readiness.state==='history'?detail:card
     parent.append(trialObservation(t,readiness,requested,dispatchBlocked,sameQuote?confirmation:null))
   }
-  if(t.monitorRun && (active||t.confirmedAt||!readiness))card.append(node('p',t.confirmedAt?'独立監視で回収確認 ・ '+quoteDate(t.confirmedAt):
+  if(t.monitorRun && !t.confirmedAt && (active||!readiness))card.append(node('p',
     active?'独立監視が30秒以上の間隔で残存資源なしを2回確認するまで、手動で実行枠を解放できません。':
     t.state==='held'?'独立監視の照会待ちです。':'独立監視付きの予約'))
   if(confirmation && !sameQuote)card.append(confirmation)
@@ -219,6 +296,7 @@ function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterrupti
       await loadTrials(before)
       nextFocus=el('budgetHistory').querySelector('[data-attempt="'+t.attempt+'"] h4')||el('trialHeading')
     })))
+    if(action==='submit')controls.lastElementChild.classList.add('beforeDispatch')
   }
   if(t.state==='held'){
     if(!expired && t.monitorRun)card.append(node('p','模擬送信は専用の実行クライアントで行います。送信前に権限、作業・回収時間、空きと割当枠を確認します。'))

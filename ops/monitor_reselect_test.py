@@ -643,6 +643,13 @@ monitor.run(json.loads(sys.stdin.readline()),sys.stdin)
     history = api(ledger+"/history")
     assert all(not row.get("lastInterruption") for row in history["items"])
     assert history["total"]==3 and old_token not in json.dumps(history)
+    archived, previous, initial = api(ledger+"/history?withRecovery=true", actor=auditor)["items"]
+    assert archived["trial"]["attempt"] == final["attempt"]
+    assert previous["recoveryWarnings"] == initial["recoveryWarnings"] == []
+    reasons = [w["reason"] for w in archived["recoveryWarnings"]]
+    assert reasons.count("cleanup-failed") == reasons.count("invalid-input") == 1
+    assert len(reasons) == len(set(reasons)) and "closed" not in reasons
+    print("PASS warnings preserved once per reason and isolated from both superseded reservations")
     for item in history["items"]:
         archived=item["readiness"]
         assert archived["state"]=="history" and not archived.get("observationId") and archived["remainingMs"]==0

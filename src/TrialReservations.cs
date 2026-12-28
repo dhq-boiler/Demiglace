@@ -69,7 +69,7 @@ sealed partial class Store
         return new {simulationOnly=true,month,balance=Balance(month),busy=current!=null,dispatchBlocked=!DispatchMatches(),own};
     }
 
-    public object TrialHistory(Guid project,Guid actor,int? before)
+    public object TrialHistory(Guid project,Guid actor,int? before,bool withRecovery)
     {
         var summary=RehearsalBalance(project,actor);
         var key=SandboxLedger+"history/"+project;
@@ -86,10 +86,12 @@ sealed partial class Store
             var estimate=quote.Rows.Single(row=>row.Id==quote.Selected).TrialYen;
             items.Add(new {trial,estimate,synthetic=quote.Input.Offers.All(o=>o.Rate.Source=="synthetic"),
                 readiness=TrialReadiness(trial,actor),
+                recoveryWarnings=withRecovery ? RecoveryWarnings(trial) : null,
                 lastInterruption=trial.State=="blocked" ? Load<ResidualObservation>(AttemptKey(id)+"/last-residual") : null,
                 confirmationTarget=ConfirmationTarget(trial,actor)});
         }
-        return new {summary,items,total,next=start>0 ? start+1 : (int?)null};
+        return new {summary,items,total,next=start>0 ? start+1 : (int?)null,
+            asOf=withRecovery ? DateTimeOffset.UtcNow : (DateTimeOffset?)null};
     }
 
     public TrialReservation ReadRehearsal(Guid project,Guid actor,Guid attempt)

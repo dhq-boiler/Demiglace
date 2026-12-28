@@ -99,8 +99,8 @@ static partial class AccessApi
         });
         var rehearsals=group.MapGroup("/{id:guid}/cloud/rehearsals");
         rehearsals.MapGet("/",(HttpContext c,Guid id)=>Results.Ok(Db(c).RehearsalBalance(id,Actor(c).Id)));
-        rehearsals.MapGet("/history",(HttpContext c,Guid id,int? before)=>
-            Results.Ok(Db(c).TrialHistory(id,Actor(c).Id,before)));
+        rehearsals.MapGet("/history",(HttpContext c,Guid id,int? before,bool? withRecovery)=>
+            Results.Ok(Db(c).TrialHistory(id,Actor(c).Id,before,withRecovery==true)));
         rehearsals.MapPost("/",(HttpContext c,Guid id,TrialHold input)=>Results.Ok(Db(c).ReserveTrial(id,Actor(c).Id,input)));
         rehearsals.MapPost("/confirmation",(HttpContext c,Guid id,TrialConsent input)=>
             Results.Ok(Db(c).ConfirmTrial(id,Actor(c).Id,input)));
