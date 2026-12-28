@@ -5,6 +5,23 @@ let controlVersion=null
 function displayControl(data){
   controlVersion=data
   const stopped=data.stopped
+  const pending=data.pendingReplays||[]
+  const list=el('pendingReplays')
+  list.replaceChildren()
+  list.hidden=!pending.length
+  if(pending.length){
+    const title=document.createElement('strong')
+    title.textContent='停止・回収が未確認の再生 '+pending.length+'件'
+    const rows=document.createElement('ul')
+    for(const run of pending){
+      const item=document.createElement('li')
+      const status=run.state==='blocked'?'回収未確認':'停止要求中'
+      item.textContent='#'+run.issueNumber+' ／ レシピ第'+run.version+'版・予約'+run.number+
+        ' ／ '+(run.deviceName||'端末名なし')+' ／ '+status+' ／ 開始 '+localDate(run.started)
+      rows.append(item)
+    }
+    list.append(title,rows,'実行先で終了を確認し、後処理が済んだら「状態を更新」を押してください。')
+  }
   const panel=el('automationPanel')
   panel.hidden=false
   panel.classList.toggle('halted',stopped)
@@ -46,6 +63,8 @@ function forgetKey(){
 function initClients(roles=[]){
   forgetKey()
   controlVersion=null
+  el('pendingReplays').replaceChildren()
+  el('pendingReplays').hidden=true
   el('automationPanel').hidden=true
   el('automationAction').hidden=!roles.includes('manage')
   el('clientForm').hidden=false

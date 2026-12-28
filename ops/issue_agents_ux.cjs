@@ -10,6 +10,28 @@ const {port,key,project,request}=JSON.parse(require('node:fs').readFileSync(0,'u
   await p.fill('#key',key)
   await p.press('#key','Enter')
   await p.waitForSelector('#home:not([inert])')
+  if(request){
+   await p.click('#railNav a[data-page="clients"]')
+   await p.waitForSelector('#automationAction')
+   const pending=p.locator('#pendingReplays')
+   if(request==='released'){
+    assert(!await pending.isVisible())
+    return
+   }
+   if(request==='stop'){
+    await p.setViewportSize({width:375,height:810})
+    p.once('dialog',d=>d.accept())
+    await p.click('#automationAction')
+    await p.waitForSelector('#home:not([inert]) #pendingReplays li:text("停止要求中")')
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    p.once('dialog',d=>d.accept())
+    await p.click('#automationAction')
+    await p.waitForSelector('#home:not([inert]) #automationState:text("受付中")')
+   }
+   assert.match(await pending.innerText(),/#1.*検査機/)
+   assert((await pending.innerText()).includes(request==='stop'?'停止要求中':'回収未確認'))
+   return
+  }
   await p.click('#newIssue')
   await p.fill('#report [name=title]','AIへの依頼')
   await p.click('#issueAgents summary')

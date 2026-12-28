@@ -2,8 +2,11 @@
 import http.client
 import json
 import re
+import socket
+import threading
 import time
 import uuid
+from contextlib import closing, contextmanager
 
 FIELDS=("hypothesis","unknown","nextCheck")
 MODEL=re.compile(r"[a-z0-9][a-z0-9_.-]{0,47}:[a-z0-9_.-]{1,32}")
@@ -14,10 +17,44 @@ emptyTitle=true はタイトルが空文字という意味。SaveDraft での空
 仮説にはタイトルと例外の関係を示し、検証案には空文字と通常のタイトルの比較を含める。出力は指定のJSONのみ。"""
 
 
-def local(path,body=None,timeout=3):
-    # Fixed loopback, no system proxy, redirects or cloud endpoints.
-    conn=http.client.HTTPConnection("127.0.0.1",11434,timeout=timeout)
+@contextmanager
+def watch_request(conn,stop,until):
+    if stop is None:
+        yield
+        return
+    def expired():
+        return stop.is_set() or time.monotonic()>=until
+    if expired():
+        raise TimeoutError()
+    conn.connect()
+    # HTTPConnection can detach its socket while a Connection: close body is still being read.
+    stream=conn.sock
+    finished=threading.Event()
+    def watch():
+        while not finished.wait(.1):
+            if expired():
+                try:
+                    stream.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+                return
+    watcher=threading.Thread(target=watch)
+    watcher.start()
     try:
+        if expired():
+            raise TimeoutError()
+        yield
+    finally:
+        finished.set()
+        watcher.join()
+
+
+def local(path,body=None,timeout=3,*,stop=None,until=None):
+    # Fixed loopback, no system proxy, redirects or cloud endpoints.
+    conn=http.client.HTTPConnection("127.0.0.1",11434,timeout=min(timeout,3) if stop is not None else timeout)
+    with closing(conn), watch_request(conn,stop,until):
+        if stop is not None:
+            conn.sock.settimeout(max(.01,min(timeout,until-time.monotonic())))
         conn.request("GET" if body is None else "POST","/api/"+path,
                      None if body is None else json.dumps(body),{"Content-Type":"application/json"})
         response=conn.getresponse()
@@ -27,14 +64,12 @@ def local(path,body=None,timeout=3):
         if len(raw)>262144:
             raise ValueError("response size")
         return json.loads(raw)
-    finally:
-        conn.close()
 
 
-def installed(name):
+def installed(name,**control):
     if not MODEL.fullmatch(name) or "cloud" in name:
         raise ValueError("local model:tag required")
-    for m in local("tags")["models"]:
+    for m in local("tags",**control)["models"]:
         if (m["name"]==name and not m.get("remote_host") and not m.get("remote_model")
                 and m.get("size",0)>0 and re.fullmatch("[0-9a-f]{64}",m["digest"])):
             return m["digest"]
@@ -48,16 +83,16 @@ def register(client,state,name):
     return agent
 
 
-def analyze(agent,trace,timeout):
+def analyze(agent,trace,timeout,**control):
     try:
-        if installed(agent["model"])!=agent["digest"]:
+        if installed(agent["model"],**control)!=agent["digest"]:
             return dict(status="changed")
         facts=dict(step=1,action="SaveFixture",exception="System.InvalidOperationException",
                    line=trace["line"],frames=trace["frames"],emptyTitle=trace["emptyTitle"])
         schema=dict(type="object",required=list(FIELDS),additionalProperties=False,
                     properties={k:dict(type="string",maxLength=240) for k in FIELDS})
         result=local("generate",dict(model=agent["model"],prompt=PROMPT+json.dumps(facts),
-                     format=schema,stream=False,think=False,options=dict(temperature=0,num_predict=384,num_ctx=4096)),timeout)
+                     format=schema,stream=False,think=False,options=dict(temperature=0,num_predict=384,num_ctx=4096)),timeout,**control)
         report=json.loads(result["response"])
         if (result.get("done") is not True or result.get("done_reason")!="stop" or
                 not isinstance(report,dict) or set(report)!=set(FIELDS) or
@@ -74,24 +109,15 @@ def analyze(agent,trace,timeout):
 
 
 def investigate(lease,agent,trace,deadline):
-    import threading
-    from queue import Queue
-    time_left=min(60,deadline-time.time()-12)
     lease.guard()
     lease.send("investigating")
-    if time_left<4:
-        return lease.send("investigated",report=dict(status="timeout"))
-    results=Queue()
-    def work():
-        results.put(analyze(agent,trace,time_left))
-    task=threading.Thread(target=work,daemon=True)
-    task.start()
+    time_left=min(60,deadline-time.time()-12)
     until=time.monotonic()+time_left
-    while task.is_alive() and time.monotonic()<until:
-        task.join(.25)
-        if lease.done.is_set():
-            raise RuntimeError("調査中止")
+    report=dict(status="timeout")
+    if time_left>=4:
+        report=analyze(agent,trace,time_left,stop=lease.done,until=until)
     lease.guard()
-    report=dict(status="timeout") if results.empty() else results.get()
+    if time.monotonic()>=until:
+        report=dict(status="timeout")
     lease.send("investigated",report=report)
 

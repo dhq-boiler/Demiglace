@@ -6,13 +6,29 @@ sealed partial class Store
     static string AutomationKey(Guid project)=>$"automation/{project}/control";
     AutomationControl Control(Guid project)=>Load<AutomationControl>(AutomationKey(project))??new();
 
-    public AutomationControl ReadControl(Guid project,Human actor)
+    public object ReadControl(Guid project,Human actor)
     {
-        Require(project,actor.Id,"read");
-        return Control(project);
+        var p=Require(project,actor.Id,"read");
+        var control=Control(project);
+        if(!p.Members[actor.Id].Allows("manage"))return control;
+        return ManagerControl(project,control);
     }
 
-    public AutomationControl ChangeControl(Guid project,Human actor,AutomationChange change)
+    object ManagerControl(Guid project,AutomationControl control)
+    {
+        // Keep unresolved runs visible across resume. A lease timeout is not a release receipt.
+        var pendingReplays=Index().Active.Select(Batch)
+            .Where(b=>b.Project==project && (b.Agent!=null || b.ClientId!=null)
+                && b.State is "stopping" or "blocked")
+            .OrderBy(b=>b.Runs[^1].Started)
+            .Select(b=>new {
+                issueNumber=GetIssue(project,b.Issue).Number,
+                b.Version,b.Number,b.DeviceName,b.State,b.Runs[^1].Started
+            }).ToArray();
+        return new {control.Revision,control.Stopped,control.ChangedAt,pendingReplays};
+    }
+
+    public object ChangeControl(Guid project,Human actor,AutomationChange change)
     {
         var p=Require(project,actor.Id,"manage");
         var current=Control(project);
@@ -32,6 +48,6 @@ sealed partial class Store
             Save(root+"/cursor",new IssueCount(Count(root)));
         }
         Log(project,actor.Id,"automation."+change.Action,project,$"v{next.Revision}");
-        return next;
+        return ManagerControl(project,next);
     }
 }
