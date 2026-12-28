@@ -131,6 +131,8 @@ static partial class AccessApi
             Results.Ok(Db(c).ScreenView(id,Actor(c),view,page??0)));
         group.MapPost("/", (HttpContext c, NewProject project) =>
             Results.Ok(new { id = Db(c).Create(Actor(c), project) }));
+        group.MapGet("/{id:guid}/timeline/members",(HttpContext c,Guid id,int? before)=>
+            Results.Ok(Db(c).MemberTimeline(id,Actor(c),before)));
         group.MapGet("/{id:guid}/timeline",(HttpContext c,Guid id,int? before)=>
             Results.Ok(Db(c).ProjectTimeline(id,Actor(c),before)));
         group.MapGet("/{id:guid}/logo",(HttpContext c,Guid id)=>

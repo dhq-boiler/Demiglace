@@ -445,3 +445,8 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 #logoFile{width:100%;min-width:0}
 #logoStatus:empty{display:none}
 @media(prefers-reduced-motion:no-preference){#logoPreview:not([hidden]),.projectLogo:not([hidden]){animation:reveal .16s ease-out}}
+
+#historyFilter{margin-top:1rem}
+#historyFilter [aria-pressed=true]{background:#125b51;color:white;border-color:#125b51}
+#projectEvents li{overflow-wrap:anywhere}
+@media(prefers-reduced-motion:no-preference){#projectEvents li{animation:reveal .16s ease-out}}

@@ -1,0 +1,40 @@
+const {chromium}=require('playwright-core')
+const assert=require('node:assert/strict')
+const {port,key,reader,auditor,project}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+;(async()=>{
+ const browser=await chromium.launch({channel:'chrome'})
+ const url='https://127.0.0.1:'+port+'/projects/'+project
+ async function open(token,width,path=''){
+   const p=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width,height:850},reducedMotion:width<500?'reduce':'no-preference'})
+   p.setDefaultTimeout(9000)
+   await p.goto(url+path)
+   await p.fill('#key',token)
+   await p.press('#key','Enter')
+   await p.waitForSelector('#home:not([inert])')
+   return p
+ }
+ try{
+   const p=await open(key,1360,'/members')
+   await p.click('#showMemberEvents')
+   await p.waitForSelector('#projectEvents li')
+   assert.equal(await p.locator('#projectEvents li').count(),20)
+   assert.match(await p.innerText('#projectEvents'),/other.*参加・招待を失効/)
+   await p.click('#olderProjectEvents')
+   await p.waitForSelector('#olderProjectEvents',{state:'hidden'})
+   assert.match(await p.innerText('#projectEvents'),/other.*参加を承諾/)
+   await p.click('#nameHistory')
+   await p.waitForSelector('#projectEvents strong:has-text("プロジェクトを作成")')
+   assert.equal(await p.locator('#projectEvents li').count(),1)
+   const a=await open(auditor,320)
+   await a.click('#openProjectTimeline')
+   await a.click('#memberHistory')
+   await a.waitForSelector('#projectEvents strong:has-text("参加・招待を失効")')
+   assert(await a.locator('#projectHistory').evaluate(e=>e.scrollWidth<=e.clientWidth))
+   const r=await open(reader,390)
+   await r.click('#openProjectTimeline')
+   await r.waitForSelector('#projectEvents li')
+   assert(await r.isHidden('#memberHistory'))
+   assert(!/other/.test(await r.innerText('#projectHistory')))
+   console.log('PASS member timeline UI: manager, paging, switching, mobile auditor, reader privacy')
+ }finally{await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1})

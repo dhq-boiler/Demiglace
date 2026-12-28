@@ -17,7 +17,7 @@ record Grant(string Name, string[] Roles, string[] Sensitive, DateTimeOffset? Un
 }
 record Project(Guid Id, string Name, int Revision, Dictionary<Guid,Grant> Members,int LogoRevision=0,bool HasLogo=false);
 record Change(int Revision, string[] Roles, string[] Sensitive, DateTimeOffset? Until);
-record Audit(DateTimeOffset At, Guid Actor, Guid Target, string Action, Grant? Grant);
+record Audit(DateTimeOffset At, Guid Actor, Guid Target, string Action, Grant? Grant, Grant? Previous=null, string? ActorName=null);
 record Attachment(string Kind, string Digest, long Bytes=0, DateTimeOffset? Expires=null,
     DateTimeOffset? ProtectUntil=null, string? DeleteReason=null, Guid? DeletedBy=null,
     DateTimeOffset? DeletedAt=null, string Category="unknown")
@@ -133,6 +133,7 @@ sealed partial class Store
 
     void Record(Project p, Guid actor, Guid target, string action, Grant? next)
     {
+        var actorName=p.Members.GetValueOrDefault(actor)?.Name??next?.Name;
         var previous=p.Members.GetValueOrDefault(target);
         if((previous?.Allows("legislate")==true)!=(next?.Allows("legislate")==true))
             ResetElector(p.Id,target);
@@ -157,7 +158,7 @@ sealed partial class Store
         Save($"index/{target}", index);
         Save($"project/{p.Id}", p with { Revision = revision });
         Log(p.Id,actor,"member."+action,target,$"v{revision}");
-        Save($"audit/{p.Id}/{revision}", new Audit(DateTimeOffset.UtcNow, actor, target, action, next));
+        Save($"audit/{p.Id}/{revision}", new Audit(DateTimeOffset.UtcNow, actor, target, action, next,previous,actorName));
     }
 
     public void Accept(Guid id, Guid actor, int revision)

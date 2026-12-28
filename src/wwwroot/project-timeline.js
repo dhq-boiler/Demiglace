@@ -1,9 +1,12 @@
 'use strict'
 const projectHistory=el('projectHistory')
+let memberView=false
 let historyRequest=0,nameVersion,previousName,olderNames
 
 function resetProjectHistory(){
   historyRequest++
+  memberView=false
+  el("historyFilter").hidden=true
   resetLogoSettings()
   projectHistory.close()
   el('projectEvents').replaceChildren()
@@ -18,6 +21,14 @@ function updateNameButton(){
 }
 async function loadProjectHistory({edit=false,save=false,older=false}={}){
   const project=selected,request=++historyRequest
+  const members=memberView
+  el('historyLabel').textContent=members?'メンバーの変更履歴':'プロジェクト名の履歴'
+  el('nameHistory').setAttribute('aria-pressed',String(!members))
+  el('memberHistory').setAttribute('aria-pressed',String(members))
+  if(!older&&!save){
+    el('projectEvents').replaceChildren()
+    el('olderProjectEvents').hidden=true
+  }
   const status=el('projectHistoryStatus')
   const events=el('projectEvents')
   const input=el('nextProjectName')
@@ -26,9 +37,9 @@ async function loadProjectHistory({edit=false,save=false,older=false}={}){
   try{
     const data=save
       ?await api('/'+project+'/name','PUT',{name:input.value,revision:nameVersion})
-      :await api('/'+project+'/timeline'+(older?'?before='+olderNames:''))
+      :await api('/'+project+'/timeline'+(members?'/members':'')+(older?'?before='+olderNames:''))
     if(request!==historyRequest||project!==selected)return
-    if(!older){
+    if(!older&&!members){
       nameVersion=data.revision
       previousName=input.value=data.name
       el('heading').textContent=data.name
@@ -43,7 +54,13 @@ async function loadProjectHistory({edit=false,save=false,older=false}={}){
       const item=node('li','')
       item.tabIndex=-1
       first??=item
-      item.append(node('small',new Date(event.at).toLocaleString('ja-JP')+' ／ '+event.actor),
+      if(members){
+        const actions={create:'管理者として参加',invite:'招待',accept:'参加を承諾',change:'権限・期限を変更',revoke:'参加・招待を失効'}
+        const describe=g=>g?(g.pending?'招待中 ／ ':'')+roles(g)+(g.until?'':' ／ 無期限'):'未所属'
+        item.append(node('small',new Date(event.at).toLocaleString('ja-JP')+' ／ 操作者 '+event.actor),
+          node('strong',event.target+' ／ '+actions[event.action]),
+          node('div','変更前　'+describe(event.previous)),node('div','変更後　'+describe(event.grant)))
+      }else item.append(node('small',new Date(event.at).toLocaleString('ja-JP')+' ／ '+event.actor),
         node('strong',event.previous===null?'プロジェクトを作成':'プロジェクト名を変更'))
       if(event.previous!==null)item.append(node('div','変更前　'+event.previous))
       item.append(node('div',(event.previous===null?'':'変更後　')+event.name))
@@ -55,6 +72,7 @@ async function loadProjectHistory({edit=false,save=false,older=false}={}){
     projectHistory.inert=false
     if(older)first?.focus()
     else if(edit)input.focus()
+    else if(!el('historyFilter').hidden)el(members?'memberHistory':'nameHistory').focus()
     else el('closeProjectHistory').focus()
   }catch(error){
     if(request===historyRequest)status.textContent=error.message
@@ -62,12 +80,22 @@ async function loadProjectHistory({edit=false,save=false,older=false}={}){
     if(request===historyRequest)projectHistory.inert=false
   }
 }
-function openProjectHistory(edit){
+function openProjectHistory(edit,members=false){
   resetProjectHistory()
   el('projectHistoryTitle').textContent=edit?'プロジェクト設定':'プロジェクトのタイムライン'
+  el('historyFilter').hidden=edit||!dutyRoles.some(role=>['manage','audit'].includes(role))
+  memberView=members&&!el('historyFilter').hidden
   projectHistory.showModal()
   if(edit)openLogoSettings()
   loadProjectHistory({edit})
+}
+el('showMemberEvents').onclick=()=>openProjectHistory(false,true)
+for(const [id,view] of [['nameHistory',false],['memberHistory',true]]){
+  el(id).onclick=()=>{
+    if(projectHistory.inert||el('historyFilter').hidden)return
+    memberView=view
+    loadProjectHistory()
+  }
 }
 el('renameProject').onclick=()=>openProjectHistory(dutyRoles.includes('manage'))
 el('openProjectTimeline').onclick=()=>openProjectHistory(false)

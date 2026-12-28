@@ -29,6 +29,10 @@ sealed partial class Store
             86 => [
                 new("notice dismissal","上部の保存通知を右端の閉じるボタンやキーボードで消せる"),
                 new("notice timeout","時間経過でアニメーションして閉じ、動きの低減と新しい通知を尊重する")],
+            91 => [
+                new("member timeline UI","管理者・監査人がメンバー履歴を表示でき、閲覧者には表示されない"),
+                new("member timeline audit","失効後も対象と変更前後を追跡でき、ページ間に欠落がない"),
+                new("member timeline restart","再起動後も履歴を保持する")],
             90 => [
                 new("project logo UI","管理者が設定画面で画像を選択・保存・解除でき、一覧と見出しに表示される"),
                 new("project logo rights","閲覧者・招待中の更新、不正画像、古い版での更新を拒否する"),

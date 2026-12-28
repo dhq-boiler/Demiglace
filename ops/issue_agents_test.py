@@ -45,6 +45,39 @@ try:
     other=compose('exec','-T','web','dotnet','Demiglace.dll','user','create','other')
     call(owner,base+'/members/other',dict(roles=['read'],revision=1,sensitive=[]),204,'PUT')
     call(other,base+'/accept?revision=2',{},204)
+    if '--member-history' in sys.argv:
+        path=base+'/timeline/members'
+        call(other,path,status=403)
+        for account_name,role in [('viewer','read'),('auditor','audit')]:
+            token=compose('exec','-T','web','dotnet','Demiglace.dll','user','create',account_name)
+            rev=call(owner,base+'/members')['revision']
+            call(owner,base+'/members/'+account_name,dict(revision=rev,roles=[role],sensitive=[]),204,'PUT')
+            call(token,path,status=404)
+            call(token,base+'/accept?revision='+str(rev+1),{},204)
+            if account_name=='viewer': viewer=token
+            else: auditor=token
+        for rev in range(7,25):
+            call(owner,base+'/members/other',dict(revision=rev,roles=['read' if rev%2 else 'write'],sensitive=[]),204,'PUT')
+        call(owner,base+'/members/other?revision=25',status=204,method='DELETE')
+        call(other,path,status=404)
+        call(owner,path+'?before=27',status=400)
+        page=call(auditor,path)
+        assert page==call(owner,path) and page['more']
+        tail=call(auditor,path+'?before=7')
+        assert not tail['more']
+        rows=page['events']+tail['events']
+        assert [r['revision'] for r in rows]==list(range(26,0,-1))
+        assert rows[0]['action']=='revoke' and rows[0]['target']=='other' and rows[0]['previous']['roles']==['write']
+        assert rows[1]['previous']['roles']==['read'] and rows[1]['grant']['roles']==['write']
+        assert rows[-3]['actor']=='other' and rows[-3]['previous']['pending'] and not rows[-3]['grant']['pending']
+        print('PASS member timeline audit: permissions, former member, before and after, stable cursor')
+        sp.run(['node','ops/member_history_ux.cjs'],input=json.dumps(dict(port=port,key=owner,reader=viewer,auditor=auditor,project=project)).encode(),
+               env=dict(env,NODE_PATH=str(root/'artifacts/ui/node_modules')),check=True,timeout=75)
+        compose('up','-d','--force-recreate','--no-deps','--no-build','--wait','web')
+        assert call(auditor,path)==page
+        print('PASS member timeline restart')
+        print('PASS review scope 91')
+        sys.exit(0)
     if '--shortcuts' in sys.argv:
         sp.run(['node','ops/shortcut_ux.cjs'],input=json.dumps(dict(port=port,key=owner,project=project,save='--scope' not in sys.argv)).encode(),
                env=dict(env,NODE_PATH=str(root/'artifacts/ui/node_modules')),check=True,timeout=100)
