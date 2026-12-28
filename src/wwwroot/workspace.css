@@ -24,6 +24,8 @@ main:has(#rail),main:has(#issues:not([hidden])){max-width:none;margin:0;padding:
 #rail button:hover{background:#285353}
 #rail .statusLink{color:#b3d3cc;font-size:.85rem;align-self:flex-start}
 #user{font-size:.875rem}
+#webVersion:not([hidden]){display:block;color:#b9ded5;font-size:.8rem;font-variant-numeric:tabular-nums;letter-spacing:.025em;margin-top:.25rem;animation:reveal .16s ease-out}
+@media(prefers-reduced-motion:reduce){#webVersion:not([hidden]){animation:none}}
 #menuToggle,.welcome{display:none}
 .content{min-width:0;width:min(100%,84rem);margin-inline:auto;padding:1.7rem clamp(1rem,3vw,3rem) 5rem}
 .eyebrow{font:700 .72rem/1.6 "Segoe UI",sans-serif;color:#11775e;letter-spacing:.19em}

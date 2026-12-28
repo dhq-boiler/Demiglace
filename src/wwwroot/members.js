@@ -68,6 +68,8 @@ function logout(expired=false){
   members = []
   selected = null
   el('user').textContent = ''
+  el('webVersion').textContent=''
+  el('webVersion').hidden=true
   el('projects').replaceChildren()
   el('members').replaceChildren()
   el('home').hidden = el('logout').hidden = el('panel').hidden = true
@@ -342,6 +344,8 @@ async function refreshProject(id,duty,strict=false){
   const data = await api()
   systemAdmin=data.systemAdmin===true
   el('user').textContent = data.user
+  el('webVersion').hidden=!/^\d+\.\d+\.\d+$/.test(data.version)
+  el('webVersion').textContent=el('webVersion').hidden?'':'Web v'+data.version
   el('systemRole').hidden=!systemAdmin
   el('create').hidden=!systemAdmin
   el('catalogTitle').textContent=systemAdmin?'プロジェクト一覧':'参加先'

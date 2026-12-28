@@ -155,8 +155,17 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
     await jump('projectHub')
     assert(await p.isVisible('#title'))
     if(width<=900)await p.click('#menuToggle')
+    const version=p.locator('#rail #webVersion')
+    assert(await version.isVisible())
+    const account=await b.request.get(url+'/api/projects',{ignoreHTTPSErrors:true,headers:auth})
+    const deployed=(await account.json()).version
+    assert.match(deployed,/^\d+\.\d+\.\d+$/)
+    assert.equal(await version.innerText(),'Web v'+deployed)
+    assert(await version.evaluate(x=>x.scrollWidth<=x.clientWidth))
+    assert.equal(await version.evaluate(x=>getComputedStyle(x).animationName),width<=390?'none':'reveal')
     await p.click('#logout')
     await p.waitForSelector('#login')
+    assert.equal(await version.textContent(),'')
     assert.equal(await p.textContent('#heading'),'')
     assert.equal(await p.textContent('#railNav'),'')
     assert.equal(await p.inputValue('#key'),'')
@@ -170,6 +179,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
     await p.close()
     console.log('PASS workspace',width)
   }
+  console.log('PASS G2 deployed Web version matches the API on desktop and narrow menu')
   console.log('PASS dashboard icons: labelled cards with decorative SVG, keyboard focus and reduced motion')
   console.log('PASS issue icons: distinct type symbols with text in list, kanban toggle, labelled detail tabs')
   const second='/'+(await api('',{name:'タブ別の案件'})).id
