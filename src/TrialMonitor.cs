@@ -78,6 +78,7 @@ sealed partial class Store
             trial.HeldAt<=restore.At && (earliest==null || earliest<restore.At))earliest=restore.At;
         if(earliest is not {} submitted || alert.At<submitted || alert.At>DateTimeOffset.UtcNow)
             throw new Denied(409);
+        if(alert.Reason=="deadline" && alert.At<trial.Deadline)throw new Denied(409);
         // A delayed warning remains auditable but must never reclaim another trial's slot.
         if(trial.State is "pending" or "settled")return;
         if(trial.State is not ("submitted" or "unknown" or "blocked"))throw new Denied(409);

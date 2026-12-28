@@ -127,6 +127,32 @@ def exercise():
     assert readiness(auditor)["requote"]==next_quote["id"] and not readiness().get("observationId")
     assert next_quote["selected"]=="X" and next_quote["capacityBasis"]["attempt"]==first["attempt"]
     print("PASS initial Azure replacement needs the monitor report, edited availability alone cannot switch",flush=True)
+    def reject_stale_replacement(quote, state):
+        binding, _ = candidate("aws",quote)
+        binding["replaces"] = first["attempt"]
+        stack.bind(name,binding)
+        try:
+            assert readiness()["state"]==state
+            api(ledger,hold(binding),409)
+            balance=api(ledger)
+            assert balance["own"]==initial and balance["balance"]["reserved"]==15
+            assert api(ledger+"/history")["total"]==1
+            assert api(prices+"/"+quote["id"],actor=auditor)==quote
+            api(ledger+"/"+binding["attempt"],expect=404)
+        finally:
+            stack.bind(name,first)
+        print("PASS",state,"observation cannot replace the reservation, old quote remains auditable",flush=True)
+        challenge=api("/recovery-ready",first_probe,200,old_token)
+        renewed=dict(no_space,observed=now().isoformat())
+        api("/recovery-ready",dict(first_probe,challenge=challenge["challenge"],observation=renewed),200,old_token)
+        refreshed=api(alt_path,dict(refresh=initial_refresh,observationId=readiness()["observationId"]))
+        assert refreshed["id"]!=quote["id"] and refreshed["selected"]=="X"
+        return refreshed
+    stack.compose(name,"restart","web")
+    stack.compose(name,"up","--wait","--no-recreate","web")
+    next_quote=reject_stale_replacement(next_quote,"restarted")
+    time.sleep(readiness()["remainingMs"]/1000+.2)
+    next_quote=reject_stale_replacement(next_quote,"expired")
     second, middle_token = candidate("aws",next_quote)
     second["replaces"] = first["attempt"]
     api(ledger,hold(second),409)
@@ -392,9 +418,15 @@ def exercise():
         submissions.append("sent")
         assert api(path,send)["state"]=="submitted"
         raise TimeoutError("lost response after commit")
+    if os.getenv("DG_MONITOR_RELAY")=="1":
+        from rehearsal_alerts_test import outage
+        outage(config,submit,available,name,root,path,ledger,last["heldYen"])
+        assert submissions==["interrupted","sent"]
+        return
     restore=os.getenv("DG_MONITOR_BLOCKED_RESTORE")=="1"
     blocked_gap=restore or os.getenv("DG_MONITOR_BLOCKED_GAP")=="1"
-    if blocked_gap or os.getenv("DG_MONITOR_SILENT")=="1":
+    no_report=os.getenv("DG_MONITOR_NO_REPORT")=="1"
+    if blocked_gap or no_report or os.getenv("DG_MONITOR_SILENT")=="1":
         challenge=api(route,probe,200,token)["challenge"]
         api(route,dict(probe,challenge=challenge,observation=available(last["scope"]),watchSilence=True),204,token)
         pulse="/recovery-progress"
@@ -447,15 +479,22 @@ def exercise():
             assert released["balance"]["reserved"]==0 and released["balance"]["pending"]==last["heldYen"]
             print("PASS only two fresh empty scans release the reservation")
             return
-        time.sleep(20)
-        sample=dict(scope,observed=now().isoformat())
-        api(pulse,sample,204,token)
-        api(pulse,sample,409,token)
+        if not no_report:
+            time.sleep(20)
+            sample=dict(scope,observed=now().isoformat())
+            api(pulse,sample,204,token)
+            api(pulse,sample,409,token)
+        else:
+            sample=dict(scope,observed=now().isoformat())
         stack.compose(name,"restart","web")
         stack.compose(name,"up","--wait","--no-recreate","web")
-        time.sleep(max(0,start+85-time.monotonic()))
-        assert api(path)["state"]=="submitted"
-        while api(path)["state"]!="blocked":
+        time.sleep(max(0,start+(69 if no_report else 85)-time.monotonic()))
+        def timer_events():
+            return [r["entry"]["action"] for r in api(root+"/journal",actor=auditor)["rows"]]
+        assert api(path)["state"]=="blocked"
+        events=timer_events()
+        assert events.count("recovery.deadline")==1 and "recovery.inventory-stale" not in events
+        while "recovery.inventory-stale" not in timer_events():
             assert time.monotonic()<start+110,"missing server fallback"
             time.sleep(1)
         assert api(ledger)["busy"]
@@ -463,9 +502,9 @@ def exercise():
         stamp=now().isoformat()
         api("/recovery-alerts",dict(scope,at=stamp,elapsedSeconds=100,reason="closed",
             firstEmpty=sample["observed"],observed=stamp,remaining=[],creationSettled=True),409,token)
-        events=[r["entry"]["action"] for r in api(root+"/journal",actor=auditor)["rows"]]
-        assert events.count("recovery.inventory-stale")==1
-        print("PASS server retains progress across restart and blocks silent trial without producer or observer")
+        events=timer_events()
+        assert events.count("recovery.deadline")==events.count("recovery.inventory-stale")==1
+        print("PASS server retains progress across restart and independently detects deadline and silence")
         return
     stalled=os.getenv("DG_MONITOR_STALL")=="1"
     if stalled or os.getenv("DG_MONITOR_KILL")=="1":
@@ -501,12 +540,15 @@ monitor.run(json.loads(sys.stdin.readline()),sys.stdin)
                         children[0].wait(timeout=5)
                     try:
                         until=time.monotonic()+(66 if stalled else 5)
-                        while api(path)["state"]!="blocked":
+                        while True:
+                            events=[r["entry"]["action"] for r in api(root+"/journal",actor=auditor)["rows"]]
+                            if "recovery.monitor-unreachable" in events:
+                                break
                             assert time.monotonic()<until,"missing observer loss alert"
                             time.sleep(.5)
+                        assert api(path)["state"]=="blocked"
                         if stalled:
                             assert children[0].poll() is None
-                        events=[r["entry"]["action"] for r in api(root+"/journal",actor=auditor)["rows"]]
                         assert events.count("recovery.monitor-unreachable")==1
                     finally:
                         if children[0].poll() is None:
@@ -601,6 +643,13 @@ monitor.run(json.loads(sys.stdin.readline()),sys.stdin)
     history = api(ledger+"/history")
     assert all(not row.get("lastInterruption") for row in history["items"])
     assert history["total"]==3 and old_token not in json.dumps(history)
+    archived, previous, initial = api(ledger+"/history?withRecovery=true", actor=auditor)["items"]
+    assert archived["trial"]["attempt"] == final["attempt"]
+    assert previous["recoveryWarnings"] == initial["recoveryWarnings"] == []
+    reasons = [w["reason"] for w in archived["recoveryWarnings"]]
+    assert reasons.count("cleanup-failed") == reasons.count("invalid-input") == 1
+    assert len(reasons) == len(set(reasons)) and "closed" not in reasons
+    print("PASS warnings preserved once per reason and isolated from both superseded reservations")
     for item in history["items"]:
         archived=item["readiness"]
         assert archived["state"]=="history" and not archived.get("observationId") and archived["remainingMs"]==0
@@ -613,6 +662,12 @@ if __name__=="__main__":
     if not __debug__:
         raise RuntimeError("Assertions required")
     os.environ["DEMIGLACE_PORT"]="0"
+    if os.getenv("DG_MONITOR_RELAY")=="1":
+        # The monitor must reach the original pinned endpoint after the database restarts.
+        import socket
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            os.environ["DEMIGLACE_PORT"]=str(sock.getsockname()[1])
     try:
         stack.compose(stack.source,"up","--build","--wait","--wait-timeout","90")
         try:

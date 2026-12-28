@@ -4,13 +4,16 @@ from contextlib import contextmanager
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Thread, Timer
-import hashlib
 import http.client
 import json
-import ssl
 import subprocess
 import sys
 import time
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from rehearsal_alerts import RESOURCE_KINDS, SCOPE, arm, forward, pinned_post
 
 
 class CapacityHold(RuntimeError):
@@ -103,6 +106,8 @@ def monitored_rehearsal(config, submit, check_capacity):
                 raise RuntimeError("Monitor not ready")
             observer_config = config.copy()
             started = time.monotonic()
+            if "outbox" in config:
+                arm(config["outbox"])
             # Never retry a submission whose response might have been lost.
             try:
                 try:
@@ -137,29 +142,15 @@ def monitored_rehearsal(config, submit, check_capacity):
 
 
 def recovery_client(config):
-    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    context.check_hostname = False
-    context.verify_mode = ssl.CERT_NONE
-    scope = {field:config[field] for field in ("attempt","run","region","provider")}
+    scope = {field:config[field] for field in SCOPE}
+
+    def direct(route, body, expected=204):
+        return pinned_post(config, "/api/projects/"+route, {**scope,**body}, challenge=expected==200)
 
     def post(route, body, expected=204):
-        connection = http.client.HTTPSConnection("127.0.0.1",config["port"],context=context,timeout=5)
-        try:
-            connection.connect()
-            pin = hashlib.sha256(connection.sock.getpeercert(binary_form=True)).hexdigest()
-            if pin != config["pin"].lower():
-                raise ValueError("Unexpected server certificate")
-            connection.request("POST","/api/projects/"+route,json.dumps({**scope,**body}),
-                               {"Authorization":"Bearer "+config["token"],"Content-Type":"application/json"})
-            response = connection.getresponse()
-            if response.status == 200 and expected == 204 and route=="recovery-ready":
-                return json.load(response)["reason"]
-            if response.status != expected:
-                raise ValueError("Monitor request rejected")
-            if expected == 200:
-                return json.load(response)
-        finally:
-            connection.close()
+        if "outbox" in config and route != "recovery-ready":
+            return forward(config["outbox"], direct, route, body)
+        return direct(route, body, expected)
 
     return scope, post
 
@@ -177,9 +168,6 @@ def run(config, scans):
     print("ready",flush=True)
     observe_inventory(scope, heartbeat_scans(scans), post,
                       lambda stamp: post("recovery-progress",dict(observed=stamp)))
-
-
-RESOURCE_KINDS = frozenset(("Vm","Disk","NetworkInterface","Address","Snapshot","Unknown"))
 
 
 def unique_fields(pairs):

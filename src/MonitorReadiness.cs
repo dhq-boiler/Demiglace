@@ -140,6 +140,18 @@ sealed partial class Store
         return result;
     }
 
+    void RequireCapacityObservation(TrialReservation trial,CloudQuote replacement)
+    {
+        // A saved quote can outlive the process or the observation that justified switching.
+        var basis=replacement.CapacityBasis??throw new Denied(409);
+        var probe=CurrentProbe(trial.Attempt,basis.Refresh);
+        var offer=replacement.Input.Offers.SingleOrDefault(o=>o.Scope==trial.Scope);
+        if(probe.Requote!=replacement.Id || probe.Observation is not {} observed ||
+            observed!=basis.Observation || observed.Scope!=trial.Scope || offer==null ||
+            ReadinessReason(observed,offer.UpperSeconds) is not ("capacity" or "quota"))
+            throw new Denied(409);
+    }
+
     void RequireMonitorReady(TrialReservation trial,Guid refresh,int upperSeconds)
     {
         var probe=CurrentProbe(trial.Attempt,refresh);
@@ -147,6 +159,6 @@ sealed partial class Store
             ReadinessReason(sample,upperSeconds)!="ready")throw new Denied(409);
         RequireConfirmed(trial,refresh,probe);
         if(Stopwatch.GetElapsedTime(probe.Tick)>=ProbeWindow)throw new Denied(409);
-        if(probe.WatchSilence) Save(WatchKey(trial.Attempt),new MonitorWatch(DateTimeOffset.UtcNow));
+        if(probe.WatchSilence) Save(WatchKey(trial.Attempt),new MonitorWatch(DateTimeOffset.UtcNow,WaitingForFirst:true));
     }
 }
