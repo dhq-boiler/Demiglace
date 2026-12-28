@@ -32,6 +32,31 @@ class Resilience(unittest.TestCase):
         self.assertEqual(digest,hashlib.sha256(log).hexdigest())
         return log
 
+    @patch('justice_runner.evaluate')
+    def test_cancelled_lease_never_retries_or_leaves_pending_delivery(self,evaluate):
+        evaluate.return_value=('pass','b'*64,'summary')
+        for phase in ('check','answer'):
+            with self.subTest(phase=phase):
+                calls=[]
+                def post(msg):
+                    calls.append(msg['action'])
+                    if msg['action']==phase:
+                        raise runner.ReviewCancelled()
+                    return self.post(msg)
+                self.assertEqual(runner.once(post,self.root,self.config),'cancelled')
+                self.assertEqual(calls.count(phase),1)
+                self.assertFalse((self.evidence/'pending.json').exists())
+                self.assertFalse(self.answers)
+
+    def test_local_interruption_retains_pending_job(self):
+        def post(msg):
+            if msg['action']=='check':
+                raise InterruptedError()
+            return self.post(msg)
+        with self.assertRaises(InterruptedError):
+            runner.once(post,self.root,self.config)
+        self.assertEqual(json.loads((self.evidence/'pending.json').read_text()),self.job)
+
     @patch('justice_ai.sp.run')
     @patch('justice_ai.preflight')
     @patch('justice_ai.run')

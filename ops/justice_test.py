@@ -11,7 +11,7 @@ import tempfile
 import uuid
 from urllib.error import HTTPError
 from urllib.request import Request,urlopen
-from justice_runner import once,fingerprint
+from justice_runner import ReviewCancelled,once,fingerprint
 
 name='dgtest'+uuid.UUID(os.environ['DG_TEST_UUID']).hex if '--scope' in sys.argv else 'dgjudge'+uuid.uuid4().hex
 env=dict(os.environ,DEMIGLACE_PORT='0')
@@ -32,8 +32,63 @@ def call(key,path,body=None,status=200):
     except HTTPError as e:
         res=e
     with res:
+        if status==200 and res.status==409 and path.endswith('/review-runner'):
+            raise ReviewCancelled()
         assert res.status==status,(path,res.status,status)
         return json.load(res) if status==200 else None
+
+
+def stop_local_tree(folder,issue,post,stop):
+    import _winapi as win
+    import time
+    from concurrent.futures import ThreadPoolExecutor
+    from unittest.mock import patch
+
+    root=folder/'local-suite'
+    suite=root/'experiments/governance'
+    suite.mkdir(parents=True)
+    marker=folder/'test-processes'
+    (suite/'test_wait.py').write_text("""
+import os,subprocess,sys,unittest
+from pathlib import Path
+class Waiting(unittest.TestCase):
+    def test_wait(self):
+        child=subprocess.Popen([sys.executable,'-I','-c','import time; time.sleep(45)'])
+        signal=Path.cwd().parent/'test-processes'
+        tmp=signal.with_suffix('.tmp')
+        tmp.write_text(f'{os.getpid()} {child.pid}')
+        tmp.replace(signal)
+        child.wait()
+""",encoding='utf8')
+    config=dict(versions={issue:[3,3]},sha256=fingerprint(root))
+    handles=[]
+    actions=[]
+    def dispatch(msg):
+        actions.append(msg['action'])
+        return post(msg)
+    with patch('justice_ai.codex',side_effect=AssertionError('unexpected model call')) as model, ThreadPoolExecutor(1) as pool:
+        future=pool.submit(once,dispatch,root,config)
+        until=time.monotonic()+20
+        while not marker.exists():
+            if future.done():
+                raise AssertionError(f'Worker returned early: {future.result()}')
+            assert time.monotonic()<until,'test did not start'
+            time.sleep(.1)
+        try:
+            for pid in marker.read_text().split():
+                handles.append(win.OpenProcess(win.SYNCHRONIZE,False,int(pid)))
+            assert len(handles)==2 and all(win.WaitForSingleObject(h,0)==win.WAIT_TIMEOUT for h in handles)
+            started=time.monotonic()
+            stop()
+            assert future.result(timeout=25)=='cancelled'
+            assert all(win.WaitForSingleObject(h,2000)==win.WAIT_OBJECT_0 for h in handles)
+            assert 'answer' not in actions and not (folder/'evidence/pending.json').exists()
+            model.assert_not_called()
+            print('PASS local review and child exited after server stop, no answer or model call',
+                  round(time.monotonic()-started,2),'seconds')
+        finally:
+            for handle in handles:
+                win.CloseHandle(handle)
 
 
 try:
@@ -154,6 +209,13 @@ try:
                 call(token,path,check,409)
                 assert call(owner,item+'/timeline')['canRequest']
                 update('request',2)
+                if '--local-stop' in sys.argv:
+                    assert '--pmo' not in sys.argv
+                    stop_local_tree(Path(tmp),extra,post,lambda:call(owner,control,dict(action='stop',revision=2)))
+                    assert call(owner,reviews)['state']=='cancelled'
+                    call(owner,control,dict(action='resume',revision=3))
+                    assert not post(claim)['available']
+                    update('request',3)
                 assert post(claim)['requestId']!=live['requestId']
                 print('PASS emergency stop invalidates the lease, rejects late results and permits fresh requests')
             if '--pmo' in sys.argv:

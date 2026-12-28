@@ -55,3 +55,22 @@
 |ops/justice_offline_test.py|2件。モデルの合格回答を模擬し、証拠不足・重複時の扱いを確認|95-offline.log `09876644f8a90d7d55baf478de4918ccff422b2ca19424db832d92efd99df264`|
 |ops/justice_resilience_test.py|7件。中断復帰、結果のみ再送、証拠欠落、計画不一致|95-stop.log `b80d7e051f12bf3ec7285d348cac3cc9a9baf2983ec7cd0186e478e2ac7efc08`|
 |ops/work_sandbox_test.py|7件。隔離作業用コンテナの通信制限、変更範囲、取消、期限切れと撤去|95-sandbox.log `cb072fa92b07e66b7b7838211b13cf6c1cb117d4c40bd4c51902a955c8fb402a`|
+
+### #97　緊急停止の追加検証（ローカル候補）
+
+716ebf3 で画面を含む ops/verify.py を実行し、92 PASS行、終了コード0。以下のランナー修正と試験追加は別途、対象別に確認した。
+
+- 司法処理の初回実行でサーバーが取消を確定した際、例外で未送信記録が残る現象を再現。取消とローカルの割込みを区別し、取消確定時だけその場で未送信記録を破棄するよう修正。ops/justice_resilience_test.py は9件成功。
+- ops/justice_test.py --stop --local-stop は6 PASS行。隔離したサーバーで停止し、Windowsの合成試験とその子プロセスの終了をハンドルで確認。観測は15.3秒の1例で、停止時間の上限を示さない。結果登録とモデル呼出しはなく、再開後は別の新規依頼を受け付けた。
+- ops/justice_scope.py 7 は10 PASS行。委託IDに対応するDockerコンテナの稼働を確認して停止し、旧キーの401とコンテナの撤去を確認。再開しても旧キーは無効。ops/justice_tree_test.py は1件成功。
+
+合成データの単一端末試験。応答しない端末、実モデルへの送信済み処理、実機のAI再生の停止は未証明。本番には未適用。
+
+| 端末内のログ | SHA-256 |
+|---|---|
+| artifacts/97-sweep.log | 99cb46cbf1bd9573ba3fbbf0d360c4a5cb719a5b6e5c579eabcccb07f9fd8766 |
+| artifacts/97-tree-before.log | 2e5b62a7ae6c5d845a1224de4f9e4bd66596b2f75a1a8e87b7b11aa70436f43b |
+| artifacts/97-tree-after.log | 89335e91eed99a90b88bc5a6eb64a8bbbbe689458134afc87a90b6af97a0b924 |
+| artifacts/97-lease.log | 27fa02518a148df70b528729f85a58420d3efb6a539abb1312922e537fc01411 |
+| artifacts/97-sandbox-end.log | 4928fa1881e607e3d661397da1d36ba2878702728b9b7787de86944cf072cba0 |
+| artifacts/97-tree-index.log | 0c8692de2c09253e3489d884ca40e4b7318ed7894e0b0f572da49d889c2a8a92 |

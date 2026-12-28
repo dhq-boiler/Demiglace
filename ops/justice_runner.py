@@ -18,12 +18,16 @@ ROOT=HOME/'suite'
 DEDICATED='--dedicated' in sys.argv or (HOME/'worker.sid').exists()
 
 
+class ReviewCancelled(Exception):
+    """The server no longer accepts this lease. Transport errors must retain the receipt."""
+
+
 def call(payload):
     p=sp.run(['pwsh.exe','-NoProfile','-NonInteractive','-File',str(HOME/'justice_request.ps1'),
               *(['-Dedicated'] if DEDICATED else [])],
              input=json.dumps(payload).encode(),env=child_env(),capture_output=True,timeout=30,creationflags=sp.CREATE_NO_WINDOW)
     if p.returncode==9:
-        raise InterruptedError()
+        raise ReviewCancelled()
     if p.returncode:
         raise ConnectionError()
     return json.loads(p.stdout.decode('utf-8-sig'))
@@ -37,18 +41,19 @@ def once(post,root,config):
         temp=pending.with_suffix('.tmp')
         temp.write_text(json.dumps(value),encoding='utf8')
         temp.replace(pending)
-    if pending.exists():
+    recovering=pending.exists()
+    if recovering:
         job=json.loads(pending.read_text(encoding='utf8'))
-        try:
-            return finish(post,root,config,job,persist,True)
-        except InterruptedError:
-            pending.unlink(missing_ok=True)
-            return 'cancelled'
-    job=post({'action':'claim'})
-    if not job['available']:
-        return 'idle'
-    persist(job)
-    return finish(post,root,config,job,persist,False)
+    else:
+        job=post({'action':'claim'})
+        if not job['available']:
+            return 'idle'
+        persist(job)
+    try:
+        return finish(post,root,config,job,persist,recovering)
+    except ReviewCancelled:
+        pending.unlink(missing_ok=True)
+        return 'cancelled'
 
 
 def match_candidate(root, config, job, active):
@@ -92,11 +97,18 @@ def finish(post,root,config,job,persist,recover):
     ticket={k:str(uuid.UUID(job[k])) for k in ['issue','requestId']}
     evidence=root.parent/'evidence'
     pending=evidence/'pending.json'
+    cancelled=False
     def active():
+        nonlocal cancelled
+        if cancelled:
+            return False
         for delay in (0,2,5):
             try:
                 if delay:time.sleep(delay)
                 return post(dict(ticket,action='check')).get('active') is True
+            except ReviewCancelled:
+                cancelled=True
+                return False
             except (ConnectionError,sp.TimeoutExpired):
                 if delay==5:raise
     if not active():

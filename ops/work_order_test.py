@@ -281,9 +281,37 @@ def exercise_work_orders(call, key, owner, port, tls):
     print('PASS G03 cancellation at submission and monthly reservation')
     print('PASS G03 work orders REST/MCP, lifecycle, retries, cancel, permissions, paths, budgets, expiry, revisions')
     call(owner,limits,'PUT',dict(current,revision=updated['revision']))
-    active=claim()
+    import subprocess
+    from work_sandbox import _local_engine
+    planned=fresh()
+    builder=work_api(f'https://127.0.0.1:{port}', b['token'], tls)
     switch=casepath+'/automation'
-    call(owner,switch,'POST',dict(action='stop',revision=0))
+    engine=_local_engine(lambda: None)
+    prefix='demiglace-work-'+planned['id'].replace('-','')+'-'
+    def containers():
+        return subprocess.check_output([*engine,'ps','-a','--filter','name='+prefix,
+            '--format','{{.Names}} {{.State}}'],text=True,timeout=5).splitlines()
+    active={}
+    observed=[]
+    def interrupt_running(target,action,**args):
+        if action=='status' and active and not observed:
+            running=[row for row in containers() if row.startswith(prefix) and row.endswith(' running')]
+            if running:
+                assert len(running)==1
+                observed.extend(running)
+                call(owner,switch,'POST',dict(action='stop',revision=0))
+        result=builder(target,action,**args)
+        if action=='claim':
+            active.update(result)
+        return result
+    try:
+        execute(interrupt_running,planned,{'src/a.txt':'a'},
+                ['python','-c','import time; time.sleep(20)'],tokens=1,yen=0,self_test='test')
+        raise AssertionError('emergency stop ignored')
+    except urllib.error.HTTPError as ex:
+        assert ex.code==401 and observed
+    assert not containers()
+    print('PASS emergency stop removes the running work container after credential revocation')
     after=call(owner,path+'/work')
     assert after['id']==active['id'] and after['state']=='stopping'
     for mcp in (False,True):
