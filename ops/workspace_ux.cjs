@@ -172,6 +172,45 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   }
   console.log('PASS dashboard icons: labelled cards with decorative SVG, keyboard focus and reduced motion')
   console.log('PASS issue icons: distinct type symbols with text in list, kanban toggle, labelled detail tabs')
+  const second='/'+(await api('',{name:'タブ別の案件'})).id
+  const tabs=[]
+  for(const id of [root,second]){
+    const t=await b.newPage()
+    t.setDefaultTimeout(7000)
+    await t.goto(url+'/projects'+id+'/issues')
+    await t.fill('#key',key)
+    await t.press('#key','Enter')
+    await t.waitForSelector('#home:not([inert]) #issues')
+    tabs.push(t)
+  }
+  for(const [index,t] of tabs.entries()){
+    const path='/projects'+[root,second][index]+'/issues'
+    await t.goto(url+'/#issues')
+    await t.waitForSelector('#home:not([inert]) #issues')
+    assert.equal(new URL(t.url()).pathname,path)
+    assert((await t.title()).startsWith(index?'タブ別の案件':'デミグラス開発チーム'))
+    const id=await t.evaluate(()=>JSON.parse(sessionStorage.getItem('demiglace.session')).id)
+    const end=await b.request.delete(url+'/api/projects/session',{ignoreHTTPSErrors:true,headers:{Authorization:'Session '+id}})
+    assert.equal(end.status(),204)
+    await t.goto(url+'/#issues')
+    await t.waitForSelector('#message.error')
+    await t.fill('#key',key)
+    await t.press('#key','Enter')
+    await t.waitForSelector('#home:not([inert]) #issues')
+    assert.equal(new URL(t.url()).pathname,path)
+    assert(!await t.evaluate(k=>JSON.stringify(sessionStorage).includes(k),key))
+  }
+  await tabs[0].goto(url+'/projects'+second+'/issues')
+  await tabs[0].waitForSelector('#home:not([inert]) #issues')
+  assert((await tabs[0].title()).startsWith('タブ別の案件'))
+  await tabs[0].click('#logout')
+  await tabs[0].waitForSelector('#login')
+  assert.equal(await tabs[0].evaluate(()=>sessionStorage.getItem('demiglace.tabProject')),null)
+  await tabs[1].reload()
+  await tabs[1].waitForSelector('#home:not([inert]) #issues')
+  assert((await tabs[1].title()).startsWith('タブ別の案件'))
+  for(const t of tabs)await t.close()
+  console.log('PASS G1 separate projects in two tabs, expiration, explicit route, logout and reload')
   const tab=await b.newPage()
   await tab.goto(url+'/#issues')
   await tab.fill('#key',key)

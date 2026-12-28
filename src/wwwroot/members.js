@@ -16,7 +16,19 @@ for (const [id, options] of [['roles',labels],['sensitive',kinds]]) {
 }
 let systemAdmin=false
 let token = '', selected, revision, busy = false, members = []
-const sessionKey='demiglace.session'
+const sessionKey='demiglace.session',tabProjectKey='demiglace.tabProject'
+function tabProject(user){
+  try{
+    const saved=JSON.parse(sessionStorage.getItem(tabProjectKey))
+    if(saved?.user===user&&typeof saved.project==='string')return saved.project
+  }catch{}
+}
+function rememberProject(user,project){
+  try{
+    if(project)sessionStorage.setItem(tabProjectKey,JSON.stringify({user,project}))
+    else sessionStorage.removeItem(tabProjectKey)
+  }catch{}
+}
 function rememberSession(){
   try {
     if(token) sessionStorage.setItem(sessionKey,JSON.stringify({id:token,project:selected,duty:chosenDuty}))
@@ -34,7 +46,9 @@ function resumeSession(){
     finally {if(el('home').hidden)el('login').hidden=false}
   })
 }
-function logout(){
+function logout(expired=false){
+  if(!expired)rememberProject()
+  document.title='Demiglace'
   systemAdmin=false
   el('systemRole').hidden=true
   el('otherProjects').replaceChildren()
@@ -125,7 +139,7 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     if(path.includes('/journal')&&response.status===409)throw Error('監査記録の整合性を確認できません。出力を中止しました。')
     if(response.status===401){
       const expired=authorization.startsWith('Session ')
-      if(!expired||authorization==='Session '+token) logout()
+      if(!expired||authorization==='Session '+token) logout(expired)
       if(expired)throw Error('ログインの有効期限が切れました。個人用キーを再入力してください。')
     }
     if(path.endsWith('/automation') && response.status===409)
@@ -338,9 +352,17 @@ async function refreshProject(id,duty,strict=false){
   el('login').hidden = true
   clearLogos()
   const active = data.projects.filter(p=>!p.grant.pending)
+  if(!id&&!strict&&route().id!=='projectHub'){
+    const saved=tabProject(data.user)
+    if(saved){
+      id=saved
+      strict=true
+    }
+  }
   const landing=systemAdmin&&!id&&(!location.hash||location.hash==='#projectHub')
   selected = active.find(p=>p.id===id)?.id || (strict||landing?undefined:active[0]?.id)
   const p=active.find(x=>x.id===selected)
+  rememberProject(data.user,selected)
   if(p)setDuty(p.grant,selected===id?duty:'')
   rememberSession()
   if(!data.projects.length) el('projects').textContent = '参加中のプロジェクトはありません。'

@@ -221,7 +221,7 @@ function showPage(id,mode='push',focus=false,invite=false){
   const section={reportTop:'詳細',playback:'再現と検証',activity:'再現手順',comments:'タイムライン'}
   const label=inviting?'メンバーを招待':id==='overview'?'プロジェクトダッシュボード':detail?section[id]+' | '+el('issueHeading').textContent:
     id==='issues'?issueDesk(dutyRoles).title:railItems.find(([key])=>key===id)[1]
-  document.title=label+' | Demiglace'
+  document.title=(selected&&id!=='projectHub'?el('heading').textContent+' ｜ ':'')+label+' | Demiglace'
   const path=projectPath(id,choiceDetail?.sequence)+(inviting?'/invite':'')
   if(!deferredRoute&&location.pathname+location.search+location.hash!==path)history[mode+'State'](null,'',path)
   closeMenu()
