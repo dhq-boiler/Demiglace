@@ -2,10 +2,110 @@
 from contextlib import redirect_stdout
 from io import StringIO
 import json
+from pathlib import Path
+from subprocess import Popen, TimeoutExpired
+import sys
+from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from rehearsal_monitor import observe_inventory
+from rehearsal_monitor import ReportedStop, monitored_rehearsal, observe_inventory, watch_observer
+
+
+class ProducerExit(unittest.TestCase):
+    def test_idle_heartbeat_keeps_healthy_observer_until_clean_exit(self):
+        child=Mock()
+        child.wait.side_effect=[TimeoutExpired('observer',60),0]
+        with patch('rehearsal_monitor.recovery_client') as client, \
+             patch('rehearsal_monitor.time.monotonic',side_effect=[0,60]):
+            watch_observer(child,{},0,Mock(side_effect=[0,50]))
+        client.assert_not_called()
+        child.poll.assert_not_called()
+        self.assertEqual(child.wait.call_count,2)
+
+    def test_observer_deadline_follows_last_heartbeat_and_reports_once(self):
+        for last in (0, 50):
+            with self.subTest(last=last), patch('rehearsal_monitor.recovery_client') as client:
+                child=Mock()
+                child.poll.return_value=None
+                clock=[0]
+                waits=[]
+                def wait(timeout):
+                    waits.append(timeout)
+                    clock[0]+=timeout
+                    raise TimeoutExpired("observer",timeout)
+                child.wait.side_effect=wait
+                post=Mock()
+                client.return_value=({},post)
+                with patch('rehearsal_monitor.time.monotonic',side_effect=lambda:clock[0]):
+                    watch_observer(child,{},0,lambda:min(clock[0],last))
+                self.assertEqual(waits,[60,50] if last else [60])
+                post.assert_called_once()
+                self.assertEqual(post.call_args.args[1]['elapsedSeconds'],last+60)
+                child.kill.assert_not_called()
+
+    def test_only_unreported_monitor_death_sends_one_fallback_alert(self):
+        for code in (0,ReportedStop.exit_code,1,-9):
+            with self.subTest(code=code), patch('rehearsal_monitor.recovery_client') as client:
+                child=Mock()
+                child.wait.return_value=code
+                post=Mock()
+                client.return_value=({},post)
+                with patch('rehearsal_monitor.time.monotonic',return_value=47):
+                    watch_observer(child,{},42,lambda:42)
+                if code in (0,ReportedStop.exit_code):
+                    client.assert_not_called()
+                    continue
+                post.assert_called_once()
+                route,body=post.call_args.args
+                self.assertEqual(route,'recovery-alerts')
+                self.assertEqual(body['reason'],'monitor-unreachable')
+                self.assertEqual(body['remaining'],['Unknown'])
+                self.assertEqual(body['elapsedSeconds'],5)
+
+    def test_interruption_preserves_error_and_reports_incomplete_inventory(self):
+        child_code="""
+from pathlib import Path
+import json,sys
+sys.path.insert(0,sys.argv[1])
+from rehearsal_monitor import ReportedStop, observe_inventory
+next(sys.stdin)
+print('{}',flush=True)
+next(sys.stdin)
+print('ready',flush=True)
+print('heartbeat',flush=True)
+def record(route,body):
+    with Path(sys.argv[2]).open('a',encoding='utf-8') as out:
+        print(json.dumps([route,body['reason'],body['remaining']]),file=out)
+try:
+    observe_inventory({},sys.stdin,record)
+except ReportedStop:
+    sys.exit(ReportedStop.exit_code)
+"""
+        for phase in ('submit','before_scan','after_scan','return_without_closure'):
+            with self.subTest(phase=phase),TemporaryDirectory() as tmp:
+                log=Path(tmp)/'alerts'
+                def observer(command,**options):
+                    return Popen([sys.executable,'-I','-c',child_code,str(Path(__file__).parent),str(log)],**options)
+                submissions=[]
+                def submit():
+                    submissions.append(1)
+                    if phase=='submit':
+                        raise ValueError('submission interrupted')
+                expected={
+                    'submit':(ValueError,'submission interrupted'),
+                    'return_without_closure':(RuntimeError,'Monitor did not confirm closure')
+                }.get(phase,(InterruptedError,'producer stopped'))
+                with patch('rehearsal_monitor.subprocess.Popen',side_effect=observer):
+                    with self.assertRaisesRegex(*expected):
+                        with monitored_rehearsal({},submit,lambda scope:{}) as (scan,state):
+                            if phase=='after_scan':
+                                self.assertEqual(scan(dict(remaining=[],complete=True,creationSettled=True)),'observing')
+                            if phase!='return_without_closure':
+                                raise InterruptedError('producer stopped')
+                self.assertEqual(submissions,[1])
+                self.assertTrue(log.exists(),'monitor did not receive EOF')
+                self.assertEqual(json.loads(log.read_text()),['recovery-alerts','invalid-input',['Unknown']])
 
 
 class InventoryContinuity(unittest.TestCase):

@@ -73,6 +73,7 @@ static partial class AccessApi
         group.MapPost("/dispatch",(HttpContext c,Dispatch input)=>Results.Ok(Db(c).Advance(input)));
         group.MapPost("/recovery-alerts", ReceiveAlert).WithMetadata(new RecoveryEndpoint());
         group.MapPost("/recovery-ready", ReceiveReadiness).WithMetadata(new RecoveryEndpoint());
+        group.MapPost("/recovery-progress", ReceiveProgress).WithMetadata(new RecoveryEndpoint());
         group.MapPost("/{id:guid}/review-runner",(HttpContext c,Guid id,RunnerCommand input)=>
             Results.Ok(Db(c).RunReview(id,input))).WithMetadata(new ReviewRunnerEndpoint());
         group.MapPost("/session",(HttpContext c)=>BrowserSession.Create(c,Actor(c)));

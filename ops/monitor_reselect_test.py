@@ -7,8 +7,11 @@ from pathlib import Path
 import secrets
 import subprocess
 import time
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from uuid import uuid4
 
+import backup
 import dispatch_restore_test as stack
 from cloud_quote_test import sample_quote
 from rehearsal_monitor import CapacityHold, monitored_rehearsal
@@ -16,6 +19,22 @@ from rehearsal_monitor import CapacityHold, monitored_rehearsal
 
 def now():
     return datetime.now(timezone.utc)
+
+
+def restore_watch(binding):
+    with TemporaryDirectory() as folder:
+        archive=Path(folder)/"watch.dgb"
+        key=secrets.token_bytes(32)
+        backup.create(SimpleNamespace(project=stack.source,archive=archive),key)
+        stack.compose(stack.source,"stop")
+        backup.restore(SimpleNamespace(project=stack.target,archive=archive,engine="docker"),key)
+        override=Path(folder)/"images.yaml"
+        override.write_text(f"services:\n  silverhamu:\n    image: {stack.source}-silverhamu:latest\n"
+                            f"  web:\n    image: {stack.source}-web:latest\n")
+        stack.compose(stack.target,"-f","compose.yaml","-f",str(override),
+                      "up","--no-build","--pull","never","--wait","web")
+        stack.connect(stack.target)
+        stack.bind(stack.target,binding)
 
 
 def exercise():
@@ -272,6 +291,159 @@ def exercise():
         submissions.append("sent")
         assert api(path,send)["state"]=="submitted"
         raise TimeoutError("lost response after commit")
+    restore=os.getenv("DG_MONITOR_BLOCKED_RESTORE")=="1"
+    blocked_gap=restore or os.getenv("DG_MONITOR_BLOCKED_GAP")=="1"
+    if blocked_gap or os.getenv("DG_MONITOR_SILENT")=="1":
+        challenge=api(route,probe,200,token)["challenge"]
+        api(route,dict(probe,challenge=challenge,observation=available(last["scope"]),watchSilence=True),204,token)
+        pulse="/recovery-progress"
+        api(pulse,dict(scope,observed=now().isoformat()),409,token)
+        assert api(path,send)["state"]=="submitted"
+        start=time.monotonic()
+        api(pulse,dict(scope,observed=now().isoformat()),403,old_token)
+        api(pulse,dict(scope,observed=(now()+timedelta(seconds=60)).isoformat()),409,token)
+        if blocked_gap:
+            api("/recovery-alerts",dict(alert,at=now().isoformat()),204,token)
+            assert api(path)["state"]=="blocked"
+            started_scan=time.monotonic()
+            first=now().isoformat()
+            api(pulse,dict(scope,observed=first),204,token)
+            if restore:
+                restore_watch(third)
+            else:
+                stack.compose(name,"restart","web")
+                stack.compose(name,"up","--wait","--no-recreate","web")
+                time.sleep(max(0,started_scan+83-time.monotonic()))
+            def close(first_empty,status):
+                stamp=now().isoformat()
+                api("/recovery-alerts",dict(scope,at=stamp,elapsedSeconds=int(time.monotonic()-start),
+                    reason="closed",firstEmpty=first_empty,observed=stamp,remaining=[],creationSettled=True),status,token)
+            close(first,409)
+            held=api(ledger)
+            assert api(path)["state"]=="blocked" and held["busy"] and held["balance"]["reserved"]==last["heldYen"]
+            api(path,send,409)
+            if restore:
+                print("PASS encrypted restore retains the blocked reservation without the prior empty scan",flush=True)
+            else:
+                events=[r["entry"]["action"] for r in api(root+"/journal",actor=auditor)["rows"]]
+                assert events.count("recovery.inventory-stale")==1
+                screen(auditor=auditor,trial=api(path),warning="照会が60秒以上途絶")
+                print("PASS previously blocked reservation rejects stale empty evidence across restart",flush=True)
+            renewed=now().isoformat()
+            delayed=(datetime.fromisoformat(renewed)-timedelta(milliseconds=1)).isoformat()
+            api(pulse,dict(scope,observed=renewed),204,token)
+            api(pulse,dict(scope,observed=renewed),409,token)
+            api("/recovery-alerts",dict(alert,at=now().isoformat(),observed=delayed),204,token)
+            close(first,409)
+            close(renewed,409)
+            assert api(ledger)["busy"]
+            time.sleep(30.2)
+            close(first,409)
+            close((datetime.fromisoformat(renewed)+timedelta(milliseconds=1)).isoformat(),409)
+            close(renewed,204)
+            released=api(ledger)
+            assert api(path)["state"]=="pending" and not released["busy"]
+            assert released["balance"]["reserved"]==0 and released["balance"]["pending"]==last["heldYen"]
+            print("PASS only two fresh empty scans release the reservation")
+            return
+        time.sleep(20)
+        sample=dict(scope,observed=now().isoformat())
+        api(pulse,sample,204,token)
+        api(pulse,sample,409,token)
+        stack.compose(name,"restart","web")
+        stack.compose(name,"up","--wait","--no-recreate","web")
+        time.sleep(max(0,start+85-time.monotonic()))
+        assert api(path)["state"]=="submitted"
+        while api(path)["state"]!="blocked":
+            assert time.monotonic()<start+110,"missing server fallback"
+            time.sleep(1)
+        assert api(ledger)["busy"]
+        api(path,send,409)
+        stamp=now().isoformat()
+        api("/recovery-alerts",dict(scope,at=stamp,elapsedSeconds=100,reason="closed",
+            firstEmpty=sample["observed"],observed=stamp,remaining=[],creationSettled=True),409,token)
+        events=[r["entry"]["action"] for r in api(root+"/journal",actor=auditor)["rows"]]
+        assert events.count("recovery.inventory-stale")==1
+        print("PASS server retains progress across restart and blocks silent trial without producer or observer")
+        return
+    stalled=os.getenv("DG_MONITOR_STALL")=="1"
+    if stalled or os.getenv("DG_MONITOR_KILL")=="1":
+        from subprocess import Popen
+        from unittest.mock import patch
+        children=[]
+        def tracked(command,**kwargs):
+            if stalled:
+                fixture="""
+import sys,json,time
+from pathlib import Path
+sys.path.insert(0,str(Path(sys.argv[1]).parent))
+import rehearsal_monitor as monitor
+def stall(scope,scans,post,progress):
+    next(scans)
+    print('observing',flush=True)
+    time.sleep(90)
+monitor.observe_inventory=stall
+monitor.run(json.loads(sys.stdin.readline()),sys.stdin)
+"""
+                command=[command[0],'-I','-c',fixture,command[2]]
+            child=Popen(command,**kwargs)
+            children.append(child)
+            return child
+        try:
+            with patch("rehearsal_monitor.subprocess.Popen",side_effect=tracked):
+                with monitored_rehearsal(config,submit,available) as (scan,state):
+                    assert state=="unknown"
+                    assert scan(dict(scope,remaining=[],complete=True,creationSettled=True))=="observing"
+                    assert len(children)==1
+                    if not stalled:
+                        children[0].kill()
+                        children[0].wait(timeout=5)
+                    try:
+                        until=time.monotonic()+(66 if stalled else 5)
+                        while api(path)["state"]!="blocked":
+                            assert time.monotonic()<until,"missing observer loss alert"
+                            time.sleep(.5)
+                        if stalled:
+                            assert children[0].poll() is None
+                        events=[r["entry"]["action"] for r in api(root+"/journal",actor=auditor)["rows"]]
+                        assert events.count("recovery.monitor-unreachable")==1
+                    finally:
+                        if children[0].poll() is None:
+                            children[0].kill()
+                            children[0].wait(timeout=5)
+        except RuntimeError as error:
+            assert str(error)=="Monitor did not confirm closure"
+        else:
+            raise AssertionError("monitor death confirmed closure")
+        assert submissions==["interrupted","sent"] and api(ledger)["busy"]
+        stack.compose(name,"restart","web")
+        stack.compose(name,"up","--wait","--no-recreate","web")
+        api(path,send,409)
+        assert api(path)["state"]=="blocked" and api(ledger)["busy"]
+        print("PASS", "stalled" if stalled else "killed", "monitor blocks without further scans, survives restart and prevents resend")
+        return
+    if os.getenv("DG_MONITOR_ABORT")=="1":
+        try:
+            with monitored_rehearsal(config,submit,available) as (scan,state):
+                assert state=="unknown"
+                assert scan(dict(scope,remaining=[],complete=True,creationSettled=True))=="observing"
+                raise InterruptedError("inventory producer stopped")
+        except InterruptedError as error:
+            assert str(error)=="inventory producer stopped"
+        assert submissions==["interrupted","sent"]
+        assert api(path)["state"]=="blocked", "input interrupt lost its alert"
+        assert api(ledger)["busy"]
+        def latest_break():
+            return api(ledger+"/history",actor=auditor)["items"][0]["lastInterruption"]
+        warning=latest_break()
+        assert warning["reason"]=="invalid-input" and warning["remaining"]==["Unknown"]
+        stack.compose(name,"restart","web")
+        stack.compose(name,"up","--wait","--no-recreate","web")
+        api(path,send,409)
+        assert api(path)["state"]=="blocked" and api(ledger)["busy"] and latest_break()==warning
+        screen(auditor=auditor,trial=api(path),warning="照会結果が不完全")
+        print("PASS input interruption after lost submission reply blocks once, survives restart and prevents resend")
+        return
     with monitored_rehearsal(config,submit,available) as (scan, state):
         assert state=="unknown"
         api(route,probe,409,token)
@@ -299,6 +471,7 @@ def exercise():
             assert scan(inventory)=="observing"
             time.sleep(61)
             assert api(path)["state"]=="blocked" and api(ledger)["busy"]
+            assert api(ledger+"/history",actor=auditor)["items"][0]["lastInterruption"]["reason"]=="inventory-stale"
             assert scan(inventory)=="uncertain"
             assert api(path)["state"]=="blocked" and api(ledger)["busy"]
             print("PASS 60s silent pipe blocks before resumption and discards prior empty scan",flush=True)
@@ -338,6 +511,10 @@ if __name__=="__main__":
     os.environ["DEMIGLACE_PORT"]="0"
     try:
         stack.compose(stack.source,"up","--build","--wait","--wait-timeout","90")
-        exercise()
+        try:
+            exercise()
+        finally:
+            if os.getenv("DG_MONITOR_BLOCKED_RESTORE")=="1":
+                stack.compose(stack.target,"down","-v")
     finally:
         stack.compose(stack.source,"down","-v","--rmi","local")

@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from contextlib import contextmanager
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 from threading import Thread, Timer
 import hashlib
 import http.client
@@ -17,16 +17,70 @@ class CapacityHold(RuntimeError):
     pass
 
 
+class ReportedStop(ValueError):
+    exit_code = 20
+
+
+def heartbeat_scans(scans):
+    # Only the observation loop may signal liveness while waiting for inventory.
+    lines = Queue(maxsize=1)
+    def receive():
+        line = None
+        try:
+            line = next(scans, None)
+        finally:
+            lines.put(line)
+
+    while True:
+        Thread(target=receive, daemon=True).start()
+        while True:
+            try:
+                line = lines.get(timeout=10)
+                break
+            except Empty:
+                print("heartbeat", flush=True)
+        if line is None:
+            return
+        yield line
+
+
+def watch_observer(child, config, started, progress):
+    # A producer can be idle indefinitely, so waiting for its next write misses a dead observer.
+    while True:
+        remaining = max(started, progress()) + 60 - time.monotonic()
+        if remaining <= 0:
+            code = child.poll()
+            break
+        try:
+            code = child.wait(timeout=remaining)
+            break
+        except subprocess.TimeoutExpired:
+            continue
+    if code in (0, ReportedStop.exit_code):
+        return
+    try:
+        _, post = recovery_client(config)
+        post("recovery-alerts", dict(at=datetime.now(timezone.utc).isoformat(),
+             elapsedSeconds=int(time.monotonic()-started), reason="monitor-unreachable", remaining=["Unknown"]))
+    except Exception:
+        print("Monitor loss alert not confirmed", file=sys.stderr, flush=True)
+
+
 @contextmanager
 def monitored_rehearsal(config, submit, check_capacity):
     """Start the loopback observer, submit once, then feed it synthetic inventory."""
     command = [sys.executable, "-I", str(Path(__file__).resolve())]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
         replies = Queue()
+        watcher = None
+        last_progress = time.monotonic()
 
         def read_replies():
+            nonlocal last_progress
             for line in child.stdout:
-                replies.put(line.strip())
+                last_progress = time.monotonic()
+                if line.strip() != "heartbeat":
+                    replies.put(line.strip())
             replies.put(None)
 
         reader = Thread(target=read_replies, daemon=True)
@@ -47,23 +101,42 @@ def monitored_rehearsal(config, submit, check_capacity):
                 raise CapacityHold(answer)
             if answer!="ready" or child.poll() is not None:
                 raise RuntimeError("Monitor not ready")
+            observer_config = config.copy()
+            started = time.monotonic()
             # Never retry a submission whose response might have been lost.
             try:
-                submit()
-                state = "submitted"
-            except (OSError, http.client.HTTPException):
-                state = "unknown"
-            yield exchange, state
-            if child.wait(timeout=5)!=0:
+                try:
+                    submit()
+                    state = "submitted"
+                except (OSError, http.client.HTTPException):
+                    state = "unknown"
+                finally:
+                    # The server cannot accept a warning against an unsubmitted reservation.
+                    watcher = Thread(target=watch_observer, args=(child,observer_config,started,lambda: last_progress), daemon=True)
+                    watcher.start()
+                yield exchange, state
+            finally:
+                # Killing the observer here would discard its incomplete-inventory alert.
+                try:
+                    child.stdin.close()
+                except OSError:
+                    pass
+                try:
+                    child.wait(timeout=14)
+                except subprocess.TimeoutExpired:
+                    pass
+            if child.returncode!=0:
                 raise RuntimeError("Monitor did not confirm closure")
         finally:
             if child.poll() is None:
                 child.kill()
                 child.wait(timeout=5)
             reader.join(timeout=2)
+            if watcher is not None:
+                watcher.join(timeout=16)
 
 
-def run(config, scans):
+def recovery_client(config):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
@@ -88,16 +161,22 @@ def run(config, scans):
         finally:
             connection.close()
 
+    return scope, post
+
+
+def run(config, scans):
+    scope, post = recovery_client(config)
     probe = dict(refresh=config["refresh"])
     challenge = post("recovery-ready",probe,200)
     print(json.dumps(challenge["scope"]), flush=True)
     observation = json.loads(next(scans))
-    reason = post("recovery-ready",dict(probe,challenge=challenge["challenge"],observation=observation))
+    reason = post("recovery-ready",dict(probe,challenge=challenge["challenge"],observation=observation,watchSilence=True))
     if reason:
         print(reason,flush=True)
         return
     print("ready",flush=True)
-    observe_inventory(scope, scans, post)
+    observe_inventory(scope, heartbeat_scans(scans), post,
+                      lambda stamp: post("recovery-progress",dict(observed=stamp)))
 
 
 RESOURCE_KINDS = frozenset(("Vm","Disk","NetworkInterface","Address","Snapshot","Unknown"))
@@ -110,7 +189,7 @@ def unique_fields(pairs):
     return fields
 
 
-def observe_inventory(scope, scans, post):
+def observe_inventory(scope, scans, post, progress=None):
     started = time.monotonic()
     # Submission can succeed without a reply, so waiting for its acknowledgement leaves a blind spot.
     previous = started
@@ -151,7 +230,7 @@ def observe_inventory(scope, scans, post):
             scan = None
         if isinstance(scan,dict) and any(k in scan and scan[k]!=v for k,v in scope.items()):
             post("recovery-alerts",dict(report,reason="invalid-input",remaining=["Unknown"]))
-            raise ValueError("Wrong trial")
+            raise ReportedStop("Wrong trial")
         stale = bool(alarms) or tick-previous >= 60
         previous = tick
         if stale:
@@ -175,17 +254,21 @@ def observe_inventory(scope, scans, post):
             # A scan at the warning timestamp cannot also start the new clean sequence.
             print("uncertain",flush=True)
         elif first is None or tick-first[0]<30:
+            if progress:
+                progress(stamp)
             first = first or (tick,stamp)
             print("observing",flush=True)
         else:
             post("recovery-alerts",dict(report,reason="closed",remaining=[],creationSettled=True,firstEmpty=first[1]))
             print("closed",flush=True)
             return
-    raise ValueError("Input stopped before confirmation")
+    raise ReportedStop("Input stopped before confirmation")
 
 
 if __name__=="__main__":
     try:
         run(json.loads(sys.stdin.readline()),sys.stdin)
+    except ReportedStop:
+        sys.exit(ReportedStop.exit_code)
     except Exception:
         sys.exit("Rehearsal monitor stopped without confirmation")
