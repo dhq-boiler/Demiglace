@@ -3,7 +3,7 @@ from contextlib import redirect_stdout
 from io import StringIO
 import json
 from pathlib import Path
-from subprocess import Popen
+from subprocess import Popen, TimeoutExpired
 import sys
 from tempfile import TemporaryDirectory
 import unittest
@@ -13,6 +13,37 @@ from rehearsal_monitor import ReportedStop, monitored_rehearsal, observe_invento
 
 
 class ProducerExit(unittest.TestCase):
+    def test_idle_heartbeat_keeps_healthy_observer_until_clean_exit(self):
+        child=Mock()
+        child.wait.side_effect=[TimeoutExpired('observer',60),0]
+        with patch('rehearsal_monitor.recovery_client') as client, \
+             patch('rehearsal_monitor.time.monotonic',side_effect=[0,60]):
+            watch_observer(child,{},0,Mock(side_effect=[0,50]))
+        client.assert_not_called()
+        child.poll.assert_not_called()
+        self.assertEqual(child.wait.call_count,2)
+
+    def test_observer_deadline_follows_last_heartbeat_and_reports_once(self):
+        for last in (0, 50):
+            with self.subTest(last=last), patch('rehearsal_monitor.recovery_client') as client:
+                child=Mock()
+                child.poll.return_value=None
+                clock=[0]
+                waits=[]
+                def wait(timeout):
+                    waits.append(timeout)
+                    clock[0]+=timeout
+                    raise TimeoutExpired("observer",timeout)
+                child.wait.side_effect=wait
+                post=Mock()
+                client.return_value=({},post)
+                with patch('rehearsal_monitor.time.monotonic',side_effect=lambda:clock[0]):
+                    watch_observer(child,{},0,lambda:min(clock[0],last))
+                self.assertEqual(waits,[60,50] if last else [60])
+                post.assert_called_once()
+                self.assertEqual(post.call_args.args[1]['elapsedSeconds'],last+60)
+                child.kill.assert_not_called()
+
     def test_only_unreported_monitor_death_sends_one_fallback_alert(self):
         for code in (0,ReportedStop.exit_code,1,-9):
             with self.subTest(code=code), patch('rehearsal_monitor.recovery_client') as client:
@@ -21,7 +52,7 @@ class ProducerExit(unittest.TestCase):
                 post=Mock()
                 client.return_value=({},post)
                 with patch('rehearsal_monitor.time.monotonic',return_value=47):
-                    watch_observer(child,{},42)
+                    watch_observer(child,{},42,lambda:42)
                 if code in (0,ReportedStop.exit_code):
                     client.assert_not_called()
                     continue
@@ -42,6 +73,7 @@ next(sys.stdin)
 print('{}',flush=True)
 next(sys.stdin)
 print('ready',flush=True)
+print('heartbeat',flush=True)
 def record(route,body):
     with Path(sys.argv[2]).open('a',encoding='utf-8') as out:
         print(json.dumps([route,body['reason'],body['remaining']]),file=out)

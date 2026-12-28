@@ -272,12 +272,27 @@ def exercise():
         submissions.append("sent")
         assert api(path,send)["state"]=="submitted"
         raise TimeoutError("lost response after commit")
-    if os.getenv("DG_MONITOR_KILL")=="1":
+    stalled=os.getenv("DG_MONITOR_STALL")=="1"
+    if stalled or os.getenv("DG_MONITOR_KILL")=="1":
         from subprocess import Popen
         from unittest.mock import patch
         children=[]
-        def tracked(*args,**kwargs):
-            child=Popen(*args,**kwargs)
+        def tracked(command,**kwargs):
+            if stalled:
+                fixture="""
+import sys,json,time
+from pathlib import Path
+sys.path.insert(0,str(Path(sys.argv[1]).parent))
+import rehearsal_monitor as monitor
+def stall(scope,scans,post):
+    next(scans)
+    print('observing',flush=True)
+    time.sleep(90)
+monitor.observe_inventory=stall
+monitor.run(json.loads(sys.stdin.readline()),sys.stdin)
+"""
+                command=[command[0],'-I','-c',fixture,command[2]]
+            child=Popen(command,**kwargs)
             children.append(child)
             return child
         try:
@@ -286,14 +301,22 @@ def exercise():
                     assert state=="unknown"
                     assert scan(dict(scope,remaining=[],complete=True,creationSettled=True))=="observing"
                     assert len(children)==1
-                    children[0].kill()
-                    children[0].wait(timeout=5)
-                    for _ in range(50):
-                        if api(path)["state"]=="blocked":
-                            break
-                        time.sleep(.1)
-                    else:
-                        raise AssertionError("monitor death lost its alert")
+                    if not stalled:
+                        children[0].kill()
+                        children[0].wait(timeout=5)
+                    try:
+                        until=time.monotonic()+(66 if stalled else 5)
+                        while api(path)["state"]!="blocked":
+                            assert time.monotonic()<until,"missing observer loss alert"
+                            time.sleep(.5)
+                        if stalled:
+                            assert children[0].poll() is None
+                        events=[r["entry"]["action"] for r in api(root+"/journal",actor=auditor)["rows"]]
+                        assert events.count("recovery.monitor-unreachable")==1
+                    finally:
+                        if children[0].poll() is None:
+                            children[0].kill()
+                            children[0].wait(timeout=5)
         except RuntimeError as error:
             assert str(error)=="Monitor did not confirm closure"
         else:
@@ -303,7 +326,7 @@ def exercise():
         stack.compose(name,"up","--wait","--no-recreate","web")
         api(path,send,409)
         assert api(path)["state"]=="blocked" and api(ledger)["busy"]
-        print("PASS killed monitor blocks without further scans, survives restart and prevents resend")
+        print("PASS", "stalled" if stalled else "killed", "monitor blocks without further scans, survives restart and prevents resend")
         return
     if os.getenv("DG_MONITOR_ABORT")=="1":
         try:
@@ -354,6 +377,7 @@ def exercise():
             assert scan(inventory)=="observing"
             time.sleep(61)
             assert api(path)["state"]=="blocked" and api(ledger)["busy"]
+            assert api(ledger+"/history",actor=auditor)["items"][0]["lastInterruption"]["reason"]=="inventory-stale"
             assert scan(inventory)=="uncertain"
             assert api(path)["state"]=="blocked" and api(ledger)["busy"]
             print("PASS 60s silent pipe blocks before resumption and discards prior empty scan",flush=True)

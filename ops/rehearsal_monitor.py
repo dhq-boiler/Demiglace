@@ -2,7 +2,7 @@
 from datetime import datetime, timezone
 from contextlib import contextmanager
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 from threading import Thread, Timer
 import hashlib
 import http.client
@@ -21,9 +21,42 @@ class ReportedStop(ValueError):
     exit_code = 20
 
 
-def watch_observer(child, config, started):
+def heartbeat_scans(scans):
+    # Only the observation loop may signal liveness while waiting for inventory.
+    lines = Queue(maxsize=1)
+    def receive():
+        line = None
+        try:
+            line = next(scans, None)
+        finally:
+            lines.put(line)
+
+    while True:
+        Thread(target=receive, daemon=True).start()
+        while True:
+            try:
+                line = lines.get(timeout=10)
+                break
+            except Empty:
+                print("heartbeat", flush=True)
+        if line is None:
+            return
+        yield line
+
+
+def watch_observer(child, config, started, progress):
     # A producer can be idle indefinitely, so waiting for its next write misses a dead observer.
-    if child.wait() in (0, ReportedStop.exit_code):
+    while True:
+        remaining = max(started, progress()) + 60 - time.monotonic()
+        if remaining <= 0:
+            code = child.poll()
+            break
+        try:
+            code = child.wait(timeout=remaining)
+            break
+        except subprocess.TimeoutExpired:
+            continue
+    if code in (0, ReportedStop.exit_code):
         return
     try:
         _, post = recovery_client(config)
@@ -40,10 +73,14 @@ def monitored_rehearsal(config, submit, check_capacity):
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
         replies = Queue()
         watcher = None
+        last_progress = time.monotonic()
 
         def read_replies():
+            nonlocal last_progress
             for line in child.stdout:
-                replies.put(line.strip())
+                last_progress = time.monotonic()
+                if line.strip() != "heartbeat":
+                    replies.put(line.strip())
             replies.put(None)
 
         reader = Thread(target=read_replies, daemon=True)
@@ -75,7 +112,7 @@ def monitored_rehearsal(config, submit, check_capacity):
                     state = "unknown"
                 finally:
                     # The server cannot accept a warning against an unsubmitted reservation.
-                    watcher = Thread(target=watch_observer, args=(child,observer_config,started), daemon=True)
+                    watcher = Thread(target=watch_observer, args=(child,observer_config,started,lambda: last_progress), daemon=True)
                     watcher.start()
                 yield exchange, state
             finally:
@@ -138,7 +175,7 @@ def run(config, scans):
         print(reason,flush=True)
         return
     print("ready",flush=True)
-    observe_inventory(scope, scans, post)
+    observe_inventory(scope, heartbeat_scans(scans), post)
 
 
 RESOURCE_KINDS = frozenset(("Vm","Disk","NetworkInterface","Address","Snapshot","Unknown"))
