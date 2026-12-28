@@ -16,7 +16,7 @@ FILES = {
 }
 
 
-def get(path, client, statuses=(200,), login=True):
+def get(path, client, statuses=(200,), login=True, *, method='GET',session=None):
     ctx = ssl.create_default_context(cadata=ca)
     if client:
         Path('/trial/client').write_text(client)
@@ -24,16 +24,21 @@ def get(path, client, statuses=(200,), login=True):
     with socket.create_connection(('127.0.0.1',443),timeout=10) as sock:
         with ctx.wrap_socket(sock,server_hostname=HOST) as tls:
             auth = 'Authorization: Bearer '+token+'\r\n' if login else ''
-            tls.sendall(f'GET {ROOT}{path} HTTP/1.1\r\nHost: {HOST}\r\n{auth}Connection: close\r\n\r\n'.encode())
+            if session:
+                auth='Authorization: Session '+session[0]+'\r\nCookie: '+session[1]+'\r\n'
+            target='/api/projects/session' if method=='POST' else ROOT+path
+            tls.sendall(f'{method} {target} HTTP/1.1\r\nHost: {HOST}\r\n{auth}Content-Length: 0\r\nConnection: close\r\n\r\n'.encode())
             response = http.client.HTTPResponse(tls)
             response.begin()
             if response.status not in statuses:
                 raise RuntimeError(f'Unexpected HTTP {response.status} for {path}')
+            if method=='POST':
+                return json.loads(response.read())['id'],response.getheader('Set-Cookie').split(';')[0]
             return response.read()
 
 
 if __name__ == '__main__':
-    ca, clients, index, token, ux, synthetic = json.load(sys.stdin)
+    ca, clients, index, token, ux, synthetic, devices = json.load(sys.stdin)
     if synthetic:
         ROOT, FILES = synthetic
     valid = clients[index]
@@ -41,6 +46,19 @@ if __name__ == '__main__':
     get('/issues',clients[1-index],(400,403))
     get('/issues',valid,(401,403),False)
     issues = {i['number']:i for i in json.loads(get('/issues',valid))['items']}
+    if devices:
+        (laptop,worker),enabled=devices
+        get('/issues',worker,(400,403))
+        if enabled:
+            get('/issues',laptop,(401,403),False)
+            session=get('',laptop,method='POST')
+            assert session[1].startswith('__Host-demiglace=')
+            rows=json.loads(get('/issues',laptop,session=session))['items']
+            assert {i['number']:i for i in rows}==issues
+            get('/issues',worker,(400,403),session=session)
+        else:
+            get('/issues',laptop,(400,403))
+        print('PASS primary retained, worker denied, laptop', 'session accepted' if enabled else 'denied')
     assert set(issues)==set(range(1,12 if ux else 5))
     if ux:
         rows = '\n'.join(' '.join(str(issues[n][k]) for k in ('id','number','revision','state','title'))
@@ -62,6 +80,6 @@ if __name__ == '__main__':
                 files[entry['text']] = hashlib.sha256(content).hexdigest()
     assert count == (21 if ux else 3)
     assert FILES.items() <= files.items()
-    print('PASS generation',index+1,'valid only, missing/untrusted certificate and missing key rejected,',
+    print('PASS generation',index+1,'missing/untrusted certificate and missing key rejected,',
           len(issues),'issues, parent/dependency,',count,'attachments, 3 known hashes')
 
