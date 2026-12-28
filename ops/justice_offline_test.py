@@ -57,7 +57,7 @@ class OfflineReview(unittest.TestCase):
             self.check_unique(number,keys)
 
     def test_project_reviews_disclose_only_scoped_observations_and_final_marker(self):
-        expected_counts={100:9,101:9,102:9,103:10,104:8,117:3,118:2,120:4,105:2,106:2,107:2,108:2,119:4,121:4,122:4,123:4,125:4,128:3,129:2,130:2,131:2,132:2,133:3}
+        expected_counts={100:9,101:9,102:9,103:10,104:8,117:3,118:2,120:4,105:2,106:2,107:2,108:2,119:4,121:4,122:4,123:4,125:4,128:3,129:2,130:2,131:2,132:2,133:3,134:5,135:4,136:2}
         self.assertEqual(set(PROJECT_REVIEWS),set(expected_counts))
         for number,count in expected_counts.items():
             keys=SUITES[number][1]

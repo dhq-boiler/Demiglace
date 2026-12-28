@@ -19,7 +19,7 @@ def stage(target):
     for name in ('docs/ai-development-research.md','docs/postwp-first-receipt.json','docs/web-7616ae0-receipt.json',
                  'Dockerfile','compose.yaml','.dockerignore','vendor/silverhamu.tar.gz','vendor/SilverHamu.LICENSE',
                  'ops/justice_env.py','ops/justice_identity.ps1','ops/justice_request.ps1',
-                 'ops/usage.rs','ops/verify.py','ops/document_impact.py','ops/documents_ux.cjs','ops/self-thread.ps1','ops/self_thread_ux.cjs','ops/duties_ux.cjs','ops/legislation_ux.cjs','ops/work_ux.cjs','ops/workspace_ux.cjs','ops/dashboard_ux.cjs',
+                 'ops/usage.rs','ops/verify.py','ops/document_impact.py','ops/documents_ux.cjs','ops/self-thread.ps1','ops/self_thread_ux.cjs','ops/duties_ux.cjs','ops/legislation_ux.cjs','ops/work_ux.cjs','ops/workspace_ux.cjs','ops/focus_ux.cjs','ops/dashboard_ux.cjs',
                  'compose.git-documents.yaml','ops/git_documents.py','ops/git_documents_ux.cjs',
                  'ops/justice_stage.py','ops/justice_candidate.py','ops/postwp_media.py','ops/document_trace_test.cjs','ops/code_explanation.py','ops/assignment_agent.py','ops/issue_tools_ux.cjs','ops/handoff_ux.cjs','ops/inspection_agent.py','ops/translation_agent.py',
                  'ops/justice_runner.py','ops/justice_ai.py','ops/pull_combination.py','ops/justice_ux.cjs','ops/wordmark_ux.cjs','ops/issue_agents_ux.cjs','ops/member_history_ux.cjs','ops/display_name_ux.cjs','ops/invite_ux.cjs','ops/constitution_ux.cjs','ops/project_name_ux.cjs','ops/notice_ux.cjs','ops/shortcut_ux.cjs','ops/issue_flow_ux.cjs','ops/markdown_ux.cjs',

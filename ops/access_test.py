@@ -184,6 +184,9 @@ def exercise_review(number,compose,port,tls,key,call,archive=None):
     if number==123:
         from drill_test import exercise_drill
         after.append(exercise_drill(call,key,owner,port))
+    if number in (134,135):
+        from handoff_test import exercise_handoffs
+        after.append(exercise_handoffs(call,key,owner,port,tls))
     if number==130:
         from translation_test import exercise_translation
         after.append(exercise_translation(call,key,owner,port,tls))

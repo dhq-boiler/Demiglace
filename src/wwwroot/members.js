@@ -42,8 +42,12 @@ function resumeSession(){
   token=saved.id
   el('login').hidden=true
   run(async()=>{
-    try {await refresh(saved.project,saved.duty)}
-    finally {if(el('home').hidden)el('login').hidden=false}
+    try {
+      const restored=await refresh(saved.project,saved.duty)
+      // Hiding focus with CSS would also hide the next keyboard navigation cue.
+      if(restored&&performance.getEntriesByType('navigation')[0]?.type==='reload'&&
+        nextFocus?.matches('h1,h2,h3,summary,[role="heading"]'))nextFocus=null
+    }finally {if(el('home').hidden)el('login').hidden=false}
   })
 }
 function logout(expired=false){

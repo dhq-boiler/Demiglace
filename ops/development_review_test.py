@@ -175,6 +175,28 @@ def version():
     observe(2,'320〜1440pxで開閉、文字の収まりと動き低減を確認。2タブ別案件、期限切れ再認証、直接リンクと再読込を検査。')
 
 
+def handoff():
+    run('justice_scope.py',str(number),require=['H1 explicit','H2 one issue','H3 changed state','H4 assignment workflow',
+        'H5 desktop','H6 PMO','H7 saved policy','H8 single-purpose','review scope '+str(number)])
+    if number==134:
+        observe(1,'憲章に設定した種別・状態・現在担当だけを制限。登録済みAIの担当指定と自動着手を区別し、PMOの許可経路と保留、権限不足と他案件の拒否を検査。')
+        observe(2,'合成の新規課題で変更先0件、1件、複数件。未割り当てと手動のAI選択を保持し、種別変更で候補外なら保存を止め、種別復帰で再選択可能。')
+        observe(3,'閲覧と図の移動で版・担当と権限を変更せず、構成改版、権限失効、別課題・別案件、旧版で拒否し、再起動後も保存済みの担当を維持。')
+        observe(4,'Chrome 1360pxと360px、キーボード、動き低減、編集と取消、保存、閲覧専用、承認・状態改版を検査。')
+        observe(5,'担当AIから人へREST、同じ責任者の別AIへMCPで担当のみ変更し履歴を照合。再送、停止、候補外、権限混在、完了操作の追加を拒否。')
+    else:
+        observe(1,'合成の4状態で現在地、保存済みの担当AI、人への変更候補、対応中での逆方向、差し戻しと再開の戻り先、理由必須を照合。')
+        observe(2,'未割り当て、手動選択中と確定済みの担当、指名承認者、AIの担当指定のみと担当表による自動着手を区別。図を操作しても課題は第1版のまま。')
+        observe(3,'閲覧者の変更、指名承認段階での引継設定、担当AIの自己完了と他案件操作を拒否。未設定種別は従来どおり。状態改版直後に保留し、再確認で復帰。')
+        observe(4,'1360pxと360pxで図の矢印、引継先と差し戻し条件の一覧、はみ出し、EnterとSpace、閲覧者の移動、動き低減を確認。')
+
+
+def reload_focus():
+    run('ux_test.py','--focus','--scope',require=['focus 1360 ','focus 360 ','review scope 136'])
+    observe(1,'合成プロジェクトの課題一覧・詳細・憲章でブラウザー再読み込みを実行。reload種別と同一パスへの復元を確認し、自動で見出しに枠が付かない。')
+    observe(2,'Chrome 1360pxと動き低減の360pxで、直リンクの見出しフォーカス、再読み込み後のTab、検索欄、Enterでの画面遷移、ログイン失敗時の枠を確認。')
+
+
 def release():
     rec=json.loads(read_fixed('web-7616ae0-receipt.json','1ac9b2d1e3dae9dd253dcf6a57b139e90cedbf227f892f2e28f2ae749e7204e7'))
     upload,after,checks=rec['upload'],rec['after'],rec['reconcile']
@@ -194,5 +216,6 @@ def release():
 if __name__ == '__main__':
     number = int(sys.argv[1])
     {125:assignments,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
+     134:handoff,135:handoff,136:reload_focus,
      105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,123:drill,122:effort,121:procedures,119:inspections}[number]()
     print('PASS review scope',number)
