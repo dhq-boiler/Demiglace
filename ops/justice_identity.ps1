@@ -1,3 +1,4 @@
+param([switch]$PassThru)
 # The Administrators SID may be deny-only in a filtered logon token.
 $ErrorActionPreference='Stop'
 $identity=[Security.Principal.WindowsIdentity]::GetCurrent()
@@ -16,10 +17,22 @@ try {
     }
     $expected=(Get-Content -LiteralPath (Join-Path $folder 'justice/worker.sid') -Raw).Trim()
     if ($expected -cne $identity.User.Value) { throw 'Unexpected worker account' }
-    foreach ($file in 'owner.thumbprint','demiglace-owner-lightsail.dpapi') {
+    foreach ($file in 'owner.thumbprint','demiglace-owner-lightsail.dpapi','demiglace-owner.dpapi') {
         if (Test-Path -LiteralPath (Join-Path $folder $file)) { throw 'Owner profile refused' }
     }
-    if (!(Test-Path -LiteralPath (Join-Path $folder 'justice/worker.thumbprint') -PathType Leaf)) {
-        throw 'Dedicated certificate configuration required'
+    $thumb=(Get-Content -LiteralPath (Join-Path $folder 'justice/worker.thumbprint') -Raw).Trim()
+    if ($thumb -cnotmatch '^[0-9A-Fa-f]{40}$') { throw 'Invalid certificate thumbprint' }
+    $cert=Get-Item -LiteralPath "Cert:\CurrentUser\My\$thumb"
+    $now=[DateTime]::UtcNow
+    if ($cert -isnot [Security.Cryptography.X509Certificates.X509Certificate2] -or
+        $cert.Thumbprint -ne $thumb -or !$cert.HasPrivateKey -or
+        $now -lt $cert.NotBefore.ToUniversalTime() -or $now -ge $cert.NotAfter.ToUniversalTime()) {
+        throw 'Dedicated certificate unavailable or outside validity period'
     }
+    $eku=@($cert.Extensions | Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509EnhancedKeyUsageExtension] })
+    $ca=@($cert.Extensions | Where-Object { $_ -is [Security.Cryptography.X509Certificates.X509BasicConstraintsExtension] -and $_.CertificateAuthority })
+    if ($ca.Count -or $eku.Count -ne 1 -or $eku[0].EnhancedKeyUsages.Value -notcontains '1.3.6.1.5.5.7.3.2') {
+        throw 'Dedicated client authentication certificate required'
+    }
+    if ($PassThru) { $cert }
 } finally { $identity.Dispose() }

@@ -1,6 +1,10 @@
 import json
+import http.client
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, HTTPServer
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import investigation as ai
 
@@ -10,6 +14,100 @@ class InvestigationTests(unittest.TestCase):
     trace=dict(line=28,frames=["Demiglace.Fixture.Program.SaveDraft"],emptyTitle=True,secret="PRIVATE")
     tags=dict(models=[dict(name="local:test",digest="a"*64,size=500)])
     fields=dict(hypothesis="空文字の影響",unknown="通常時の結果",nextCheck="通常入力と比較")
+
+    def test_stop_disconnects_pending_model_request(self):
+        for phase in ("tags","generate"):
+            with self.subTest(phase=phase):
+                self.exercise_model(phase)
+
+    def test_normal_local_response_survives_monitoring(self):
+        self.exercise_model(None)
+
+    def exercise_model(self,phase):
+        cancelled=threading.Event()
+        disconnected=threading.Event()
+        actions=[]
+        reports=[]
+        paths=[]
+        tags=json.dumps(self.tags).encode()
+        answer=json.dumps(dict(done=True,done_reason="stop",response=json.dumps(self.fields))).encode()
+        class Model(BaseHTTPRequestHandler):
+            def log_message(self,*args):
+                pass
+            def do_GET(self):
+                paths.append(self.path)
+                self.rfile.read(int(self.headers.get("Content-Length",0)))
+                if phase and self.path=="/api/"+phase:
+                    self.send_response(200)
+                    self.send_header("Content-Length","200")
+                    self.send_header("Connection","close")
+                    self.end_headers()
+                    cancelled.set()
+                    self.connection.settimeout(3)
+                    try:
+                        if not self.connection.recv(1):
+                            disconnected.set()
+                    except ConnectionResetError:
+                        disconnected.set()
+                    except TimeoutError:
+                        pass
+                    return
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(tags if self.path=="/api/tags" else answer)
+            do_POST=do_GET
+        class Lease:
+            done=cancelled
+            def guard(self):
+                if cancelled.is_set():
+                    raise RuntimeError("cancelled")
+            def send(self,action,**fields):
+                actions.append(action)
+                if "report" in fields:
+                    reports.append(fields["report"])
+        with HTTPServer(("127.0.0.1",0),Model) as server:
+            thread=threading.Thread(target=server.serve_forever,args=(.05,),daemon=True)
+            thread.start()
+            real=http.client.HTTPConnection
+            try:
+                with patch("investigation.http.client.HTTPConnection",
+                           side_effect=lambda host,port,timeout:real(*server.server_address,timeout=timeout)):
+                    if phase:
+                        with self.assertRaisesRegex(RuntimeError,"cancelled"):
+                            ai.investigate(Lease(),self.agent,self.trace,time.time()+40)
+                        self.assertTrue(disconnected.wait(1),"model connection survived cancellation")
+                    else:
+                        ai.investigate(Lease(),self.agent,self.trace,time.time()+40)
+                self.assertEqual(actions,["investigating"] if phase else ["investigating","investigated"])
+                self.assertEqual(reports,[] if phase else [dict(status="reported",**self.fields)])
+                self.assertEqual(paths,["/api/tags"]+([] if phase=="tags" else ["/api/generate"]))
+            finally:
+                server.shutdown()
+                thread.join()
+
+    def test_expired_or_cancelled_diagnosis_never_connects(self):
+        for expired in (False,True):
+            stop=threading.Event()
+            if not expired:
+                stop.set()
+            with patch("investigation.http.client.HTTPConnection") as connection:
+                result=ai.analyze(self.agent,self.trace,5,stop=stop,
+                                  until=time.monotonic()+(-1 if expired else 5))
+                self.assertEqual(result["status"],"timeout")
+                connection.return_value.connect.assert_not_called()
+                connection.return_value.request.assert_not_called()
+
+    def test_active_lease_reports_once_and_short_deadline_skips_model(self):
+        for duration in (13,60):
+            lease=Mock(done=threading.Event())
+            with patch("investigation.local") as local:
+                local.side_effect=[self.tags,dict(done=True,done_reason="stop",response=json.dumps(self.fields))]
+                ai.investigate(lease,self.agent,self.trace,time.time()+duration)
+                self.assertEqual(local.call_count,0 if duration==13 else 2)
+            expected=dict(status="timeout") if duration==13 else dict(status="reported",**self.fields)
+            self.assertEqual(lease.guard.call_count,2)
+            self.assertEqual(lease.send.call_count,2)
+            lease.send.assert_called_with("investigated",report=expected)
 
     @patch("investigation.local")
     def test_only_debugger_facts_reach_inference(self,local):

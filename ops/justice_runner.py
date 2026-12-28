@@ -15,7 +15,7 @@ from justice_env import child_env
 
 HOME=Path(os.environ['LOCALAPPDATA'])/'Demiglace'/'justice'
 ROOT=HOME/'suite'
-DEDICATED='--dedicated' in sys.argv or (HOME/'worker.sid').exists()
+DEDICATED='--dedicated' in sys.argv or any((HOME/name).exists() for name in ('worker.sid','worker.thumbprint'))
 
 
 class ReviewCancelled(Exception):

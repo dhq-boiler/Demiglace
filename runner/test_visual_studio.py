@@ -2,11 +2,41 @@ from pathlib import Path
 import unittest
 import tempfile
 import hashlib
+import time
+from investigation import investigate
 from unittest.mock import Mock,patch
-from visual_studio import Studio,trace,SAVE,stage,ORIGINAL,FIXED,RECURRENCE
+from visual_studio import Lease,Studio,trace,SAVE,stage,ORIGINAL,FIXED,RECURRENCE
 
 
 class SafetyTests(unittest.TestCase):
+    def test_heartbeat_cancels_investigation_before_cleanup_without_report(self):
+        actions=[]
+        client=Mock()
+        client.sign.side_effect=lambda *args,command:command
+        def respond(route,command):
+            action=command["action"]
+            actions.append(action)
+            if action=="heartbeat":
+                return dict(state="stopping" if "investigating" in actions else "active")
+            if action=="status":
+                return dict(state="stopping",run=dict(phase="investigating",events=[{},{}]))
+            return dict(state="cancelled" if action=="released" else "active")
+        client.send.side_effect=respond
+        lease=Lease(client,{})
+        def pending(agent,trace,timeout,*,stop,until):
+            self.assertTrue(stop.wait(12))
+            return dict(status="reported")
+        lease.thread.start()
+        try:
+            with patch("investigation.analyze",side_effect=pending) as model, \
+                 self.assertRaisesRegex(RuntimeError,"取消"):
+                investigate(lease,{}, {},time.time()+40)
+            model.assert_called_once()
+        finally:
+            result=lease.finish(True)
+        self.assertEqual(result["state"],"cancelled")
+        self.assertEqual(actions,["heartbeat","investigating","heartbeat","status","stopped","released"])
+
     def setUp(self):
         self.studio=Studio(Path("Fixture.slnx"))
         self.studio.process=Mock()
@@ -41,7 +71,8 @@ class SafetyTests(unittest.TestCase):
         self.studio.process.pid=123
         self.studio.call=Mock(side_effect=[None,{"mode":"Design"}])
         self.studio.wait=Mock()
-        with patch("win32api.OpenProcess",return_value=Mock()) as opened, \
+        with patch("visual_studio.win.desktop_problem",return_value=None), \
+             patch("win32api.OpenProcess",return_value=Mock()) as opened, \
              patch("win32process.GetExitCodeProcess",return_value=0),patch("visual_studio.time.sleep"):
             with self.assertRaisesRegex(RuntimeError,"終了コード"):
                 self.studio.continue_unhandled(Mock())
@@ -50,10 +81,21 @@ class SafetyTests(unittest.TestCase):
     def test_never_continue_an_unrelated_second_break(self):
         self.studio.process.pid=123
         self.studio.call=Mock(side_effect=[None,{"mode":"Break"},{"frames":[{"functionName":"Unrelated"}]}])
-        with patch("win32api.OpenProcess",return_value=Mock()),patch("visual_studio.time.sleep"),self.assertRaises(RuntimeError):
+        with patch("visual_studio.win.desktop_problem",return_value=None), \
+             patch("win32api.OpenProcess",return_value=Mock()),patch("visual_studio.time.sleep"), \
+             self.assertRaisesRegex(RuntimeError,"別の停止位置"):
             self.studio.continue_unhandled(Mock())
         self.assertEqual([c.args[0] for c in self.studio.call.call_args_list],
                          ["debug_continue","debug_get_mode","debug_get_callstack"])
+
+    def test_lost_desktop_blocks_debug_continue_and_releases_handle(self):
+        self.studio.process.pid=123
+        with patch("visual_studio.win.desktop_problem",return_value="入力先が変わりました"), \
+             patch("win32api.OpenProcess",return_value=Mock()) as opened, \
+             self.assertRaisesRegex(RuntimeError,"入力先"):
+            self.studio.continue_unhandled(Mock())
+        self.studio.call.assert_not_called()
+        opened.return_value.Close.assert_called_once()
 
     def test_ambiguous_or_disabled_button(self):
         for event in (dict(self.result,count=2),dict(self.result,timedOut=True),
@@ -104,9 +146,11 @@ class SafetyTests(unittest.TestCase):
         self.assertEqual([c.args[0] for c in self.studio.call.call_args_list],["ui_capture_window","ui_find_elements"])
 
     def test_cancellation_before_input(self):
-        with self.assertRaises(RuntimeError):
-            self.studio.invoke(Mock(side_effect=RuntimeError("cancelled")))
-        self.assertEqual(self.studio.call.call_count,2)
+        guard=Mock(side_effect=RuntimeError("cancelled"))
+        with patch("visual_studio.win.desktop_problem",return_value=None),self.assertRaisesRegex(RuntimeError,"cancelled"):
+            self.studio.invoke(guard)
+        guard.assert_called_once_with()
+        self.assertEqual([c.args[0] for c in self.studio.call.call_args_list],["ui_capture_window","ui_find_elements"])
 
     def test_lock_or_window_change_stops_before_input(self):
         for unlocked in (True,False):

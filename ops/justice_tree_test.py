@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from justice_runner import match_candidate, fingerprint
 from justice_stage import stage
+from justice_candidate_check import verify_worker
 from pull_combination import git, build
 
 
@@ -16,6 +17,14 @@ class StagedCandidate(unittest.TestCase):
             folder=Path(tmp)
             digest=stage(folder/"installed")
             suite=folder/"installed"/"suite"
+            verify_worker(suite.parent)
+            for path in (suite.parent/'justice_runner.py',suite/'ops'/'justice_request.ps1'):
+                original=path.read_bytes()
+                path.write_bytes(original+b" ")
+                with self.assertRaisesRegex(RuntimeError,"Worker mismatch"):
+                    verify_worker(suite.parent)
+                path.write_bytes(original)
+            verify_worker(suite.parent)
             source=folder/"source"
             source.mkdir()
             git(source,"init","--bare","--template=","--object-format=sha1","-b","main")
