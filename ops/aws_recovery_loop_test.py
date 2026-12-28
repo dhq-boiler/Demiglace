@@ -8,8 +8,9 @@ import time
 import unittest
 
 from aws_inventory import run_inventory
-from aws_reclaim import DLL, run_dispatch
+from aws_reclaim import DLL, Ec2Recovery, run_dispatch
 from aws_reclaim_test import ReclaimFixture
+from aws_reclaim_witness import head
 
 
 class LoopTest(ReclaimFixture):
@@ -81,7 +82,14 @@ class LoopTest(ReclaimFixture):
                 self.stop.set()
 
     def test_live_cleanup(self):
+        self.exercise_cleanup(False)
+
+    def test_live_cleanup_with_explicit_sdk_binding(self):
+        self.exercise_cleanup(True)
+
+    def exercise_cleanup(self, sdk):
         stage = []
+        checks = []
         def prepare():
             if len(stage)==2:
                 self.queue("terminated")
@@ -91,13 +99,17 @@ class LoopTest(ReclaimFixture):
 
         def recheck():
             credentials = prepare()
+            method, params = (("terminate_instances", {"InstanceIds":[self.vm]}) if not stage else
+                              ("delete_volume", {"VolumeId":self.disk}))
+            if sdk:
+                self.ec2.add_client_error(method, "DryRunOperation", http_status_code=412,
+                                          response_meta={"RetryAttempts":0}, expected_params=dict(params,DryRun=True))
+                prepare()
+            response = dict(ResponseMetadata=dict(HTTPStatusCode=200,RetryAttempts=0))
             if not stage:
                 change = dict(InstanceId=self.vm, CurrentState=dict(Name="shutting-down"))
-                self.ec2.add_response("terminate_instances", dict(TerminatingInstances=[change]),
-                                       {"InstanceIds":[self.vm]})
-            else:
-                self.ec2.add_response("delete_volume", dict(ResponseMetadata=dict(HTTPStatusCode=200)),
-                                       {"VolumeId":self.disk})
+                response["TerminatingInstances"] = [change]
+            self.ec2.add_response(method, response, params)
             return credentials
 
         def simulate(credentials, region, method, params):
@@ -107,7 +119,19 @@ class LoopTest(ReclaimFixture):
             return response
 
         self.refresh.side_effect = recheck
-        self.send.side_effect = simulate
+        if sdk:
+            self.send = Ec2Recovery(head(self.lease,"bound"))
+            def observe(model, parsed, **kwargs):
+                method = {"TerminateInstances":"terminate_instances","DeleteVolume":"delete_volume"}[model.name]
+                if parsed.get("Error",{}).get("Code")=="DryRunOperation":
+                    checks.append(method)
+                else:
+                    stage.append(method)
+                print("SDK stub",model.name,"permission" if "Error" in parsed else "accepted",flush=True)
+            for api in ("TerminateInstances","DeleteVolume"):
+                self.client.meta.events.register("after-call.ec2."+api, observe)
+        else:
+            self.send.side_effect = simulate
         def control():
             tmp = self.folder/"heartbeat.tmp"
             tmp.write_text(json.dumps(dict(attempt=self.lease["plan"]["key"]["id"],
@@ -145,6 +169,9 @@ class LoopTest(ReclaimFixture):
                 self.stop.set()
             scans.result(timeout=5)
         self.assertEqual(stage, ["terminate_instances","delete_volume"])
+        if sdk:
+            self.assertEqual(checks,stage)
+            self.assertEqual(sorted(p.name for p in self.folder.glob("*.ack")),["DeleteDisk.ack","Terminate.ack"])
         self.assertTrue(json.loads((self.folder/"pulse.json").read_text())["closed"])
         journal = json.loads((self.folder/"journal.json").read_text())
         self.assertEqual(journal["decision"]["action"], "Closed")

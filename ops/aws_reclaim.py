@@ -1,5 +1,8 @@
 """C06 recovery dispatch boundary. No default transport or credential source."""
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
 from datetime import datetime, timezone
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -7,10 +10,48 @@ import subprocess
 from uuid import UUID
 from time import monotonic
 
-from aws_reclaim_witness import WitnessPair
-from aws_inventory import incomplete, inventory, read_lease, require, writer
+from botocore.exceptions import ClientError
+
+from aws_reclaim_witness import WitnessPair, head
+from aws_inventory import incomplete, inventory, read_lease, recovery_client, require, writer
 
 DLL = Path(__file__).resolve().parents[1]/"experiments/aws-poc/bin/Release/net10.0/AwsPoc.dll"
+
+
+@dataclass(frozen=True)
+class Ec2Recovery:
+    """Explicit SDK opt-in pinned to the original lease in both witnesses."""
+    bound: bytes
+
+
+@contextmanager
+def _prepare(send, credentials, region, action, target):
+    vm = action == "Terminate"
+    require(vm or action == "DeleteDisk")
+    params = {"InstanceIds": [target]} if vm else {"VolumeId": target}
+    if not isinstance(send, Ec2Recovery):
+        yield partial(send, credentials, region, "terminate_instances" if vm else "delete_volume", params)
+        return
+    with closing(recovery_client("ec2", region, credentials)) as ec2:
+        method = ec2.terminate_instances if vm else ec2.delete_volume
+        try:
+            method(**params, DryRun=True)
+        except ClientError as error:
+            meta = error.response.get("ResponseMetadata", {})
+            allowed = (error.response.get("Error", {}).get("Code") == "DryRunOperation"
+                       and 400 <= meta.get("HTTPStatusCode", 0) < 500 and meta.get("RetryAttempts") == 0)
+        else:
+            allowed = False
+        # A normal response is not a positive DryRun result.
+        if not allowed:
+            raise ValueError("EC2 recovery permission unconfirmed")
+        def submit():
+            response = method(**params)
+            meta = response["ResponseMetadata"]
+            require(meta["HTTPStatusCode"] == 200 and meta["RetryAttempts"] == 0
+                    and "Error" not in response and "Errors" not in response)
+            return response
+        yield submit
 
 
 def reserve(path, record):
@@ -27,13 +68,13 @@ def reserve(path, record):
             os.close(fd)
 
 
-def dispatch_once(folder, expected_lease, refresh, send, *, witness=None, creation_settled=False, permitted=None):
+def dispatch_once(folder, expected_lease, refresh, send, *, witness=None, creation_settled=False,
+                  permitted=None, on_send=None):
     """Use an isolated per-attempt directory. Only a confirmed empty scan can close a lease."""
     lease = json.loads(json.dumps(expected_lease))
     require(isinstance(witness, WitnessPair) and creation_settled is True and read_lease(folder) == lease)
     journal = folder / "journal.json"
-    source = journal.read_bytes()
-    prior = json.loads(source)
+    prior = json.loads(journal.read_bytes())
     action = prior["decision"]["action"]
     if action not in ("Terminate", "DeleteDisk"):
         return "inspect"
@@ -42,9 +83,20 @@ def dispatch_once(folder, expected_lease, refresh, send, *, witness=None, creati
     marker = folder / (action + ".intent")
     if marker.exists():
         return "reconcile"
+    sdk = isinstance(send, Ec2Recovery)
+    if sdk:
+        require(send.bound == head(lease, "bound"))
+        first, second = witness.inspect(lease)
+        allowed = ("bound",) if action == "Terminate" else ("bound", "Terminate")
+        if first != second or first not in allowed:
+            return "reconcile"
+    else:
+        require(callable(send))
     expires = monotonic() + 30
     scan = incomplete(lease)
-    credentials = refresh()
+    supplied = refresh()
+    require(isinstance(supplied, (tuple, list)))
+    credentials = tuple(supplied)
     require(monotonic() < expires)
     gone, resources = inventory(lease, credentials, expires, verify_bindings=True)
     scan.update(complete=True, creationSettled=True, instanceGone=gone, resources=resources)
@@ -57,14 +109,33 @@ def dispatch_once(folder, expected_lease, refresh, send, *, witness=None, creati
     vm = action == "Terminate"
     target = lease["instanceId" if vm else "rootDiskId"]
     require(decision == {"action": action, "target": target})
-    command = ("terminate_instances", {"InstanceIds": [target]}) if vm else ("delete_volume", {"VolumeId": target})
     record = dict(attempt=lease["plan"]["key"]["id"], account=lease["account"],
                   region=lease["plan"]["key"]["scope"]["region"], target=target,
                   action=action, observed=scan["at"], decided=prior["at"])
-    if permitted and not permitted(prior):
+
+    def current():
+        return ((permitted is None or permitted(prior)) and same_decision(journal, prior)
+                and read_lease(folder) == lease and monotonic() < expires
+                and 0 <= (datetime.now(timezone.utc) - datetime.fromisoformat(prior["at"])).total_seconds() < 30)
+
+    if sdk and not current():
         return "inspect"
-    if not same_decision(journal, prior) or read_lease(folder) != lease:
-        return "inspect"
+    with _prepare(send, credentials, record["region"], action, target) as submit:
+        if not current():
+            return "inspect"
+        if sdk:
+            # DryRun checks permissions, not whether the disk is still detached or the VM's attachments changed.
+            observed = datetime.now(timezone.utc).isoformat()
+            absent, items = inventory(lease, credentials, expires, verify_bindings=True)
+            if (absent != gone or {r["id"]: r for r in items} != {r["id"]: r for r in resources}
+                    or not current()):
+                return "inspect"
+            record["observed"] = observed
+        return _commit_recovery(lease, marker, record, witness, current, submit, on_send)
+
+
+def _commit_recovery(lease, marker, record, witness, current, submit, on_send):
+    action = record["action"]
     # A restored copy may predate every local marker. Only a new external receipt authorizes a send.
     try:
         if witness.claim(lease, action) is not True:
@@ -75,16 +146,17 @@ def dispatch_once(folder, expected_lease, refresh, send, *, witness=None, creati
         reserve(marker, record)
     except FileExistsError:
         return "reconcile"
-    if ((permitted and not permitted(prior)) or not same_decision(journal, prior)
-            or read_lease(folder) != lease or monotonic() >= expires
-            or not 0 <= (datetime.now(timezone.utc)-datetime.fromisoformat(prior["at"])).total_seconds() < 30):
+    if not current():
         reserve(marker.with_suffix(".unsent"), record)
         return "reconcile"
     try:
-        response = send(credentials, record["region"], *command)
-        if vm:
+        if on_send is not None:
+            on_send()
+        response = submit()
+        if action == "Terminate":
             change, = response["TerminatingInstances"]
-            require(change["InstanceId"] == target and change["CurrentState"]["Name"] in ("shutting-down", "terminated"))
+            require(change["InstanceId"] == record["target"]
+                    and change["CurrentState"]["Name"] in ("shutting-down", "terminated"))
         else:
             require(response["ResponseMetadata"]["HTTPStatusCode"] == 200)
     except Exception:
@@ -140,14 +212,13 @@ def monitor_dispatch(folder, lease, prior, refresh, send, witness, permitted):
         return
     entered = False
 
-    def tracked_send(*args):
+    def entered_send():
         nonlocal entered
         entered = True
-        return send(*args)
 
     try:
-        outcome = dispatch_once(folder, lease, refresh, tracked_send, witness=witness,
-                                creation_settled=True, permitted=permitted)
+        outcome = dispatch_once(folder, lease, refresh, send, witness=witness,
+                                creation_settled=True, permitted=permitted, on_send=entered_send)
     except Exception:
         # SDK errors may contain private endpoint or credential details.
         outcome = "reconcile"
