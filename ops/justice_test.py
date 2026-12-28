@@ -76,16 +76,16 @@ def cancel_pull_review(installed,config,post,update):
     print('PASS #88 cancelled live stub, no model or answer, removed Git/TLS fixtures and Compose resources')
 
 
-def exercise_security_reviews(folder,create,transition,review,post):
+def exercise_staged_reviews(folder,create,transition,review,post,targets):
     from unittest.mock import patch
     from justice_ai import SUITES
     from justice_stage import stage
-    installed=folder/'security'
+    installed=folder/'staged'
     config=dict(versions={},sha256=stage(installed))
-    for number in range(4,99):
+    for number in range(4,max(targets)+1):
         ticket=create(number)
         assert ticket['number']==number
-        if number<95:
+        if number not in targets:
             continue
         ident=ticket['id']
         for revision,action in enumerate(['start','review'],1):
@@ -114,7 +114,7 @@ def exercise_security_reviews(folder,create,transition,review,post):
         assert result['artifact']==config['sha256']==fingerprint(installed/'suite')
         proof=result['report'].split()[-1]
         assert hashlib.sha256((installed/'evidence'/(proof+'.log')).read_bytes()).hexdigest()==proof
-        print('PASS staged security review',number,len(markers),'checks, stored receipt, no closure',proof,flush=True)
+        print('PASS staged security review' if number<100 else 'PASS staged project review',number,len(markers),'checks, stored receipt, no closure',proof,flush=True)
 
 
 def stop_local_tree(folder,issue,post,stop):
@@ -309,7 +309,7 @@ try:
                     update('request',3)
                 assert post(claim)['requestId']!=live['requestId']
                 print('PASS emergency stop invalidates the lease, rejects late results and permits fresh requests')
-            if '--security-review' in sys.argv:
+            if {'--security-review','--project-review'}.intersection(sys.argv):
                 def ticket_path(ident):
                     return base+'/issues/'+ident
                 def read_review(ident,action):
@@ -317,10 +317,10 @@ try:
                     if action=='item':return call(owner,route)
                     return call(owner,route+'/rechecks',None if action=='history' else
                                 dict(action=action,sequence=0,entries=0,revision=3))
-                exercise_security_reviews(Path(tmp),
+                exercise_staged_reviews(Path(tmp),
                     lambda n:call(owner,base+'/issues',dict(fields=dict(title=f'Synthetic {n}'))),
                     lambda ident,a,v:call(owner,ticket_path(ident)+'/transition',dict(action=a,revision=v)),
-                    read_review,post)
+                    read_review,post,range(95,99) if '--security-review' in sys.argv else (100,101))
             if {'--pmo','--pull-review','--acceptance-review'}.intersection(sys.argv):
                 target=99 if '--acceptance-review' in sys.argv else 88 if '--pull-review' in sys.argv else 94
                 from unittest.mock import patch

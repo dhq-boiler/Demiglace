@@ -97,7 +97,7 @@ app.Use(async (context,next) =>
     if ((HttpMethods.IsGet(request.Method)||HttpMethods.IsHead(request.Method)) &&
         request.Path.StartsWithSegments("/projects") &&
         System.Text.RegularExpressions.Regex.IsMatch(request.Path.Value!,
-            @"^/projects(?:/[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}(?:/(?:issues(?:/(?:new|[1-9][0-9]{0,9})(?:/(?:playback|recipes|timeline))?)?|judges(?:/[1-9][0-9]{0,39})?|requirements|audit|tags|notifications|clients|devices|cloud|budget|protection|members(?:/invite)?))?)?/?$"))
+            @"^/projects(?:/[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}(?:/(?:issues(?:/(?:new|[1-9][0-9]{0,9})(?:/(?:playback|recipes|timeline))?)?|charter|judges(?:/[1-9][0-9]{0,39})?|requirements|audit|tags|notifications|clients|devices|cloud|budget|protection|members(?:/invite)?))?)?/?$"))
         request.Path="/members.html";
     await next();
 });

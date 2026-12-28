@@ -5,6 +5,57 @@ from pathlib import Path
 import subprocess
 from uuid import uuid4
 
+def exercise_classification(api,owner,writer,issues,catalog):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    member=next(m["id"] for m in api(issues)["candidates"] if m["name"]=="reader")
+    tags=[t["id"] for t in catalog["items"]]
+    assert len(tags)==2
+    fields=dict(title="並行分類",assignee=member,estimateHours=5,remainingHours=3)
+    issue=api(issues,"POST",dict(fields=fields))
+    path=issues+"/"+issue["id"]
+    api(path+"/comments","POST",dict(text="保持するコメント"))
+    before=api(path)
+    assert before["entries"] and before["item"]["fields"]["assignee"]==member
+    edit=dict(revision=issue["revision"],tagRevision=0,catalogRevision=catalog["revision"])
+    barrier=Barrier(2)
+
+    def compete(pair):
+        user,tag=pair
+        barrier.wait(timeout=5)
+        try:
+            return api(path+"/tags","PUT",dict(edit,tags=[tag]),user=user)
+        except AssertionError as error:
+            if error.args!=(("PUT",path+"/tags",409,200),):
+                raise
+            return None
+
+    with ThreadPoolExecutor(2) as pool:
+        results=list(pool.map(compete,zip((owner,writer),tags)))
+    winner,=[x for x in results if x]
+    assert winner["tagRevision"]==1 and api(path)["item"]["fields"]["tags"]==winner["tags"]
+    api(path,"PUT",dict(revision=issue["revision"],tagRevision=0,fields=dict(fields,tags=[])),409)
+    print("PASS #100 tag concurrency: 同じタグ版で同時に更新し1件のみ成功、他方と古い版からのタグ上書きは409",flush=True)
+
+    rows=api(issues)["items"]
+    assert any(not r.get("tags") for r in rows) and any(r["tags"] for r in rows)
+    for row in rows:
+        url=issues+"/"+row["id"]
+        old=api(url)
+        expected=[t for t in tags if t==tags[0] or t in row.get("tags",[])]
+        api(url+"/tags","PUT",dict(edit,revision=row["revision"],tagRevision=old["tagRevision"],tags=expected))
+        after=api(url)
+        original=old["item"]
+        assert after["item"]==dict(original,fields=dict(original["fields"],tags=expected))
+        assert after["entries"]==old["entries"]
+    assigned=api(path)
+    assert assigned["entries"]==before["entries"]
+    assert assigned["item"]["fields"]==dict(before["item"]["fields"],tags=assigned["item"]["fields"]["tags"])
+    assert all(r["tags"] for r in api(issues)["items"])
+    print("PASS #100 tag coverage: 合成案件の未分類を0件にし、既存タグと担当者、見積5時間・残3時間、コメント、課題版を保持",flush=True)
+
+
 def exercise_tags(call,key,owner,port):
     reader=key("reader")
     url=f"https://127.0.0.1:{port}"
@@ -89,11 +140,21 @@ def exercise_tags(call,key,owner,port):
     print("PASS separate catalogs: same UI label in two projects kept independent colors #168574 and #aabbcc, foreign tag assignment 422",flush=True)
     removed=api(other+"/tags","POST",dict(revision=1,id=api(other+"/issues")["tags"]["items"][0]["id"],remove=True))
     assert not removed["items"]
+    assert len(api(issues)["items"][-1]["tags"])==2
+    scoped=os.getenv("DG_PROJECT_REVIEW")=="100"
+    if scoped:
+        print("PASS #100 tag rights: 閲覧者の更新403、本文混入と重複400、古い課題版・台帳版409。変更なしはタグ更新0回",flush=True)
+        print("PASS #100 tag isolation: 別案件タグ422・別案件課題404、編集者の台帳変更403・自案件タグ着脱成功",flush=True)
+        exercise_classification(api,owner,reader,issues,current)
+        log=api(path+"/timeline")["items"]
     before=api(issues)
-    assert len(before["items"][-1]["tags"])==2
+    counter=api(path)["tagRevision"]
     def persisted():
         assert api(issues)==before
-        assert api(path)["tagRevision"]==3 and api(path+"/timeline")["items"]==log
+        assert counter==(4 if scoped else 3)
+        assert api(path)["tagRevision"]==counter and api(path+"/timeline")["items"]==log
+        if scoped:
+            print("PASS #100 tag history: 再起動後もタグ更新4回、変更者と付与・解除の履歴、課題一覧の分類と版が一致",flush=True)
         assert api(tags)==current
         print("PASS project isolation, deletion and restart",flush=True)
     return persisted

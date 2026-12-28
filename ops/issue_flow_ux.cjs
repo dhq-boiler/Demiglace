@@ -79,6 +79,7 @@ const {port,key,approve,listing,flex,titles}=JSON.parse(require('node:fs').readF
     console.log('PASS named approval in browser, inbox filter and next step')
     return
   }
+  await p.click('#railNav a[data-page="charter"]')
   await p.click('#configureFlow')
   await p.waitForSelector('#flowEditor[open]')
   const pick=label=>p.locator('#flowGraph button').filter({hasText:label}).click()
@@ -106,6 +107,10 @@ const {port,key,approve,listing,flex,titles}=JSON.parse(require('node:fs').readF
     }
     await p.click('#saveFlow')
     await p.waitForSelector('#flowEditor',{state:'hidden'})
+    await p.waitForSelector('#home:not([inert]) #charterGraph .endNode strong:text("対応しない")')
+    assert.match(await p.textContent('#charterEdges'),/対応を見送る.*理由必須/)
+    await p.click('#menuToggle')
+    await p.click('#railNav a[data-page="issues"]')
     await p.click('#home:not([inert]) .ticket .issueLink')
     await p.click('#workflow button')
     await p.selectOption('#action',{label:'対応を見送る'})
@@ -189,12 +194,18 @@ const {port,key,approve,listing,flex,titles}=JSON.parse(require('node:fs').readF
   assert(await p.evaluate(()=>document.querySelector('#flowEditor').scrollWidth<=document.querySelector('#flowEditor').clientWidth))
   await p.click('#saveFlow')
   await p.waitForSelector('#flowEditor',{state:'hidden'}).catch(async e=>{console.log(await p.innerText('#flowStatus'));throw e})
+  await p.waitForSelector('#home:not([inert]) #charterGraph .flowState strong:text("公開許可待ち")')
+  assert.equal(await p.locator('#charterGraph .flowState').count(),7)
+  assert.equal(await p.textContent('#currentFlowVersion'),'第1版')
+  await p.click('#menuToggle')
+  await p.click('#railNav a[data-page="issues"]')
   await p.waitForSelector('#home:not([inert]) #boardView')
   await p.click('#boardView')
   assert.equal(await p.locator('#results .lane').count(),7)
   assert.match(await p.innerText('#statePicks'),/公開許可待ち/)
   await p.locator('#statePicks button').filter({hasText:'デザイン確認'}).click()
   assert.equal(await p.locator('#results .ticket').count(),0)
+  if(process.env.DG_PROJECT_REVIEW==='101')console.log('PASS #101 charter approval: 公開許可待ちを含む7状態。保存直後に憲章は第1版、カンバンは7列')
   console.log('PASS flow editor: graphical edges, custom approval steps, mobile, kanban and filters')
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

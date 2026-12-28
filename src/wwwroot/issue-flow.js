@@ -126,13 +126,20 @@ function toggleEdge(from,to){
 }
 function drawFlow(changed=false){
   flowChanged=changed
-  const {nodes,edges,revision}=flowDraft
-  const graph=el('flowGraph')
-  graph.replaceChildren()
+  const {revision}=flowDraft
   el('flowVersion').textContent='第'+revision+'版'+(changed?' ・ 未保存':'')
   el('saveFlow').disabled=!changed
+  editEdge(null)
+  renderFlowDiagram(flowDraft,el('flowGraph'),el('edgeList'),flowPeople)
+  selectFlowNode(null)
+}
+function renderFlowDiagram(flow,graph,list,people){
+  const {nodes,edges}=flow
+  const editable=!!people
+  graph.replaceChildren()
+  list.replaceChildren()
   const label=id=>nodes.find(n=>n.id===id).label
-  const pitch=nodes.length>5?140:188
+  const pitch=nodes.length>5?140:editable?188:164
   const half=pitch/2-15
   const x=id=>nodes.findIndex(n=>n.id===id)*pitch+pitch/2
   const width=nodes.length*pitch
@@ -142,8 +149,7 @@ function drawFlow(changed=false){
     for(const [key,v] of Object.entries(attrs))elem.setAttribute(key,v)
     return elem
   }
-  editEdge(null)
-  const links=edges.map(e=>({...e,original:e,fixed:['return','reopen'].includes(flowAction(e,flowDraft)),span:(x(e.to)-x(e.from))/pitch}))
+  const links=edges.map(e=>({...e,original:e,fixed:['return','reopen'].includes(flowAction(e,flow)),span:(x(e.to)-x(e.from))/pitch}))
   const extent=side=>Math.max(0,...links.filter(e=>e.span!==1).map(e=>side*e.span))
   const top=Math.max(62,26+extent(1)*17)
   const height=top+92+Math.max(62,26+extent(-1)*17)
@@ -170,39 +176,41 @@ function drawFlow(changed=false){
     return 'M'+a+' '+y+' C'+a+' '+crest+' '+(a+bend)+' '+crest+' '+(a+b)/2+' '+crest+
       ' C'+(b-bend)+' '+crest+' '+b+' '+crest+' '+b+' '+y
   }
-  const marker=svg('marker',{id:'flowArrow',viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:5,markerHeight:5,orient:'auto'})
+  const marker=svg('marker',{id:graph.id+'Arrow',viewBox:'0 0 10 10',refX:9,refY:5,markerWidth:5,markerHeight:5,orient:'auto'})
   marker.append(svg('path',{d:'M0 0 L10 5 L0 10 Z',fill:'#19695e'}))
   canvas.append(marker)
   graph.append(canvas)
-  const list=el('edgeList')
-  list.replaceChildren()
   function arrow(edge){
     const {from,to,fixed}=edge
     const path=svg('path',{d:curve(edge),fill:'none',stroke:fixed?'#658481':'#147566','stroke-width':2,
-      'stroke-dasharray':fixed?'6 4':'none','marker-end':'url(#flowArrow)','data-from':from,'data-to':to})
+      'stroke-dasharray':fixed?'6 4':'none','marker-end':'url(#'+marker.id+')','data-from':from,'data-to':to})
     canvas.append(path)
     const line=node('div','','line')
     const description=label(from)+' → '+label(to)
-    const summary=[description,edge.label,roleNames[flowRole(edge,flowDraft)],flowReason(edge,flowDraft)?'理由必須':''].filter(Boolean).join(' ／ ')
+    const summary=[description,edge.label,roleNames[flowRole(edge,flow)],flowReason(edge,flow)?'理由必須':''].filter(Boolean).join(' ／ ')
     path.append(svg('title',{}))
     path.firstChild.textContent=summary
-    const modify=button('編集',()=>editEdge(edge.original))
-    const remove=button('解除',()=>toggleEdge(from,to))
-    modify.setAttribute('aria-label',description+' を編集')
-    remove.setAttribute('aria-label',description+' を解除')
-    line.append(node('span',summary),modify,remove)
+    line.append(node('span',summary))
+    if(editable){
+      const modify=button('編集',()=>editEdge(edge.original))
+      const remove=button('解除',()=>toggleEdge(from,to))
+      modify.setAttribute('aria-label',description+' を編集')
+      remove.setAttribute('aria-label',description+' を解除')
+      line.append(modify,remove)
+    }else line.tabIndex=0
     line.onmouseenter=line.onfocusin=()=>path.classList.add('traceEdge')
     line.onmouseleave=line.onfocusout=()=>path.classList.remove('traceEdge')
     list.append(line)
   }
   for(const e of links)arrow(e)
   for(const n of nodes){
-    const b=button('',()=>flowSelected?toggleEdge(flowSelected,n.id):selectFlowNode(n.id))
-    b.classList.toggle('endNode',isEnd(flowDraft,n.id))
+    const b=editable?button('',()=>flowSelected?toggleEdge(flowSelected,n.id):selectFlowNode(n.id)):node('div','')
+    b.classList.add('flowState')
+    b.classList.toggle('endNode',isEnd(flow,n.id))
     b.dataset.id=n.id
     b.style.left=x(n.id)-half+'px'
     b.style.width=2*half+'px'
-    b.append(node('small',n.approver?'承認 ／ '+(flowPeople.find(m=>m.id===n.approver)?.name||'要再設定'):
+    b.append(node('small',n.approver?(editable?'承認 ／ '+(people.find(m=>m.id===n.approver)?.name||'要再設定'):'承認'):
       n.terminal?'終了':baseLabels[n.id]?({open:'開始',working:'作業',review:'確認',done:'終了'})[n.id]:'追加状態'),node('strong',n.label))
     graph.append(b)
     b.style.top=top+'px'
@@ -213,7 +221,6 @@ function drawFlow(changed=false){
     b.onmouseenter=b.onfocus=()=>highlight(true)
     b.onmouseleave=b.onblur=()=>highlight(false)
   }
-  selectFlowNode(null)
 }
 async function openFlow(){
   const [data,p]=await Promise.all([api('/'+selected+'/issue-flow'),api('/'+selected+'/members')])
@@ -225,7 +232,7 @@ async function openFlow(){
   flowDialog.showModal()
   el('flowViewport').scrollLeft=0
 }
-el('adminFlow').onclick=el('configureFlow').onclick=()=>run(openFlow)
+el('configureFlow').onclick=()=>run(openFlow)
 function discardFlow(){return !flowChanged||confirm('保存していない状態遷移図の変更を破棄しますか？')}
 el('closeFlow').onclick=()=>{if(discardFlow())flowDialog.close()}
 flowDialog.oncancel=e=>{if(flowDialog.inert||!discardFlow())e.preventDefault()}
@@ -279,6 +286,7 @@ el('saveFlow').onclick=async()=>{
     const saved=await api('/'+selected+'/issue-flow','PUT',flowDraft)
     flowChanged=false
     flowDialog.close()
+    if(page==='charter')showCharterFlow(saved)
     await run(async()=>{
       if(boardRoles.includes('read')||boardRoles.some(r=>['write','run','approve'].includes(r)))await loadRefs()
       return '状態遷移図の第'+saved.revision+'版を保存しました。'
