@@ -121,7 +121,7 @@ def check_trial(attempt, variant):
         raise ValueError("Invalid offscreen trial")
 
 
-def execute(folder, pins, attempt, variant, *, cancelled=None):
+def execute(folder, pins, attempt, variant, *, cancelled=None, lock=None):
     check_trial(attempt, variant)
     folder = folder.absolute()
     if inventory(folder) != pins or pins[DATA] != IMAGE_SHA256:
@@ -131,8 +131,15 @@ def execute(folder, pins, attempt, variant, *, cancelled=None):
         env = dict(SystemRoot=system, WINDIR=system, PATH=str(Path(system)/"System32"), TMP=temp, TEMP=temp)
         if cancelled and cancelled():
             raise InterruptedError("Trial cancelled")
-        with subprocess.Popen([folder/EXE, str(attempt), variant], cwd=folder, env=env,
-                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+        command = [folder/EXE, str(attempt), variant]
+        options = dict(cwd=folder, env=env, stdin=subprocess.DEVNULL,
+                       stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if lock is not None:
+            from windows_kit_workspace import locked_process
+            process = locked_process(lock, command, **options)
+        else:
+            process = subprocess.Popen(command, **options)
+        with process as proc:
             until = time.monotonic()+60
             try:
                 while True:
@@ -176,7 +183,7 @@ def controller_media():
     return media
 
 
-def receive(reply, attempt, variant, output):
+def receive(reply, attempt, variant, output, *, lock=None):
     check_trial(attempt, variant)
     if not 32 < len(reply) <= 2**21 or sha256(reply[:-32]).digest() != reply[-32:]:
         raise ValueError("Incomplete or changed guest response")
@@ -207,7 +214,7 @@ def receive(reply, attempt, variant, output):
         evidence = frames/"result"
         evidence.mkdir()
         duration, digest = guest_render.encode(frames, evidence/"capture.mp4", report["times"],
-                                               media=media, check_frame=check_frame)
+                                               media=media, check_frame=check_frame, lock=lock)
         info = dict(report, exception=trace, durationMs=duration, sha256=digest,
                     image=IMAGE_SHA256, build=guest.FILES["Fixture.dll"], symbols=guest.SYMBOLS)
         (evidence/"steps.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")

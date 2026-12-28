@@ -93,7 +93,16 @@ def recover():
         try:
             _plain(marker, False)
             with _exclusive(marker, False) as lock:
-                _remove(base/marker.stem, lock)
+                root = base/marker.stem
+                try:
+                    root.lstat()
+                except FileNotFoundError:
+                    # A crash between removal of the directory and its lease leaves only the marker.
+                    if not re.fullmatch(rb"Demiglace/trial/v1 " + marker.stem.encode() + rb" \d+ \d+ \d+\n",
+                                        lock.read(257)):
+                        continue
+                else:
+                    _remove(root, lock)
             marker.unlink(missing_ok=True)
             recovered += 1
         except (OSError, ValueError) as error:
@@ -146,10 +155,12 @@ def locked_process(lock, args, **options):
         os.set_handle_inheritable(handle, False)
 
 
-def run_child(lock, args, *, timeout, **options):
+def run_child(lock, args, *, timeout, input=None, **options):
+    if input is not None:
+        options["stdin"] = subprocess.PIPE
     with locked_process(lock, args, **options) as process:
         try:
-            stdout, _ = process.communicate(timeout=timeout)
+            stdout, _ = process.communicate(input=input, timeout=timeout)
         except BaseException:
             process.kill()
             process.wait()

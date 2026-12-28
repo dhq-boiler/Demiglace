@@ -365,7 +365,9 @@ def exercise(compose, folder, stack):
     if os.getenv("DG_KIT_GUEST_VAULT")=="1":
         from guest_vault_test import exercise_vault
         try:
-            exercise_vault(client,state,other,api,base,folder,compose,owner,reader)
+            from unittest.mock import patch
+            with patch.dict(os.environ, LOCALAPPDATA=str(folder)):
+                exercise_vault(client,state,other,api,base,folder,compose,owner,reader)
         finally:
             web.close()
         return

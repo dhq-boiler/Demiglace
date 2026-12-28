@@ -195,6 +195,14 @@ def reconcile(client, state):
     path.unlink()
     if recovered:
         print("Recovered Windows Kit", recovered, flush=True)
+    return True
+
+
+def trial_reply(lease, batch, status):
+    run = status["run"]
+    if (status["batchId"], run["id"], run["deviceId"]) != (batch, lease.run, lease.state["device"]):
+        raise ValueError("Unexpected trial")
+    return run
 
 
 def resolve_pending(client, state, data):
@@ -217,14 +225,21 @@ def resolve_pending(client, state, data):
         raise RuntimeError("Trial cleanup pending")
     if status is None:
         status = lease.send("status")
-    run = status["run"]
-    if (status["batchId"], run["id"], run["deviceId"]) != (data["batch"], lease.run, state["device"]):
-        raise ValueError("Unexpected trial")
+    run = trial_reply(lease, data["batch"], status)
     lease.sequence = len(run["events"])-1
+    proof = data.get("layoutMovie")
+    if (proof is not None and run["phase"] == "collecting" and status["state"] == "active"
+            and status.get("recordingStored") is True):
+        # A committed upload can outlive the controller. Never upload or re-run on recovery.
+        verify_vault(lease, data["batch"], proof, proof["sha256"], proof["bytes"])
+        collected = lease.send("collected", windowsKit=True, recordingDigest=proof["sha256"])
+        run = trial_reply(lease, data["batch"], collected)
+        if run["phase"] != "cleanup" or run["collection"] != "collected":
+            raise KitReceiptError()
     if run["phase"] not in ("cleanup", "finished"):
         lease.send("stopped" if status["state"]=="stopping" else "failed")
     if run["phase"] != "finished":
-        run = lease.send("released")["run"]
+        run = trial_reply(lease, data["batch"], lease.send("released"))
     if run["phase"] != "finished" or run["cleanup"] != "released":
         raise RuntimeError("Unconfirmed cleanup")
     return lease.run
@@ -248,11 +263,15 @@ def persist(path, data, *, replace=False):
 
 def claim(lease, batch):
     symbols = preflight()
+    capabilities = {"kitSymbols":symbols} if symbols else {}
+    return claim_trial(lease, batch, windowsKit=True, supportsVariants=True, **capabilities)
+
+
+def claim_trial(lease, batch, **capabilities):
     path = pending_path(lease.state)
     data = dict(server=lease.client.server, device=lease.state["device"], lease=lease.lease)
     persist(path, dict(data, claiming=True, continueBatch=batch))
-    capabilities = {"kitSymbols":symbols} if symbols else {}
-    job = lease.send("claim", continueBatch=batch, windowsKit=True, supportsVariants=True, **capabilities)
+    job = lease.send("claim", continueBatch=batch, **capabilities)
     if job.get("idle") is True:
         path.unlink()
     else:
@@ -304,8 +323,8 @@ def execute(lease, job):
         stopped = True
     finally:
         result = lease.finish(cleared(attempt))
-        run = result["run"]
-        released = run["id"] == lease.run and run["phase"] == "finished" and run["cleanup"] == "released"
+        run = trial_reply(lease, job["batchId"], result)
+        released = run["phase"] == "finished" and run["cleanup"] == "released"
         if released:
             path.unlink()
     if stopped:
@@ -315,14 +334,17 @@ def execute(lease, job):
     return result["state"]
 
 
-def run_kit(client, state, wait):
+def device_lock(state):
     guard = pending_path(state).with_suffix(".lock")
     try:
-        lock = _exclusive(guard, True)
+        return _exclusive(guard, True)
     except FileExistsError:
         _plain(guard, False)
-        lock = _exclusive(guard, False)
-    with lock:
+        return _exclusive(guard, False)
+
+
+def run_kit(client, state, wait):
+    with device_lock(state):
         reconcile(client, state)
         preflight(verify=True)
         return run_once(client, state, wait, kit=execute, kit_claim=claim)

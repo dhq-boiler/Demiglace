@@ -39,8 +39,8 @@ def exercise_vault(client, device, other, api, base, folder, compose, owner, rea
     refused(400, register, "registerLayout", **wrong)
     refused(400, register, "registerLayout", **dict(caps,kitSymbols="0"*64))
     api(base+"/fixture?kit=1&variant=ExitLayout",expect=400)
-    scratch = folder/"trials"
-    scratch.mkdir()
+    scratch = vault.kit.trial_base()
+    assert scratch.is_relative_to(folder.resolve())
     saved = []
     with TemporaryDirectory(dir=folder) as tmp:
         source = Path(tmp)
@@ -63,14 +63,14 @@ def exercise_vault(client, device, other, api, base, folder, compose, owner, rea
             if version == 1:
                 with patch.object(vault.shutil,"disk_usage",return_value=type("Disk",(),{"free":0})):
                     try:
-                        vault.run_once(client,device,release,pins,scratch)
+                        vault.run_once(client,device,release,pins)
                     except OSError as exc:
                         assert "Insufficient space" in str(exc)
                     else:
                         raise AssertionError("Not enough space")
                 with patch.object(runtime.shutil,"which",return_value=None):
                     try:
-                        vault.run_once(client,device,release,pins,scratch)
+                        vault.run_once(client,device,release,pins)
                     except ValueError as exc:
                         assert "Missing controller encoder" in str(exc)
                     else:
@@ -97,7 +97,7 @@ def exercise_vault(client, device, other, api, base, folder, compose, owner, rea
                         refused(409,try_send,action,movie=dict(movie,**change))
                 if action == "collected":
                     refused(409,try_send,action,windowsKit=True,recordingDigest="0"*64)
-                    assert any(scratch.glob("trial-*/evidence/capture.mp4"))
+                    assert any(scratch.glob("*/evidence/capture.mp4"))
                 result = try_send(action,**fields)
                 if action == "recording":
                     uploads.append(self.run)
@@ -106,7 +106,7 @@ def exercise_vault(client, device, other, api, base, folder, compose, owner, rea
                 return result
 
             with patch.object(Lease,"send",checked_send):
-                result = vault.run_once(client,device,release,pins,scratch)
+                result = vault.run_once(client,device,release,pins)
             assert result["state"]=="completed" and not list(scratch.iterdir())
             current = api(queue)
             run, = current["batch"]["runs"]
@@ -137,16 +137,16 @@ def exercise_vault(client, device, other, api, base, folder, compose, owner, rea
             return queue, batch
 
         queue, batch = reserve("OriginalTrace")
-        assert vault.run_once(client,device,release,pins,scratch) is None
+        assert vault.run_once(client,device,release,pins) is None
         assert api(queue)["batch"] == batch
         assert api(queue+"/"+batch["id"]+"/cancel","POST")["state"] == "cancelled"
         print("PASS layout runner cannot claim a signed desktop job",flush=True)
 
         queue, batch = reserve("FixedLayout")
         with ThreadPoolExecutor(1) as pool:
-            task = pool.submit(vault.run_once,client,device,release,pins,scratch)
+            task = pool.submit(vault.run_once,client,device,release,pins)
             deadline = time.monotonic()+45
-            while not any(scratch.glob("trial-*/guest trial */dg-guest-*/subject/frame00.png")):
+            while not any(scratch.glob("*/guest trial */dg-guest-*/subject/frame00.png")):
                 if task.done():
                     raise AssertionError(task.result())
                 assert time.monotonic()<deadline
@@ -159,6 +159,9 @@ def exercise_vault(client, device, other, api, base, folder, compose, owner, rea
         assert [item["action"] for item in run["events"]]==["claim","restored","stopped","released"]
         assert not stopped["movies"][0]["available"] and run["cleanup"]=="released"
         print("PASS cancellation during actual WPF render, released with no video or retry", flush=True)
+        from guest_recovery_test import exercise_recovery
+        exercise_recovery(client,device,folder,release,pins,reserve,api)
+
     assert not release.exists() and not list(scratch.iterdir())
     compose("up","-d","--no-deps","--force-recreate","--wait","web")
     assert len({proof["sha256"] for *_,proof in saved})==2

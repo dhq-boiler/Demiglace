@@ -160,6 +160,76 @@ class Recovery(unittest.TestCase):
                                  [("status",0),(action,2),("released",3)])
                 self.assertFalse(self.file.exists())
 
+    def layout_receipt(self):
+        expected = dict(sha256="a"*64, bytes=9912, durationMs=2240, stepMs=360)
+        kit.persist(self.file, dict(self.data, layoutMovie=expected), replace=True)
+        run = dict(self.run_data, phase="collecting")
+        return dict(self.status, recordingStored=True, run=run,
+                    recordingReceipt=dict(expected,run=run["id"]))
+
+    def test_receipt_mismatch_never_confirms_or_releases_a_layout(self):
+        valid = self.layout_receipt()
+        for field,wrong in dict(bytes=True,stepMs=320,durationMs=2400,sha256="b"*64,
+                                run=str(uuid4()),reason="interrupted").items():
+            with self.subTest(field=field):
+                self.client.send.reset_mock()
+                changed = dict(valid["recordingReceipt"], **{field:wrong})
+                self.client.send.side_effect = [valid,dict(valid,recordingReceipt=changed)]
+                with self.assertRaises(kit.KitReceiptError):
+                    kit.reconcile(self.client,self.state)
+                self.assertTrue(self.file.exists())
+                self.assertEqual([c.args[1]["action"] for c in self.client.send.call_args_list],
+                                 ["status","status"])
+
+    def test_collection_reply_loss_is_reconciled_without_a_second_confirmation(self):
+        valid = self.layout_receipt()
+        collected = dict(self.status,run=dict(self.run_data,phase="cleanup",collection="collected"))
+        self.client.send.side_effect = [valid,valid,TimeoutError(),collected,self.finished]
+        with self.assertRaises(TimeoutError):
+            kit.reconcile(self.client,self.state)
+        self.assertTrue(self.file.exists())
+        kit.reconcile(self.client,self.state)
+        self.assertFalse(self.file.exists())
+        calls = [c.args[1] for c in self.client.send.call_args_list]
+        self.assertEqual([c["action"] for c in calls],["status","status","collected","status","released"])
+        self.assertEqual(calls[2]["recordingDigest"],valid["recordingReceipt"]["sha256"])
+
+    def test_cancel_expiry_or_missing_movie_cannot_be_promoted_to_collected(self):
+        for state,phase,stored,expected in [("stopping","collecting",True,["stopped"]),
+                                           ("blocked","cleanup",True,[]),
+                                           ("active","collecting",False,["failed"])]:
+            with self.subTest(state=state):
+                valid = self.layout_receipt()
+                reply = dict(valid,state=state,recordingStored=stored,run=dict(valid["run"],phase=phase))
+                self.client.send.reset_mock()
+                self.client.send.side_effect = [reply]+[{}]*len(expected)+[self.finished]
+                kit.reconcile(self.client,self.state)
+                self.assertEqual([c.args[1]["action"] for c in self.client.send.call_args_list],
+                                 ["status",*expected,"released"])
+                self.assertFalse(self.file.exists())
+
+    def test_wrong_trial_after_movie_confirmation_blocks_release(self):
+        valid = self.layout_receipt()
+        other = dict(valid, run=dict(self.run_data,id=str(uuid4()),phase="cleanup",collection="collected"))
+        self.client.send.side_effect = [valid,valid,other]
+        with self.assertRaises(ValueError):
+            kit.reconcile(self.client,self.state)
+        self.assertTrue(self.file.exists())
+        self.assertEqual([c.args[1]["action"] for c in self.client.send.call_args_list],
+                         ["status","status","collected"])
+
+    def test_another_trials_release_cannot_clear_the_recovery_record(self):
+        self.run_data["phase"] = "cleanup"
+        for wrong in (dict(self.finished,batchId=str(uuid4())),
+                      dict(self.finished,run=dict(self.finished["run"],id=str(uuid4()))),
+                      dict(self.finished,run=dict(self.finished["run"],deviceId=str(uuid4())))):
+            with self.subTest(reply=wrong):
+                self.file.write_bytes(kit.protect(json.dumps(self.data).encode()))
+                self.client.send.side_effect = [self.status,wrong]
+                with self.assertRaises(ValueError):
+                    kit.reconcile(self.client,self.state)
+                self.assertTrue(self.file.exists())
+
     def test_lost_release_response_does_not_duplicate_events(self):
         self.run_data["phase"] = "cleanup"
         self.client.send.side_effect = [self.status,TimeoutError(),self.finished]

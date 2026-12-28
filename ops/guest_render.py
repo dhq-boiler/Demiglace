@@ -32,7 +32,7 @@ def validate_layout(data, attempt, variant):
         raise ValueError("Unexpected WPF frame times")
 
 
-def encode(subject, movie, times, *, media=ROOT/"media", check_frame=None):
+def encode(subject, movie, times, *, media=ROOT/"media", check_frame=None, lock=None):
     from PIL import Image, ImageChops, ImageStat
     if check_frame is None:
         from guest_recorder import check_frame
@@ -55,13 +55,22 @@ def encode(subject, movie, times, *, media=ROOT/"media", check_frame=None):
             raise ValueError("Unchanged WPF frame")
         images.append(rgb)
         frames.extend([png]*(ticks[i+1]-ticks[i]))
+    def media_output(args, *, timeout, data=None):
+        options = dict(timeout=timeout, input=data, stdout=subprocess.PIPE)
+        if data is None:
+            options["stdin"] = subprocess.DEVNULL
+        if lock is None:
+            return subprocess.run(args, check=True, **options).stdout
+        from windows_kit_workspace import run_child
+        return run_child(lock, args, **options)
+
     ffmpeg = [media/"ffmpeg.exe","-nostdin","-v","error","-xerror"]
-    subprocess.run([*ffmpeg,"-n","-f","image2pipe","-framerate","25","-c:v","png","-i","pipe:0",
+    media_output([*ffmpeg,"-n","-f","image2pipe","-framerate","25","-c:v","png","-i","pipe:0",
                     "-an","-c:v","libx264","-bf","0","-pix_fmt","yuv420p","-movflags","+faststart",movie],
-                   input=b"".join(frames),check=True,timeout=15)
+                 data=b"".join(frames),timeout=15)
     digest = sha256(guest.read_file(movie,1048576)).hexdigest()
-    probe = subprocess.check_output([media/"ffprobe.exe","-v","error","-of","json","-show_entries",
-        "stream=codec_name,width,height,nb_frames,duration",movie],timeout=10,stdin=subprocess.DEVNULL)
+    probe = media_output([media/"ffprobe.exe","-v","error","-of","json","-show_entries",
+        "stream=codec_name,width,height,nb_frames,duration",movie],timeout=10)
     stream, = json.loads(probe)["streams"]
     duration = len(frames)*TICK_MS
     if (stream["codec_name"]!="h264" or (stream["width"],stream["height"])!=SIZE
@@ -70,8 +79,8 @@ def encode(subject, movie, times, *, media=ROOT/"media", check_frame=None):
     # Check the decoded pixels at the seek point and at the end, not just the MP4 header.
     indices = [0,1,6,12]
     selection = "+".join(f"eq(n\\,{ticks[i]})" for i in indices)
-    decoded = subprocess.check_output([*ffmpeg,"-i",movie,"-vf","select="+selection,"-fps_mode","passthrough",
-        "-pix_fmt","rgb24","-f","rawvideo","pipe:1"],timeout=10,stdin=subprocess.DEVNULL)
+    decoded = media_output([*ffmpeg,"-i",movie,"-vf","select="+selection,"-fps_mode","passthrough",
+        "-pix_fmt","rgb24","-f","rawvideo","pipe:1"],timeout=10)
     stride = SIZE[0]*SIZE[1]*3
     if len(decoded)!=len(indices)*stride:
         raise ValueError("Missing WPF video samples")

@@ -160,8 +160,10 @@ class Preflight(unittest.TestCase):
                 run = str(uuid4())
                 lease = Mock(state=self.state)
                 kit.pending_path(self.state).write_bytes(b"pending")
-                lease.finish.return_value = dict(run=dict(id=run,phase="finished",cleanup="released"),state="failed")
-                job = dict(run=dict(id=run),version=dict(recipe=dict(restore=restore)))
+                batch = str(uuid4())
+                lease.finish.return_value = dict(batchId=batch,state="failed",
+                    run=dict(id=run,deviceId=self.state["device"],phase="finished",cleanup="released"))
+                job = dict(batchId=batch,run=dict(id=run),version=dict(recipe=dict(restore=restore)))
                 with self.assertRaisesRegex(kit.KitPreflightError, "録画サンプル"):
                     kit.execute(lease, job)
                 workspace.assert_not_called()
