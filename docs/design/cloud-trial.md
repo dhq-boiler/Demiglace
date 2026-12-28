@@ -142,8 +142,20 @@ CSV 収集、保存済み JSON の再計算、Web 読込で検査する。単価
 ### Azure と Google Cloud の機種・単価照合（#51）
 
 - Azure は [Dsv5](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series) の Standard_D2s_v5（2 vCPU・8 GiB）を見積に使う。[Bv1](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/bv1-series) の Standard_B2s（2 vCPU・4 GiB）は一覧用で、8 GiB の候補に混ぜない。2026-12-28 に公開 API から再取得し、4地域の両機種について前日の保存版と SKU ID・メーター ID の組を照合した。Web は地域・機種ごとにこの組を検査する。単価は固定しない。
-- Azure が識別子を更新すると、そのままでは Azure 料金表が無効になる。`python ops/azure_rates.py --download <新規JSONパス>` で再取得し、対象地域・Windows 通常従量・機種名と両 ID を確認してから [AzureMeter](../../src/PublicRates.cs) を更新する。識別子の照合は保存ファイルの単価自体の真正性を証明しない。
+- Azure が識別子を更新すると、収集処理と Web の両方が不一致を検出する。[公開 API](https://learn.microsoft.com/ja-jp/rest/api/cost-management/retail-prices/azure-retail-prices) の応答で地域・Windows 通常従量・機種・単位と両 ID を確認し、[照合表](../../src/AzureMeters.json) の該当箇所をレビューして更新する。Web にはビルド時に埋め込むため再ビルドが必要。識別子の照合は保存ファイルの単価自体の真正性を証明しない。
 - [E2](https://docs.cloud.google.com/compute/docs/general-purpose-machines) の e2-standard-2 は見積と料金計算で同じ 2 vCPU・8 GiB の定義を使う。地域をまたいで同じ Google SKU ID を使う場合は費目と単価の一致が必要。承認表での別費目への割当も拒否する。合成データで確認し、実 SKU の承認と実機照合は未実施。
+
+### Azure の従量料金と Spot 参考値を区別する（#59）
+
+[Azure の公開料金 API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices) では、通常の従量料金と Spot の両方に `Consumption` が現れる。[Spot VM の仕様](https://learn.microsoft.com/en-us/azure/virtual-machines/spot-vms) を踏まえ、Windows 製品、ARM SKU、SKU 名、メーター名、単位、適用期間を確認する。
+
+- 従量料金の取得には上記の `--download` を使う。4地域それぞれの Windows 2機種、E10 LRS、標準固定 IPv4 の SKU ID とメーター ID を照合する。ディスクは月額、IP と VM は時間単価。収集処理は VM・ストレージ・ネットワークの応答を別々に検査する。Web は保存された3本の取得 URL と地域別の取得条件、欠測の一覧、ID の組、購入区分を読み直す。
+- 従来の保存形式は購入区分を省略できる。新規出力には `purchase=OnDemand` を含める。購入区分に別の値がある場合、未知の料金項目、別地域の ID、取得元との矛盾がある場合は Azure の料金表を無効とする。Azure を手動指定した試算で他社への切替は行わない。
+- 料金表が有効で特定地域のディスクや IP が欠測・期限切れなら、該当地域を試算から除外する。「Windows の公開単価・円換算」で Azure の費目を開くと、料金 ID と単位、欠測・期限切れを確認できる。過去の保存済み見積は読み込み直した単価で再計算しない。
+- Spot の参考比較は公開料金ディレクトリの外に `python -B -X utf8 ops/azure_rates.py --spot-report artifacts/azure-spot-example.json` で保存する。この操作は公開 API に接続する。B シリーズは除外。D2s v5 の Windows 製品で SKU 名とメーター名の双方が Spot と一致する行だけを扱う。従量の照合表と重なる ID や、地域間の Spot ID 重複は拒否する。Spot 固有の識別子は独立承認前のため、出力は参考専用。Web の従量料金表としては読めず、見積・予算予約・VM 起動には使えない。
+- 参考比較の `oneHourUsd` は VM 1時間と標準固定 IPv4 1時間に、E10 LRS 月額の 1/672 を小数第8位まで切り上げて加えた米ドル額。転送・動画保管・税・中断費用を含まない。どれか1つでも不足すれば比較額を出さず `missing` に費目を残す。実際の価格、割込み確率、空き容量や起動可否は別途確認する。
+
+ローカル試験は [収集の単体試験](../../ops/azure_rates_test.py) と [保存済み料金表・合成 HTTP 応答を使う結合試験](../../ops/public_rates_test.py) を用いる。後者は `DG_PUBLIC_RATES_DIR` に検証済みの AWS・Azure 料金ファイルが必要。署名や実際の請求内容の検証、実 VM 操作は含まない。
 
 ### 公開料金の選定範囲
 

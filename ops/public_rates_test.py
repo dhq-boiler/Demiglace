@@ -109,6 +109,7 @@ def exercise(compose, base, source):
         azure=json.loads(az.read_bytes())
         missing=json.loads(az.read_bytes())
         del missing["areas"][0]["rates"]["E10"]
+        missing["areas"][0]["missing"]=["E10"]
         az.write_text(json.dumps(missing))
         result=api(estimates,"POST",sample)
         assert next(r for r in result["rows"] if r["id"]=="azure-japaneast")["excluded"]=="price"
@@ -163,6 +164,64 @@ def exercise(compose, base, source):
                     meter["effective"]="2020-01-01" if file==aws else "2020-01-01T00:00:00Z"
                     meter["end"]=None
             file.write_text(json.dumps(data))
+        original_azure=az.read_bytes()
+        from azure_rates_test import synthetic_prices
+        marked_azure=synthetic_prices(compare_spot=False)
+        az.write_text(json.dumps(marked_azure))
+        assert states()["azure"]=="available"
+        valid_request=dict(sample,selection="azure",minutes=1,count=1)
+        prior=api(estimates,"POST",valid_request)
+        assert prior["selected"].startswith("azure-")
+        assert len([row for row in prior["rows"] if row["id"].startswith("azure-")])==4
+        partial=json.loads(json.dumps(marked_azure))
+        observed=datetime.now(timezone.utc)-timedelta(minutes=1)
+        partial.update(retrieved=observed.isoformat(),expires=(observed+timedelta(minutes=15)).isoformat())
+        del partial["areas"][0]["rates"]["E10"]
+        partial["areas"][0]["missing"]=["E10"]
+        partial["areas"][1]["rates"]["IPv4"]["end"]=(observed+timedelta(seconds=20)).isoformat()
+        az.write_text(json.dumps(partial))
+        assert states()["azure"]=="partial", states()
+        by_id={r["id"]:r for r in api(estimates,"POST",valid_request)["rows"]}
+        assert by_id["azure-japaneast"]["excluded"]=="price"
+        assert by_id["azure-japanwest"]["excluded"]=="expired"
+        assert not by_id["azure-eastus"].get("excluded")
+        subprocess.run(["node","ops/public_rates_ux.cjs"],check=True,timeout=60,
+            env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())),
+            input=json.dumps(dict(url=url.removesuffix("/api/projects"),owner=owner,azurePartial=True)).encode())
+        print("PASS missing E10 and expired IPv4 exclude only the two affected Azure regions",flush=True)
+        az.write_text(json.dumps(synthetic_prices(compare_spot=True)))
+        assert states()["azure"]=="invalid"
+        assert not api(estimates,"POST",valid_request).get("selected")
+        print("PASS all four Azure regions from collector accepted, separate Spot report refused",flush=True)
+        for level,extra in [("catalog",dict(purchase="Spot")),("catalog",dict(spotPrices=[])),
+                            ("area",dict(purchase="Reservation")),("area",dict(missing=["E10"])),
+                            ("vm",dict(purchase="Spot")),("vm",dict(meterName="D2s v5 Spot")),
+                            ("vm",dict(os="Linux")),("disk",dict(purchase="Spot")),
+                            ("ip",dict(priority="Spot")),("rate",{"Standard_D2s_v5 Spot":{}}),
+                            ("url",None),("region",None),("filter",None)]:
+            altered=json.loads(original_azure) if level=="catalog" else json.loads(json.dumps(marked_azure))
+            area=altered["areas"][0]
+            rates=area["rates"]
+            if level=="url":
+                area["urls"][0]+="&purchase=Spot"
+            elif level=="region":
+                area["urls"][1]=altered["areas"][1]["urls"][1]
+            elif level=="filter":
+                area["urls"][2]=area["urls"][1]
+            else:
+                target={"catalog":altered,"area":area,"vm":rates["Standard_D2s_v5"],
+                        "disk":rates["E10"],"ip":rates["IPv4"],"rate":rates}[level]
+                target.update(extra)
+            az.write_text(json.dumps(altered))
+            assert states()["azure"]=="invalid", (level,extra,states())
+            assert not api(path)["catalogs"][1]["rows"]
+            refused=api(estimates,"POST",valid_request)
+            assert not refused.get("selected") and refused["publicBasis"]["catalogStates"]["azure"]=="invalid"
+            assert {o["scope"]["provider"] for o in refused["input"]["offers"]}=={"aws"}
+        assert api(project+"/cloud/quotes/"+prior["id"])==prior
+        az.write_bytes(original_azure)
+        assert states()["azure"]=="available"
+        print("PASS Azure Spot, conflicting missing meters and wrong filters refused without fallback or history changes",flush=True)
         original_aws=json.loads(aws.read_bytes())
         marked=dict(original_aws,purchase="OnDemand")
         aws.write_text(json.dumps(marked))

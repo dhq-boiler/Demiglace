@@ -1,0 +1,81 @@
+{
+  "filters": [
+    "serviceName eq 'Virtual Machines' and (armSkuName eq 'Standard_D2s_v5' or armSkuName eq 'Standard_B2s')",
+    "serviceName eq 'Storage' and meterName eq 'E10 LRS Disk'",
+    "serviceName eq 'Virtual Network' and meterName eq 'Standard IPv4 Static Public IP'"
+  ],
+  "regions": {
+    "japaneast": {
+      "E10": {
+        "skuId": "DZH318Z0BP88/002W",
+        "meterId": "0a008d1f-1193-4120-92b4-9d1437907f87"
+      },
+      "IPv4": {
+        "skuId": "DZH318Z0BNXN/0016",
+        "meterId": "9c150bf9-2bad-430e-a53c-c213804f49ef"
+      },
+      "Standard_B2s": {
+        "skuId": "DZH318Z0BQNH/00CC",
+        "meterId": "f58a7340-0825-40a6-8b8e-17e9c2af05c4"
+      },
+      "Standard_D2s_v5": {
+        "skuId": "DZH318Z08M9T/00NK",
+        "meterId": "907523f4-9023-54c0-a3e7-9fc0cb3d01c6"
+      }
+    },
+    "japanwest": {
+      "E10": {
+        "skuId": "DZH318Z0BP88/002Q",
+        "meterId": "90bbb353-c931-4061-832b-11aa2d4e1a22"
+      },
+      "IPv4": {
+        "skuId": "DZH318Z0BNXN/000B",
+        "meterId": "9c150bf9-2bad-430e-a53c-c213804f49ef"
+      },
+      "Standard_B2s": {
+        "skuId": "DZH318Z0BQNH/00BX",
+        "meterId": "6c2dd7c8-d050-4ec9-a71f-d8a459341756"
+      },
+      "Standard_D2s_v5": {
+        "skuId": "DZH318Z08M9T/0114",
+        "meterId": "58113947-9687-5b07-9b30-5c185d14b2fa"
+      }
+    },
+    "eastus": {
+      "E10": {
+        "skuId": "DZH318Z0BP88/0013",
+        "meterId": "a97f31a2-0fb1-4d64-bb43-a2399dd31f0b"
+      },
+      "IPv4": {
+        "skuId": "DZH318Z0BNXN/000P",
+        "meterId": "9c150bf9-2bad-430e-a53c-c213804f49ef"
+      },
+      "Standard_B2s": {
+        "skuId": "DZH318Z0BQNH/004F",
+        "meterId": "5fee0fab-eeea-421a-9fab-0dbe6cc780d8"
+      },
+      "Standard_D2s_v5": {
+        "skuId": "DZH318Z08M9T/00MJ",
+        "meterId": "d4b523b9-2068-577b-a861-be97bdc7c52d"
+      }
+    },
+    "westus2": {
+      "E10": {
+        "skuId": "DZH318Z0BP88/0009",
+        "meterId": "19252593-7872-4f4e-a341-7ffb3addc5e4"
+      },
+      "IPv4": {
+        "skuId": "DZH318Z0BNXN/000F",
+        "meterId": "9c150bf9-2bad-430e-a53c-c213804f49ef"
+      },
+      "Standard_B2s": {
+        "skuId": "DZH318Z0BQNH/0031",
+        "meterId": "9be75bf3-3c16-4bbc-aac0-1c91c1ac44cb"
+      },
+      "Standard_D2s_v5": {
+        "skuId": "DZH318Z08M9T/0093",
+        "meterId": "068f7bf3-a0b4-5474-bf0f-0ea3f41a373a"
+      }
+    }
+  }
+}

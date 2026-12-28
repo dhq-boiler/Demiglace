@@ -1,6 +1,6 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
-const {url,owner,google}=JSON.parse(require('fs').readFileSync(0,'utf8'))
+const {url,owner,google,azurePartial}=JSON.parse(require('fs').readFileSync(0,'utf8'))
 assert.equal(new URL(url).hostname,'127.0.0.1')
 ;(async()=>{
  const b=await chromium.launch({channel:'chrome'})
@@ -22,6 +22,51 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
     const status=await card.locator('strong').textContent()
     if(missing)assert(status.includes('欠測 '+missing+' 件'))
     assert.equal(status.includes('期限切れ'),expired>0)
+  }
+  if(azurePartial){
+    const card=p.locator('#rateCatalogs article').filter({has:p.getByRole('heading',{name:'Azure',exact:true})})
+    assert.equal(await card.locator('strong').textContent(),'欠測 1 件 ・ 期限切れ 1 件')
+    for(const width of [1360,375]){
+      await p.setViewportSize({width,height:width===375?760:950})
+      await p.emulateMedia({reducedMotion:width===375?'reduce':'no-preference'})
+      const uncovered=element=>{
+        const box=element.getBoundingClientRect()
+        return [box.top+1,box.bottom-1].every(y=>element.contains(document.elementFromPoint(box.x+box.width/2,y)))
+      }
+      await card.locator('summary').filter({hasText:'Standard_D2s_v5'}).focus()
+      for(const [name,region,reason,amount] of [['E10 LRS','japaneast','欠測','6.72 USD / 月'],
+                                               ['固定 IPv4','japanwest','期限切れ','0.01 USD / 時間']]){
+        const group=card.locator('details').filter({has:p.locator('summary').filter({hasText:name})})
+        const summary=group.locator('summary')
+        assert((await summary.textContent()).includes(reason))
+        await p.keyboard.press('Tab')
+        assert(await summary.evaluate(e=>document.activeElement===e))
+        await p.waitForFunction(uncovered,await summary.elementHandle(),{timeout:1500}).catch(async error=>{
+          console.error(width,name,await summary.evaluate(e=>({top:e.getBoundingClientRect().top,
+            bottom:e.getBoundingClientRect().bottom,keyboard:e.matches(':focus-visible'),height:innerHeight})))
+          throw error
+        })
+        await summary.press('Enter')
+        const affected=group.locator('.rateLine').filter({hasText:region})
+        await affected.waitFor({state:'visible'})
+        assert((await affected.innerText()).includes(reason))
+        assert((await group.locator('.rateLine').filter({hasText:'eastus'}).innerText()).includes(amount))
+        assert.equal(await affected.evaluate(line=>getComputedStyle(line).animationName),width===375?'none':'reveal')
+        await summary.press('Space')
+        await summary.press('Enter')
+        assert(await affected.isVisible())
+      }
+      assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      // The full card exceeds the usable mobile height below the sticky navigation.
+      await p.setViewportSize({width,height:Math.ceil((await card.boundingBox()).height)+220})
+      await card.evaluate(c=>c.scrollIntoView({block:'center',behavior:'instant'}))
+      assert(await card.locator('h4').evaluate(uncovered))
+      await card.screenshot({path:'artifacts/59-azure-'+width+'.png',animations:'disabled'})
+      for(const summary of (await card.locator('details[open] summary').all()).reverse())await summary.press('Enter')
+      assert.equal(await card.locator('details[open]').count(),0)
+    }
+    console.log('PASS Azure storage and IP status, units, keyboard toggles, desktop and reduced motion mobile')
+    return
   }
   await p.locator('#rateCatalogs summary').filter({hasText:'Standard_D2s_v5'}).click()
   for(const width of [1360,375]){
