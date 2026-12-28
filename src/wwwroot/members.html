@@ -365,6 +365,9 @@
 <label>担当（人間・AI）<select name="assignee" aria-describedby="assigneeHint"></select></label>
 <label>期限<input name="due" type="date"></label>
 <p class="wide" id="assigneeHint" role="status" hidden></p>
+<details class="wide fieldGroup" id="issueHandoff" hidden>
+<summary>担当の引き継ぎ図と条件</summary><div id="issueRoutes"></div>
+</details>
 <details class="wide fieldGroup" id="issueAgents"><summary>自分のAIエージェントを登録・解除</summary>
 <p>あなたが責任者になり、通知を受け取ります。担当の指定だけではAIの起動や権限付与は行いません。</p>
 <div><label>エージェント名<input id="issueAgentName" autocomplete="off" maxlength="32" placeholder="例　codex-builder"></label>
@@ -843,6 +846,7 @@
 <script src="/board.js"></script>
 <script src="/issue-flow.js"></script>
 <script src="/handoffs.js"></script>
+<script src="/handoff-diagram.js"></script>
 <script src="/tags.js"></script>
 <script src="/dashboard.js"></script>
 <script src="/protection.js"></script>

@@ -29,7 +29,8 @@ def exercise_handoffs(call,key,owner,port,tls):
     call(owner,agents,'PUT',register)
     def edge(a,b,state='open',kind='feature'):
         return dict(type=kind,state=state,**{'from':a,'to':b})
-    rules=[edge('',bot),edge('',gid),edge(bot,gid),edge(gid,bot,'working'),edge('',uid,kind='bug')]
+    rules=[edge('',bot),edge('',gid),edge(bot,gid),edge(gid,bot,'working'),edge('',uid,kind='bug'),
+           edge('',uid,'working','improvement')]
     settings=dict(revision=0,flowRevision=0,directory=1,edges=rules)
     call(guest,url,'PUT',settings,403)
     call(owner,url,'PUT',dict(settings,edges=[edge('',str(uuid4()))]),422)
@@ -45,15 +46,31 @@ def exercise_handoffs(call,key,owner,port,tls):
     create(agent=None,status=422)
     create(rev=0,status=409)
     create('task',agent=None)
+    unassigned=create(who=None,agent=None)
+    reclassified=call(owner,issues+'/'+unassigned['id'],'PUT',dict(revision=1,handoffRevision=1,
+                         fields=dict(unassigned['fields'],type='task',assignee=gid)))
+    assert reclassified['fields']['assignee']==gid and reclassified['fields']['type']=='task'
+    call(owner,issues+'/'+unassigned['id'],'PUT',dict(revision=2,handoffRevision=1,
+         fields=dict(reclassified['fields'],type='feature')),409)
     issue=create()
     path=issues+'/'+issue['id']
     call(owner,path,'PUT',dict(revision=1,handoffRevision=1,fields=dict(issue['fields'],type='task')),409)
     call(owner,path,'PUT',dict(revision=1,handoffRevision=1,fields=dict(issue['fields'],agentName='')),422)
     print('PASS H1 explicit type, current state, administrator, candidate validation and preserved legacy selection')
     if os.environ.get('DG_WORK_UI')=='1':
+        sample='/'+call(owner,'','POST',dict(name='担当図と指名承認'))['id']
+        flow=call(owner,sample+'/issue-flow')
+        gate='s010203040506'
+        flow['nodes'].insert(2,dict(id=gate,label='責任者確認',approver=uid))
+        next(e for e in flow['edges'] if e['to']=='review')['to']=gate
+        flow['edges'].extend([{'from':gate,'to':'review'},{'from':gate,'to':'working'}])
+        call(owner,sample+'/issue-flow','PUT',flow)
+        call(owner,sample+'/assignee-flow','PUT',dict(settings,flowRevision=1,directory=0,edges=[edge('',uid,gate)]),400)
         sp.run(['node','ops/handoff_ux.cjs'],input=json.dumps(dict(port=port,project=base[1:],owner=owner,guest=guest,
+               sample=sample,reader=reader,
                bot=bot,gid=gid,uid=uid,number=issue['number'])),check=True,text=True,
                env=dict(os.environ,NODE_PATH=str(Path('artifacts/ui/node_modules').resolve())))
+        assert call(owner,sample+'/assignee-flow')['current']['edges']==[edge('',uid,kind='bug')]
     other=create()
     creds=dict(name='relay',agentName='relay',scopes=['handoff'],issue=issue['id'],minutes=15)
     call(owner,base+'/clients','POST',dict(creds,issue=None),400)
@@ -132,8 +149,24 @@ def exercise_handoffs(call,key,owner,port,tls):
     assert call(owner,routing+'/assignee-flow')['dispatch']==dict(feature=dev)
     call(owner,routing+'/clients','POST',dict(creds,agentName='dev',name='dev'),404)
     print('PASS H6 PMO cannot bypass the charter, permitted route dispatches, foreign issue denied')
+    call(owner,routing+'/issue-agents','PUT',dict(revision=2,owner=uid,name='next',permissions=[]))
+    target='ai:'+uid+':next'
+    call(owner,routing+'/assignee-flow','PUT',dict(settings,revision=2,directory=3,
+         edges=[edge('',pmo),edge(pmo,dev),edge(dev,target)]))
+    scoped=dict(creds,agentName='dev',name='dev',issue=allowed['id'])
+    call(owner,routing+'/clients','POST',dict(scoped,scopes=['dispatch','handoff']),400)
+    dev_key=call(owner,routing+'/clients','POST',scoped)['token']
+    request=dict(issue=allowed['id'],target=target,reason='次の担当AIへ',workflow=3,revision=2)
+    result=post(dict(jsonrpc='2.0',id=3,method='tools/call',params=dict(name='handoff_issue',arguments=request)),
+                'mcp',secret=dev_key)['result']
+    assert not result.get('isError') and json.loads(result['content'][0]['text'])['assignee']==target
+    assigned=call(owner,routing+'/issues/'+allowed['id'])['item']
+    assert assigned['fields']['agentName']=='next' and assigned['revision']==3 and assigned['state']=='open'
+    post(request,'change',401,dev_key)
+    print('PASS H8 single-purpose MCP transfer between two AI agents of the same owner, no replay or status change')
     def persisted():
         assert call(owner,url)['current']['edges']==rules and call(owner,url)['stale']
+        assert call(owner,routing+'/issues/'+allowed['id'])['item']['fields']['agentName']=='next'
         assert call(owner,path)['item']['fields']['agentName']=='relay'
         print('PASS H4 assignment workflow and current assignee after restart')
     return persisted

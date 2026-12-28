@@ -286,7 +286,7 @@ el('saveFlow').onclick=async()=>{
     const saved=await api('/'+selected+'/issue-flow','PUT',flowDraft)
     flowChanged=false
     flowDialog.close()
-    if(page==='charter')showCharterFlow(saved)
+    if(page==='charter')await loadCharterPage()
     await run(async()=>{
       if(boardRoles.includes('read')||boardRoles.some(r=>['write','run','approve'].includes(r)))await loadRefs()
       return '状態遷移図の第'+saved.revision+'版を保存しました。'

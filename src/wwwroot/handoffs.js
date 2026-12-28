@@ -12,6 +12,9 @@ function handoffMode(data,type,state,key){
     e.type===type&&e.state===state&&e.from===key&&e.to===data.dispatch[type]))return 'PMOからの引き継ぎ対象（条件付き）'
   return '担当の指定のみ'
 }
+function activeHandoff(data,e){
+  return !data.stale&&(!e.to||data.members.some(m=>m.key===e.to&&m.states.includes(e.state)))
+}
 function assigneeChoices(value){
   const type=fields.namedItem('type').value,state=current?.state||'open'
   const original=current?ownerValue(current.fields.assignee,current.fields.agentName):''
@@ -24,10 +27,7 @@ function assigneeChoices(value){
   if(tip.hidden){tip.textContent='';return}
   const options=new Set([original])
   const stage=states[state]
-  if(!data.stale&&!changing){
-    for(const e of edges)if(e.state===state&&e.from===original&&
-      (!e.to||data.members.find(m=>m.key===e.to)?.states.includes(state)))options.add(e.to)
-  }
+  if(!changing)for(const e of edges)if(e.state===state&&e.from===original&&activeHandoff(data,e))options.add(e.to)
   const count=options.size-1
   const reason=changing?'担当中の課題は種別を変更できません。元の種別に戻してください。':
     data.stale?'構成が変わりました。管理者が憲章の設定を確認するまで担当変更は保留です。':
@@ -39,6 +39,7 @@ function assigneeChoices(value){
 }
 fields.namedItem('type').addEventListener('change',()=>{
   populateAssignees(fields.namedItem('assignee').value)
+  showIssueRoutes()
 })
 fields.namedItem('assignee').addEventListener('change',event=>{
   const value=event.target.value,choices=assigneeChoices(value)
@@ -53,29 +54,29 @@ function showHandoffs(data,flow){
     '設定した種別では、現在の状態と担当に合う相手だけを選べます。未設定の種別は従来どおりです。')
   message.setAttribute('role','status')
   const view=node('div','','handoffRows')
-  host.replaceChildren(header,message,view)
+  view.hidden=true
+  const overview=node('div')
+  host.replaceChildren(header,message,overview,view)
+  if(current.edges.length)showCharterRoutes(overview,data,flow)
   host.hidden=false
   const stateName=id=>flowNode(flow,id)?.label||'状態を再設定'
   const draft=current.edges.slice()
-  let editing=false
   function draw(){
     view.replaceChildren()
     for(const [i,e] of draft.entries()){
       const row=node('div','','handoffRow')
       row.append(node('strong',issueTypes[e.type]+' ／ '+stateName(e.state)),
         node('span',handoffName(data,e.from)+' → '+handoffName(data,e.to)))
-      if(editing){
-        const remove=button('削除',()=>{draft.splice(i,1);draw();targets();add.focus()})
-        remove.setAttribute('aria-label',stateName(e.state)+'の経路'+(i+1)+'を削除')
-        row.append(remove)
-      }
+      const remove=button('削除',()=>{draft.splice(i,1);draw();targets();add.focus()})
+      remove.setAttribute('aria-label',stateName(e.state)+'の経路'+(i+1)+'を削除')
+      row.append(remove)
       view.append(row)
     }
   }
-  draw()
   if(!manage)return
   const edit=button('担当ルールを編集',()=>{
-    editing=true
+    overview.hidden=true
+    view.hidden=false
     edit.hidden=true
     editor.hidden=false
     draw()
@@ -127,5 +128,5 @@ function showHandoffs(data,flow){
     return '担当者ワークフローを保存しました。'
   }),'primary')
   actions.append(add,save,button('キャンセル',()=>showHandoffs(data,flow)))
-  editor.append(actions,node('small','起票時の経路は「未対応」「未割り当て」で追加します。AIが渡すには担当変更専用キーが必要です。'))
+  editor.append(actions,node('small','起票時の経路は「'+stateName('open')+'」「未割り当て」で追加します。AIが渡すには担当変更専用キーが必要です。'))
 }

@@ -411,6 +411,45 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 #edgeHint{font-size:.86rem}
 #edgeList .line span{flex:1 1 16rem;overflow-wrap:anywhere}
 .handoffRows,.handoffEditor{display:grid;gap:.65rem;min-width:0}
+#issueHandoff,#issueRoutes,.handoffMap,.handoffList{min-width:0;overflow-wrap:anywhere}
+#issueRoutes{grid-template-columns:minmax(0,1fr);gap:.35rem}
+.handoffPicker{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem 1rem;font-weight:650}
+.handoffPicker select{min-width:min(100%,11rem);max-width:100%;width:auto}
+.handoffContext{font-weight:650;margin:.7rem 0 .3rem}
+.handoffCaption,.handoffList{font-size:.92rem;line-height:1.65;margin:.7rem 0;color:#354f4b}
+.handoffMap{container-type:inline-size;display:grid;gap:.85rem}
+.handoffStage{display:grid;grid-template-columns:minmax(6.5rem,19%) minmax(0,1fr);border:1px solid var(--line);border-radius:.8rem;scroll-margin:6rem 0;background:#fff;line-height:1.55}
+.handoffStage:focus{outline:3px solid #126f64;outline-offset:3px}
+.handoffStageName{border-radius:.74rem 0 0 .74rem;background:#f0f5f4;display:flex;flex-direction:column;align-items:flex-start;gap:.3rem;padding:.9rem}
+.handoffStage[aria-current]{border-color:#147566}
+.handoffStage[aria-current] .handoffStageName{background:#115c51;color:white}
+.handoffStageName span{font-size:.82rem;letter-spacing:.08em}
+.handoffPaths{display:grid;grid-template-columns:minmax(0,1fr);gap:.5rem;padding:.8rem;align-content:center}
+.handoffPaths p{margin:0;color:#445b57;font-size:.93rem}
+.handoffPair{display:grid;grid-template-columns:minmax(0,1fr) 2rem minmax(0,1fr);align-items:center;gap:.25rem;text-align:center;padding:.35rem .45rem;border-radius:.55rem}
+.handoffPair.isNext{background:#e6f6ef;box-shadow:inset 3px 0 #187e6c}
+.handoffPerson{font-weight:600;font-size:.93rem;background:#f1f4fb;color:#294770;border:1px solid #cedaea;border-radius:.55rem;padding:.42rem .5rem}
+.handoffPerson.isAgent{background:#f5f1fd;border-color:#d9cde9;color:#573b7c}
+.handoffPerson.isEmpty{background:white;color:#475b56;border:1px dashed #8ca19c}
+.handoffArrow{font-size:1.35rem;font-weight:700;color:#12695b}
+.handoffPair small{grid-column:1/-1;color:#27584e;font-size:.84rem}
+.handoffChanges{border-top:1px solid var(--line);padding-top:.65rem;display:flex;flex-wrap:wrap;gap:.6rem}
+.handoffJump{display:grid;gap:.1rem;text-align:left;white-space:normal;font-size:.91rem;line-height:1.5;padding:.4rem .7rem;background:#fff;color:#126355;border:1px solid #85afa8;min-width:0;max-width:100%;border-radius:.55rem}
+.handoffJump.isBack{border-style:dashed;border-color:#967251;color:#714717}
+.handoffJump:hover,.handoffJump:focus-visible{background:#eef9f5;color:#104d42}
+.handoffJump small{font-size:.82rem;color:inherit}
+.handoffList ul{padding-inline-start:1.3rem}
+.handoffList li+li{margin-top:.35rem}
+@container(max-width:34rem){
+  .handoffStage{grid-template-columns:minmax(0,1fr)}
+  .handoffStageName{border-radius:.74rem .74rem 0 0;flex-direction:row;align-items:baseline;justify-content:space-between;padding:.55rem .8rem}
+  .handoffPair{grid-template-columns:minmax(0,1fr)}
+  .handoffArrow{transform:rotate(90deg);line-height:1;justify-self:center}
+  .handoffJump{width:100%}
+}
+@media(prefers-reduced-motion:no-preference){
+  .handoffMap,.handoffList[open]>ul,#issueHandoff[open] #issueRoutes{animation:reveal .16s ease-out}
+}
 .handoffRow{display:flex;gap:.55rem 1rem;align-items:center;flex-wrap:wrap;border-inline-start:3px solid #218273;padding:.5rem .8rem;background:#f1f8f6}
 .handoffRow strong{font-size:.9rem;min-width:10rem}
 .handoffRow span{overflow-wrap:anywhere;flex:1 1 15rem}

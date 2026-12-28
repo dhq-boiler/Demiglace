@@ -84,8 +84,11 @@ async function loadCharterPage(){
   else errors.push('プロジェクト憲法')
   if(flow?.status==='fulfilled')showCharterFlow(flow.value)
   else if(flow)errors.push('状態遷移図')
-  if(flow?.status==='fulfilled'&&handoffs?.status==='fulfilled')showHandoffs(handoffs.value,flow.value)
-  else if(handoffs)errors.push('担当者ワークフロー')
+  if(handoffs?.status==='rejected')errors.push('担当者ワークフロー')
+  else if(flow?.status==='fulfilled'&&handoffs?.status==='fulfilled'){
+    if(flow.value.revision===handoffs.value.flowRevision)showHandoffs(handoffs.value,flow.value)
+    else errors.push('同じ版の状態遷移図と担当者ワークフロー')
+  }
   el('charterStatus').textContent=errors.length?errors.join('と')+'を取得できません。再読み込みしてください。':''
 }
 el('reloadCharter').onclick=loadCharterPage

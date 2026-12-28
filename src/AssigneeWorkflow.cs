@@ -68,7 +68,10 @@ sealed partial class Store
         var dispatch=routes.Targets.Where(pair=>used.Contains(AssigneeKey(pair.Value.Owner,pair.Value.Name)) && AgentAllowed(p,pair.Value))
             .ToDictionary(pair=>pair.Key,pair=>AssigneeKey(pair.Value.Owner,pair.Value.Name));
         var pmo=routes.Pmo is {} coordinator && AgentAllowed(p,coordinator,true)?AssigneeKey(coordinator.Owner,coordinator.Name):null;
-        return new {current,manage,flowRevision=flow.Revision,directory=agents.Revision,dispatch,
+        var approvers=flow.Nodes.Where(n=>n.Approver!=null).ToDictionary(n=>n.Id,n=>
+            p.Members.TryGetValue(n.Approver!.Value,out var g) && g.Allows("approve") &&
+            members.TryGetValue(AssigneeKey(n.Approver,null),out var member)?member.Name:null);
+        return new {current,manage,flowRevision=flow.Revision,directory=agents.Revision,dispatch,approvers,
             coordinator=pmo!=null && used.Contains(pmo)?pmo:null,
             stale=current.Edges.Length!=0 && (current.FlowRevision!=flow.Revision || current.Directory!=agents.Revision),
             stages=flow.Nodes.Where(n=>HandoffStage(flow,n)).Select(n=>n.Id).ToArray(),
@@ -104,7 +107,7 @@ sealed partial class Store
         if(revision!=null && revision!=policy.Revision)throw new Denied(409);
         var before=old!=null && policy.Edges.Any(e=>e.Type==old.Fields.Type);
         var after=policy.Edges.Any(e=>e.Type==next.Type);
-        if(!before && !after)return;
+        if(!after && (!before || from==""))return;
         if(revision!=policy.Revision)throw new Denied(409);
         if(old!=null && old.Fields.Type!=next.Type && from!="")throw new Denied(409);
         if(!HandoffTargets(p,policy,next.Type,old?.State??"open",from).Contains(to))throw new Denied(422);

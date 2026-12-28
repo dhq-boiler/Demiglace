@@ -40,6 +40,8 @@ function clearIssues(){
   current = null
   refs = []
   assignmentGuide=null
+  el('issueHandoff').hidden=true
+  el('issueRoutes').replaceChildren()
   candidates = []
   issueAgents=[]
   el("myIssueAgents").replaceChildren()
@@ -249,7 +251,7 @@ async function openReport(id,keepActivity=false,scroll=true){
   if(!id || current?.id!==id){
     resetTimelineActions()
     clearRecipe()
-    for(const group of el('fields').querySelectorAll('.fieldGroup'))group.open=false
+    for(const group of el('report').querySelectorAll('.fieldGroup'))group.open=false
   }
   if(detail && current?.id===id && current.revision!==detail.item.revision)clearPreview()
   current = detail?.item
@@ -277,6 +279,7 @@ async function openReport(id,keepActivity=false,scroll=true){
   const owner=ownerValue(f?.assignee,f?.agentName)
   if(f)fields.namedItem('type').value=f.type
   populateAssignees(owner)
+  showIssueRoutes()
   if(owner&&!assignee.value){
     const label=assignmentLabel({...f,assigneeName:detail.assigneeName})
     assignee.add(new Option(label+(writable?'（再割り当てが必要）':''),owner,false,true))
