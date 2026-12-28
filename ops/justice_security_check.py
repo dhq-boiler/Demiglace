@@ -19,7 +19,12 @@ def check(full):
         ("issue_agents_test.py", "--replay-stop"),
     ]
     if full:
-        cases.append(("verify.py",))
+        cases.extend([
+            ("work_usage_test.py",),
+            ("justice_scope.py", "4"),
+            ("justice_scope.py", "8", "--archive-check"),
+            ("verify.py",),
+        ])
     with TemporaryDirectory(prefix="dg-security-") as tmp:
         candidate = Path(tmp) / "review"
         expected = stage(candidate)
@@ -34,10 +39,10 @@ def check(full):
             verify_worker(candidate)
             if fingerprint(suite) != expected:
                 raise RuntimeError("Review suite changed during " + script)
-            print("PASS unchanged suite after", script, flush=True)
+            print("PASS unchanged suite after", script, *flags, flush=True)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--full", action="store_true", help="Include the UI and recovery regression suite")
+    parser.add_argument("--full", action="store_true", help="Include usage, device, offline audit and UI recovery tests")
     check(parser.parse_args().full)
