@@ -123,7 +123,15 @@ def effort():
     observe(4,'改善案と余力の用途を再起動後に照合。個人ランキングなし。管理外の集計403、別プロジェクトの課題404。')
 
 
+def drill():
+    run('justice_scope.py','123',require=['S1 ','S2 ','S3 ','S4 ','tool UI drill','review scope 123'])
+    observe(1,'公開2件と下書き1件で検知から影響確認、暫定復旧、原因調査、修正、独立検証、模擬リリース、利用者確認まで8工程を実行。')
+    observe(2,'引き継ぎ不足を明示し、担当役・判断者・待ち時間・引継ぎ・証拠を古い順に照合。PC・狭幅で中断と再開を実行。')
+    observe(3,'不合格は修正へ戻り、承認保留後に模擬承認、再発時に安定版へ切り戻し。利用者確認前の復旧を拒否。')
+    observe(4,'実課題・通知・本番用審査件数に変化なし。演習用データを個別に破棄し、再起動を挟んだ再開・終了後も改善案と記録を保持。')
+
+
 if __name__ == '__main__':
     number = int(sys.argv[1])
-    {105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,122:effort,121:procedures,119:inspections}[number]()
+    {105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,123:drill,122:effort,121:procedures,119:inspections}[number]()
     print('PASS review scope',number)

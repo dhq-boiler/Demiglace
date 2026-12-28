@@ -17,6 +17,18 @@ const {port,project,number,owner,mode}=JSON.parse(require('node:fs').readFileSyn
       await panel.getByText('最新の状態に更新',{exact:true}).waitFor()
       assert.equal(await panel.locator(':scope > div:last-child').evaluate(x=>getComputedStyle(x).animationName),width===360?'none':'reveal')
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      if(mode==='drill'){
+        await click('演習を開始')
+        await click('検知を実行')
+        await click('影響確認を実行')
+        await panel.getByText(/判断と引き継ぎ内容が不足/).first().waitFor()
+        await click('中断')
+        await click('再開')
+        await panel.locator('textarea').fill('監視の観点を見直す')
+        await click('未確認で終了して環境を破棄')
+        await panel.getByText('改善候補　監視の観点を見直す').waitFor()
+        assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      }
       if(mode==='effort'){
         assert((await panel.innerText()).includes('経過 70分'))
         await panel.getByRole('button',{name:'訂正',exact:true}).first().click()

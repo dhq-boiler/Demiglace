@@ -33,6 +33,10 @@ static partial class AccessApi
             Results.Ok(Db(c).EffortView(id,issue,Actor(c),from,until,type)));
         routes.MapPost("/{issue:guid}/effort",(HttpContext c,Guid id,Guid issue,EffortEdit input)=>
             Results.Ok(Db(c).WriteEffort(id,issue,Actor(c),input)));
+        routes.MapGet("/{issue:guid}/drills",(HttpContext c,Guid id,Guid issue,int? number)=>
+            Results.Ok(Db(c).DrillView(id,issue,Actor(c),number)));
+        routes.MapPost("/{issue:guid}/drills",(HttpContext c,Guid id,Guid issue,DrillInput input)=>
+            Results.Ok(Db(c).RunDrill(id,issue,Actor(c),input)));
         routes.MapGet("/{issue:guid}/timeline",(HttpContext c,Guid id,Guid issue)=>
             Results.Ok(Db(c).Timeline(id,Actor(c).Id,issue)));
         routes.MapPut("/{issue:guid}/tags", (HttpContext c, Guid id, Guid issue, IssueTagEdit input) =>
