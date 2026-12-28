@@ -85,8 +85,9 @@ sealed partial class Store
         if(alert.Reason=="closed")
         {
             // The periodic sweep may not have run yet after a restart.
-            if(trial.State!="blocked" && Load<MonitorWatch>(WatchKey(trial.Attempt)) is {} watch &&
-               DateTimeOffset.UtcNow-watch.Last>=SilenceLimit)throw new Denied(409);
+            if(Load<MonitorWatch>(WatchKey(trial.Attempt)) is {} watch &&
+               (watch.FirstEmpty==null || watch.FirstEmpty!=alert.FirstEmpty || alert.Observed<watch.Last ||
+                DateTimeOffset.UtcNow-watch.Last>=SilenceLimit))throw new Denied(409);
             if((target.Provider!="aws" && !alert.CreationSettled) ||
                 alert.Remaining.Length!=0 || alert.FirstEmpty is not {} first || first<submitted ||
                 last!=null && first<=last.At ||
@@ -103,6 +104,7 @@ sealed partial class Store
                 if(seen> alert.At || seen<submitted)throw new Denied(409);
                 if(last==null || last.At<seen)
                 {
+                    ResetEmptyWatch(trial.Attempt,seen);
                     Save(key,new ResidualObservation(seen,alert.Reason,alert.Remaining.Distinct().ToArray()));
                     var reason=alert.Remaining.Any(kind=>kind!="Unknown")?"residual":"inventory-gap";
                     Log(trial.Project,null,"cloud.rehearsal.monitor."+reason,trial.Attempt,seen.ToString("O"));

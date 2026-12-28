@@ -7,8 +7,11 @@ from pathlib import Path
 import secrets
 import subprocess
 import time
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from uuid import uuid4
 
+import backup
 import dispatch_restore_test as stack
 from cloud_quote_test import sample_quote
 from rehearsal_monitor import CapacityHold, monitored_rehearsal
@@ -16,6 +19,22 @@ from rehearsal_monitor import CapacityHold, monitored_rehearsal
 
 def now():
     return datetime.now(timezone.utc)
+
+
+def restore_watch(binding):
+    with TemporaryDirectory() as folder:
+        archive=Path(folder)/"watch.dgb"
+        key=secrets.token_bytes(32)
+        backup.create(SimpleNamespace(project=stack.source,archive=archive),key)
+        stack.compose(stack.source,"stop")
+        backup.restore(SimpleNamespace(project=stack.target,archive=archive,engine="docker"),key)
+        override=Path(folder)/"images.yaml"
+        override.write_text(f"services:\n  silverhamu:\n    image: {stack.source}-silverhamu:latest\n"
+                            f"  web:\n    image: {stack.source}-web:latest\n")
+        stack.compose(stack.target,"-f","compose.yaml","-f",str(override),
+                      "up","--no-build","--pull","never","--wait","web")
+        stack.connect(stack.target)
+        stack.bind(stack.target,binding)
 
 
 def exercise():
@@ -272,7 +291,9 @@ def exercise():
         submissions.append("sent")
         assert api(path,send)["state"]=="submitted"
         raise TimeoutError("lost response after commit")
-    if os.getenv("DG_MONITOR_SILENT")=="1":
+    restore=os.getenv("DG_MONITOR_BLOCKED_RESTORE")=="1"
+    blocked_gap=restore or os.getenv("DG_MONITOR_BLOCKED_GAP")=="1"
+    if blocked_gap or os.getenv("DG_MONITOR_SILENT")=="1":
         challenge=api(route,probe,200,token)["challenge"]
         api(route,dict(probe,challenge=challenge,observation=available(last["scope"]),watchSilence=True),204,token)
         pulse="/recovery-progress"
@@ -281,6 +302,50 @@ def exercise():
         start=time.monotonic()
         api(pulse,dict(scope,observed=now().isoformat()),403,old_token)
         api(pulse,dict(scope,observed=(now()+timedelta(seconds=60)).isoformat()),409,token)
+        if blocked_gap:
+            api("/recovery-alerts",dict(alert,at=now().isoformat()),204,token)
+            assert api(path)["state"]=="blocked"
+            started_scan=time.monotonic()
+            first=now().isoformat()
+            api(pulse,dict(scope,observed=first),204,token)
+            if restore:
+                restore_watch(third)
+            else:
+                stack.compose(name,"restart","web")
+                stack.compose(name,"up","--wait","--no-recreate","web")
+                time.sleep(max(0,started_scan+83-time.monotonic()))
+            def close(first_empty,status):
+                stamp=now().isoformat()
+                api("/recovery-alerts",dict(scope,at=stamp,elapsedSeconds=int(time.monotonic()-start),
+                    reason="closed",firstEmpty=first_empty,observed=stamp,remaining=[],creationSettled=True),status,token)
+            close(first,409)
+            held=api(ledger)
+            assert api(path)["state"]=="blocked" and held["busy"] and held["balance"]["reserved"]==last["heldYen"]
+            api(path,send,409)
+            if restore:
+                print("PASS encrypted restore retains the blocked reservation without the prior empty scan",flush=True)
+            else:
+                events=[r["entry"]["action"] for r in api(root+"/journal",actor=auditor)["rows"]]
+                assert events.count("recovery.inventory-stale")==1
+                screen(auditor=auditor,trial=api(path),warning="照会が60秒以上途絶")
+                print("PASS previously blocked reservation rejects stale empty evidence across restart",flush=True)
+            renewed=now().isoformat()
+            delayed=(datetime.fromisoformat(renewed)-timedelta(milliseconds=1)).isoformat()
+            api(pulse,dict(scope,observed=renewed),204,token)
+            api(pulse,dict(scope,observed=renewed),409,token)
+            api("/recovery-alerts",dict(alert,at=now().isoformat(),observed=delayed),204,token)
+            close(first,409)
+            close(renewed,409)
+            assert api(ledger)["busy"]
+            time.sleep(30.2)
+            close(first,409)
+            close((datetime.fromisoformat(renewed)+timedelta(milliseconds=1)).isoformat(),409)
+            close(renewed,204)
+            released=api(ledger)
+            assert api(path)["state"]=="pending" and not released["busy"]
+            assert released["balance"]["reserved"]==0 and released["balance"]["pending"]==last["heldYen"]
+            print("PASS only two fresh empty scans release the reservation")
+            return
         time.sleep(20)
         sample=dict(scope,observed=now().isoformat())
         api(pulse,sample,204,token)
@@ -446,6 +511,10 @@ if __name__=="__main__":
     os.environ["DEMIGLACE_PORT"]="0"
     try:
         stack.compose(stack.source,"up","--build","--wait","--wait-timeout","90")
-        exercise()
+        try:
+            exercise()
+        finally:
+            if os.getenv("DG_MONITOR_BLOCKED_RESTORE")=="1":
+                stack.compose(stack.target,"down","-v")
     finally:
         stack.compose(stack.source,"down","-v","--rmi","local")

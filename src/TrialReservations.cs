@@ -40,10 +40,13 @@ sealed partial class Store
     {
         // A snapshot taken before reservation may still contain the original unspent quote.
         BeginRestoredHistory();
-        Save(SandboxLedger+"restored",new TrialRestore(DateTimeOffset.UtcNow));
+        var restored=DateTimeOffset.UtcNow;
+        Save(SandboxLedger+"restored",new TrialRestore(restored));
         if(Occupant() is not Guid attempt)return;
         var trial=Load<TrialReservation>(AttemptKey(attempt))??throw new InvalidDataException("Missing occupied trial");
-        if(trial.Scope.Provider is not ("azure" or "gcp") || trial.State=="blocked")return;
+        if(trial.Scope.Provider is not ("azure" or "gcp"))return;
+        ResetEmptyWatch(attempt,restored);
+        if(trial.State=="blocked")return;
         if(trial.Attempt!=attempt || trial.State is not ("held" or "submitted" or "unknown") ||
             Balance(trial.Month).Reserved!=trial.HeldYen)
             throw new InvalidDataException("Invalid restored trial");

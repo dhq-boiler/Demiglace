@@ -1,5 +1,9 @@
 record MonitorProgress(Guid Attempt,Guid Run,string Region,string Provider,DateTimeOffset Observed);
-record MonitorWatch(DateTimeOffset Last);
+record MonitorWatch(DateTimeOffset Last,DateTimeOffset? FirstEmpty=null)
+{
+    public bool Active(string state)=>state is "submitted" or "unknown" ||
+        (state=="blocked" && FirstEmpty!=null);
+}
 
 static partial class AccessApi
 {
@@ -27,9 +31,16 @@ sealed partial class Store
         if(Occupant()!=id || trial.State is not ("submitted" or "unknown" or "blocked") ||
             observed>now || now-observed>=TimeSpan.FromSeconds(15) || observed<=watch.Last)
             throw new Denied(409);
-        if(trial.State=="blocked")return;
-        if(now-watch.Last>=SilenceLimit)throw new Denied(409);
-        Save(WatchKey(id),new MonitorWatch(observed));
+        if(watch.Active(trial.State) && now-watch.Last>=SilenceLimit)throw new Denied(409);
+        Save(WatchKey(id),new MonitorWatch(observed,watch.FirstEmpty??observed));
+    }
+
+    void ResetEmptyWatch(Guid id,DateTimeOffset seen)
+    {
+        var key=WatchKey(id);
+        if(Load<MonitorWatch>(key) is not {} watch || seen<watch.FirstEmpty)return;
+        // A late warning can invalidate the pair without making an older pulse acceptable again.
+        Save(key,new MonitorWatch(seen>watch.Last?seen:watch.Last));
     }
 
     public void CheckMonitorSilence()
@@ -37,7 +48,7 @@ sealed partial class Store
         BeginAccess();
         if(Occupant() is Guid id && Load<MonitorWatch>(WatchKey(id)) is {} watch &&
             DateTimeOffset.UtcNow-watch.Last>=SilenceLimit &&
-            Load<TrialReservation>(AttemptKey(id)) is {State:"submitted" or "unknown",SubmittedAt:{} start} trial)
+            Load<TrialReservation>(AttemptKey(id)) is {SubmittedAt:{} start} trial && watch.Active(trial.State))
         {
             var binding=AccessApi.ConfiguredMonitor()??throw new Denied(409);
             CheckMonitor(trial,binding);
