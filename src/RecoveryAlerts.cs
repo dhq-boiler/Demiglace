@@ -61,6 +61,7 @@ sealed partial class Store
             "inventory-stale"=>"残存資源の照会が60秒以上途絶",
             "heartbeat"=>"管理処理の応答なし",
             "cleanup-failed"=>"回収に失敗",
+            "creation-unknown"=>"VMの起動結果が不明。再送せず監視記録と残存資源を確認してください",
             "vm-held"=>"VM終了の送信を保留。台帳・保管庫・資源を照合してください",
             "vm-unknown"=>"VM終了の受付結果が不明。再送せず操作履歴を確認してください",
             "disk-held"=>"ディスク削除の送信を保留。台帳・保管庫・資源を照合してください",
@@ -100,6 +101,8 @@ sealed partial class Store
         Require(project,target.Recipient,"read");
         var item=GetIssue(project,target.Issue);
         var label=RecoveryLabel(alert.Reason,target.RehearsalQuote!=null);
+        if(alert.Reason=="creation-unknown" && (target.Provider!="aws" || alert.Remaining is not ["Unknown"] ||
+            alert.Observed!=null || alert.FirstEmpty!=null || alert.CreationSettled))throw new Denied(400);
         if(alert.ElapsedSeconds<0 || alert.At==default || alert.Remaining is not {Length:<=6} ||
            alert.Remaining.Any(x=>x is not ("Vm" or "Disk" or "NetworkInterface" or "Address" or "Snapshot" or "Unknown")))
             throw new Denied(400);

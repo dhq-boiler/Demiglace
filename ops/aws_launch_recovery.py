@@ -13,15 +13,21 @@ from aws_inventory import (REGIONS, inventory, pages, recovery_client, require, 
                            valid_id, verify_recovery_identity, writer)
 from aws_reclaim import reserve
 from aws_reclaim_witness import head
+from handoff_transport import MAX, contents, unique
 
 
 def read_intent(path, attempt, digest):
-    raw = path.read_bytes()
+    raw = contents(path, MAX)
     require(sha256(raw).hexdigest().upper() == digest)
-    record = json.loads(raw)
+    return decode_intent(raw, attempt)
+
+
+def decode_intent(raw, attempt):
+    record = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
     plan = record["plan"]
     key = plan["key"]
     scope = key["scope"]
+    require(all(isinstance(key[k], str) for k in ("project", "run", "id")))
     submitted = datetime.fromisoformat(record["submitted"])
     deadline = datetime.fromisoformat(plan["deadline"])
     require(record["clientToken"] == UUID(key["id"]).hex == attempt.hex and
@@ -112,12 +118,12 @@ def locate(record, credentials, until):
     return lease
 
 
-def publish_once(path, value):
+def publish_bytes_once(path, packet):
     # A partially written file must never become the source for a later recovery.
-    temp = NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf-8", delete=False)
+    temp = NamedTemporaryFile(dir=path.parent, delete=False)
     try:
         with temp:
-            json.dump(value, temp, allow_nan=False)
+            temp.write(packet)
             temp.flush()
             os.fsync(temp.fileno())
         os.link(temp.name, path)
@@ -129,6 +135,10 @@ def publish_once(path, value):
                 os.close(parent)
     finally:
         os.unlink(temp.name)
+
+
+def publish_once(path, value):
+    publish_bytes_once(path, json.dumps(value, allow_nan=False).encode("utf-8"))
 
 
 def _bind(monitor, folder, attempt, digest, refresh):

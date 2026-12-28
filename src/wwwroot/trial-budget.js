@@ -250,7 +250,7 @@ function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterrupti
   card.append(detail)
   if(t.state==='blocked' && lastInterruption){
     const names={Vm:'VM',Disk:'ディスク',Address:'IPアドレス',NetworkInterface:'ネットワークインタフェース',Snapshot:'スナップショット',Unknown:'種類不明'}
-    const reasons={'inventory-stale':'照会が60秒以上途絶','invalid-input':'照会結果が不完全','contradictory-inventory':'照会結果に矛盾','cleanup-failed':'回収に失敗'}
+    const reasons={'inventory-stale':'照会が60秒以上途絶','invalid-input':'照会結果が不完全','contradictory-inventory':'照会結果に矛盾','cleanup-failed':'回収に失敗','creation-unknown':'VMの起動結果が不明'}
     const cause=reasons[lastInterruption.reason]||'再確認が必要'
     const kinds=(lastInterruption.remaining||[]).map(k=>names[k]).filter(Boolean)
     const warning=node('div','','trialStop trialInterruption')

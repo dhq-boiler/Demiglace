@@ -2,13 +2,15 @@ using Amazon.EC2;
 using Amazon.Runtime;
 using Demiglace.Cloud;
 using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.Json;
 using System.Web;
 
 namespace Demiglace.AwsPoc;
 
 internal static class LaunchSubmissionChecks
 {
-    sealed class Drop(Plan plan,string file) : HttpMessageHandler
+    sealed class Drop(Plan plan,Func<bool> reserved,bool pause) : HttpMessageHandler
     {
         public int Calls;
         public bool Valid;
@@ -16,7 +18,7 @@ internal static class LaunchSubmissionChecks
         {
             Calls++;
             var query = HttpUtility.ParseQueryString(await request.Content!.ReadAsStringAsync(token));
-            Valid = File.Exists(file) && request.Method==HttpMethod.Post &&
+            Valid = reserved() && request.Method==HttpMethod.Post &&
                 request.RequestUri?.AbsoluteUri==$"https://ec2.{plan.Key.Scope.Region}.amazonaws.com/" &&
                 query["Action"]=="RunInstances" && query["ClientToken"]==plan.Key.Id.ToString("N") &&
                 query["MinCount"]=="1" && query["MaxCount"]=="1" && query["ImageId"]==plan.ImageId &&
@@ -24,6 +26,11 @@ internal static class LaunchSubmissionChecks
                 query["NetworkInterface.1.SubnetId"]=="subnet-00000001" &&
                 query["NetworkInterface.1.AssociatePublicIpAddress"]=="false" &&
                 query["UserData"]==null && query["InstanceMarketOptions.MarketType"]==null;
+            if (Valid && pause)
+            {
+                Console.WriteLine("sent");
+                await Task.Delay(Timeout.InfiniteTimeSpan,token);
+            }
             throw new HttpRequestException("fixture lost reply");
         }
     }
@@ -39,6 +46,8 @@ internal static class LaunchSubmissionChecks
         public int Reads, Sends;
         public bool Valid;
         public string Mode = "lost";
+        public LaunchMonitor? Monitor;
+        public bool Pause;
 
         public void Dispose() => cancel.Dispose();
 
@@ -51,7 +60,9 @@ internal static class LaunchSubmissionChecks
                 _=>Task.FromResult(Latest),_=>{
                     Reads++;
                     return Task.FromResult(new SessionAWSCredentials("fixture-key","fixture-secret","fixture-session"));
-                },(id,bytes,ct)=>{
+                },async (id,bytes,ct)=>{
+                    if (Monitor!=null)
+                        return Digest=await Monitor.Reserve(id,bytes,ct);
                     using var receipt = new FileStream(Receipt,FileMode.CreateNew,FileAccess.Write,FileShare.None);
                     receipt.Write(bytes.Span);
                     receipt.Flush(true);
@@ -61,9 +72,9 @@ internal static class LaunchSubmissionChecks
                     if (Mode=="budget") Latest=null;
                     if (Mode=="corrupt") File.WriteAllText(Path.Combine(directory,$"{id:N}.intent"),"bad");
                     if (Mode=="ack-lost") throw new IOException();
-                    return Task.FromResult<string?>(Mode=="wrong" ? new string('0',64) : Digest);
+                    return Mode=="wrong" ? new string('0',64) : Digest;
                 },async (draft,ct)=>{
-                    using var transport = new Drop(plan,Receipt);
+                    using var transport = new Drop(plan,()=>Monitor==null ? File.Exists(Receipt) : Digest!=null,Pause);
                     using var http = new HttpClient(transport);
                     var config = LaunchCatalog.Configure<AmazonEC2Config>("ec2",plan.Key.Scope.Region,
                         new LaunchCatalog.Transport(http));
@@ -73,6 +84,28 @@ internal static class LaunchSubmissionChecks
                     finally { Sends+=transport.Calls; Valid=transport.Valid; }
                 },cancel.Token,Clock,()=>new LaunchCatalogChecks.Fixture(input,now));
         }
+    }
+
+    sealed record WireTrial(Guid Project,Guid Run,Guid Attempt,DateTimeOffset Issued,int Port,bool Pause);
+
+    public static async Task Wire(string folder)
+    {
+        var data = JsonSerializer.Deserialize<WireTrial>(Console.ReadLine()!)!;
+        var key = new Attempt(data.Project,data.Run,data.Attempt,
+            new(Provider.Aws,TrialPolicy.TrialAlias,"ap-northeast-1","ap-northeast-1a"));
+        var plan = new Plan(key,"t3.medium",Purchase.OnDemand,"ami-0123456789abcdef0",
+            "recipe","app","pdb","policy","quote",data.Issued.AddMinutes(10),data.Issued.AddMinutes(30));
+        var now = DateTimeOffset.UtcNow;
+        using var cert = X509Certificate2.CreateFromPemFile(Path.Combine(folder,"identity.pem"));
+        using var peer = X509Certificate2.CreateFromPem(File.ReadAllText(Path.Combine(folder,"peer.pem")));
+        using var identity = OperatingSystem.IsWindows()
+            ? X509CertificateLoader.LoadPkcs12(cert.Export(X509ContentType.Pkcs12),null)
+            : cert;
+        using var trial = new AttemptTest(folder,LaunchChecks.Input(plan,data.Issued),now) {
+            Monitor=new LaunchMonitor("127.0.0.1",data.Port,identity,peer), Pause=data.Pause
+        };
+        var outcome = await trial.Run();
+        Console.WriteLine(JsonSerializer.Serialize(new { state=outcome.ToString(),trial.Sends,trial.Valid }));
     }
 
     public static async Task LostReply(string folder,Guid id)

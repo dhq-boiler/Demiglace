@@ -4,7 +4,7 @@ using Demiglace.AwsPoc;
 using Demiglace.Cloud;
 using State = Demiglace.Cloud.State;
 
-if (args is ["observe" or "observe-once" or "watch" or "watch-once" or "supervise" or "supervise-receipt" or "watch-child", var directory])
+if (args is ["observe" or "observe-once" or "watch" or "watch-once" or "supervise" or "supervise-receipt" or "watch-child" or "notify-creation", var directory])
 {
     try
     {
@@ -13,7 +13,8 @@ if (args is ["observe" or "observe-once" or "watch" or "watch-once" or "supervis
             // The supervisor owns the write end. Never leave an orphan holding watch.lock.
             _ = Task.Run(() => { Console.ReadLine(); Environment.Exit(2); });
         }
-        Environment.ExitCode=args[0] is "observe" or "observe-once" ? await Watcher.Observe(directory,args[0]=="observe-once")
+        Environment.ExitCode=args[0]=="notify-creation" ? await Watcher.NotifyCreation(directory)
+            : args[0] is "observe" or "observe-once" ? await Watcher.Observe(directory,args[0]=="observe-once")
             : args[0] is "supervise" or "supervise-receipt" ? await Supervisor.Run(directory,args[0]=="supervise-receipt")
             : await Watcher.Run(directory,args[0]=="watch-once",args[0]=="watch-child");
     }
@@ -45,6 +46,12 @@ if (args is ["cleanup-check",var folder,var priorAttempt])
     var emptyLedger=new Budget(TrialPolicy.Month(DateTimeOffset.UtcNow),0,0,0,0);
     Environment.ExitCode=Guid.TryParse(priorAttempt,out var prior) &&
         !Watcher.GuardCleanup(folder,prior,emptyLedger).UnresolvedResources ? 0 : 5;
+    return;
+}
+
+if (args is ["--monitored-launch-fixture", var monitorFolder])
+{
+    await LaunchSubmissionChecks.Wire(monitorFolder);
     return;
 }
 

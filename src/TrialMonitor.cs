@@ -61,7 +61,7 @@ sealed partial class Store
     }
 
     static bool BreaksEmptySequence(RecoveryAlert alert) =>
-        alert.Reason is "invalid-input" or "inventory-stale" or "contradictory-inventory" ||
+        alert.Reason is "invalid-input" or "inventory-stale" or "contradictory-inventory" or "creation-unknown" ||
         // An unknown remainder after failed cleanup invalidates the scan. A missed heartbeat alone does not.
         (alert.Reason=="cleanup-failed" && alert.Remaining.Length!=0) ||
         alert.Remaining.Any(kind=>kind!="Unknown");

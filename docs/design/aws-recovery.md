@@ -4,6 +4,37 @@
 
 **設計とオフライン検証まで。AWS未適用。** 現在の demiglace-trial は照会専用のまま。ポリシー案は置換前の例で、IAMロールや常駐監視を作成するものではない。実行ごとの許可条件が確定するまで有料試験を開始しない。
 
+## C06 起動前の予約と VM が未特定の間の監視（2026-12-29）
+
+対象は [#56](https://demiglace.dhq-boiler.dev/projects/54b779ea-27e8-411b-bd8a-d13e743e1b62/issues/56) の合成試行。起動側が終了しても、監視側が起動条件と試行 ID を失わずに [資源の照合](aws-poc.md) を始められることを確認する。実際の起動権限や認証情報は設定しない。
+
+### 記録の管理
+
+1. 管理側が試行ごとに専用の保存先を用意する。[provision](../../ops/aws_launch_monitor.py) は承認済みの計画、対象アカウント、サブネット、セキュリティグループ、試行 ID に由来するクライアントトークンを照合履歴の初期値に固定する。送信時刻はまだ確定していない。復旧時には初期化しない。
+2. 監視側は受信用の鍵、受領記録、照合履歴、回収用の作業領域を分離する。起動側には受信側の公開証明書と専用クライアント証明書を用意する。起動側に監視側の保存先への書込みを許さない。監視側の `run_monitor` を先に起動し、資格取得関数と通知関数を明示する。停止イベントは監視プロセスの停止用であり、試行の取消では監視を止めない。
+3. [起動役](../../experiments/aws-poc/LaunchMonitor.cs) と受信役が相互 TLS で相手の証明書を照合する。受信役は起動条件の一致、送信時刻から30秒未満、見積有効、回収期限まで5分超を確認する。64 KiB を超える記録や重複した JSON 項目は拒否する。受領記録を排他的に保存し、履歴を初期値からその記録の SHA-256 に更新した場合に限り受領を返す。同じデータの再送にも受領を返さない。
+4. 履歴を更新した後に受信役が停止した場合、起動側が応答を取得したかどうかは確定できない。監視側は起動要求を出さず、保存した原本と照合履歴で EC2 の照会を開始する。ファイルの公開直後に履歴の更新を待つ時間は1回分のポーリング（約1秒）。履歴が古いままなら見積期限まで待たず警告する。
+
+### 起動結果が不明な間
+
+候補が空、重複、権限不一致、照会失敗、記録不整合の場合は VM を確定しない。約15秒間隔で照合を続ける。受領記録のダイジェストが一致しない場合はクラウドの資格を要求しない。通知する試行・実行・地域には管理側の固定値を使う。時刻を確認できない場合は `submitted` に null を渡し、通知時の経過秒数を0にする。
+
+[notify-creation](../../experiments/aws-poc/Watcher.cs) は作業領域に回収台帳がない段階で `creation-warning.json` を保存し、`routes.json` の管理者と独立 Webhook に同じ警告を送る。応答を受けた宛先は記録する。応答消失時の再配送には同じ識別子を使う。VM が確定した後は従来の監視処理が未送達分を引き継ぐ。Web は `creation-unknown` を回収未確認として記録し、空確認の継続を認めない。起動結果の不明だけでは実行枠や予算を解放しない。
+
+### 再試験
+
+.NET 10 の Release ビルドと、boto3、botocore、cryptography、requests、Docker Compose を使う。画面試験には既存の Chrome と `artifacts/ui` の Playwright を使う。
+
+```powershell
+dotnet build experiments/aws-poc/AwsPoc.csproj -c Release --no-restore
+python -B -X utf8 ops/aws_launch_monitor_test.py -v
+python -B -X utf8 ops/aws_launch_recovery_test.py -v
+$env:DG_WORK_UI = '1'
+python -B -X utf8 ops/aws_watch_test.py
+```
+
+[受信試験](../../ops/aws_launch_monitor_test.py) は送信役と受信役を別プロセスで起動し、使い捨て証明書とループバック通信を使う。SDK の起動・照会・回収は模擬する。[Web 結合試験](../../ops/aws_watch_test.py) はローカル専用環境で管理者への通知、予算の保持、Webhook 障害と復旧、画面表示を検査する。実ホストを分けた配備、正式な証明書と IAM、実資源の費用と回収、両保存先が同時に失われる場合の保護は未実証。両方の記録を初期状態に戻すと再送を防げないため、試行 ID の再利用と初期化による復旧は禁止する。
+
 ## C06 回収監視への入力（2026-12-27）
 
 [照会アダプター](../../ops/aws_inventory.py) の `write_scan` は専用フォルダーの固定済み lease.json と明示的な一時認証情報を受け取る。試行ごとに inventory.lock を排他取得し、STS で台帳のアカウントと DemiglaceTrialRecovery を照合する。試行タグ、[VM のクライアントトークン](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeInstances.html)、台帳の各 ID、関連付けから VM・EBS・NIC・Elastic IP・自アカウントのスナップショットを調べる。タグは所有確認用の4項目のみ保持する。ページ欠落、トークン循環、応答間の矛盾、照会例外では不完全な scan.json に置換し、例外を呼出元に返す。

@@ -388,6 +388,33 @@ def exercise(compose, folder, hook, hookpin, secret):
     assert delivered[:4]==delivered[4:] and "never-forward-private-details" not in str(delivered)
     assert inbox()["total"]==before+5 and api(ledger,owner)["busy"]
     print("PASS recovery holds and unknown outcomes, scoped alerts, redaction and route-specific retry",flush=True)
+    gap = folder/"pre-bind"
+    gap.mkdir()
+    write(gap/"routes.json",routes)
+    notice=dict(attempt=key["id"],run=key["run"],region=region,submitted=sent["submittedAt"])
+    unknown=dict(notice,reason="creation-unknown",at=stamp(utc()),remaining=["Unknown"],elapsedSeconds=0)
+    for bad in (dict(unknown,remaining=[]),dict(unknown,observed=unknown["at"]),
+                dict(unknown,creationSettled=True),dict(unknown,firstEmpty=unknown["at"])):
+        api("/recovery-alerts",token,bad,expect=400)
+    hook.status=503
+    baseline_events=len(hook.events)
+    for expected in [3,0,0]:
+        child=sp.run(exe+["notify-creation",gap],input=json.dumps(notice),text=True,timeout=15)
+        assert child.returncode==expected
+        gap_delivery=json.loads((gap/"creation-warning.json").read_bytes())
+        assert gap_delivery["admin"] and gap_delivery["webhook"]==(expected==0)
+        hook.status=204
+    first_attempt, second_attempt=hook.events[baseline_events:]
+    assert first_attempt==second_attempt and first_attempt[1]["remaining"]==["Unknown"]
+    assert inbox()["total"]==before+6 and inbox(other)["total"]==0
+    assert inbox()["items"][0]["notice"]["by"].startswith("VMの起動結果が不明")
+    assert not (gap/"lease.json").exists() and api(ledger,owner)["busy"]
+    assert api(ledger,owner)["balance"]["reserved"]==sent["heldYen"]
+    if os.getenv("DG_WORK_UI")=="1":
+        sp.run(["node","ops/trial_monitor_ux.cjs"],check=True,
+               env=dict(os.environ,NODE_PATH=str(ROOT/"artifacts/ui/node_modules")),
+               input=json.dumps(dict(url=url,owner=owner,creationGap=True)).encode())
+    print("PASS unbound launch alert, reserved budget, one admin notice and only failed webhook retried",flush=True)
     def residual():
         return dict(attempt=key["id"],run=key["run"],region=region,reason="cleanup-failed",
                     at=stamp(utc()),elapsedSeconds=1,remaining=["Disk"])

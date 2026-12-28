@@ -1,6 +1,6 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
-const {url,owner,confirmed,rollback,timing}=JSON.parse(require('fs').readFileSync(0,'utf8'))
+const {url,owner,confirmed,rollback,timing,creationGap}=JSON.parse(require('fs').readFileSync(0,'utf8'))
 ;(async()=>{
  const browser=await chromium.launch({channel:'chrome'})
  try{
@@ -39,6 +39,21 @@ const {url,owner,confirmed,rollback,timing}=JSON.parse(require('fs').readFileSyn
    await page.click('#railNav a[data-page="trialBudget"]')
    const history=page.locator('#budgetHistory article')
    await history.waitFor()
+   if(creationGap){
+     for(const mobile of [true,false]){
+       if(!mobile){
+         await page.setViewportSize({width:1360,height:900})
+         await page.emulateMedia({reducedMotion:'no-preference'})
+       }
+       assert.match(await history.locator('.trialInterruption').innerText(),/VMの起動結果が不明/)
+       assert.equal(await history.getByRole('button',{name:'模擬回収を確認'}).count(),0)
+       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+       await history.screenshot({path:'artifacts/56-wire-gap-'+(mobile?'mobile':'desktop')+'.png'})
+     }
+     assert.deepEqual(errors,[])
+     console.log('PASS unknown launch on mobile and desktop')
+     return
+   }
    if(rollback){
      assert.match(await page.innerText('#dutyAction'),/閲覧のみ/)
      assert.match(await page.innerText('#trialSummary'),/送信履歴と保管庫が一致しない/)

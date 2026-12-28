@@ -18,7 +18,7 @@ from dispatch_witness_test import serve
 from handoff_transport_test import certificate
 
 
-class LostLaunch(InventoryFixture):
+class LaunchFixture(InventoryFixture):
     def setUp(self):
         super().setUp()
         home = self.folder
@@ -28,14 +28,9 @@ class LostLaunch(InventoryFixture):
         self.monitor.mkdir()
         (self.folder/"routes.json").write_bytes((home/"routes.json").read_bytes())
         self.id = UUID(self.attempt)
-        cmd = ["dotnet", DLL, "--lost-launch-fixture", self.monitor, self.attempt]
-        self.digest = subprocess.check_output(cmd, timeout=15, text=True).strip()
         self.receipt = self.monitor/(self.attempt+".monitor")
-        original = self.receipt.read_bytes()
-        self.assertEqual(sha256(original).hexdigest().upper(), self.digest)
-        self.assertNotIn(b"fixture-session", original)
-        # The creator and its intent file are gone. Only the independent receipt survives.
-        (self.monitor/(self.attempt+".intent")).unlink()
+
+    def configure_inventory(self, original):
         intent = json.loads(original)
         self.lease = dict(plan=intent["plan"], account=intent["account"], submitted=intent["submitted"],
                           instanceId=self.vm, rootDiskId=self.disk, primaryNicId=self.nic)
@@ -88,6 +83,18 @@ class LostLaunch(InventoryFixture):
         if change:
             change(extras)
         self.queue(None,extras)
+
+class LostLaunch(LaunchFixture):
+    def setUp(self):
+        super().setUp()
+        cmd = ["dotnet", DLL, "--lost-launch-fixture", self.monitor, self.attempt]
+        self.digest = subprocess.check_output(cmd, timeout=15, text=True).strip()
+        original = self.receipt.read_bytes()
+        self.assertEqual(sha256(original).hexdigest().upper(), self.digest)
+        self.assertNotIn(b"fixture-session", original)
+        # The creator and its intent file are gone. Only the independent receipt survives.
+        (self.monitor/(self.attempt+".intent")).unlink()
+        self.configure_inventory(original)
 
     def bind(self):
         return bind_launch(self.monitor, self.folder, self.id, self.digest, self.refresh)
