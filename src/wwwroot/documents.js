@@ -18,6 +18,7 @@ function resetDocuments(){
 }
 function closeDocumentDialog(){
   docDialog.close()
+  el('docInputs').oninput=null
   el('docInputs').replaceChildren()
   el('docError').textContent=''
   el('docForm').onsubmit=null
@@ -31,7 +32,7 @@ function leaveDocumentDialog(){
 }
 el('closeDoc').onclick=el('cancelDoc').onclick=leaveDocumentDialog
 docDialog.oncancel=e=>{e.preventDefault();leaveDocumentDialog()}
-el('docForm').oninput=()=>{documentDirty=true}
+el('docForm').oninput=e=>{if(!e.target.closest('.docTrace'))documentDirty=true}
 window.addEventListener('beforeunload',e=>{if(documentDirty||documentBusy){e.preventDefault();e.returnValue=''}})
 
 let taskLoad=0
@@ -115,6 +116,8 @@ function renderDocuments(data,message=''){
   if(active.source)head.append(documentButton('発議 '+active.source+' を見る',()=>openDocuments(page,active.source)))
   if(canPropose&&!pending&&!past)head.append(documentButton(active.revision?'修正を発議':'初版を発議',()=>composeDocuments(data,false),'primary'))
   current.append(head)
+  const trace=documentTrace.report(data.current,null,'現行版の要求対応表')
+  if(trace)current.append(trace)
   if(active.revision){
     const view=node('div','','docBody')
     current.append(view)
@@ -158,6 +161,8 @@ function changeView(data){
   const head=node('div','','line docHead')
   head.append(node('h3','発議 '+c.number+'　'+documentTitles[c.origin]),node('strong',documentState(c),'docState'))
   panel.append(head,node('p',c.reason,'docReason'),node('small',c.authorName+' が発議　'+localDate(c.created)))
+  const trace=documentTrace.report(before,c.changes,'発議 '+c.number+' の要求対応表')
+  if(trace)panel.append(trace)
   if(c.closureReason)panel.append(node('p',c.closedBy+'（'+c.closedRole.toUpperCase()+'）が却下　'+c.closureReason,'docAlert'))
   if(c.analysis)panel.append(node('h4','影響範囲と改訂内容'),node('small','分析担当　'+c.analysis.agent+' ／ '+localDate(c.analysis.at)+'　AIの提案は自動反映されません。'))
   else if(pending)panel.append(node('p','専用AIの分析が届くまで承認できません。「最新の状態に更新」で確認してください。','docMuted'))
@@ -281,6 +286,8 @@ function composeDocuments(data,replace){
       return api(docPath(),'POST',{origin,latest:data.latest,reason:reason.lastChild.value,changes,replace:replace?c.id:null})
     })
   content.append(reason,node('small','本文は Markdown またはプレーンテキストで各48,000文字以内。'))
+  reason.lastChild.placeholder='例　利用状況の変化を受け、上限を20件から30件へ。従来の仕様どおりに動かない場合は不具合として記録します。'
+  content.append(node('p','送信前に、3文書と理由に認証情報・個人情報やAIに渡せない内容が含まれていないか確認してください。','docMuted'))
   for(const current of [...data.current].sort((a,b)=>Number(b.kind===origin)-Number(a.kind===origin))){
     const kind=current.kind,edit=replace?c.changes.find(x=>x.kind===kind):null
     const field=node('div','','docField'),toggle=node('label'),box=node('input')
@@ -301,6 +308,7 @@ function composeDocuments(data,replace){
     content.append(field)
     fields.push({kind,box,input})
   }
+  documentTrace.editor(content,data.current,fields)
   reason.lastChild.focus()
 }
 function decideDocuments(c,action,role){

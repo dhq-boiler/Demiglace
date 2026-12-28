@@ -37,10 +37,37 @@
 .docField{padding:.8rem 0;border-top:1px solid var(--line)}
 .docField label+label,.docField p+label{margin-top:.7rem}
 #docError{color:#9c2814}
+.docTrace{background:#f3f8f7;border:1px solid #c7deda;border-radius:.7rem;margin:.75rem 0;padding:.1rem .9rem}
+.docTrace summary{padding:.7rem 0;cursor:pointer;font-weight:650;color:#15574c}
+.docTrace summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
+.docTrace[open]{padding-bottom:.8rem}
+.docTrace p{margin:.3rem 0 .75rem;line-height:1.6}
+.docTrace input:not([type=checkbox]){max-width:26rem;margin:.25rem .6rem .6rem 0}
+.docTrace button{margin:.4rem .5rem .2rem 0}
+.traceBody>[role=status]{display:inline-block;color:var(--muted);font-size:.9rem}
+.traceRow{margin:.45rem 0;background:white;border:1px solid var(--line);border-radius:.55rem;padding:0 .8rem}
+.traceRow summary span{margin-left:.75rem;font-weight:500}
+.traceRow summary .docCaution{padding:.1rem .35rem;border-radius:.3rem}
+.traceRow .traceChange{font-size:.9rem;color:#345561}
+.traceRow summary .traceRisk{display:block;margin:.35rem 0 0;color:#78460b}
+.traceCheck{padding:.85rem;background:#eef7f5;border-left:.2rem solid #287766;border-radius:.3rem;margin-bottom:1rem}
+.traceCheck p:last-child{margin-bottom:0}
+.traceCheck summary{padding:.25rem 0}
+.docTrace,.traceRow,.docTrace summary{scroll-margin-top:5rem}
+.traceIssues{background:#fff5df;color:#714509;border-radius:.4rem;padding:.65rem .6rem .65rem 1.8rem;margin:0 0 .75rem}
+.traceRow dl{display:grid;grid-template-columns:minmax(7rem,24%) minmax(0,1fr);margin:.35rem 0 1rem}
+.traceRow dt,.traceRow dd{margin:0;padding:.4rem .5rem;border-top:1px solid var(--line);white-space:pre-wrap}
+.traceRow dt{color:#31555b;background:var(--paper);font-weight:600}
+.traceRow>details{border-top:1px solid var(--line)}
 @media(prefers-reduced-motion:no-preference){
+  .docTrace[open]>.traceBody,.traceRow[open]>dl,.traceSources[open]>dl,.traceCheck details[open]>p{animation:reveal .16s ease-out}
   #docDialog[open],.docSheet,.docReview details[open] .docCompare,.docField label:not([hidden]){animation:reveal .16s ease-out}
 }
 @media(max-width:42rem){
+  .docTrace,.traceRow{padding-inline:.65rem}
+  .traceRow dl{grid-template-columns:minmax(0,1fr)}
+  .traceRow dd{border-top:0}
+  .traceRow summary span{display:block;margin:.35rem 0 0}
   .docCompare{grid-template-columns:minmax(0,1fr)}
   .docHead button,.docVote span,.docHistory strong{width:100%}
   .docVote button{flex:1 1 9rem}
