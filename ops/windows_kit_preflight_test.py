@@ -13,6 +13,30 @@ import windows_kit_receive as package
 import windows_kit_runner as kit
 
 
+class NativeDiagnostics(unittest.TestCase):
+    def setUp(self):
+        from windows_kit_interactive_test import require_native_test
+        self.check = require_native_test
+        self.enterContext(patch.dict(os.environ,clear=True,DG_KIT_BOOTSTRAP="1",DG_KIT_TRANSPORT="native",
+                                     DG_KIT_NATIVE_DIAGNOSTICS="1",DG_KIT_DISTRIBUTION="test"))
+        self.desktop = self.enterContext(patch("windows_kit_interactive_test.require_desktop"))
+
+    def test_external_signing_profiles_remote_transports_and_other_modes_are_excluded(self):
+        cases = [("DG_KIT_BOOTSTRAP","0"),("DG_KIT_TRANSPORT","ssh"),("DG_KIT_TRANSPORT","wsl"),
+                 ("DG_KIT_DISTRIBUTION",""),("DG_KIT_TRUST","mock"),("DG_KIT_RELEASE","mock")]
+        cases.extend((key,"1") for key in ("DG_INSTALL_ONLY","DG_KIT_LOCKED","DG_KIT_DISCONNECT",
+            "DG_KIT_INTERRUPT","DG_KIT_PREFLIGHT_ONLY","DG_KIT_DIAGNOSTICS_ONLY","DG_KIT_CLAIM_LOSS"))
+        for key,value in cases:
+            with self.subTest(key=key,value=value),patch.dict(os.environ,{key:value}),self.assertRaises(ValueError):
+                self.check()
+        self.desktop.assert_not_called()
+
+    def test_unavailable_session_stops_before_installation(self):
+        self.desktop.side_effect = RuntimeError("No desktop")
+        with self.assertRaisesRegex(RuntimeError,"No desktop"):
+            self.check()
+
+
 class Preflight(unittest.TestCase):
     def test_bundled_tools_ignore_inherited_runtime_and_profiler_configuration(self):
         hooks = dict(DOTNET_STARTUP_HOOKS="ignore",CORECLR_ENABLE_PROFILING="1",DOTNET_ROOT="outside",

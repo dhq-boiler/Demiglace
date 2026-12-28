@@ -273,11 +273,12 @@ with workspace() as (root, lock):
     print("PASS portable recovery after interrupted trial",flush=True)
     pending = profile/"Demiglace"/f"pending-{device}.bin"
 
-    def launch(interrupt=False, resume=False):
-        if interrupt:
+    def launch(interrupt=False, resume=False, *, once=False, cancel=None):
+        command = [target/"Run.exe","--once"] if once else [target/"Run.exe"]
+        if interrupt or cancel is not None:
             import psutil
             import time
-            with subprocess.Popen([target/"Run.exe"], stdin=subprocess.DEVNULL, cwd=folder, env=env) as proc:
+            with subprocess.Popen(command, stdin=subprocess.DEVNULL, cwd=folder, env=env) as proc:
                 try:
                     deadline = time.monotonic()+100
                     while proc.poll() is None and time.monotonic()<deadline:
@@ -292,6 +293,15 @@ with workspace() as (root, lock):
                         if max(c.io_counters().write_bytes for c in children)<1024**2:
                             continue
                         assert not frames.with_name("timing.json").exists()
+                        if cancel is not None:
+                            start = time.monotonic()
+                            cancel()
+                            assert proc.wait(timeout=15)==0
+                            assert not psutil.wait_procs(children,timeout=5)[1]
+                            assert not pending.exists() and not list(trials.iterdir())
+                            print(f"PASS active capture cancelled and descendants stopped in {time.monotonic()-start:.2f}s",
+                                  flush=True)
+                            return frames.parent.parent.name
                         proc.kill()
                         proc.wait(timeout=10)
                         assert not psutil.wait_procs(children, timeout=10)[1]
@@ -308,7 +318,7 @@ with workspace() as (root, lock):
                            cwd=folder,env=env,check=True,timeout=90)
             assert not pending.exists() and not list(trials.iterdir())
             return
-        result = subprocess.run([target/"Run.exe"],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+        result = subprocess.run(command,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
                                 cwd=folder,env=env,timeout=390)
         rows = result.stdout.decode("utf8",errors="replace").splitlines()
         for row in rows:
@@ -316,6 +326,6 @@ with workspace() as (root, lock):
         assert not list(trials.iterdir()) and not pending.exists()
         result.check_returncode()
         matches = [row.split() for row in rows if row.startswith("PASS Windows Kit ")]
-        assert len(matches)==2
+        assert len(matches)==(1 if once else 2)
         return {m[3]:m[4] for m in matches}
     return dict(device=str(device)), launch

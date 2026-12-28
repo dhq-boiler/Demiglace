@@ -314,6 +314,13 @@ def exercise_claim_loss(client, device, outsider, api, queue, digest, folder):
 def exercise(compose, folder, stack):
     url, cert, web, api, project, reader, owner = setup_project(compose, folder)
     client = Runner(url.removesuffix("/api/projects"), str(cert))
+    if os.getenv("DG_KIT_NATIVE_DIAGNOSTICS")=="1":
+        from windows_kit_interactive_test import exercise_native
+        try:
+            exercise_native(compose,folder,client.server,cert,api,project,owner,reader)
+        finally:
+            web.close()
+        return
     def enroll(name):
         return client.enroll(name, api(project+"/devices/code","POST")["code"])
 
@@ -441,6 +448,9 @@ def exercise(compose, folder, stack):
 if __name__=="__main__":
     if not __debug__:
         raise RuntimeError("Assertions required")
+    if os.getenv("DG_KIT_NATIVE_DIAGNOSTICS")=="1":
+        from windows_kit_interactive_test import require_native_test
+        require_native_test()
     name = "dgkit"+uuid4().hex
     files = ["-f","compose.yaml","-f","compose.windows-kit.yaml"] if PORTABLE else []
     def compose(*args):
