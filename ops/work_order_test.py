@@ -280,3 +280,16 @@ def exercise_work_orders(call, key, owner, port, tls):
     fresh(expected=429)
     print('PASS G03 cancellation at submission and monthly reservation')
     print('PASS G03 work orders REST/MCP, lifecycle, retries, cancel, permissions, paths, budgets, expiry, revisions')
+    call(owner,limits,'PUT',dict(current,revision=updated['revision']))
+    active=claim()
+    switch=casepath+'/automation'
+    call(owner,switch,'POST',dict(action='stop',revision=0))
+    after=call(owner,path+'/work')
+    assert after['id']==active['id'] and after['state']=='stopping'
+    for mcp in (False,True):
+        work(b,dict(issue=issue,action='progress',order=active['id'],version=active['version'],
+                    done=1,tokens=1,yen=1),expect=401,mcp=mcp)
+    call(owner,switch,'POST',dict(action='resume',revision=1))
+    work(s,dict(issue=issue,action='status'),expect=401)
+    assert call(owner,path+'/work')['state'] in ('stopping','blocked')
+    print('PASS emergency stop interrupts an active order and revokes REST and MCP credentials permanently')

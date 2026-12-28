@@ -27,7 +27,8 @@ function syncTimelineActions(data){
   el('timelineActions').hidden=!writable||!data||!el('addNote').hidden||!el('addFile').hidden
   el('newReview').disabled=!data?.canRequest
   el('editTicket').disabled=!!data?.governed||approvalLocked(current?.state)
-  el('timelineReviewHint').textContent=!data||data.canRequest?'':data.governed?'分掌済みのため担当者のみ操作できます。':
+  el('timelineReviewHint').textContent=!data||data.canRequest?'':data.stopped?'緊急停止中のため依頼できません。':
+    data.governed?'分掌済みのため担当者のみ操作できます。':
     data.pending?'依頼済みです。':'確認待ちになると依頼できます。'
 }
 timelinePlus.onclick=()=>timelinePopup(el('timelinePopup').hidden)

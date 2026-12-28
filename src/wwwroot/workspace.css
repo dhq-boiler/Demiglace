@@ -454,3 +454,8 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 #historyFilter [aria-pressed=true]{background:#125b51;color:white;border-color:#125b51}
 #projectEvents li{overflow-wrap:anywhere}
 @media(prefers-reduced-motion:no-preference){#projectEvents li{animation:reveal .16s ease-out}}
+#automationPanel{border:1px solid #779894;border-left:5px solid #20756b;border-radius:.65rem;padding:1rem;margin:1rem 0;background:#f1faf8;color:#133b38;transition:background-color .16s ease,border-color .16s ease}
+#automationPanel.halted{border-color:#b65332;background:#fff3eb;color:#712c18}
+#automationPanel h3{margin:0}
+#automationState{font-weight:700}
+@media(prefers-reduced-motion:reduce){#automationPanel{transition:none}}

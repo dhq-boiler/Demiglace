@@ -35,6 +35,7 @@ sealed partial class Store
     public ReplayBatch Enqueue(Guid project,Guid issue,int version,Human actor,ReplayRequest input,Guid? clientId=null)
     {
         Require(project,actor.Id,"run");
+        if((clientId!=null || input.AgentId!=null) && Control(project).Stopped)throw new Denied(409);
         if(input.RequestId==Guid.Empty) throw new Denied(400);
         var request=$"queue/request/{actor.Id}/{input.RequestId}";
         if(Load<GuidRef>(request) is {} old)
@@ -122,6 +123,7 @@ sealed partial class Store
     }
 
     bool Allowed(ReplayBatch b)=>
+        ((b.Agent==null && b.ClientId==null) || !Control(b.Project).Stopped) &&
         (b.Runs.FirstOrDefault()?.DeviceId is not Guid assigned || Device(assigned).Revoked==null) &&
         (b.Request.DeviceId is not Guid target || Device(target).Revoked==null) &&
         (b.AgentDevice is not Guid device || (Device(device) is {Revoked:null} t && t.Agent==b.Agent)) &&
@@ -147,13 +149,14 @@ sealed partial class Store
         FinishAccess();
     }
 
-    QueueIndex SweepQueue(bool restore=false)
+    QueueIndex SweepQueue(bool restore=false,Guid? onlyProject=null)
     {
         var index=Index();
         var now=DateTimeOffset.UtcNow;
         foreach(var id in index.Active.ToArray())
         {
             var b=Batch(id);
+            if(onlyProject!=null && b.Project!=onlyProject)continue;
             if(b.State=="blocked") continue;
             var reason=restore?"restored":now>=b.Expires?"expired":!Allowed(b)?"revoked":null;
             if(b.State=="waiting")

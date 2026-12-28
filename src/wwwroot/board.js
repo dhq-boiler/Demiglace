@@ -160,7 +160,8 @@ async function refreshRechecks(sequence){
       return action==='request'?'チェック依頼を登録しました。検証担当からの回答をお待ちください。':'依頼を取り消しました。'
     }
     if(!eligible||!data.canRequest){
-      const hint=data.governed?'この課題は割り当て済みの司法担当が検証します。':
+      const hint=data.stopped?'緊急停止中のため要件適合チェックの受付を停止しています。':
+        data.governed?'この課題は割り当て済みの司法担当が検証します。':
         !data.canRequest?'チェックの依頼には課題の編集権限が必要です。':
         isEnd(issueFlow,current.state)?'終了した課題です。チェックには確認待ちへの遷移が必要です。':
         current.state==='open'?'対応開始後、確認待ちにすると要件適合チェックを依頼できます。':
@@ -222,7 +223,7 @@ async function refreshRechecks(sequence){
         if(data.canCancel && (writable || boardRoles.includes('manage')))add('依頼を取り消す',()=>change('cancel'))
       }else if(writable && data.canRequest)add(total?'要件適合チェックを再依頼':'要件適合チェックを依頼',()=>change('request'),'primary')
     }
-    if(data.automatic)box.append(node('p',data.online?'検証AI 接続中。依頼順にこのPCでテストとCodexの検証を実行し、結果を自動登録します。':'検証AIの接続待ち。実行PCのログオン後に自動で処理します。'))
+    if(data.automatic&&!data.stopped)box.append(node('p',data.online?'検証AI 接続中。依頼順にこのPCでテストとCodexの検証を実行し、結果を自動登録します。':'検証AIの接続待ち。実行PCのログオン後に自動で処理します。'))
     box.append(node('p','要件ごとに証拠を照合する参考チェックです。正式な合格判定や課題の完了は行いません。'))
   }
   render(await api(path+(sequence?'?sequence='+sequence:'')))

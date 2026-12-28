@@ -6,7 +6,7 @@ record ReviewVersion(Issue item, Guid Id);
 record ReviewResponse(Guid Reviewer, string Account, Guid Client, string Model, string Outcome,
     string Artifact, string Report, string Digest, DateTimeOffset At, ReviewFinding[]? Findings=null,PullPin? Pull=null,CombinedReport? Combination=null);
 record ReviewRequest(Guid Id, int Sequence, int Revision, int Entries, Guid Requester, string Name,
-    DateTimeOffset Requested, Guid? CancelledBy=null, ReviewResponse? Response=null,ReviewLease? Lease=null,ReviewCriterion[]? Criteria=null,DateTimeOffset? CancelledAt=null);
+    DateTimeOffset Requested, Guid? CancelledBy=null, ReviewResponse? Response=null,ReviewLease? Lease=null,ReviewCriterion[]? Criteria=null,DateTimeOffset? CancelledAt=null,int ControlRevision=0);
 
 sealed partial class Store
 {
@@ -14,10 +14,11 @@ sealed partial class Store
     ReviewRequest RequestAt(string root,int n) =>
         Load<ReviewRequest>($"{root}/{n}") ?? throw new Denied(404);
 
-    static string ReviewState(Issue item,int entries,ReviewRequest r) =>
+    string ReviewState(Guid project,Issue item,int entries,ReviewRequest r) =>
         r.CancelledBy!=null ? "cancelled" :
         item.Revision!=r.Revision || item.State!="review" || entries!=r.Entries ? "outdated" :
-        r.Response!=null ? "answered" : r.Lease==null ? "pending" :
+        r.Response!=null ? "answered" : r.ControlRevision!=Control(project).Revision ? "cancelled" :
+        r.Lease==null ? "pending" :
         r.Lease.Until>DateTimeOffset.UtcNow ? "running" : "expired";
 
     public object ReviewHistory(Guid project,Guid issue,Human user,int? sequence=null)
@@ -30,11 +31,11 @@ sealed partial class Store
         if(sequence.HasValue && (n<1 || n>total)) throw new Denied(404);
         var request=n==0 ? null : RequestAt(root,n);
         var governed=Governance(project,issue)!=null;
-        return new {total,entries,request,legacyChecks=LegacyObservations(project,item,request),state=request==null?"none":ReviewState(item,entries,request),
-            automatic=AutomaticReview(project,out _),
+        return new {total,entries,request,legacyChecks=LegacyObservations(project,item,request),state=request==null?"none":ReviewState(project,item,entries,request),
+            stopped=Control(project).Stopped,automatic=AutomaticReview(project,out _),
             online=Load<RunnerHeartbeat>(RunnerRoot(project)+"/pulse")?.At>DateTimeOffset.UtcNow.AddSeconds(-100),
             revision=item.Revision,governed,eligible=item.State=="review" && !governed,
-            canRequest=grant.Allows("write"),canCancel=request?.Requester==user.Id || grant.Allows("manage")};
+            canRequest=grant.Allows("write") && !Control(project).Stopped,canCancel=request?.Requester==user.Id || grant.Allows("manage")};
     }
 
     public object ChangeReview(Guid project,Guid issue,Human user,ReviewCommand input)
@@ -46,14 +47,15 @@ sealed partial class Store
         if(Governance(project,issue)!=null || item.State!="review" || item.Revision!=input.Revision ||
             n!=input.Sequence || entries!=input.Entries) throw new Denied(409);
         var prior=n==0?null:RequestAt(root,n);
-        bool pending=prior!=null && ReviewState(item,entries,prior) is "pending" or "running";
+        bool pending=prior!=null && ReviewState(project,item,entries,prior) is "pending" or "running";
         ReviewRequest next;
         if(input.Action=="request")
         {
             Require(project,user.Id,"write");
-            if(pending) throw new Denied(409);
+            var control=Control(project);
+            if(pending || control.Stopped) throw new Denied(409);
             n=checked(n+1);
-            next=new(Guid.NewGuid(),n,item.Revision,entries,user.Id,user.Name,DateTimeOffset.UtcNow,Criteria:ReviewPlan(project,item));
+            next=new(Guid.NewGuid(),n,item.Revision,entries,user.Id,user.Name,DateTimeOffset.UtcNow,Criteria:ReviewPlan(project,item),ControlRevision:control.Revision);
             Save(root,new IssueCount(n));
             EnqueueReview(project,issue,next);
             foreach(var (id,g) in p.Members)
@@ -86,7 +88,7 @@ sealed partial class Store
         if(n==0) throw new Denied(404);
         var request=RequestAt(root,n);
         var item=GetIssue(project,issue);
-        if(ReviewState(item,Count($"entries/{project}/{issue}"),request)!="pending" ||
+        if(ReviewState(project,item,Count($"entries/{project}/{issue}"),request)!="pending" ||
             requestId!=null && requestId!=request.Id) throw new Denied(409);
         if(request.Requester==user.Id || item.Reporter==user.Id || WasPullWorker(project,issue,user.Id)) throw new Denied(403);
         for(int v=1;v<=item.Revision;v++)

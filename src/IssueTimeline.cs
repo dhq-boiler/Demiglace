@@ -104,7 +104,7 @@ sealed partial class Store
         for(int n=1;n<=count;n++)
         {
             var r=RequestAt(root,n);
-            pending=n==count && ReviewState(detail.Item,entries,r) is "pending" or "running";
+            pending=n==count && ReviewState(project,detail.Item,entries,r) is "pending" or "running";
             var label=$"第{n}回 ／ 課題 第{r.Revision}版";
             rows.Add(new(r.Requested,"recheck",r.Name,label+
                 (r.CancelledBy!=null && r.CancelledAt==null?"（取消済み）":""),Sequence:n,
@@ -154,7 +154,8 @@ sealed partial class Store
                     rows.Add(new(vote.At,"vote",Name(vote.Voter),label,Destination:"chamber"));
             }
         }
+        var stopped=Control(project).Stopped;
         return new {items=rows.OrderBy(x=>x.At).ToArray(),revision=detail.Item.Revision,entries,sequence=count,
-            governed,pending,canRequest=grant.Allows("write") && !governed && detail.Item.State=="review" && !pending};
+            governed,pending,stopped,canRequest=!stopped && grant.Allows("write") && !governed && detail.Item.State=="review" && !pending};
     }
 }

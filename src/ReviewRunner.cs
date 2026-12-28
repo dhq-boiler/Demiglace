@@ -48,6 +48,11 @@ sealed partial class Store
         if(!AutomaticReview(project,out var actor)) throw new Denied(403);
         var p=Load<Project>($"project/{project}")??throw new Denied(404);
         if(p.Members.ContainsKey(actor)) throw new Denied(403);
+        if(Control(project).Stopped)
+        {
+            if(cmd.Action=="claim")return new {available=false};
+            throw new Denied(409);
+        }
         var now=DateTimeOffset.UtcNow;
         var root=RunnerRoot(project);
         var pulse=root+"/pulse";
@@ -62,7 +67,7 @@ sealed partial class Store
             var key=ReviewRoot(project,issue);
             var request=RequestAt(key,Count(key));
             var item=GetIssue(project,issue);
-            var state=ReviewState(item,Count($"entries/{project}/{issue}"),request);
+            var state=ReviewState(project,item,Count($"entries/{project}/{issue}"),request);
             if(WasPullWorker(project,issue,actor) || job.Request!=request.Id || state is not ("pending" or "running") ||
                Governance(project,issue)!=null || !p.Members.TryGetValue(request.Requester,out var grant) ||
                !grant.Allows("write") || Load<Human>("user/"+grant.Name)?.Digest.Length is not >0)

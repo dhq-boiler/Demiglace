@@ -1,6 +1,43 @@
 'use strict'
 const clientsPath=()=>'/'+selected+'/clients'
 let hideKey
+let controlVersion=null
+function displayControl(data){
+  controlVersion=data
+  const stopped=data.stopped
+  const panel=el('automationPanel')
+  panel.hidden=false
+  panel.classList.toggle('halted',stopped)
+  el('automationState').textContent=(stopped?'受付停止中 ／ 端末の停止は未確認':'受付中')+
+    (data.changedAt?' ／ 最終変更 '+localDate(data.changedAt):'')
+  el('automationHint').textContent=stopped?
+    '各端末で実行中の処理を確認してください。再開しても失効したキーと取り消した審査依頼は復活しません。':
+    '緊急停止すると、このプロジェクトの全員の連携キーが失効し、AIの再生・審査・PMO自動完了を停止します。'
+  el('automationAction').textContent=stopped?'受付を再開':'緊急停止'
+  el('automationAction').classList.toggle('danger',!stopped)
+  el('clientForm').hidden=stopped
+  if(stopped){forgetKey();el('clientList').replaceChildren()}
+}
+async function refreshControl(){
+  const project=selected
+  const data=await api('/'+project+'/automation')
+  if(project===selected && (!controlVersion || data.revision>=controlVersion.revision))displayControl(data)
+}
+el('automationRefresh').onclick=()=>run(refreshControl)
+el('automationAction').onclick=()=>run(async()=>{
+  const project=selected, state=controlVersion
+  if(!state)return
+  const message=state.stopped?'端末と権限を確認し、新しい依頼の受付を再開しますか？':
+    '全員のREST・MCPキーを失効し、処理中と待機中の審査を取り消します。元には戻せません。緊急停止しますか？'
+  if(!confirm(el('heading').textContent+'\n'+message))return
+  try{
+    const result=await api('/'+project+'/automation','POST',{action:state.stopped?'resume':'stop',revision:state.revision})
+    if(project===selected)displayControl(result)
+  }catch(error){
+    if(project===selected)await refreshControl()
+    throw error
+  }
+})
 function forgetKey(){
   clearTimeout(hideKey)
   el('issuedKey').value=''
@@ -8,6 +45,10 @@ function forgetKey(){
 }
 function initClients(roles=[]){
   forgetKey()
+  controlVersion=null
+  el('automationPanel').hidden=true
+  el('automationAction').hidden=!roles.includes('manage')
+  el('clientForm').hidden=false
   el('clients').open=false
   el('clients').hidden=!roles.some(role=>['read','write','run','approve'].includes(role))
   el('clientAgent').replaceChildren(new Option('通常の連携',''))
@@ -30,7 +71,7 @@ function changeClientMode(){
   el('clientTarget').hidden=el('clientTarget').disabled=!single
 }
 el('clientMode').onchange=changeClientMode
-el('clients').ontoggle=()=>{if(!el('clients').open)forgetKey()}
+el('clients').ontoggle=()=>{if(!el('clients').open)forgetKey();else if(selected)run(refreshControl)}
 el('dismissKey').onclick=forgetKey
 el('issuedKey').onclick=()=>el('issuedKey').select()
 const scopeLabels={govern:'統治案件の担当操作',read:'課題閲覧',run:'再生・取消',evidence:'機密ログ登録',observe:'1実行の観測のみ'}

@@ -334,6 +334,30 @@ try:
     human=call(owner,route,dict(fields=dict(fields,agentName=''),revision=2),200,'PUT')
     assert not human['fields'].get('agentName') and human['fields']['assignee']==identity
     print('PASS write isolation, cross-project, history, retirement, restart, reassignment')
+    control=base+'/automation'
+    rev=call(owner,control)['revision']
+    stop=dict(revision=rev,action='stop')
+    call(other,control,stop,403)
+    req=dict(name='emergency',minutes=5,scopes=['read'])
+    local=call(owner,client,req)
+    peer=call(other,client,req)
+    independent=call(owner,'/'+foreign+'/clients',req)
+    assert call(owner,control,stop)['stopped']
+    call(owner,control,stop,409)
+    call(owner,client,req,409)
+    check_access(local,401)
+    check_access(peer,401)
+    check_access(independent,200)
+    compose('restart','web')
+    compose('up','--wait','--no-recreate','web')
+    assert call(other,control)['stopped']
+    resume=dict(revision=rev+1,action='resume')
+    call(other,control,resume,403)
+    assert not call(owner,control,resume)['stopped']
+    check_access(local,401)
+    check_access(call(owner,client,req),200)
+    check_access(independent,200)
+    print('PASS emergency stop across restart, all owners revoked, other project unchanged, fresh keys only')
 finally:
     compose('down','-v','--rmi','local')
 if '--scope' in sys.argv:print('PASS review scope',77 if '--permissions' in sys.argv else 70)

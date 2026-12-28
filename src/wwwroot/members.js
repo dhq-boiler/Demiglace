@@ -118,6 +118,12 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
       if(!expired||authorization==='Session '+token) logout()
       if(expired)throw Error('ログインの有効期限が切れました。個人用キーを再入力してください。')
     }
+    if(path.endsWith('/automation') && response.status===409)
+      throw Error('受付状態が変わりました。最新の状態を確認してください。')
+    if(path.endsWith('/clients') && response.status===409 && (await api('/'+selected+'/automation')).stopped){
+      await refreshControl()
+      throw Error('緊急停止中のため連携キーを発行できません。')
+    }
     if(path.includes('/clients')&&[400,404,409].includes(response.status))
       throw Error(({400:'連携名・有効時間・対象 ID を確認してください。',404:'対象が見つかりません。試行群と実行の組み合わせを確認してください。',409:'有効なキーは最大16件です。不要なキーを失効してください。'})[response.status])
     if(path.endsWith('/video') && response.status===403)
@@ -362,7 +368,10 @@ async function refreshProject(id,duty,strict=false){
   el('admin').hidden = true
   el('panel').hidden = false
   initClients(dutyRoles)
-  if(!el("clients").hidden)await loadMyAgents()
+  if(!el("clients").hidden){
+    await loadMyAgents()
+    if(dutyRoles.includes('read'))await refreshControl()
+  }
   initJournal(dutyRoles)
   if(dutyRoles.includes("audit"))await loadJournal()
   initDevices(dutyRoles)

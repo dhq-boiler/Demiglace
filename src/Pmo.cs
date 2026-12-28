@@ -70,7 +70,7 @@ sealed partial class Store
                 var current=CurrentFinding(p,item);
                 var root=ReviewRoot(project,item.Id);
                 int n=Count(root);
-                var reference=n==0?null:ReviewState(item,Count($"entries/{project}/{item.Id}"),RequestAt(root,n));
+                var reference=n==0?null:ReviewState(project,item,Count($"entries/{project}/{item.Id}"),RequestAt(root,n));
                 var reason=CompletionReason(p,item,current,flow,out _);
                 items.Add(new(item.Id,item.Number,item.Revision,item.Fields.Title,current.Finding,
                     current.Status,reason,reference,current.Eligible && reason=="ready"));
@@ -82,9 +82,13 @@ sealed partial class Store
     string CompletionReason(Project p,Issue item,CurrentResult current,IssueFlow flow,out Guid? blockedBy)
     {
         blockedBy=null;
+        var control=Control(p.Id);
+        if(control.Stopped)return "automation_stopped";
         // A retrospective opinion cannot substitute for a verdict on a sealed submission.
         if(Governance(p.Id,item.Id)==null)return "formal_review_required";
         if(!current.Eligible)return current.Reason;
+        if(control.ChangedAt is {} resumed && current.Finding is Guid finding &&
+           FindDecision(p.Id,item.Id,finding).At<=resumed)return "automation_recheck";
         if(flow.Nodes.Any(n=>n.Approver!=null) ||
            Load<TimelineVersion>($"versions/{p.Id}/{item.Id}/{item.Revision}")?.FlowRevision!=flow.Revision ||
            !flow.Edges.Contains(new FlowEdge("review","done")))

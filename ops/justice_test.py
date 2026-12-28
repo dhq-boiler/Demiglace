@@ -134,6 +134,28 @@ try:
             call(token,path,dict(answer,issue=extra,requestId=job['requestId'],findings=forged),400)
             update('cancel',1)
             print('PASS partial checklist, failed and inconclusive, previous results preserved')
+            if '--stop' in sys.argv:
+                update('request',1)
+                live=post(claim)
+                check=dict(issue=extra,requestId=live['requestId'],action='check')
+                assert post(check)['active']
+                control=base+'/automation'
+                assert call(owner,control,dict(action='stop',revision=0))['stopped']
+                assert not post(claim)['available']
+                call(token,path,check,409)
+                call(token,path,dict(check,action='answer'),409)
+                cancelled=call(owner,reviews)
+                assert cancelled['state']=='cancelled' and cancelled['stopped'] and not cancelled['canRequest']
+                timeline=call(owner,item+'/timeline')
+                assert timeline['stopped'] and not timeline['canRequest'] and not timeline['pending']
+                call(owner,reviews,dict(action='request',sequence=2,entries=0,revision=3),409)
+                assert not call(owner,control,dict(action='resume',revision=1))['stopped']
+                assert not post(claim)['available']
+                call(token,path,check,409)
+                assert call(owner,item+'/timeline')['canRequest']
+                update('request',2)
+                assert post(claim)['requestId']!=live['requestId']
+                print('PASS emergency stop invalidates the lease, rejects late results and permits fresh requests')
             if '--pmo' in sys.argv:
                 from unittest.mock import patch
                 from justice_stage import stage

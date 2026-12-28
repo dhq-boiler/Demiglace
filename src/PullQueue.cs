@@ -45,7 +45,7 @@ sealed partial class Store
         var root=ReviewRoot(project,item.Id);
         var latest=Count(root);
         var review=latest>0?RequestAt(root,latest):null;
-        return (latest,review,review!=null && ReviewState(item,Count($"entries/{project}/{item.Id}"),review)=="answered");
+        return (latest,review,review!=null && ReviewState(project,item,Count($"entries/{project}/{item.Id}"),review)=="answered");
     }
 
     (PullStatus Status,PullPoll? Poll) PullStatusAt(Guid project,GitHubLink link,GitHubSettings settings,

@@ -461,3 +461,15 @@ def exercise_judiciary(call, key, owner, port, tls, compose):
     call(auditor, casepath + '/members/jd_judge', 'PUT', dict(roles=['approve'], sensitive=[], revision=revision + 1), 403)
     print('PASS A21 auditor links judge grant, assignment, decision and later role loss without write access')
     print('PASS G04/G05 judiciary REST/MCP, basis, lock, inspect, record, decide, permissions, and failure modes')
+    switch=casepath+'/automation'
+    change=dict(action='stop',revision=0)
+    call(auditor,switch,'POST',change,403)
+    call(owner,switch,'POST',change)
+    paused=call(owner,casepath+'/pmo/completions')['items']
+    assert paused and all(not x['candidate'] and x['reason']=='automation_stopped' for x in paused)
+    call(owner,switch,'POST',dict(action='resume',revision=1))
+    audit=call(auditor,casepath+'/journal/export','POST')['rows']
+    actions=[r['entry'] for r in audit if r['entry']['action'].startswith('automation.')]
+    assert [e['action'] for e in sorted(actions,key=lambda e:e['sequence'])]==['automation.stop','automation.resume']
+    assert actions[0]['actor'] and actions[0]['actor']==actions[1]['actor']
+    print('PASS emergency stop excludes PMO candidates and preserves independent audit of stop and resume')

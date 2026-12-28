@@ -22,6 +22,7 @@ sealed partial class Store
     public object IssueClient(Guid project,Human actor,ClientRequest input)
     {
         var grant=Require(project,actor.Id,"read").Members[actor.Id];
+        if(Control(project).Stopped)throw new Denied(409);
         if(!ValidName(input.Name??"") || input.Minutes is <1 or >1440 ||
             input.Scopes is not {Length:>0 and <=3} ||
             input.Scopes.Except(["read","run","evidence","observe","govern"]).Any() ||
@@ -119,6 +120,7 @@ sealed partial class Store
         var user=Load<Human>("user/"+c.Account);
         if(user==null || !Effective(c,user)) throw new Denied(401);
         Require(c.Project,user.Id,"read");
+        if(Control(c.Project).Stopped)throw new Denied(403);
         return new(user,c);
     }
 }
@@ -127,6 +129,9 @@ static partial class AccessApi
 {
     static void MapDelegation(RouteGroupBuilder group)
     {
+        group.MapGet("/{id:guid}/automation",(HttpContext c,Guid id)=>Results.Ok(Db(c).ReadControl(id,Actor(c))));
+        group.MapPost("/{id:guid}/automation",(HttpContext c,Guid id,AutomationChange change)=>
+            Results.Ok(Db(c).ChangeControl(id,Actor(c),change)));
         var routes=group.MapGroup("/{id:guid}/clients");
         routes.MapGet("/",(HttpContext c,Guid id)=>Results.Ok(Db(c).Clients(id,Actor(c))));
         routes.MapPost("/",(HttpContext c,Guid id,ClientRequest body)=>Results.Ok(Db(c).IssueClient(id,Actor(c),body)));
