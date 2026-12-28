@@ -2,7 +2,15 @@
 
 2026-12-27 開始 ｜ [本番の課題一覧](https://demiglace.dhq-boiler.dev/members.html#issues) ｜ [要件 v0.3 草案](requirements.md) ｜ [旧作業IDの対応表](self-migration.md)
 
-## PMOによる完了候補の照会と自動完了（#94、導入前）
+## 2026-12-28 12:42 JST　緊急停止の本番導入（#95〜#97）
+
+main の `adb8b11` を共有 Lightsail の Web に反映した。イメージは `demiglace-web:guard-adb8b11`（ホスト上の ID は `sha256:f3f4de351cca35ce87ac60afc0036fc772987631aaa1ae813fc278435e7f8b91`）。アプリ内のファイルと公開経路の変更ファイル7点を照合。Worker と SilverHamu のコンテナ ID は不変。本人証明書なしは HTTP 400。切替前の構成はホスト上の `/opt/demiglace/guard-adb8b11/compose.before`。緊急停止後の旧版への切戻しは停止制御を失うため、受付を外部で遮断し、停止中の依頼と失効状態を確認してから判断する。
+
+「連携キー」→「AIと外部連携」から管理者が[緊急停止](design/agent-security-audit-95.md)できる。導入時は通常受付（版0）を確認し、本番キーの失効操作は行っていない。PMO自動完了は無効のまま。
+
+常駐司法AIの配布物6点を照合し、起動後の待機応答を確認。試験一式の SHA-256 は `05894704e2843c3849a981e407278f2a774414bbf2c9dd0802ecd927888ce619`。既存の対象版を維持し、子プロセスの環境変数制限と取消処理を導入した。現在も本人アカウントで稼働しており、[専用環境への切替](design/judiciary.md)は未実施。
+
+## PMOによる完了候補の照会と自動完了（#94、自動完了は無効）
 
 自己開発課題 #94 の要件適合チェックは、候補の照会、参考チェックの除外、憲法で許可した自動完了、依存先の再照合、監査記録の5項目とAIの証拠評価を表示する。隔離環境で `python -B -X utf8 ops/justice_test.py --pmo` を実行すると、合成の #94 で配布候補を使って5項目を検証し、AI評価のみ模擬回答で結果登録を確認できる。証拠の欠落・重複時の判定は `python -B -X utf8 ops/justice_offline_test.py -k pmo` で検査する。
 
