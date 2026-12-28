@@ -281,3 +281,10 @@ python -X utf8 ops/aws_observer_test.py --target local --fault close
 python -X utf8 ops/aws_observer_test.py --target wsl --fault lost-ack
 python -X utf8 ops/aws_observer_test.py --target local --fault no-receipt
 ```
+### 模擬監視が親子とも停止した場合の補助通知
+
+模擬監視は準備応答で `watchSilence=true` を指定する。Webは送信受付と同じトランザクションで監視開始を記録する。回収確認中の完全な空一覧は、監視専用の認証で `POST /api/projects/recovery-progress` に観測日時だけを試行・実行・会社・地域とともに送る。生存信号は転送しない。未来、15秒以上前、前回以前の報告は拒否する。既存の監視方式にはこの契約を自動適用しない。
+
+最後の報告から75秒以上経過した送信済み・応答不明の試行をWebが約5秒おきに点検する。通常の60秒警告が届かなかったときは、一覧途絶として管理者通知と監査記録を残し、予約を保持する。報告時刻はWeb再起動後も引き継ぐ。途絶前の空一覧を使った精算は認めない。Web・DB停止中、監視設定や通知先権限の喪失時は別系統の監視が必要。実クラウドへの操作は行わない。
+
+`DG_MONITOR_SILENT=1` の隔離試験は送信後に進捗を1回更新し、Web再起動を挟んで追加報告を止める。親子の同時停止に相当する無通信を再現し、更新前の時刻で早期警告しないこと、保留後の再送と古い空一覧での完了拒否を確認する。

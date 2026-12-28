@@ -170,12 +170,13 @@ def run(config, scans):
     challenge = post("recovery-ready",probe,200)
     print(json.dumps(challenge["scope"]), flush=True)
     observation = json.loads(next(scans))
-    reason = post("recovery-ready",dict(probe,challenge=challenge["challenge"],observation=observation))
+    reason = post("recovery-ready",dict(probe,challenge=challenge["challenge"],observation=observation,watchSilence=True))
     if reason:
         print(reason,flush=True)
         return
     print("ready",flush=True)
-    observe_inventory(scope, heartbeat_scans(scans), post)
+    observe_inventory(scope, heartbeat_scans(scans), post,
+                      lambda stamp: post("recovery-progress",dict(observed=stamp)))
 
 
 RESOURCE_KINDS = frozenset(("Vm","Disk","NetworkInterface","Address","Snapshot","Unknown"))
@@ -188,7 +189,7 @@ def unique_fields(pairs):
     return fields
 
 
-def observe_inventory(scope, scans, post):
+def observe_inventory(scope, scans, post, progress=None):
     started = time.monotonic()
     # Submission can succeed without a reply, so waiting for its acknowledgement leaves a blind spot.
     previous = started
@@ -253,6 +254,8 @@ def observe_inventory(scope, scans, post):
             # A scan at the warning timestamp cannot also start the new clean sequence.
             print("uncertain",flush=True)
         elif first is None or tick-first[0]<30:
+            if progress:
+                progress(stamp)
             first = first or (tick,stamp)
             print("observing",flush=True)
         else:

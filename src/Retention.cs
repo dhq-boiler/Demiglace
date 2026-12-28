@@ -183,6 +183,8 @@ sealed class RetentionService : BackgroundService
             await AccessApi.Gate.WaitAsync(token);
             try { using var store=new Store(); store.Sweep(); store.CheckQueue(); }
             catch (Exception error) { Console.Error.WriteLine($"Retention retry: {error.GetType().Name}"); }
+            try { using var monitor=new Store(); monitor.CheckMonitorSilence(); }
+            catch (Exception error) { Console.Error.WriteLine($"Monitor retry: {error.GetType().Name}"); }
             finally { AccessApi.Gate.Release(); }
             await Task.Delay(5000,token);
         }

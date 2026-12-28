@@ -2,9 +2,10 @@ using System.Diagnostics;
 
 record CapacityObservation(VmScope Scope,DateTimeOffset Observed,int? AvailableVms,int? QuotaVms);
 record MonitorProbe(Guid Attempt,Guid Run,string Region,string Provider,Guid Refresh,Guid? Challenge,
-    CapacityObservation? Observation=null);
+    CapacityObservation? Observation=null,bool WatchSilence=false);
 record MonitorResponse(Guid Process,Guid Refresh,Guid Challenge,long Tick,bool Ready,
-    DateTimeOffset Issued=default,CapacityObservation? Observation=null,Guid? Requote=null,int ConsentVersion=0);
+    DateTimeOffset Issued=default,CapacityObservation? Observation=null,Guid? Requote=null,int ConsentVersion=0,
+    bool WatchSilence=false);
 record CapacityRequest(Guid Refresh);
 record CapacityBasis(Guid Attempt,Guid Refresh,CapacityObservation Observation);
 
@@ -58,7 +59,7 @@ sealed partial class Store
         if(sample.Scope!=trial.Scope || sample.Observed<probe.Issued || sample.Observed>now)throw new Denied(409);
         var reason=sample.AvailableVms==0?"capacity":sample.QuotaVms==0?"quota":
             sample.AvailableVms==null || sample.QuotaVms==null?"unknown":"ready";
-        Save(key,probe with {Ready=reason=="ready",Observation=sample});
+        Save(key,probe with {Ready=reason=="ready",Observation=sample,WatchSilence=input.WatchSilence});
         Log(trial.Project,null,"cloud.rehearsal.monitor."+reason,trial.Attempt,input.Refresh.ToString("N"));
         if(reason!="ready")return Results.Ok(new {reason});
         return Results.NoContent();
@@ -89,5 +90,6 @@ sealed partial class Store
         if(probe is not
             {Ready:true,Observation:{AvailableVms:>0,QuotaVms:>0}})throw new Denied(409);
         RequireConfirmed(trial,refresh,probe);
+        if(probe.WatchSilence) Save(WatchKey(trial.Attempt),new MonitorWatch(DateTimeOffset.UtcNow));
     }
 }

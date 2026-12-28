@@ -84,6 +84,9 @@ sealed partial class Store
         var next=trial with {Revision=trial.Revision+1};
         if(alert.Reason=="closed")
         {
+            // The periodic sweep may not have run yet after a restart.
+            if(trial.State!="blocked" && Load<MonitorWatch>(WatchKey(trial.Attempt)) is {} watch &&
+               DateTimeOffset.UtcNow-watch.Last>=SilenceLimit)throw new Denied(409);
             if((target.Provider!="aws" && !alert.CreationSettled) ||
                 alert.Remaining.Length!=0 || alert.FirstEmpty is not {} first || first<submitted ||
                 last!=null && first<=last.At ||

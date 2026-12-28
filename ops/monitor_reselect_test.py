@@ -272,6 +272,35 @@ def exercise():
         submissions.append("sent")
         assert api(path,send)["state"]=="submitted"
         raise TimeoutError("lost response after commit")
+    if os.getenv("DG_MONITOR_SILENT")=="1":
+        challenge=api(route,probe,200,token)["challenge"]
+        api(route,dict(probe,challenge=challenge,observation=available(last["scope"]),watchSilence=True),204,token)
+        pulse="/recovery-progress"
+        api(pulse,dict(scope,observed=now().isoformat()),409,token)
+        assert api(path,send)["state"]=="submitted"
+        start=time.monotonic()
+        api(pulse,dict(scope,observed=now().isoformat()),403,old_token)
+        api(pulse,dict(scope,observed=(now()+timedelta(seconds=60)).isoformat()),409,token)
+        time.sleep(20)
+        sample=dict(scope,observed=now().isoformat())
+        api(pulse,sample,204,token)
+        api(pulse,sample,409,token)
+        stack.compose(name,"restart","web")
+        stack.compose(name,"up","--wait","--no-recreate","web")
+        time.sleep(max(0,start+85-time.monotonic()))
+        assert api(path)["state"]=="submitted"
+        while api(path)["state"]!="blocked":
+            assert time.monotonic()<start+110,"missing server fallback"
+            time.sleep(1)
+        assert api(ledger)["busy"]
+        api(path,send,409)
+        stamp=now().isoformat()
+        api("/recovery-alerts",dict(scope,at=stamp,elapsedSeconds=100,reason="closed",
+            firstEmpty=sample["observed"],observed=stamp,remaining=[],creationSettled=True),409,token)
+        events=[r["entry"]["action"] for r in api(root+"/journal",actor=auditor)["rows"]]
+        assert events.count("recovery.inventory-stale")==1
+        print("PASS server retains progress across restart and blocks silent trial without producer or observer")
+        return
     stalled=os.getenv("DG_MONITOR_STALL")=="1"
     if stalled or os.getenv("DG_MONITOR_KILL")=="1":
         from subprocess import Popen
@@ -284,7 +313,7 @@ import sys,json,time
 from pathlib import Path
 sys.path.insert(0,str(Path(sys.argv[1]).parent))
 import rehearsal_monitor as monitor
-def stall(scope,scans,post):
+def stall(scope,scans,post,progress):
     next(scans)
     print('observing',flush=True)
     time.sleep(90)
