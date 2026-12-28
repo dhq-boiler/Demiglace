@@ -128,6 +128,123 @@ def exercise_installed_files(target, env, folder):
     print("PASS registered origin, certificate and protected identity checked offline; intact profile reusable",flush=True)
 
 
+def exercise_install_recovery(script, env, folder, api, project):
+    import _winapi
+    import time
+    import psutil
+
+    profile = folder/"interrupted"
+    profile.mkdir()
+    settings = dict(cwd=folder, env=dict(env, LOCALAPPDATA=str(profile)),
+                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    work = profile/"Demiglace/kit-install-v1"
+    stage = work/"client"
+    target = work.parent/"WindowsKit"
+    def devices():
+        return {row["id"] for row in api(project+"/devices")}
+
+    def start(interrupt):
+        code = api(project+"/devices/code", "POST")["code"]
+        with subprocess.Popen([script, "--pair-only"], stdin=subprocess.PIPE, **settings) as proc:
+            try:
+                proc.stdin.write((code+"\n").encode())
+                proc.stdin.close()
+                deadline = time.monotonic()+120
+                while proc.poll() is None and time.monotonic() < deadline:
+                    children = psutil.Process(proc.pid).children()
+                    if stage.is_dir() and any(p.name().lower()=="tar.exe" for p in children):
+                        break
+                    time.sleep(.01)
+                else:
+                    raise AssertionError("extraction did not start")
+                if interrupt:
+                    proc.kill()
+                else:
+                    target.mkdir()
+                    (target/"mine").write_bytes(b"existing")
+                assert proc.wait(timeout=120) != 0
+                output = proc.stdout.read()
+                assert code.encode() not in output
+                if interrupt:
+                    assert not psutil.wait_procs(children, timeout=10)[1]
+                else:
+                    assert b"--resume-install" in output and b"Paired " in output
+            finally:
+                if proc.poll() is None:
+                    proc.kill()
+                    proc.wait(timeout=10)
+
+    def resume(expected, mode="--resume-install"):
+        result = subprocess.run([script, mode], input=b"", timeout=30, **settings)
+        assert result.returncode != 0 and expected.encode() in result.stdout, result.stdout
+        assert b"Paired " not in result.stdout and b"Traceback" not in result.stdout
+
+    before = devices()
+    start(True)
+    assert devices()==before and (work/"kit.zip").is_file() and (work/"release").is_file()
+    foreign = folder/"unrelated"
+    foreign.mkdir()
+    (foreign/"keep").write_bytes(b"unrelated")
+    link = stage/"linked"
+    _winapi.CreateJunction(str(foreign), str(link))
+    try:
+        resume("配布対象外")
+        assert (foreign/"keep").read_bytes()==b"unrelated" and (work/"kit.zip").is_file()
+    finally:
+        link.rmdir()
+    with (work/"kit.zip").open("r+b"):
+        resume("使用中")
+    resume("一時ファイルを削除")
+    assert not work.exists() and not target.exists() and devices()==before
+    print("PASS killed during extraction, child stopped, locked and foreign files protected, partial install removed",flush=True)
+
+    start(False)
+    enrolled = devices()
+    assert enrolled > before and len(enrolled)==len(before)+1
+    assert (target/"mine").read_bytes()==b"existing" and not (work/"kit.zip").exists()
+    target.rename(profile/"occupied")
+    identity = stage/"device.bin"
+    saved = identity.read_bytes()
+    resume("--resume-install", "--pair-only")
+    identity.rename(profile/"missing")
+    try:
+        resume("登録状況")
+    finally:
+        (profile/"missing").rename(identity)
+    for name, reason in [("Run.exe","一致しません"), ("server.pem","一致しません"),
+                         ("server.txt","一致しません"), ("device.bin","登録情報"),
+                         ("runner/kit_start.py","一致しません")]:
+        path = stage/name
+        original = path.read_bytes()
+        try:
+            path.write_bytes(original[:-1]+bytes([original[-1]^1]))
+            resume(reason)
+            assert not target.exists()
+        finally:
+            path.write_bytes(original)
+    assert identity.read_bytes()==saved and devices()==enrolled
+    result = subprocess.run([script, "--resume-install"], stdin=subprocess.DEVNULL, timeout=30, **settings)
+    assert result.returncode==0 and b"PASS Windows Kit verification" in result.stdout, result.stdout
+    assert b"Paired " not in result.stdout and not work.exists()
+    assert (target/"device.bin").read_bytes()==saved and devices()==enrolled
+    resume("登録済み")
+    assert subprocess.run([target/"Run.exe", "--verify-only"], stdin=subprocess.DEVNULL,
+                          timeout=30, **settings).returncode==0
+    assert (profile/"occupied/mine").read_bytes()==b"existing"
+    print("PASS occupied target preserved, incomplete or changed registration held, verified offline resume without reenrollment",flush=True)
+    device, = enrolled-before
+    def seen():
+        row, = (r for r in api(project+"/devices") if r["id"]==device)
+        return row["seen"]
+    assert seen() is None
+    check = subprocess.run([target/"Run.exe", "--check"], stdin=subprocess.DEVNULL,
+                           timeout=150, **settings)
+    assert check.returncode==0 and b"PASS portable device signed probe" in check.stdout, check.stdout
+    assert seen() and devices()==enrolled and not work.exists()
+    assert (target/"device.bin").read_bytes()==saved
+    print("PASS signed probe confirmed by Web for the same recovered device identity",flush=True)
+
+
 def install(server, cert, api, project, folder):
     profile = folder/"empty local data"
     profile.mkdir()
@@ -202,6 +319,8 @@ def install(server, cert, api, project, folder):
             signer.write_bytes(saved_key)
             release.write_bytes(saved_release)
     print("PASS launcher rejects signed wrong build and download cannot repeat before enrollment",flush=True)
+    if os.getenv("DG_INSTALL_ONLY")=="1" and os.getenv("DG_KIT_INSTALL_RECOVERY")=="1":
+        exercise_install_recovery(script, env, folder, api, project)
     old = issue()
     code = issue()
     refused = run(old)

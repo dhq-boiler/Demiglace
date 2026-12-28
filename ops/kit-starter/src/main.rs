@@ -1,4 +1,5 @@
 mod installed;
+mod recovery;
 use sha2::{Digest, Sha256};
 use std::env;
 use std::fs::{self, File};
@@ -81,14 +82,16 @@ fn preflight(parent: &Path, system: &Path) -> Result<()> {
     )
 }
 
-fn install(source: &Path, target: &Path) -> Result<()> {
+fn install(source: &Path, target: &Path, resume: bool) -> Result<()> {
     let parent = target.parent().unwrap();
     fs::create_dir_all(parent)?;
+    let _parent = installed::pin(parent, true)?;
     let _guard = File::options()
         .write(true)
         .create(true)
         .truncate(false)
         .share_mode(0)
+        .custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT)
         .open(parent.join("kit-install.lock"))
         .map_err(|e| {
             if e.raw_os_error() == Some(32) {
@@ -100,7 +103,7 @@ fn install(source: &Path, target: &Path) -> Result<()> {
                 e
             }
         })?;
-    if target.exists() {
+    if recovery::exists(target)? {
         return Err("登録済みです。WindowsKit 内の Run.exe を使用してください。".into());
     }
     let port: u16 = fs::read_to_string(source.join("port.txt"))?
@@ -108,12 +111,25 @@ fn install(source: &Path, target: &Path) -> Result<()> {
         .parse()?;
     let server = format!("https://127.0.0.1:{port}");
     let cert = source.join("server.pem");
+    let work = recovery::Work::open(parent, resume)?;
+    if resume {
+        work.verify_pairing(&server, &cert)?;
+    } else if let Err(error) = prepare(&work, parent, &server, &cert) {
+        work.discard()?;
+        return Err(error);
+    }
+    work.commit(target)?;
+    println!(
+        "登録完了。次回は {} を開いてください。",
+        target.join("Run.exe").display()
+    );
+    Ok(())
+}
+
+fn prepare(work: &recovery::Work, parent: &Path, server: &str, cert: &Path) -> Result<()> {
     let system =
         PathBuf::from(env::var_os("SystemRoot").ok_or("Windows required")?).join("System32");
     preflight(parent, &system)?;
-    let work = tempfile::Builder::new()
-        .prefix("kit-install-")
-        .tempdir_in(parent)?;
     let zip = work.path().join("kit.zip");
     let stage = work.path().join("client");
     let code = if io::stdin().is_terminal() {
@@ -155,7 +171,7 @@ fn install(source: &Path, target: &Path) -> Result<()> {
                 "*",
                 "--cacert",
             ])
-            .arg(&cert)
+            .arg(cert)
             .args(["--max-time", "180", "--max-filesize", SIZE, "--output"])
             .arg(&zip)
             .args([
@@ -190,20 +206,12 @@ fn install(source: &Path, target: &Path) -> Result<()> {
     fs::copy(cert, stage.join("server.pem"))?;
     fs::write(stage.join("server.txt"), server)?;
     fs::copy(env::current_exe()?, stage.join("Run.exe"))?;
-    {
-        let _verified = installed::verify(&stage, false)?;
-        send(runner(&stage).arg("pair"), &format!("{code}\n"))?;
-    }
-    fs::rename(stage, target)?;
-    work.close()?;
-    println!(
-        "登録完了。次回は {} を開いてください。",
-        target.join("Run.exe").display()
-    );
-    Ok(())
+    let _verified = installed::verify(&stage, false)?;
+    work.begin_pairing()?;
+    send(runner(&stage).arg("pair"), &format!("{code}\n"))
 }
 
-fn contain_playback() -> io::Result<()> {
+fn contain_children() -> io::Result<()> {
     use windows_sys::Win32::Foundation::CloseHandle;
     use windows_sys::Win32::System::{JobObjects::*, Threading::GetCurrentProcess};
     unsafe {
@@ -239,18 +247,18 @@ fn start() -> Result<()> {
     let installed = source == target;
     match (installed, mode.as_deref()) {
         (_, None)
-        | (false, Some("--pair-only"))
+        | (false, Some("--pair-only" | "--resume-install"))
         | (true, Some("--verify-only" | "--check" | "--once")) => (),
         _ => return Err("起動オプションと導入先を確認してください。".into()),
     }
+    contain_children()?;
     if !installed {
-        install(source, &target)?;
+        install(source, &target, mode.as_deref() == Some("--resume-install"))?;
         if mode.is_some() {
             return Ok(());
         }
     }
     let _verified = installed::verify(&target, true)?;
-    contain_playback()?;
     let mut command = runner(&target);
     match mode.as_deref() {
         Some("--verify-only") => {

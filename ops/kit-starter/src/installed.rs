@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io;
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
     FILE_SHARE_READ, FILE_SHARE_WRITE,
@@ -19,7 +19,7 @@ const MISMATCH: &str = "Windows Kit の内容が配布版と一致しません�
 const UNREADABLE: &str =
     "Windows Kit を照合できません。使用中のファイルとアクセス権を確認してください。";
 
-fn pin(path: &Path, directory: bool) -> Result<File> {
+pub fn pin(path: &Path, directory: bool) -> Result<File> {
     let share = if directory {
         FILE_SHARE_READ | FILE_SHARE_WRITE
     } else {
@@ -52,11 +52,29 @@ fn verify_contents(file: &mut File, size: u64, digest: &str) -> Result<()> {
     Ok(())
 }
 
-pub fn verify(root: &Path, paired: bool) -> Result<Vec<File>> {
-    verify_list(root, paired, FILES)
+type Pinned = Vec<(PathBuf, File)>;
+
+pub fn verify(root: &Path, paired: bool) -> Result<Pinned> {
+    verify_list(root, paired, FILES, false)
 }
 
-fn verify_list(root: &Path, paired: bool, manifest: &str) -> Result<Vec<File>> {
+pub fn remove_partial(root: &Path) -> Result<()> {
+    // An interrupted extraction can omit files, but may never contain a device identity or unrelated paths.
+    let mut checked = verify_list(root, false, FILES, true)?;
+    while checked.len() > 1 {
+        let (path, handle) = checked.pop().unwrap();
+        let directory = handle.metadata()?.is_dir();
+        drop(handle);
+        if directory {
+            fs::remove_dir(path)?;
+        } else {
+            fs::remove_file(path)?;
+        }
+    }
+    Ok(())
+}
+
+fn verify_list(root: &Path, paired: bool, manifest: &str, partial: bool) -> Result<Pinned> {
     let mut files = HashMap::new();
     let mut folders = HashSet::new();
     for row in manifest.lines() {
@@ -84,28 +102,36 @@ fn verify_list(root: &Path, paired: bool, manifest: &str) -> Result<Vec<File>> {
     if paired {
         files.insert("device.bin", None);
     }
-    let mut handles = vec![pin(root.parent().ok_or(MISSING)?, true)?, pin(root, true)?];
+    let parent = root.parent().ok_or(MISSING)?;
+    let mut handles = vec![
+        (parent.to_owned(), pin(parent, true)?),
+        (root.to_owned(), pin(root, true)?),
+    ];
     let mut pending = vec![(root.to_owned(), String::new())];
     while let Some((folder, prefix)) = pending.pop() {
         for item in fs::read_dir(&folder).map_err(|_| UNREADABLE)? {
             let entry = item.map_err(|_| UNREADABLE)?;
             let name = prefix.clone() + entry.file_name().to_str().ok_or(UNEXPECTED)?;
             if folders.remove(name.as_str()) {
-                handles.push(pin(&entry.path(), true)?);
+                handles.push((entry.path(), pin(&entry.path(), true)?));
                 pending.push((entry.path(), name + "/"));
                 continue;
             }
             let expected = files.remove(name.as_str()).ok_or(UNEXPECTED)?;
             let mut file = pin(&entry.path(), false)?;
+            if partial {
+                handles.push((entry.path(), file));
+                continue;
+            }
             if let Some((size, digest)) = expected {
                 verify_contents(&mut file, size, digest)?;
             } else if name != "Run.exe" && file.metadata()?.len() > 64 * 1024 {
                 return Err("端末登録情報のサイズが不正です。".into());
             }
-            handles.push(file);
+            handles.push((entry.path(), file));
         }
     }
-    if !files.is_empty() || !folders.is_empty() {
+    if !partial && (!files.is_empty() || !folders.is_empty()) {
         return Err(MISSING.into());
     }
     Ok(handles)
@@ -124,18 +150,18 @@ mod tests {
             fs::write(root.join(name), b"abc")?;
         }
         let list = format!("{:x} 3 ops/run.py", Sha256::digest(b"abc"));
-        assert!(verify_list(&root, true, &list).is_err());
-        verify_list(&root, false, &list)?;
+        assert!(verify_list(&root, true, &list, false).is_err());
+        verify_list(&root, false, &list, false)?;
         fs::write(root.join("device.bin"), b"identity")?;
-        assert!(verify_list(&root, false, &list).is_err());
-        let handles = verify_list(&root, true, &list)?;
+        assert!(verify_list(&root, false, &list, false).is_err());
+        let handles = verify_list(&root, true, &list, false)?;
         let path = root.join("ops/run.py");
         assert!(fs::write(&path, b"xyz").is_err());
         assert!(fs::rename(&path, root.join("old.py")).is_err());
         assert_eq!(fs::read(&path)?, b"abc");
         drop(handles);
         fs::write(&path, b"xyz")?;
-        assert!(verify_list(&root, true, &list).is_err());
+        assert!(verify_list(&root, true, &list, false).is_err());
         Ok(())
     }
 }
