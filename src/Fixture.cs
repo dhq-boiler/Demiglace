@@ -15,6 +15,11 @@ static class SaveFixture
     public static Recipe KitFor(string variant)=>variant switch {
         "Original"=>Kit,
         "Fixed" or "Exit"=>Kit with {Restore="ResetFixture / "+variant,SafeRepeat=variant!="Exit"},
+        "OriginalTrace" or "FixedTrace"=>Kit with {
+            Restore=variant=="OriginalTrace"?Kit.Restore:"ResetFixture / Fixed",
+            Environment=Kit.Environment with { BuildHash=GuestBuild,FixtureHash=GuestPackage,
+                Tools=".NET 10 DesktopHelper WGC / Portable PDB" }
+        },
         _=>throw new Denied(400)
     };
     public static string? KitVariant(Recipe recipe)
@@ -23,10 +28,18 @@ static class SaveFixture
         var variant=recipe.Restore switch {
             "ResetFixture / Original"=>"Original","ResetFixture / Fixed"=>"Fixed","ResetFixture / Exit"=>"Exit",_=>null
         };
+        if(recipe.Environment.BuildHash==GuestBuild)
+            variant=variant switch {"Original"=>"OriginalTrace","Fixed"=>"FixedTrace",_=>null};
         return variant!=null && JsonSerializer.Serialize(recipe)==JsonSerializer.Serialize(KitFor(variant))?variant:null;
     }
-    public static bool IsKit(Recipe recipe,bool variants=true)=>
-        KitVariant(recipe) is string mode && (variants || mode=="Original");
+    public static bool SupportsDiagnostics(Dispatch request)=>
+        request.WindowsKit && request.SupportsVariants && request.KitSymbols==GuestSymbols;
+    public static bool CanClaimKit(Recipe recipe,Dispatch request)=>KitVariant(recipe) switch {
+        "Original"=>true,
+        "Fixed" or "Exit"=>request.SupportsVariants,
+        "OriginalTrace" or "FixedTrace"=>SupportsDiagnostics(request),
+        _=>false
+    };
     public static readonly Recipe Template=new(
         new Conditions("cf0db4ff4db9d9c057f35d92754c98f4594c0ece91bad1f6f9b1a402a85b8296","Debug",
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","Windows","ja-JP",
@@ -47,7 +60,7 @@ static class SaveFixture
     const string GuestBuild="1d19cf760819c3c9ef29b4d0191f9469f4524b37c81affa64ed4887871b2308d";
     const string GuestPackage="749e3fd8343b77247eb9140aba8fcceac96ce7b73093bb589abc301f971f5dba";
     const string GuestSymbols="f93660b6e5c394553946bf17725f39a1220b263d679a6925f75d29a36ea9c9e5";
-    public static void ValidateGuest(Dispatch input,Recipe recipe)
+    static void ValidateGuest(Dispatch input,Recipe recipe)
     {
         if(recipe.Environment.BuildHash!=GuestBuild)
         {
@@ -61,9 +74,11 @@ static class SaveFixture
             input.Trace is not {Line:4,EmptyTitle:true,Frames:["Original.Draft.Save"],SymbolDigest:GuestSymbols})
             throw new Denied(400);
     }
-    public static void Validate(Dispatch input,Recipe recipe)
+    public static void Validate(Dispatch input,Recipe recipe,bool device=true)
     {
         if(input.Action!="diagnosed") return;
+        ValidateGuest(input,recipe);
+        if(!device || recipe.Environment.BuildHash==GuestBuild) return;
         if(KitVariant(recipe) is string variant)
         {
             var step=Kit.Steps[0];

@@ -101,10 +101,11 @@ def exercise_installed_files(target, env, folder):
             path.write_bytes(original)
 
     verify("--verify-only")
-    for name in ("runner/kit_start.py", "python/python.exe", "device.bin"):
+    for name in ("runner/kit_start.py", "python/python.exe", "device.bin", "artifacts/kit-diagnostics/Fixture.pdb"):
         with removed(target/name):
             verify(reason="不足")
-    for name in ("ops/windows_kit_capture.py", "python/python311._pth", "python/python.exe"):
+    for name in ("ops/windows_kit_capture.py", "python/python311._pth", "python/python.exe",
+                 "ops/guest_fixture.py", "ops/aws_recorder.py", "artifacts/kit-diagnostics/Fixture.zip"):
         with changed(target/name):
             verify(reason="一致しません")
     extra = target/"ops/extra.txt"

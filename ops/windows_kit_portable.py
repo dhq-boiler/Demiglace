@@ -7,7 +7,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
-from windows_kit_receive import DIGEST, EXPANDED, REPLAY_BYTES, SIZE
+import guest_fixture_build
+from windows_kit_receive import DIGEST, EXPANDED, MIB, REPLAY_BYTES, SIZE
 
 BASE = Path(__file__).resolve().parents[1]
 DIST = Path(os.environ.get("DG_KIT_DISTRIBUTION", BASE/"artifacts/distribution")).resolve()/"windows-kit.zip"
@@ -36,6 +37,8 @@ def build():
     site = BASE/"artifacts/kit-runner-env/Lib/site-packages"
     DIST.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=DIST.parent) as temp:
+        diagnostic = Path(temp)/"kit-diagnostics"
+        guest_fixture_build.build(diagnostic)
         staged = Path(temp)/DIST.name
         with source.open("rb") as data, ZipFile(staged,"x",ZIP_DEFLATED,compresslevel=1) as out:
             if source.stat().st_size!=SIZE or file_digest(data,"sha256").hexdigest()!=DIGEST:
@@ -63,9 +66,11 @@ def build():
             out.write(site/backend,"python/"+backend)
             for name in ("runner/device.py","runner/visual_studio.py","runner/windows_probe.py",
                          "ops/windows_kit_workspace.py","ops/windows_kit_receive.py","ops/windows_kit_runner.py",
-                         "ops/windows_kit_capture.py","ops/aws_transfer.py",
+                         "ops/windows_kit_capture.py","ops/aws_transfer.py","ops/aws_recorder.py","ops/guest_fixture.py",
                          "runner/kit_start.py"):
                 out.write(BASE/name,name)
+            for name in ("Fixture.zip","Fixture.pdb"):
+                out.write(diagnostic/name,"artifacts/kit-diagnostics/"+name)
             out.write(source,"artifacts/"+source.name,compress_type=ZIP_STORED)
         staged.replace(DIST)
     with DIST.open("rb") as stream, TemporaryDirectory(dir=DIST.parent) as temp:
@@ -78,7 +83,7 @@ def build():
         output = BASE/"artifacts/kit-starter-build"
         settings = dict(os.environ,CARGO_TARGET_DIR=str(output),KIT_MANIFEST=str(manifest),
                         KIT_DIGEST=digest,KIT_SIZE=str(os.fstat(stream.fileno()).st_size),
-                        KIT_EXPANDED=str(expanded),KIT_REPLAY=str(REPLAY_BYTES))
+                        KIT_EXPANDED=str(expanded),KIT_REPLAY=str(REPLAY_BYTES+MIB))
         for action in ("test","build"):
             subprocess.run(["cargo",action,"--release","--locked","--manifest-path",BASE/"ops/kit-starter/Cargo.toml"],
                            check=True,env=settings)

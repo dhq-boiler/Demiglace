@@ -19,6 +19,7 @@ class Preflight(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, LOCALAPPDATA=str(profile)))
         self.state = dict(device=str(uuid4()))
         self.archive = profile/"kit.zip"
+        self.enterContext(patch.object(kit,"DIAGNOSTICS",profile/"kit-diagnostics"))
         self.archive.write_bytes(b"abc")
         self.enterContext(patch.object(kit, "ARCHIVE", self.archive))
         self.enterContext(patch.object(kit, "SIZE", 3))
@@ -40,6 +41,37 @@ class Preflight(unittest.TestCase):
         with self.assertRaisesRegex(kit.KitPreflightError, "確認できません") as error:
             kit.claim(lease, None)
         self.assertNotIn("private", str(error.exception))
+        lease.send.assert_not_called()
+        self.assertFalse(kit.pending_path(self.state).exists())
+
+    def test_diagnostics_need_their_own_staging_space_before_claim_and_replay(self):
+        kit.DIAGNOSTICS.mkdir()
+        lease = Mock(state=self.state, lease=str(uuid4()), client=Mock(server="https://test.invalid"))
+        lease.done.is_set.return_value = False
+        with patch.object(kit,"diagnostic_files"):
+            self.free.return_value = kit.REPLAY_BYTES + kit.MIB - 1
+            with self.assertRaisesRegex(kit.KitPreflightError,"空き容量"):
+                kit.claim(lease,None)
+            lease.send.assert_not_called()
+            self.assertFalse(kit.pending_path(self.state).exists())
+            self.free.return_value += 1
+            lease.send.return_value = {"idle":True}
+            kit.claim(lease,None)
+            lease.send.assert_called_once_with("claim",continueBatch=None,windowsKit=True,
+                                               supportsVariants=True,kitSymbols=kit.guest_fixture.SYMBOLS)
+            self.free.return_value -= 1
+            with kit.workspace() as (root,lock), patch.object(kit,"receive") as copy:
+                with self.assertRaisesRegex(kit.KitPreflightError,"空き容量"):
+                    kit.record(root,uuid4(),lease,lock,"unused","Fixed",diagnostics=True)
+                copy.assert_not_called()
+
+    def test_incomplete_diagnostics_never_fall_back_to_a_legacy_claim(self):
+        kit.DIAGNOSTICS.mkdir()
+        lease = Mock(state=self.state)
+        for filename in ("Fixture.zip","Fixture.pdb","wrong"):
+            (kit.DIAGNOSTICS/filename).write_bytes(b"tampered")
+            with self.assertRaisesRegex(kit.KitPreflightError,"シンボル"):
+                kit.claim(lease,None)
         lease.send.assert_not_called()
         self.assertFalse(kit.pending_path(self.state).exists())
 

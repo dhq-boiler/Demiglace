@@ -11,6 +11,8 @@ const canRun=()=>boardRoles.includes('run')
 const kitHints={
   Original:'空のタイトルで保存に失敗する動作を再現します。',
   Fixed:'空のタイトルを「無題」として保存できるか確認します。',
+  OriginalTrace:'空のタイトルで保存に失敗したときのメソッド名と行番号を記録します。診断対応の Windows Kit が必要です。',
+  FixedTrace:'空のタイトルが「無題」で保存され、例外が発生しないことを確認します。診断対応の Windows Kit が必要です。',
   Exit:'保存時にアプリを異常終了させます。1回ずつ実行し、判定不能のまま終了までの映像を回収します。'
 }
 function showKitHint(){
@@ -151,7 +153,9 @@ for(const id of ['fixtureRecipe','kitRecipe']) el(id).onclick=()=>run(async()=>{
   book=await api(recipePath())
   if(book.draft) throw Error('共有の手順案があります。別の課題でサンプルを開いてください。')
   const template=await api(recipePath()+'/fixture'+(variant?'?kit=1&variant='+encodeURIComponent(variant):''))
-  if(variant && template.restore!=='ResetFixture / '+variant)throw Error('選択した版を取得できません。サーバの対応版を確認してください。')
+  if(variant && (template.restore!=='ResetFixture / '+variant.replace(/Trace$/,'') ||
+      variant.endsWith('Trace')!==template.environment.tools.includes('Portable PDB')))
+    throw Error('選択した版を取得できません。サーバの対応版を確認してください。')
   drawRecipe({recipe:template,version:book.latest+1,digest:'',author:'サンプル'},true)
   el('publishRecipe').hidden=true
   el('recipeMeta').textContent=label+' ／ 手順案を保存してから確定してください。'

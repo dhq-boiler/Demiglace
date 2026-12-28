@@ -154,6 +154,7 @@ function trackBatch(batch,active,waitingFor){
   const reason={
     registration:'Windows端末の登録を待っています。',
     preflight:'端末の事前検査を受信しました。自動実行には未対応です。',
+    kitSymbols:'指定端末で診断用シンボルを確認できません。診断対応の Windows Kit を起動してください。別の端末を使う場合は予約を取り消して選び直してください。',
     capacity:'同時実行枠の解放を待っています。',
     offline:'直近2分に端末からの応答がありません。ランナーを確認してください。'
   }

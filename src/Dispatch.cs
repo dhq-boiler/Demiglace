@@ -37,7 +37,7 @@ sealed partial class Store
                 (x.Agent==null || (input.SupportsAI && terminal?.Id==x.AgentDevice && terminal?.Agent==x.Agent)) &&
                 (terminal==null ||
                 (x.Project==terminal.Project && (input.WindowsKit
-                    ? x.Request.DeviceId==terminal.Id && SaveFixture.IsKit(Published(RecipeKey(x.Project,x.Issue),x.Version).Recipe,input.SupportsVariants)
+                    ? x.Request.DeviceId==terminal.Id && SaveFixture.CanClaimKit(Published(RecipeKey(x.Project,x.Issue),x.Version).Recipe,input)
                     : SaveFixture.Matches(Published(RecipeKey(x.Project,x.Issue),x.Version).Recipe,input.SupportsVariants)))));
             if(next==null) return new {idle=true};
             var version=Published(RecipeKey(next.Project,next.Issue),next.Version);
@@ -110,8 +110,7 @@ sealed partial class Store
                 var trial=input.Trial;
                 if(trial is not {Status:"completed",Restored:true}) throw new Denied(400);
                 var recipe=Published(RecipeKey(b.Project,b.Issue),b.Version).Recipe;
-                SaveFixture.ValidateGuest(input,recipe);
-                if(terminal!=null) SaveFixture.Validate(input,recipe);
+                SaveFixture.Validate(input,recipe,terminal!=null);
                 var assessment=AssessTrial(b.Project,b.Issue,b.User,recipe,trial);
                 Save("observed/"+r.Id,new TrialRecord(r.Id,b.Version,b.Request.Digest,b.Actor,now,trial,assessment));
                 r=r with {Phase="collecting",Execution="completed",Verdict=assessment.Verdict,Trace=input.Trace};

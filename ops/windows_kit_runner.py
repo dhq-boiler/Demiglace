@@ -9,6 +9,7 @@ from windows_kit_capture import PlaybackStopped, check_playback, run_capture
 from windows_kit_workspace import available_bytes, recover, trial_base, workspace
 from uuid import UUID
 
+import guest_fixture
 from aws_transfer import collect
 from windows_kit_receive import CAPTURE_BYTES, DIGEST, MIB, REPLAY_BYTES, SIZE, extract, receive
 from visual_studio import Lease, LeaseInactive, require_desktop, run_once
@@ -16,6 +17,7 @@ from windows_kit_workspace import _exclusive, _plain
 from windows_probe import protect
 
 ARCHIVE = Path(__file__).resolve().parents[1]/"artifacts"/f"windows-kit-{DIGEST[:12]}.zip"
+DIAGNOSTICS = ARCHIVE.parent/"kit-diagnostics"
 VARIANTS = {"ResetFixture / "+name: name for name in ("Original", "Fixed", "Exit")}
 CAPTURE = """from os import environ
 from pathlib import Path
@@ -23,6 +25,15 @@ from uuid import UUID
 from sys import argv
 from aws_recorder import record
 record(Path.cwd(),35,attempt=UUID(argv[1]),variant=environ["DG_KIT_VARIANT"],agent=True)
+"""
+DIAGNOSTIC_CAPTURE = """from os import environ
+from pathlib import Path
+from uuid import UUID
+from sys import argv
+import guest_fixture
+from guest_recorder import record
+record(Path.cwd(),35,attempt=UUID(argv[1]),variant=environ["DG_KIT_VARIANT"],agent=True,
+       payload=guest_fixture.load(Path.cwd()/"diagnostics"))
 """
 
 
@@ -60,8 +71,41 @@ def require_space(path, required):
             f"空き {available // MIB} MiB。空き容量を確保してから再実行してください。")
 
 
+def diagnostic_files():
+    try:
+        _plain(DIAGNOSTICS, True)
+        package = guest_fixture.load(DIAGNOSTICS)
+        guest_fixture.check_package(*package)
+        return package
+    except (OSError, ValueError) as error:
+        raise KitPreflightError("診断用の検体またはシンボルが一致しません。Windows Kit を再取得してください。") from error
+
+
+def stage_diagnostics(root):
+    archive, symbols = diagnostic_files()
+    try:
+        payload = root/"diagnostics"
+        payload.mkdir()
+        # The original kit remains byte-identical for previously published recipes.
+        files = {payload/"Fixture.zip": archive, payload/"Fixture.pdb": symbols}
+        for source, dest in (("aws_recorder.py","guest_recorder.py"),("guest_fixture.py","guest_fixture.py")):
+            files[root/"ops"/dest] = guest_fixture.read_file(Path(__file__).with_name(source),64*1024)
+        for file, data in files.items():
+            with file.open("xb") as stream:
+                stream.write(data)
+            if guest_fixture.read_file(file,len(data))!=data:
+                raise ValueError("Failed to stage diagnostics")
+        guest_fixture.check_package(*guest_fixture.load(payload))
+    except (OSError,ValueError) as error:
+        raise KitPreflightError("診断用のファイルを配置できません。作業先と空き容量を確認してください。") from error
+
+
 def preflight(*, verify=False):
-    require_space(trial_base(), REPLAY_BYTES)
+    symbols = None
+    if os.path.lexists(DIAGNOSTICS):
+        diagnostic_files()
+        symbols = guest_fixture.SYMBOLS
+    require_space(trial_base(), REPLAY_BYTES + (MIB if symbols else 0))
     try:
         if _plain(ARCHIVE, False).st_size != SIZE:
             raise ValueError("Wrong size")
@@ -71,14 +115,16 @@ def preflight(*, verify=False):
                     raise ValueError("Wrong digest")
     except (OSError, ValueError) as error:
         raise KitPreflightError("Windows Kit を照合できません。配布版のファイルを確認してください。") from error
+    return symbols
 
 
-def record(root, attempt, lease, lock, expected_build, variant):
+def record(root, attempt, lease, lock, expected_build, variant, *, diagnostics=False):
     def check():
         check_playback(lease.done)
 
     check()
-    require_space(root, REPLAY_BYTES)
+    extra = MIB if diagnostics else 0
+    require_space(root, REPLAY_BYTES + extra)
     try:
         with ARCHIVE.open("rb") as source:
             receive(source, root/"kit.zip", check=check)
@@ -86,11 +132,15 @@ def record(root, attempt, lease, lock, expected_build, variant):
     except (OSError, ValueError) as error:
         raise KitPreflightError("Windows Kit の展開に失敗しました。配布版と空き容量を確認してください。") from error
     (root/"kit.zip").unlink()
-    subject = root/"experiments/replay-poc/Fixture/bin/Release/net10.0-windows/publish"
-    hashes = {path.name: sha256(path.read_bytes()).hexdigest() for path in subject.iterdir()}
+    if diagnostics:
+        stage_diagnostics(root)
+        hashes = guest_fixture.FILES.copy()
+    else:
+        subject = root/"experiments/replay-poc/Fixture/bin/Release/net10.0-windows/publish"
+        hashes = {path.name: sha256(path.read_bytes()).hexdigest() for path in subject.iterdir()}
     if not expected_build or expected_build != hashes.get("Fixture.dll"):
         raise KitPreflightError("検体のビルドが再生手順と一致しません。手順の版と配布版を確認してください。")
-    require_space(root, CAPTURE_BYTES)
+    require_space(root, CAPTURE_BYTES + extra)
     env = {k:v for k,v in os.environ.items() if k.upper() in (
         "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SYSTEMDRIVE", "COMSPEC")}
     env.update(DG_KIT_VARIANT=variant, TMP=str(root), TEMP=str(root), DOTNET_ROOT=str(root/"dotnet"),
@@ -106,7 +156,7 @@ def record(root, attempt, lease, lock, expected_build, variant):
         if error.code == 409 and lease.send("status")["state"] == "stopping":
             raise PlaybackStopped() from error
         raise
-    run_capture(lock, root/"python/python.exe", CAPTURE, attempt,
+    run_capture(lock, root/"python/python.exe", DIAGNOSTIC_CAPTURE if diagnostics else CAPTURE, attempt,
                 env=env, cwd=root, timeout=50, stop=lease.done)
     check()
     return json.loads((root/"steps.json").read_bytes()), (root/"capture.mp4").read_bytes(), hashes
@@ -191,11 +241,12 @@ def persist(path, data, *, replace=False):
 
 
 def claim(lease, batch):
-    preflight()
+    symbols = preflight()
     path = pending_path(lease.state)
     data = dict(server=lease.client.server, device=lease.state["device"], lease=lease.lease)
     persist(path, dict(data, claiming=True, continueBatch=batch))
-    job = lease.send("claim", continueBatch=batch, windowsKit=True, supportsVariants=True)
+    capabilities = {"kitSymbols":symbols} if symbols else {}
+    job = lease.send("claim", continueBatch=batch, windowsKit=True, supportsVariants=True, **capabilities)
     if job.get("idle") is True:
         path.unlink()
     else:
@@ -216,11 +267,14 @@ def execute(lease, job):
         if variant is None:
             raise KitPreflightError("Windows Kit の録画サンプルを確認してください。")
         env = recipe["environment"]
-        if (env["fixtureHash"] != DIGEST or not env["recording"] or job.get("agent")
+        diagnostics = env["fixtureHash"] == guest_fixture.ARTIFACT
+        if diagnostics and (variant=="Exit" or env["buildHash"]!=guest_fixture.FILES["Fixture.dll"]):
+            raise KitPreflightError("診断用の検体と手順の版が一致しません。")
+        if ((not diagnostics and env["fixtureHash"] != DIGEST) or not env["recording"] or job.get("agent")
                 or env["dpi"] != ctypes.windll.user32.GetDpiForSystem()):
             raise KitPreflightError("再生条件が一致しません。Windows Kit の版、録画設定と画面の拡大率を確認してください。")
         with workspace(attempt) as (root, lock):
-            info, clip, hashes = record(root, attempt, lease, lock, env["buildHash"], variant)
+            info, clip, hashes = record(root, attempt, lease, lock, env["buildHash"], variant, diagnostics=diagnostics)
         lease.guard()
 
         def send(action, sequence, **fields):

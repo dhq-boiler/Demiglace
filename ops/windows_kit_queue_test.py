@@ -130,7 +130,8 @@ def exercise_vault_receipt(client, device, api, queue, digest, folder, compose, 
             env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())),
             input=json.dumps(dict(url=client.server,key=owner,playback=mode)).encode())
 
-    def recording(root, attempt, lease, lock, expected_build, variant):
+    def recording(root, attempt, lease, lock, expected_build, variant, *, diagnostics):
+        assert not diagnostics
         assert variant=="Original"
         lease.send("restored")
         hashes = {"Fixture.dll":expected_build}
@@ -347,6 +348,12 @@ def exercise(compose, folder, stack):
     base = project+"/issues/"+issue+"/recipes"
     recipe = api(base+"/fixture?kit=1")
     assert recipe["safeRepeat"] and recipe["capabilities"]=="Windows Kit"
+    if os.getenv("DG_KIT_DIAGNOSTICS_ONLY")=="1":
+        assert not PORTABLE
+        from windows_kit_diagnostics_test import exercise_diagnostics
+        exercise_diagnostics(client,state,other,api,base,folder,compose,owner,reader)
+        web.close()
+        return
     queue = base+"/1/queue"
     subprocess.run(["node","ops/windows_kit_ux.cjs"],check=True,
         env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())),

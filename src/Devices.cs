@@ -13,7 +13,8 @@ record Enrollment(Guid Project,string Code,string Name,string PublicKey);
 record SignedProbe(Guid Device,string Payload,string Signature);
 record DeviceProbe(Guid Device,long Timestamp,string Product,Guid? Batch,string[] Checks,Dispatch? Command=null);
 record Terminal(Guid Id,Guid Project,string Name,string PublicKey,Guid Issuer,DateTimeOffset Registered,
-    DateTimeOffset? Revoked=null,Guid? RevokedBy=null,DateTimeOffset? Seen=null,DeviceProbe? Probe=null,Investigator? Agent=null);
+    DateTimeOffset? Revoked=null,Guid? RevokedBy=null,DateTimeOffset? Seen=null,DeviceProbe? Probe=null,Investigator? Agent=null,
+    DateTimeOffset? KitSymbolsMissingAt=null);
 record DeviceList(List<Guid> Ids);
 
 sealed partial class Store
@@ -200,7 +201,10 @@ sealed partial class Store
             if(probe.Product!="fixture" || probe.Batch!=null) throw new Denied(400);
             if(probe.Command.Action=="registerAI") return RegisterAgent(t,probe,now);
             var result=Advance(probe.Command,t);
-            Save(TerminalKey(t.Id),t with {Seen=now,Probe=probe with {Command=null}});
+            var missing=t.KitSymbolsMissingAt;
+            if(probe.Command is {Action:"claim",WindowsKit:true,ContinueBatch:null} command)
+                missing=SaveFixture.SupportsDiagnostics(command)?null:now;
+            Save(TerminalKey(t.Id),t with {Seen=now,Probe=probe with {Command=null},KitSymbolsMissingAt=missing});
             return result;
         }
         var index=SweepQueue();

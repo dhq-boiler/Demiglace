@@ -351,7 +351,12 @@
 <div id="kitSamples" hidden>
 <div class="line">
 <label>Windows 録画サンプル<select id="kitVariant" aria-describedby="kitHint">
+<optgroup label="録画">
 <option value="Original">不具合版</option><option value="Fixed">修正版</option><option value="Exit">異常終了版</option>
+</optgroup>
+<optgroup label="録画と例外の診断">
+<option value="OriginalTrace">不具合版（発生行を記録）</option><option value="FixedTrace">修正版（例外を確認）</option>
+</optgroup>
 </select></label>
 <button id="kitRecipe" type="button">サンプルから手順案を作成</button>
 </div>

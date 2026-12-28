@@ -1,7 +1,8 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
 const {url,key,device,starter,playback,variant='Original',version=1}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
-const label={Original:'不具合版',Fixed:'修正版',Exit:'異常終了版'}[variant]
+const labels={Original:'不具合版',Fixed:'修正版',Exit:'異常終了版',OriginalTrace:'不具合版（発生行を記録）',FixedTrace:'修正版（例外を確認）'}
+const label=labels[variant]
 assert.equal(new URL(url).hostname,'127.0.0.1')
 ;(async()=>{
   const browser=await chromium.launch({channel:'chrome'})
@@ -33,6 +34,15 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
       if(await p.inputValue('#playVersion')!==String(version))await p.selectOption('#playVersion',String(version))
       await p.locator('#playBuild').filter({hasText:label}).waitFor()
       await p.click('#latestBatch')
+      if(playback==='incompatible'){
+        const reason=p.locator('#playStatus').filter({hasText:'指定端末で診断用シンボルを確認できません'})
+        await reason.waitFor()
+        assert.match(await reason.innerText(),/診断対応の Windows Kit.+予約を取り消して/)
+        await p.setViewportSize({width:375,height:850})
+        assert(await reason.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+        console.log('PASS incompatible Kit shows recovery steps without claiming')
+        return
+      }
       const panel=p.locator('#batchInfo .movie')
       await panel.waitFor()
       const open=panel.getByRole('button',{name:'録画を見る',exact:true})
@@ -56,6 +66,16 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
           assert.match(await panel.innerText(),/部分録画/)
           assert.match(await p.innerText('#batchInfo'),/実行 失敗 ／ 判定不能 ／ 回収 回収済み/)
         }else assert.match(await panel.innerText(),/録画済み/)
+        if(variant==='OriginalTrace'){
+          const actual=await p.innerText('#batchInfo')
+          assert.match(actual,/Original\/Draft\.cs 4 行/)
+          assert.match(actual,/Original\.Draft\.Save/)
+          assert.doesNotMatch(actual,/Program\.cs|\\Users\\/)
+        }
+        if(variant==='FixedTrace'){
+          assert.match(await p.innerText('#batchInfo'),/今回未再現/)
+          assert.doesNotMatch(await p.innerText('#batchInfo'),/Draft\.Save|InvalidOperationException/)
+        }
         await open.click()
         await p.waitForFunction(()=>document.querySelector('#batchInfo video')?.readyState>=2)
         assert.equal(await panel.locator('video').getAttribute('data-step-ms'),'125')
@@ -68,13 +88,14 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
     }
     await p.click('#issueNav a[data-target="recipeSummary"]')
     const choices=p.locator('#kitSamples')
-    assert.deepEqual(await choices.locator('option').allTextContents(),['不具合版','修正版','異常終了版'])
+    assert.deepEqual(await choices.locator('option').allTextContents(),Object.values(labels))
     for(const width of [375,1360]){
       await p.emulateMedia({reducedMotion:width===375?'reduce':'no-preference'})
       await p.setViewportSize({width,height:850})
       await p.selectOption('#kitVariant',variant==='Exit'?'Fixed':'Exit')
       await p.selectOption('#kitVariant',variant)
-      assert.match(await p.innerText('#kitHint'),{Original:/失敗/,Fixed:/無題/,Exit:/判定不能/}[variant])
+      assert.match(await p.innerText('#kitHint'),{Original:/失敗/,Fixed:/無題/,Exit:/判定不能/,
+        OriginalTrace:/メソッド名と行番号.+診断対応/,FixedTrace:/例外が発生しない.+診断対応/}[variant])
       assert.equal(await p.locator('#kitHint span').evaluate(el=>getComputedStyle(el).animationName),width===375?'none':'reveal')
       const bounds=await choices.boundingBox()
       assert(bounds.x>=0 && bounds.x+bounds.width<=width+1)
@@ -82,7 +103,8 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
     }
     await p.click('#kitRecipe')
     await p.locator('#recipeMeta').filter({hasText:label}).waitFor()
-    assert.equal(await p.inputValue('#recipeForm [name=restore]'),'ResetFixture / '+variant)
+    assert.equal(await p.inputValue('#recipeForm [name=restore]'),'ResetFixture / '+variant.replace(/Trace$/,''))
+    assert.equal((await p.inputValue('#recipeForm [name=tools]')).includes('Portable PDB'),variant.endsWith('Trace'))
     await p.click('#saveRecipe')
     await p.click('#publishRecipe')
     await p.waitForSelector('#playVersion option[value="'+version+'"]',{state:'attached'})

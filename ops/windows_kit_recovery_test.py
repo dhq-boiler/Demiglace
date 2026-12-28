@@ -14,7 +14,7 @@ import windows_kit_runner as kit
 
 class Recovery(unittest.TestCase):
     def setUp(self):
-        self.enterContext(patch.object(kit,"preflight"))
+        self.enterContext(patch.object(kit,"preflight",return_value=None))
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         profile = patch.dict(os.environ, LOCALAPPDATA=directory.name)
@@ -96,7 +96,8 @@ class Recovery(unittest.TestCase):
                            dpi=kit.ctypes.windll.user32.GetDpiForSystem())
         job = dict(self.status, version=dict(recipe=dict(restore="ResetFixture / Original",environment=environment)))
         interrupted = []
-        def capture(root, attempt, lease, lock, build, variant):
+        def capture(root, attempt, lease, lock, build, variant, *, diagnostics):
+            self.assertFalse(diagnostics)
             lease.send("restored")
             try:
                 kit.run_capture(lock, sys.executable, "import time; time.sleep(10)", attempt,

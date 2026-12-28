@@ -11,7 +11,7 @@ import sys
 from uuid import UUID
 
 from device import Runner
-from windows_kit_runner import ARCHIVE, KitPreflightError, KitReceiptError, preflight, run_kit
+from windows_kit_runner import ARCHIVE, KitPreflightError, KitReceiptError, preflight, run_kit, stage_diagnostics
 from windows_kit_receive import extract, receive
 import windows_probe as win
 
@@ -31,6 +31,18 @@ def check_tools():
         run_capture(lock, root/"python/python.exe", "import aws_recorder; from PIL import Image, ImageChops",
                     UUID(int=0), cwd=root, env=env, stop=Event(), timeout=30)
         print("PASS portable recording job", flush=True)
+        stage_diagnostics(root)
+        run_capture(lock, root/"python/python.exe", """
+from pathlib import Path
+from uuid import UUID
+from sys import argv
+import guest_fixture
+from guest_recorder import prepare_subject
+subject = Path.cwd()/"subject"
+prepare_subject(subject,UUID(argv[1]),"Fixed",guest_fixture.load(Path.cwd()/"diagnostics"))
+guest_fixture.observation(subject,UUID(argv[1]),"Fixed")
+""", UUID(int=1), cwd=root, env=env, stop=Event(), timeout=30)
+        print("PASS portable diagnostic fixture and symbols", flush=True)
         versions=run("dotnet/dotnet.exe","--list-runtimes")
         for runtime in ("NETCore","AspNetCore","WindowsDesktop"):
             if f"Microsoft.{runtime}.App 10.0.16 ".encode() not in versions:
