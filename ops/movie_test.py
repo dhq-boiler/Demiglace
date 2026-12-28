@@ -69,7 +69,7 @@ def exercise_movies(call,owner,guest):
     assert call(owner,queue+"/agents")[0]["agent"]==agent
     call(guest,queue+"/agents",expect=403)
     other,other_signed=enroll(call,owner,project)
-    for status in ("reported","timeout","cancel"):
+    for status in ("reported","timeout","cancel","emergency"):
         lease=str(uuid.uuid4())
         run=str(uuid.UUID(int=0))
         body=dict(requestId=str(uuid.uuid4()),count=1,digest=published["digest"],agentId=agent["id"],deviceId=device)
@@ -88,6 +88,19 @@ def exercise_movies(call,owner,guest):
         diagnose()
         send("collected",4,409)
         send("investigating",4)
+        if status=="emergency":
+            switch=project+"/automation"
+            call(owner,switch,"POST",dict(action="stop",revision=0))
+            assert send("heartbeat")["state"]=="stopping"
+            call(owner,queue,"POST",dict(body,requestId=str(uuid.uuid4())),409)
+            call(owner,switch,"POST",dict(action="resume",revision=1))
+            assert send("heartbeat")["state"]=="stopping"
+            send("investigated",5,409,report=dict(status="timeout"))
+            send("stopped",5)
+            final=send("released",6)
+            assert final["state"]=="cancelled" and not final["run"].get("report")
+            print("PASS emergency stop survives immediate resume during AI diagnosis and allows cleanup")
+            continue
         if status=="cancel":
             call(owner,queue+"/"+batch["id"]+"/cancel","POST")
             send("investigated",5,409,report=dict(status="timeout"))
