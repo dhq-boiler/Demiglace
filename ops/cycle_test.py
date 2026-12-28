@@ -5,8 +5,15 @@ def cycle_test(call,owner,legislator,auditor,project,path,issue,passed,delivery,
         return call(who,f'{base}/{kind}/{id}?depth={depth}&direction={direction}')['nodes']
     def cycle():
         return call(owner,path+'/improvements')
+    preview=project+'/pmo/completions'
+    def pmo():
+        return next(x for x in call(owner,preview)['items'] if x['issue']==issue)
+    call(auditor,preview,expect=403)
+    call(legislator,preview,expect=403)
+    call(owner,preview+'?page=-1',expect=400)
     current=cycle()
     assert current['current']['eligible']
+    assert not pmo()['candidate'] and pmo()['reason']=='improvement'
     pending=current['items'][0]
     assert pending['team']=='judge' and pending['kind']=='supplement'
     summary=call(owner,project+'/dashboard')
@@ -14,10 +21,13 @@ def cycle_test(call,owner,legislator,auditor,project,path,issue,passed,delivery,
     assert summary['items'][0]['kind']=='resolve' and summary['items'][0]['actionable']
     resolve=path+'/improvements/'+pending['id']+'/resolve'
     call(owner,resolve,'POST',dict(reason='証拠補完',finding=passed['id']))
+    candidate=pmo()
+    assert candidate['candidate'] and candidate['finding']==passed['id'] and candidate==pmo()
     call(owner,resolve,'POST',dict(reason='重複',finding=passed['id']),409)
     release=dict(issue=issue,verdict=passed['id'],tag='v1.0',approvalDigest='E'*64)
     objection=call(owner,path+'/appeals','POST',dict(finding=passed['id'],reason='要再確認',due='2090-01-01T00:00:00Z'))
     assert not cycle()['current']['eligible']
+    assert not pmo()['candidate'] and pmo()['reason']=='appealed'
     manager=call(owner,project+'/dashboard')
     assert manager['inconclusive']==1 and manager['percent']==0
     assert manager['items'][0]['kind']=='appeal' and not manager['items'][0]['actionable']
@@ -35,6 +45,8 @@ def cycle_test(call,owner,legislator,auditor,project,path,issue,passed,delivery,
     else:
         call(legislator,hearing,'POST',dict(reason='審議済み'))
     assert cycle()['current']['eligible']
+    assert pmo()==candidate
+    print('PASS PMO preview rejects unresolved work, appeals and unauthorized reads without closing issues')
     assert call(owner,project+'/dashboard')['items']==[]
     print('PASS G08 appeal, eligibility and role-specific resolution')
     build=dict(issue=issue,artifact=delivery['artifact'],run='ci-14',commit='a'*40,
@@ -61,6 +73,7 @@ def cycle_test(call,owner,legislator,auditor,project,path,issue,passed,delivery,
         nodes=graph('evidence',file)
         assert nodes[0]['availability']=='missing'
         assert not cycle()['current']['eligible']
+        assert not pmo()['candidate']
         assert call(owner,project+'/dashboard')['inconclusive']==1
         call(owner,base+'/releases','POST',dict(release,tag='v2.0'),409)
     return damaged

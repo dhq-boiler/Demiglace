@@ -2,6 +2,22 @@
 
 2026-12-27 開始 ｜ [本番の課題一覧](https://demiglace.dhq-boiler.dev/members.html#issues) ｜ [要件 v0.3 草案](requirements.md) ｜ [旧作業IDの対応表](self-migration.md)
 
+## PMOによる完了候補の照会（#94、導入前）
+
+対応版のWebで、プロジェクトの管理権限と閲覧権限を持つ人が次のコマンドでレビュー待ちの課題を確認できる。本人用管理者キーを常駐AIに渡さない。
+
+```powershell
+./ops/self-work.ps1 Preview | Format-Table number,title,revision,status,reference,candidate,reason
+```
+
+`GET /api/projects/{id}/pmo/completions?page=0` は課題一覧の40件ごとにレビュー待ちを抽出する。空のページでも `more` が真なら次へ進む。コマンドは先に取得した一覧と件数・課題ID・版を照合し、不一致時は出力を中止する。
+
+- `candidate=true` は照会時点の完了候補。正式な司法判定が現在の要件・提出物・証拠でも合格で、未解決の改善や依存先がなく、標準の完了経路がある場合に限る。
+- `reference` は既存課題の参考チェックの状態。`answered` は回答済みを示す。正式な役割割当のない課題は `formal_review_required` で保留する。
+- `appealed` は異議、`improvement` は改善、`dependency` は依存先の解決待ち。承認者を含む遷移図、完了への直接遷移がない図、完了経路に役割指定がある図は `workflow_review` で保留する。
+
+この照会は課題を変更しない。自動完了には、憲法による許可、専用の実行権限、実行時の全条件の再照合、監査記録が別途必要。候補一覧を完了の許可証として使わない。
+
 ## 自己開発の進め方
 
 作業の正本は本番の「Demiglace 自己開発」。マイルストーンで工程を絞り、課題の依存先、状態、最新の進捗コメントを確認する。旧IDもマイルストーンから検索できる。既存の #1〜#11 は対応表から開ける。工数は課題の「見積（時間）」「残（時間）」を使う。本文や過去のコメントの数字は集計しない。

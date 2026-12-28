@@ -108,6 +108,11 @@ try:
                 print('PASS automatic review UI')
         assert not post(claim)['available']
         assert call(owner,reviews)['state']=='answered' and call(owner,item)['item']['state']=='review'
+        preview=call(owner,base+'/pmo/completions')
+        reference=next(x for x in preview['items'] if x['issue']==issue)
+        assert reference['reference']=='answered' and not reference['candidate']
+        assert reference['reason']=='formal_review_required'
+        print('PASS PMO excludes answered retrospective checks from formal completion')
         assert call(owner,reviews)['request']['response']['account']=='demiglace-justice'
         print('PASS scoped authentication, cancellation, exclusive claim, automatic answer and no completion')
         if '--codex' not in sys.argv:

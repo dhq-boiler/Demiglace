@@ -1,6 +1,6 @@
 #requires -Version 7.5
 param(
-    [ValidateSet('List','Show','Start','Note','Progress','Review','New')]
+    [ValidateSet('List','Show','Start','Note','Progress','Review','New','Preview')]
     [string]$Action='List',
     [int]$Number,
     [string]$Text,
@@ -12,6 +12,23 @@ param(
 )
 . "$PSScriptRoot/self-api.ps1"
 $all = @(Get-SelfIssues)
+if ($Action -eq 'Preview') {
+    $preview = @(
+        for ($page=0; ; $page++) {
+            $part = Invoke-SelfProject "pmo/completions?page=$page"
+            $part.items
+            if (!$part.more) { break }
+        }
+    )
+    $expected = @($all | Where-Object state -eq 'review')
+    if ($preview.Count -ne $expected.Count) { throw 'レビュー待ちの件数が変わったため再取得が必要' }
+    foreach ($row in $expected) {
+        $matchesForIssue = @($preview | Where-Object { $_.issue -eq $row.id -and $_.revision -eq $row.revision })
+        if ($matchesForIssue.Count -ne 1) { throw '対象課題の版が変わったため再取得が必要' }
+    }
+    $preview | Sort-Object number
+    return
+}
 $byId = @{}
 $byNumber = @{}
 foreach ($row in $all) {

@@ -326,6 +326,9 @@ def exercise_judiciary(call, key, owner, port, tls):
     approve_bill(fl['mandate'],2)
     invalid=call(owner,improvements)['current']
     assert not invalid['eligible'] and invalid['status']=='再審議'
+    preview=call(owner,casepath+'/pmo/completions')
+    revised=next(x for x in preview['items'] if x['issue']==fl['issue'])
+    assert revised['status']=='再審議' and not revised['candidate']
     assert old_failure['trial'] in history[2]['trials']
     old_trace = call(owner, casepath + '/trace/trial/' + old_failure['trial'] + '?direction=out&depth=1')
     evidence, = [n for n in old_trace['nodes'] if n['type'] == 'evidence']
