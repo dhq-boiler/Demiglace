@@ -1,6 +1,6 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
-const {port,key,owner,project,digest}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+const {port,key,owner,project,digest,difference}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
 ;(async()=>{
   const browser=await chromium.launch({channel:'chrome'})
   try{
@@ -12,6 +12,15 @@ const {port,key,owner,project,digest}=JSON.parse(require('node:fs').readFileSync
     await p.fill('#key',key)
     await p.press('#key','Enter')
     await p.click('#pullQueue summary')
+    if(difference){
+      const warning=p.locator('#pullRows .pullProgress').filter({hasText:'要再検証'})
+      await warning.locator('summary').click()
+      assert.match(await warning.innerText(),/要再検証.*PR #4.*検証時と内容が異なります.*統合後のツリー\s*9{40}.*検証したツリー\s*e{40}/s)
+      assert(await warning.evaluate(e=>e.scrollWidth<=e.clientWidth))
+      assert.deepEqual(errors,[])
+      console.log('PASS #88 narrow merge mismatch warning and both trees')
+      return
+    }
     await p.click('#pullRows .combinedReport summary')
     assert.match(await p.innerText('.combinedReport'),/候補一致.*参考チェック合格.*PR #23 → PR #21 → PR #22/s)
     await p.locator('#pullRows .pullResult:not(.combinedReport) summary').filter({hasText:'検証記録'}).first().click()

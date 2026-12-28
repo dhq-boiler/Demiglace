@@ -308,7 +308,23 @@ def exercise(compose,port,folder):
     assert row(4)["reason"]=="unknown"
     call(pull,query(4))
     assert row(4)["reason"]=="matched"
+    def fourth():
+        return next(x for x in call(progress)["items"] if x["reference"]=="4")
+    for expected,tree in [("unknown",None),("unknown",None),("different","9"*40),("same","e"*40)]:
+        assert counts("/merge-four")
+        observation=call(pull,query(4))
+        assert observation["tree"] is None and observation["mergedTree"]==tree
+        actual=fourth()
+        assert actual["comparison"]==expected and actual["mergedTree"]==tree and actual["testedTree"]=="e"*40
+        assert next(x for x in history(detail,judge) if x["pullHistory"]["mergedCommit"]==actual["mergedCommit"])["pullHistory"]["mergedTree"]==tree
+        if expected=="different" and os.environ.get("DG_WORK_UI")=="1":
+            subprocess.run(["node","ops/pull_queue_ux.cjs"],check=True,timeout=35,
+                input=json.dumps(dict(port=port,key=judge,project=p[1:],difference=True)).encode(),
+                env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())))
+    print("PASS #88 merged tree compared with single proof, permission loss, wrong commit, different content and identical content")
     call(detail+"/rechecks",dict(action="request",revision=4,sequence=1,entries=current["entries"]))
+    assert fourth()["comparison"]=="noProof" and fourth()["testedTree"] is None
+    call(pull,query(4))
     assert row(4)["reason"]=="noProof"
     from concurrent.futures import ThreadPoolExecutor
     call(git,dict(query(14),issue=ident))

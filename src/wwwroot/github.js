@@ -16,11 +16,16 @@ function pullProgressPanel(group,inQueue){
   const state={partial:'一部統合',pending:'未統合',merged:'全PR統合済み',unconfirmed:'要照合',empty:'関連PRなし'}
   const label={open:'未統合',draft:'下書き',withdrawn:'取り下げ（未統合）',merged:'統合済み',unknown:'未確認',restricted:'許可対象外'}
   const stops=group.items.filter(x=>x.stopPending).length
+  const differences=group.items.filter(x=>x.comparison==='different').length
+  const comparison={same:'単独の参考チェック合格時と同じ内容',different:'検証時と内容が異なります。再検証が必要です。',
+    notPassed:'検証時と同じ内容・参考チェック未合格',stale:'検証条件が変わったため比較対象外',
+    noProof:'比較できる単独の検証記録なし',unknown:'統合後のツリーを取得できず比較不能'}
   const summary=node('summary','')
   summary.append(node('strong',(inQueue?'#'+group.number+'　':'')+state[group.state]),
     node('span','統合済み '+group.merged+'/'+group.items.length+' ／ 未統合 '+group.remaining+
       ' ／ 未確認 '+group.unconfirmed+(stops?' ／ 担当停止待ち '+stops:'')))
   panel.append(summary)
+  if(differences)summary.append(node('strong','要再検証 ／ 検証時と内容が異なるPR '+differences+' 件'))
   if(inQueue)panel.append(openPullIssue(group))
   const list=node('ul','')
   const rank=x=>x.stopPending?0:({withdrawn:1,unknown:2,restricted:3,draft:4,open:5,merged:6})[x.state]
@@ -28,7 +33,10 @@ function pullProgressPanel(group,inQueue){
     const item=node('li','')
     item.append(node('strong',x.repository+' PR #'+x.reference),node('span',label[x.state]+(x.stopPending?'・担当停止待ち':'')))
     if(x.checkedAt)item.append(node('small',localDate(x.checkedAt)+' 時点'))
-    if(x.mergedCommit)item.append(node('code',x.mergedCommit))
+    if(x.comparison)item.append(node('strong',comparison[x.comparison]))
+    for(const [title,sha] of [['統合コミット',x.mergedCommit],['統合後のツリー',x.mergedTree],['検証したツリー',x.testedTree]]){
+      if(sha)item.append(node('small',title),node('code',sha))
+    }
     list.append(item)
   }
   panel.append(list,node('small','最終照合時点の記録です。PRの統合と課題の完了・公開は別に管理します。'))
@@ -75,7 +83,7 @@ async function loadPullQueue(){
       changed:'候補変更・再検証が必要',notPassed:'候補一致・未合格',matched:'候補一致・参考チェック合格'}
     const pending=rows.filter(r=>r.reason!=='merged'||r.plan?.assigned&&!r.plan.assigned.stopped)
     total.textContent='作業一覧 '+pending.length+' 件 ／ 統合済み '+(rows.length-pending.length)+' 件を除外（担当停止待ちは表示）'
-    const multiple=progress.filter(g=>g.items.length>1)
+    const multiple=progress.filter(g=>g.items.length>1||g.items.some(x=>x.comparison==='different'))
     if(multiple.length){
       box.append(node('h3','課題別の統合状況'))
       const priority={partial:0,unconfirmed:1,pending:2,merged:3}
@@ -428,6 +436,7 @@ function pullControls(box,line,link){
       if(p.tree)result.append(node('div','統合候補のツリー'),node('code',p.tree))
       else if(p.state==='open')result.append(node('div','統合候補のツリーは未確認です。'))
       if(p.mergedCommit)result.append(node('div','統合コミット'),node('code',p.mergedCommit))
+      if(p.mergedTree)result.append(node('div','統合後のツリー'),node('code',p.mergedTree))
       addSubmittedFiles(result,p)
       result.append(node('div',note))
       previous=p

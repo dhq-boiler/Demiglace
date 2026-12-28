@@ -1,5 +1,5 @@
 record PullHistoryRow(DateTimeOffset At,Guid Actor,string Name,int IssueNumber,int IssueRevision,
-    string Kind,string Text,string Target,string BaseSha,string Head,string HeadSha,string? MergedCommit=null);
+    string Kind,string Text,string Target,string BaseSha,string Head,string HeadSha,string? MergedCommit=null,string? MergedTree=null);
 
 sealed partial class Store
 {
@@ -13,13 +13,14 @@ sealed partial class Store
         var item=GetIssue(project,issue);
         var name=Require(project,actor.Id,"write").Members[actor.Id].Caption();
         var row=new PullHistoryRow(DateTimeOffset.UtcNow,actor.Id,name,item.Number,item.Revision,
-            kind,text,pull.Target.Branch,pull.Target.Sha,pull.Head.Branch,pull.Head.Sha,pull.MergedCommit);
+            kind,text,pull.Target.Branch,pull.Target.Sha,pull.Head.Branch,pull.Head.Sha,pull.MergedCommit,pull.MergedTree);
         if(kind=="pullObserved")
         {
             // A refresh of the same branches must not create another merge event.
             var last=Load<PullHistoryRow>(key+"/last");
             if(last!=null && last.Text==text && last.BaseSha==row.BaseSha && last.HeadSha==row.HeadSha &&
-                last.Target==row.Target && last.Head==row.Head && last.MergedCommit==row.MergedCommit)return;
+                last.Target==row.Target && last.Head==row.Head && last.MergedCommit==row.MergedCommit &&
+                last.MergedTree==row.MergedTree)return;
             Save(key+"/last",row);
         }
         int n=checked(Count(key)+1);

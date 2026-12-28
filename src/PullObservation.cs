@@ -21,7 +21,7 @@ record PullTip(string Branch,string Sha)
 
 record PullFile(string Path,string Status,string? Previous);
 record PullObservation(string Id,string State,PullTip Target,PullTip Head,string? MergedCommit,DateTimeOffset CheckedAt,
-    string? Tree=null,string? HeadRepository=null,int? FileCount=null,PullFile[]? Files=null)
+    string? Tree=null,string? HeadRepository=null,int? FileCount=null,PullFile[]? Files=null,string? MergedTree=null)
 {
     public static PullObservation Parse(JsonElement json,GitHubLink link)
     {
@@ -89,7 +89,7 @@ sealed partial class Store
             _=>"未統合を確認"
         });
         Log(project,actor.Id,"github.pull.observed",issue,
-            $"{link.Url} {pull.Id} {pull.State} {pull.Target.Sha} {pull.Head.Sha} {pull.MergedCommit} {pull.Tree}");
+            $"{link.Url} {pull.Id} {pull.State} {pull.Target.Sha} {pull.Head.Sha} {pull.MergedCommit} {pull.Tree ?? pull.MergedTree}");
         return pull;
     }
 }

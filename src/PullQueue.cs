@@ -1,7 +1,8 @@
 record PullPoll(Guid Id,PullObservation? Observation);
 record PullProof(string PullUrl,string BaseSha,string HeadSha,string Tree);
 record PullPin(string Url,string Id,PullTip Target,PullTip Head,string Tree);
-record PullStatus(string Repository,string Reference,string State,DateTimeOffset? CheckedAt,string? MergedCommit,bool StopPending);
+record PullStatus(string Repository,string Reference,string State,DateTimeOffset? CheckedAt,string? MergedCommit,bool StopPending,
+    string? MergedTree,string? TestedTree,string? Comparison);
 record PullProgress(Guid Issue,int Number,string Title,PullStatus[] Items)
 {
     public int Merged=>Items.Count(x=>x.State=="merged");
@@ -39,15 +40,38 @@ sealed partial class Store
         return review.Response.Outcome=="pass"?"matched":"notPassed";
     }
 
+    (int Latest,ReviewRequest? Review,bool Current) PullReview(Guid project,Issue item)
+    {
+        var root=ReviewRoot(project,item.Id);
+        var latest=Count(root);
+        var review=latest>0?RequestAt(root,latest):null;
+        return (latest,review,review!=null && ReviewState(item,Count($"entries/{project}/{item.Id}"),review)=="answered");
+    }
+
     (PullStatus Status,PullPoll? Poll) PullStatusAt(Guid project,GitHubLink link,GitHubSettings settings,
-        Dictionary<string,PullPlan> plans)
+        Dictionary<string,PullPlan> plans,ReviewRequest? review,bool current)
     {
         var enabled=settings.Repositories.Contains(link.Repository,StringComparer.OrdinalIgnoreCase);
         var poll=enabled?Load<PullPoll>(PollKey(project,link)):null;
         var p=poll?.Observation;
-        var stopping=p?.State=="merged" && plans.GetValueOrDefault(link.Url)?.Assignment is {Stopped:false};
+        var plan=plans.GetValueOrDefault(link.Url);
+        var stopping=p?.State=="merged" && plan?.Assignment is {Stopped:false};
+        string? tested=null,comparison=null;
+        if(p?.State=="merged")
+        {
+            var report=review?.Response;
+            if(report?.Pull is not PullPin pin || pin.Url!=link.Url)comparison="noProof";
+            else if(!current || plan?.Contributors?.Contains(report.Reviewer)==true ||
+                pin.Id!=p.Id || pin.Head!=p.Head || pin.Target.Branch!=p.Target.Branch)comparison="stale";
+            else
+            {
+                tested=pin.Tree;
+                comparison=p.MergedTree==null?"unknown":tested!=p.MergedTree?"different":
+                    report.Outcome=="pass"?"same":"notPassed";
+            }
+        }
         return (new(link.Repository,link.Reference,enabled?p?.State??"unknown":"restricted",
-            p?.CheckedAt,p?.MergedCommit,stopping),poll);
+            p?.CheckedAt,p?.MergedCommit,stopping,p?.MergedTree,tested,comparison),poll);
     }
 
     public PullProgress IssuePullProgress(Guid project,Guid actor,Guid issue)
@@ -57,8 +81,9 @@ sealed partial class Store
         var item=GetIssue(project,issue);
         var settings=GitHubSettings.Read(project);
         var plans=PullPlans(project);
+        var (_,review,current)=PullReview(project,item);
         var items=GitData(project,issue).Links.Where(l=>l.Kind=="pull")
-            .Select(l=>PullStatusAt(project,l,settings,plans).Status).ToArray();
+            .Select(l=>PullStatusAt(project,l,settings,plans,review,current).Status).ToArray();
         return new(issue,item.Number,item.Fields.Title,items);
     }
 
@@ -78,10 +103,7 @@ sealed partial class Store
             var links=GitData(project,row.Id).Links.Where(l=>l.Kind=="pull").ToArray();
             if(links.Length==0)continue;
             var item=GetIssue(project,row.Id);
-            var root=ReviewRoot(project,item.Id);
-            var latest=Count(root);
-            var review=latest>0?RequestAt(root,latest):null;
-            var current=review!=null && ReviewState(item,Count($"entries/{project}/{item.Id}"),review)=="answered";
+            var (latest,review,current)=PullReview(project,item);
             var combined=review?.Response?.Combination;
             var group=combined==null?null:Combination(project,item.Id,review!,links,settings,plans);
             var summary=combined==null || links.Any(l=>!settings.Repositories.Contains(l.Repository,StringComparer.OrdinalIgnoreCase))
@@ -92,7 +114,7 @@ sealed partial class Store
             var statuses=new List<PullStatus>();
             foreach(var link in links)
             {
-                var (status,poll)=PullStatusAt(project,link,settings,plans);
+                var (status,poll)=PullStatusAt(project,link,settings,plans,review,current);
                 statuses.Add(status);
                 var enabled=status.State!="restricted";
                 var p=poll?.Observation;

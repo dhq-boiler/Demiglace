@@ -13,6 +13,7 @@ class Handler(BaseHTTPRequestHandler):
     gets = 0
     polls = 0
     merge_polls = 0
+    merged_four = False
     changed = False
     waiting = Event()
     release = Event()
@@ -24,6 +25,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(value).encode())
 
     def do_GET(self):
+        if self.path=="/merge-four" and self.client_address[0]=="127.0.0.1":
+            Handler.merged_four=True
+            return self.reply(200,True)
         if self.path=="/waiting" and self.client_address[0]=="127.0.0.1":
             return self.reply(200,Handler.waiting.wait(3))
         if self.path=="/counts" and self.client_address[0]=="127.0.0.1":
@@ -34,6 +38,9 @@ class Handler(BaseHTTPRequestHandler):
         if self.path in combination:return self.reply(200,combination[self.path])
         if self.path.startswith("/repos/demo/test/git/commits/"):
             sha=self.path.split("/")[-1]
+            if sha=="1"*40:return self.reply(403,{})
+            if sha=="2"*40:return self.reply(200,dict(sha="0"*40,tree=dict(sha="e"*40)))
+            if sha=="3"*40:return self.reply(200,dict(sha=sha,tree=dict(sha="9"*40)))
             return self.reply(200,dict(sha=sha,tree=dict(sha="e"*40),
                 parents=[dict(sha="a"*40),dict(sha="d"*40 if sha=="f"*40 else "b"*40)]))
         if "/files?per_page=100&page=" in self.path:
@@ -67,6 +74,14 @@ class Handler(BaseHTTPRequestHandler):
                         base=dict(repo=dict(full_name="demo/test"),ref="main",sha="a"*40),
                         head=dict(ref="feature/demo",sha="b"*40)))
                 Handler.release.set()
+            if number==4 and Handler.merged_four:
+                Handler.merged_four=False
+                Handler.merged_count=getattr(Handler,"merged_count",0)+1
+                digit=min(Handler.merged_count,4)
+                return self.reply(200,dict(id=9007199254740997,number=4,html_url="https://github.com/demo/test/pull/4",
+                    state="closed",merged=True,merge_commit_sha=str(digit)*40,
+                    base=dict(repo=dict(full_name="demo/test"),ref="main",sha="5"*40),
+                    head=dict(ref="feature/demo",sha="b"*40)))
             if number==4:
                 Handler.polls+=1
                 if Handler.polls%3==0:

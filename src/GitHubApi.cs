@@ -42,6 +42,17 @@ sealed class GitHubJob(Guid project,Guid actor,Guid? issue,GitHubLink link,GitHu
         return req;
     }
 
+    async Task<string?> ReadMergedTree(string sha,CancellationToken token)
+    {
+        // Squash and rebase do not preserve the candidate's two parents.
+        using var lookup=Request(HttpMethod.Get,commit:sha);
+        using var response=await Client.SendAsync(lookup,token);
+        if(response.StatusCode!=System.Net.HttpStatusCode.OK)return null;
+        var data=await response.Content.ReadFromJsonAsync<JsonElement>(token);
+        if(PullTip.Commit(data.GetProperty("sha"))!=sha)return null;
+        return PullTip.Commit(data.GetProperty("tree").GetProperty("sha"));
+    }
+
     async Task<PullFile[]?> ReadFiles(PullObservation pull,CancellationToken token)
     {
         if(pull.FileCount is not int count || count>3000)return null;
@@ -125,6 +136,8 @@ sealed class GitHubJob(Guid project,Guid actor,Guid? issue,GitHubLink link,GitHu
             if(link.Kind=="pull")
             {
                 var pull=PullObservation.Parse(json,link);
+                if(pull.MergedCommit is string merged)
+                    pull=pull with {MergedTree=await ReadMergedTree(merged,token)};
                 if(pull.State=="open" && json.TryGetProperty("mergeable",out var ready) &&
                     ready.ValueKind==JsonValueKind.True && json.TryGetProperty("merge_commit_sha",out var candidate) &&
                     candidate.ValueKind==JsonValueKind.String)

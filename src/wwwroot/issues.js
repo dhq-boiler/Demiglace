@@ -101,7 +101,7 @@ function timelineRow(event,files){
   if(event.pullHistory){
     const h=event.pullHistory,details=node('details','','pullHistory')
     details.append(node('summary','操作元 #'+h.issueNumber+' 第'+h.issueRevision+'版 ／ コミットを確認'))
-    for(const [label,branch,sha] of [['統合先',h.target,h.baseSha],['提案側',h.head,h.headSha],['統合実績','',h.mergedCommit]]){
+    for(const [label,branch,sha] of [['統合先',h.target,h.baseSha],['提案側',h.head,h.headSha],['統合実績','',h.mergedCommit],['統合後のツリー','',h.mergedTree]]){
       if(!sha)continue
       const row=node('div',label+'　')
       row.append(node('bdi',branch),node('code',sha))
