@@ -55,7 +55,7 @@ def exercise(compose,port,folder):
         headers={"Authorization":"Bearer "+token,"Content-Type":"application/json","Accept":"application/json, text/event-stream"}
         if path=="/mcp":
             headers["MCP-Protocol-Version"]="2025-06-18"
-        url=f"https://127.0.0.1:{port}"+("" if path=="/mcp" else "/api/projects")+path
+        url=f"https://127.0.0.1:{port}"+("" if path=="/mcp" or path.startswith("/api/") else "/api/projects")+path
         req=Request(url,None if body is None else json.dumps(body).encode(),headers,method=method)
         try:
             response=urlopen(req,context=tls,timeout=12)
@@ -66,10 +66,10 @@ def exercise(compose,port,folder):
             data=response.read().decode()
             if data:return json.loads(next((s[6:] for s in data.splitlines() if s.startswith("data: ")),data))
 
-    def counts():
+    def counts(path="/counts"):
         return json.loads(compose("exec","-T","stub","python","-c",
             "import ssl,http.client; c=http.client.HTTPSConnection('127.0.0.1',timeout=5,context=ssl.create_default_context(cafile='/tls/cert.pem'));"
-            "c.request('GET','/counts');print(c.getresponse().read().decode())"))
+            "c.request('GET','"+path+"');print(c.getresponse().read().decode())"))
     p="/"+call("",dict(name="GitHub"))["id"]
     git=p+"/github"
     issue="https://github.com/demo/test/issues/"
@@ -116,6 +116,9 @@ def exercise(compose,port,folder):
     pull=git+"/"+ident+"/pull"
     def query(n):
         return dict(url="https://github.com/demo/test/pull/"+str(n))
+    queue=git+"/queue"
+    call(queue,expect=403,token=reader)
+    assert call(queue)["rows"][0]["reason"]=="unknown"
     before=counts()
     call(pull,query(4),403,reader)
     call(pull,query(7),404)
@@ -125,6 +128,7 @@ def exercise(compose,port,folder):
     assert call(pull,query(4))["head"]["sha"]=="b"*40
     assert call(pull,query(4))["head"]["sha"]=="d"*40
     call(pull,query(4),502)
+    assert call(queue)["rows"][0]["observation"] is None
     if os.environ.get("DG_WORK_UI")=="1":
         subprocess.run(["node","ops/github_ux.cjs"],check=True,timeout=80,
             input=json.dumps(dict(port=port,key=owner,reader=reader,project=p[1:],number=item["item"]["number"])).encode(),
@@ -159,11 +163,63 @@ def exercise(compose,port,folder):
     call(git+"/"+second+"/comment",unknown,502)
     call(git+"/"+second+"/comment",unknown,409)
     assert call(p+"/issues/"+second)["gitHub"]["delivery"]["state"]=="unknown"
+    call(git,dict(query(13),issue=ident))
+    links=call(detail)["gitHub"]["links"]
+    assert links[-1]["url"]==query(13)["url"]
+    assert call(pull,query(13))["tree"] is None
+    def row(n):
+        return next(r for r in call(queue)["rows"] if r["link"]["reference"]==str(n))
+    assert row(13)["reason"]=="noTree" and row(7)["reason"]=="merged"
+    judge=user("gitjudge")
+    call(p+"/members/gitjudge",dict(roles=["approve"],sensitive=[],revision=3),204,method="PUT")
+    call(p+"/accept?revision=4",{},204,judge)
+    for action,rev in [("start",2),("review",3)]:
+        call(detail+"/transition",dict(action=action,revision=rev))
+    current=call(detail+"/rechecks")
+    req=call(detail+"/rechecks",dict(action="request",revision=4,sequence=0,entries=current["entries"]))["request"]
+    reviewer=call(p+"/clients",dict(name="git-review",minutes=30,scopes=["govern"],model="demo-v1",issue=ident),token=judge)["token"]
+    assert call(pull,query(4))["tree"]=="e"*40
+    submit="/api/integration/rechecks/answer"
+    answer=dict(issue=ident,requestId=req["id"],outcome="pass",artifact="1"*64,report="synthetic",
+        findings=[dict(key=c["key"],status="pass",evidence="fixture") for c in req["criteria"]],
+        pullUrl=query(4)["url"],baseSha="a"*40,headSha="b"*40,tree="e"*40)
+    for field in ("baseSha","headSha","tree"):
+        call(submit,dict(answer,**{field:"0"*40}),409,reviewer)
+    call(submit,dict(answer,pullUrl=query(333)["url"]),404,reviewer)
+    proof=call(submit,answer,token=reviewer)
+    assert row(4)["reason"]=="matched" and row(4)["evidence"]["digest"]==proof["digest"]
+    assert row(12)["reason"]=="noProof"
     compose("restart","web")
     compose("up","--wait")
     assert call(detail)["gitHub"]["links"]==links
     assert call(git,post)["issue"]==ident
-    call(p+"/members/gitreader?revision=3",expect=204,method="DELETE")
+    assert row(4)["reason"]=="matched"
+    if os.environ.get("DG_WORK_UI")=="1":
+        subprocess.run(["node","ops/pull_queue_ux.cjs"],check=True,timeout=50,
+            input=json.dumps(dict(port=port,key=judge,project=p[1:],digest=proof["digest"])).encode(),
+            env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())))
+    call(pull,query(4))
+    assert row(4)["reason"]=="changed" and row(4)["evidence"]["digest"]==proof["digest"]
+    call(pull,query(4),502)
+    assert row(4)["reason"]=="unknown"
+    call(pull,query(4))
+    assert row(4)["reason"]=="matched"
+    call(detail+"/rechecks",dict(action="request",revision=4,sequence=1,entries=current["entries"]))
+    assert row(4)["reason"]=="noProof"
+    from concurrent.futures import ThreadPoolExecutor
+    call(git,dict(query(14),issue=ident))
+    call(git,dict(query(14),issue=second))
+    with ThreadPoolExecutor(1) as pool:
+        first=pool.submit(call,pull,query(14),409)
+        assert counts("/waiting")
+        assert call(git+"/"+second+"/pull",query(14))["state"]=="open"
+        first.result(timeout=8)
+    same=[r for r in call(queue)["rows"] if r["link"]["reference"]=="14"]
+    assert {r["issue"] for r in same}=={ident,second}
+    assert all(r["observation"]["state"]=="open" and r["reason"]=="noProof" for r in same)
+    print("PASS #88 late merged response rejected across two issues linked to one PR")
+    print("PASS #88 queue, verified trees, parent checks, stale heads, preserved proof and unknown after failure")
+    call(p+"/members/gitreader?revision=5",expect=204,method="DELETE")
     call(detail,expect=404,token=reader)
     call("/mcp",rpc,expect=401,token=ro)
     assert counts()["posts"]==2

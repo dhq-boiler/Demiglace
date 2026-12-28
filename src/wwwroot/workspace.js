@@ -178,7 +178,7 @@ function showPage(id,mode='push',focus=false,invite=false){
   }else if(readerView)resetReader()
   hide(el('projectHub'),id!=='projectHub')
   hide(el('issues').firstElementChild,!list)
-  for(const key of ['workspace','gitImport'])hide(el(key),!list)
+  for(const key of ['workspace','gitImport','pullQueue'])hide(el(key),!list)
   hide(el('issueTools'),!list && id!=='inbox')
   hide(el('inbox'),id!=='inbox')
   hide(el('reportTop'),!detail)

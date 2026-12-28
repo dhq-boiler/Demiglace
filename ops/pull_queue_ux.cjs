@@ -1,0 +1,20 @@
+const {chromium}=require('playwright-core')
+const assert=require('node:assert/strict')
+const {port,key,project,digest}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+;(async()=>{
+  const browser=await chromium.launch({channel:'chrome'})
+  try{
+    const p=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width:360,height:850},reducedMotion:'reduce'})
+    p.setDefaultTimeout(9000)
+    await p.goto('https://127.0.0.1:'+port+'/projects/'+project+'/issues')
+    await p.fill('#key',key)
+    await p.press('#key','Enter')
+    await p.click('#pullQueue summary')
+    await p.click('#pullRows summary')
+    const text=await p.innerText('#pullRows')
+    assert(text.includes(digest) && text.includes('候補一致・参考チェック合格'))
+    assert(!text.includes('PR #7　') && text.includes('未統合で終了') && text.includes('下書き'))
+    assert(await p.locator('#pullQueue').evaluate(e=>e.scrollWidth<=e.clientWidth))
+    console.log('PASS #88 narrow approval queue, proof digest and exclusions')
+  }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

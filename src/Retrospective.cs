@@ -4,7 +4,7 @@ using System.Text;
 record ReviewCommand(int Revision, int Sequence, string Action, int Entries);
 record ReviewVersion(Issue item, Guid Id);
 record ReviewResponse(Guid Reviewer, string Account, Guid Client, string Model, string Outcome,
-    string Artifact, string Report, string Digest, DateTimeOffset At, ReviewFinding[]? Findings=null);
+    string Artifact, string Report, string Digest, DateTimeOffset At, ReviewFinding[]? Findings=null,PullPin? Pull=null);
 record ReviewRequest(Guid Id, int Sequence, int Revision, int Entries, Guid Requester, string Name,
     DateTimeOffset Requested, Guid? CancelledBy=null, ReviewResponse? Response=null,ReviewLease? Lease=null,ReviewCriterion[]? Criteria=null,DateTimeOffset? CancelledAt=null);
 
@@ -74,7 +74,7 @@ sealed partial class Store
 
     // Legacy issues cannot prove the original separation of duties. Never feed this opinion into G05.
     object Recheck(Principal principal,Guid issue,Guid? requestId=null,string? outcome=null,
-                   string? artifact=null,string? report=null,ReviewFinding[]? findings=null)
+                   string? artifact=null,string? report=null,ReviewFinding[]? findings=null,PullProof? proof=null)
     {
         var (user,client)=principal;
         var project=client.Project;
@@ -96,19 +96,22 @@ sealed partial class Store
                version.item.Fields.Assignee==user.Id) throw new Denied(403);
         }
         if(requestId==null) return new {request.Id,request.Revision,request.Entries,request.Criteria,item.Fields};
-        return RecordOpinion(project,item,request,user.Id,user.Name,client.Id,client.Model,outcome,artifact,report,findings);
+        return RecordOpinion(project,item,request,user.Id,user.Name,client.Id,client.Model,outcome,artifact,report,findings,proof);
     }
 
     object RecordOpinion(Guid project,Issue item,ReviewRequest request,Guid reviewer,string name,Guid client,
-        string model,string? outcome,string? artifact,string? report,ReviewFinding[]? findings)
+        string model,string? outcome,string? artifact,string? report,ReviewFinding[]? findings,PullProof? proof=null)
     {
         var issue=item.Id;
         if(outcome is not ("pass" or "fail" or "inconclusive") || artifact?.Length!=64 ||
            !artifact.All(char.IsAsciiHexDigit) || string.IsNullOrWhiteSpace(report)) throw new Denied(400);
         ValidateFindings(request.Criteria,findings,outcome);
-        var content=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(new {request.Id,request.Criteria,findings,outcome,artifact,report});
+        var pin=proof==null?null:PinPull(project,issue,proof);
+        object payload=pin==null?new {request.Id,request.Criteria,findings,outcome,artifact,report}:
+            new {request.Id,request.Criteria,findings,outcome,artifact,report,pin};
+        var content=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(payload);
         var digest=Convert.ToHexStringLower(SHA256.HashData(content));
-        var result=new ReviewResponse(reviewer,name,client,model,outcome,artifact,report,digest,DateTimeOffset.UtcNow,findings);
+        var result=new ReviewResponse(reviewer,name,client,model,outcome,artifact,report,digest,DateTimeOffset.UtcNow,findings,pin);
         Save($"{ReviewRoot(project,issue)}/{request.Sequence}",request with {Response=result});
         Log(project,reviewer,"recheck.answer",issue,$"{request.Id} {client} {outcome} {artifact} {digest}");
         PushNotice(project,request.Requester,new(issue,item.Number,item.Revision,"rechecked",name,result.At));

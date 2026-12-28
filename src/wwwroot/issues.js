@@ -50,6 +50,7 @@ async function initIssues(roles){
   const desk=issueDesk(roles)
   el('issues').querySelector('h2').textContent=desk.title
   el('statusFilter').value=desk.state
+  el('pullQueue').hidden=!writable&&!roles.includes('approve')
   if(writable)await initGit()
   el('kitRecipe').hidden=el('fixtureRecipe').hidden=el('recipeNew').hidden=!writable
   for(const id of ['newIssue','quickSave','saveIssue']) el(id).hidden = !writable

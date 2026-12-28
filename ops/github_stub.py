@@ -1,6 +1,7 @@
 """Isolated HTTPS fixture, only reachable on the test Compose network."""
 import json
 import ssl
+from threading import Event
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 class Handler(BaseHTTPRequestHandler):
@@ -8,6 +9,8 @@ class Handler(BaseHTTPRequestHandler):
     attempts = 0
     gets = 0
     polls = 0
+    waiting = Event()
+    release = Event()
 
     def reply(self, status, value):
         self.send_response(status)
@@ -16,11 +19,17 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(value).encode())
 
     def do_GET(self):
+        if self.path=="/waiting" and self.client_address[0]=="127.0.0.1":
+            return self.reply(200,Handler.waiting.wait(3))
         if self.path=="/counts" and self.client_address[0]=="127.0.0.1":
             return self.reply(200,dict(gets=Handler.gets,posts=Handler.attempts))
         Handler.gets+=1
         if self.headers.get("Authorization") != "Bearer fixture":
             return self.reply(403,{})
+        if self.path.startswith("/repos/demo/test/git/commits/"):
+            sha=self.path.split("/")[-1]
+            return self.reply(200,dict(sha=sha,tree=dict(sha="e"*40),
+                parents=[dict(sha="a"*40),dict(sha="d"*40 if sha=="f"*40 else "b"*40)]))
         number=int(self.path.split("/")[-1])
         if number==5:
             return self.reply(503,{})
@@ -29,13 +38,22 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Location","/repos/demo/test/issues/1")
             return self.end_headers()
         if self.path.startswith("/repos/demo/test/pulls/"):
+            if number==14:
+                if not Handler.waiting.is_set():
+                    Handler.waiting.set()
+                    assert Handler.release.wait(5)
+                    return self.reply(200,dict(id=14,number=14,html_url="https://github.com/demo/test/pull/14",
+                        state="closed",merged=True,merge_commit_sha="c"*40,
+                        base=dict(repo=dict(full_name="demo/test"),ref="main",sha="a"*40),
+                        head=dict(ref="feature/demo",sha="b"*40)))
+                Handler.release.set()
             if number==4:
                 Handler.polls+=1
                 if Handler.polls%3==0:
                     return self.reply(503,{})
             data=dict(id=9007199254740993+number,number=number,html_url=f"https://github.com/demo/test/pull/{number}",
                       state="closed" if number in (7,8) else "open",merged=number==7,draft=number==9,
-                      merge_commit_sha="c"*40,body="PRIVATE PR DETAILS",
+                      mergeable=True,merge_commit_sha=("f" if number==13 or Handler.polls%3==2 else "c")*40,body="PRIVATE PR DETAILS",
                       base=dict(repo=dict(full_name="demo/test"),ref="main",sha="a"*40),
                       head=dict(ref="feature/demo",sha=("d" if Handler.polls%3==2 else "b")*40))
             if number==10:data["head"]["sha"]="invalid"

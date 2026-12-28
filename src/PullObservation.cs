@@ -19,7 +19,7 @@ record PullTip(string Branch,string Sha)
     }
 }
 
-record PullObservation(string Id,string State,PullTip Target,PullTip Head,string? MergedCommit,DateTimeOffset CheckedAt)
+record PullObservation(string Id,string State,PullTip Target,PullTip Head,string? MergedCommit,DateTimeOffset CheckedAt,string? Tree=null)
 {
     public static PullObservation Parse(JsonElement json,GitHubLink link)
     {
@@ -60,17 +60,21 @@ sealed partial class Store
         var settings=GitHubSettings.Read(project);
         var link=LinkedPull(project,actor,issue,url,settings);
         Log(project,actor.Id,"github.pull.fetch",issue,link.Url);
-        return new GitHubJob(project,actor.Id,issue,link,settings,false);
+        var poll=Guid.NewGuid();
+        Save(PollKey(project,link),new PullPoll(poll,null));
+        return new GitHubJob(project,actor.Id,issue,link,settings,false,poll);
     }
 
     public PullObservation ObservePull(Guid project,Human actor,Guid issue,GitHubLink link,
-        GitHubSettings original,PullObservation pull)
+        GitHubSettings original,PullObservation pull,Guid poll)
     {
         var settings=GitHubSettings.Read(project);
         LinkedPull(project,actor,issue,link.Url,settings);
-        if(original.Token!=settings.Token)throw new Denied(409);
+        var key=PollKey(project,link);
+        if(original.Token!=settings.Token || Load<PullPoll>(key)?.Id!=poll)throw new Denied(409);
+        Save(key,new PullPoll(poll,pull));
         Log(project,actor.Id,"github.pull.observed",issue,
-            $"{link.Url} {pull.Id} {pull.State} {pull.Target.Sha} {pull.Head.Sha} {pull.MergedCommit}");
+            $"{link.Url} {pull.Id} {pull.State} {pull.Target.Sha} {pull.Head.Sha} {pull.MergedCommit} {pull.Tree}");
         return pull;
     }
 }

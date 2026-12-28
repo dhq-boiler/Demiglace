@@ -30,6 +30,16 @@ const {port,key,reader,project,number}=JSON.parse(require('node:fs').readFileSyn
         await p.waitForSelector('.pullResult:has-text("未確認")')
         assert.equal(await p.locator('.pullResult code').count(),0)
       }
+      await p.click('#issueNav a[data-target="query"]')
+      if(token===reader)assert(!await p.isVisible('#pullQueue'))
+      else{
+        await p.click('#pullQueue summary')
+        await p.waitForSelector('#pullRows .pullResult')
+        assert.match(await p.innerText('#pullRows'),/PR #4.*未確認/)
+        assert(await p.locator('#pullQueue').evaluate(e=>e.scrollWidth<=e.clientWidth))
+        await p.click('#pullRows button')
+        await p.waitForSelector('#gitPanel[open]')
+      }
       await p.close()
     }
     console.log('PASS #88 Chrome PR changes, failed refresh, narrow/reduced motion, reader')

@@ -139,6 +139,12 @@
 <section id="issues" hidden>
 <div class="line"><h2>課題一覧</h2><button id="configureFlow" hidden>状態遷移図</button><button id="manageTags" hidden>タグ管理</button><button id="loadIssues">課題を更新</button><button class="primary" id="newIssue">＋ 課題を登録</button></div>
 <div id="issueTools">
+<details id="pullQueue" hidden>
+<summary>統合待ち</summary>
+<div class="line"><button type="button" id="reloadPulls">記録を再読込</button><span id="pullTotal" role="status"></span></div>
+<p>照合時点の記録です。最新の状態は課題の「コード変更」で照合してください。検証結果の一致は統合許可を意味しません。</p>
+<div id="pullRows"></div>
+</details>
 <details id="gitImport" hidden>
 <summary>GitHub Issue を取り込む</summary>
 <p id="gitSetup"></p>

@@ -12,6 +12,8 @@ static partial class AccessApi
             return Results.Ok(new {settings.Repositories,message=Store.GitMessage,
                 canPost=grant.Allows("environment") && settings.AllowPost && !string.IsNullOrWhiteSpace(settings.Token)});
         });
+        routes.MapGet("/queue",(HttpContext c,Guid id,int? page)=>
+            Results.Ok(Db(c).PullQueue(id,Actor(c).Id,page??0)));
         routes.MapPost("/",(HttpContext c,Guid id,GitHubInput input)=>Db(c).BeginGit(id,Actor(c),input));
         routes.MapPost("/{issue:guid}/pull",(HttpContext c,Guid id,Guid issue,PullQuery input)=>
             Db(c).BeginPull(id,Actor(c),issue,input.Url));
@@ -21,14 +23,14 @@ static partial class AccessApi
 }
 
 // IResult runs after the endpoint filter commits, so GitHub latency cannot hold the DB gate.
-sealed class GitHubJob(Guid project,Guid actor,Guid? issue,GitHubLink link,GitHubSettings settings,bool post):IResult
+sealed class GitHubJob(Guid project,Guid actor,Guid? issue,GitHubLink link,GitHubSettings settings,bool post,Guid? poll=null):IResult
 {
     static readonly HttpClient Client=new(new HttpClientHandler{AllowAutoRedirect=false,UseCookies=false})
         {BaseAddress=new("https://api.github.com/"),MaxResponseContentBufferSize=1024*1024};
-    HttpRequestMessage Request(HttpMethod method,string suffix="")
+    HttpRequestMessage Request(HttpMethod method,string suffix="",string? commit=null)
     {
         var resource=link.Kind=="pull"?"pulls":"issues";
-        var req=new HttpRequestMessage(method,$"repos/{link.Repository}/{resource}/{link.Reference}{suffix}");
+        var req=new HttpRequestMessage(method,commit==null?$"repos/{link.Repository}/{resource}/{link.Reference}{suffix}":$"repos/{link.Repository}/git/commits/{commit}");
         req.Headers.UserAgent.ParseAdd("Demiglace/1.0");
         req.Headers.Accept.ParseAdd("application/vnd.github+json");
         if(!string.IsNullOrWhiteSpace(settings.Token))
@@ -71,7 +73,24 @@ sealed class GitHubJob(Guid project,Guid actor,Guid? issue,GitHubLink link,GitHu
             if(link.Kind=="pull")
             {
                 var pull=PullObservation.Parse(json,link);
-                result=await Transaction(db=>db.ObservePull(project,User(db),issue!.Value,link,settings,pull));
+                if(pull.State=="open" && json.TryGetProperty("mergeable",out var ready) &&
+                    ready.ValueKind==JsonValueKind.True && json.TryGetProperty("merge_commit_sha",out var candidate) &&
+                    candidate.ValueKind==JsonValueKind.String)
+                {
+                    var sha=PullTip.Commit(candidate);
+                    using var lookup=Request(HttpMethod.Get,commit:sha);
+                    using var commit=await Client.SendAsync(lookup,token);
+                    if(commit.StatusCode==System.Net.HttpStatusCode.OK)
+                    {
+                        var data=await commit.Content.ReadFromJsonAsync<JsonElement>(token);
+                        var parents=data.GetProperty("parents");
+                        if(PullTip.Commit(data.GetProperty("sha"))==sha && parents.GetArrayLength()==2 &&
+                            PullTip.Commit(parents[0].GetProperty("sha"))==pull.Target.Sha &&
+                            PullTip.Commit(parents[1].GetProperty("sha"))==pull.Head.Sha)
+                            pull=pull with {Tree=PullTip.Commit(data.GetProperty("tree").GetProperty("sha"))};
+                    }
+                }
+                result=await Transaction(db=>db.ObservePull(project,User(db),issue!.Value,link,settings,pull,poll!.Value));
             }
             else
             {
