@@ -2,6 +2,26 @@
 
 2026-12-27 開始 ｜ [本番の課題一覧](https://demiglace.dhq-boiler.dev/members.html#issues) ｜ [要件 v0.3 草案](requirements.md) ｜ [旧作業IDの対応表](self-migration.md)
 
+## T3 Code の作業スレッドをたどる（#102）
+
+この環境での `link_issue` は Demiglace の課題 URL を認識しない。番号だけでも、T3 Code のプロジェクトに対応する課題管理先がない。自己開発では Demiglace の追跡索引を使う。T3 Code の設定やスレッド横の Issues 欄は変わらない。
+
+|目的|PowerShell 7.5 以降の操作|
+|---|---|
+|課題に関連するスレッドを表示する|`./ops/self-thread.ps1 Threads 54`|
+|現在のスレッドに関連する課題を表示する|`./ops/self-thread.ps1 Issues`|
+|現在のスレッドで実際に扱った課題を記録する|`./ops/self-thread.ps1 Link 54`|
+|関連を訂正する|`./ops/self-thread.ps1 Unlink 54 -Reason '別の課題を指定したため'`|
+
+初回の Link では `-ThreadUri` に T3 Code の `t3_thread_list` で確認した現在のスレッドの `link` の URI 部分だけを渡す。形式は `t3-thread://v2/<環境ID>/<スレッドID>`。通常スレッドと、コマンド・委譲先の UUID を持つ子スレッドに対応する。Codex の会話 ID とは別の値。登録済みなら `T3CODE_THREAD_ID` で台帳を引く。同じ ID が複数の環境にあるときや T3 Code 外での実行時は Issues、Link、Unlink に URI を明示する。入力した URI 宛ての通信は行わない。スレッドの実在と対象プロジェクトは T3 Code 側の一覧で確かめる。
+
+### 記録と閲覧範囲
+
+- [#102](https://demiglace.dhq-boiler.dev/projects/54b779ea-27e8-411b-bd8a-d13e743e1b62/issues/102) を自己開発の参照台帳にする。会話への参照票を `trace/documents` で1回登録する。既存の議事資料用 `minutes_snapshot` の参照名に、URI に含まれる UUID を順に連結し Base64url に変換した値を `t3-v2.` に続けて格納する。原本は URI 一行の UTF-8 バイト列（BOM・改行なし）。SHA-256 はその URI を照合するもので、会話の内容は証明しない。
+- 実際の担当課題には参照票から `documents` の関連を張る。既存の関連は再利用する。解除しても参照票と解除履歴は残る。参照票の登録後に中断した場合は、同じ Link で関連を追加できる。追跡結果の件数制限に達した場合は全件取得できないことがある。
+- ID は追跡情報を読める利用者に見える。会話本文、スレッド名、鍵、トークンを含めない。スレッドを開くには元の T3 Code 環境へのアクセスが必要。課題の本文・版・コメント・審査には書き込まない。登録と解除は本人用管理者の代行操作として監査される。
+- `python -B -X utf8 ops/self_thread_test.py` で一時 Docker プロジェクトと合成 ID を使い、双方向の照合、解除、Web 再作成後の保全を確認できる。
+
 ## 自己開発のトリアージ（#100）
 
 作業開始時に `./ops/self-work.ps1 Triage` で未分類の課題を確認する。対象は完了分を含む。担当の `demiglace-triage` は `read` だけを持つ登録済みエージェント。登録だけでは常駐処理は開始されない。担当者台帳の更新やキーの再発行を毎回行う必要はない。
