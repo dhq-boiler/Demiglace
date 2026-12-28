@@ -129,11 +129,13 @@ public sealed partial class FleetInventory
             var uri=new Uri(endpoint+(cursor==""?"":"?pageToken="+Uri.EscapeDataString(cursor)));
             using var doc=await PageAsync(uri,bearer,token,defer);
             var root=doc.RootElement;
-            if(Field(root,"kind")!="compute#operationList" || root.TryGetProperty("error",out _))
+            if(Field(root,"kind")!="compute#operationList" || root.TryGetProperty("error",out _) ||
+                root.TryGetProperty("unreachables",out var failed) && failed.GetArrayLength()!=0)
                 return CreationState.Unknown;
             bool empty=EmptyWarning(root);
             if(root.TryGetProperty("items",out var rows))
             {
+                if(empty && rows.GetArrayLength()!=0)return CreationState.Unknown;
                 foreach(var row in rows.EnumerateArray())
                 {
                     if(!Matches(row))continue;

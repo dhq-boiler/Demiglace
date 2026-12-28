@@ -126,7 +126,8 @@ def deliver(cmd, folder, packet, expected, *, refuse=False):
 def transport(target, image, binding, handoff):
     packet = base64.b64decode(handoff["Packet"], validate=True)
     expected = {k:binding[k] for k in ("project","attempt","run","provider","region","until")}
-    expected.update(quote=binding["rehearsalQuote"], digest=handoff["Digest"],
+    expected.update(lookupOnly=binding.get("lookupOnly",False),
+                    quote=binding["rehearsalQuote"], digest=handoff["Digest"],
                     refresh=handoff["Refresh"], issuedAt=handoff["IssuedAt"])
     verify(packet, expected)
     live(expected)
@@ -188,11 +189,16 @@ def smoke(target):
             key = dict(project=ids["project"], id=ids["attempt"], run=ids["run"], scope=scope)
             plan = dict(key=key, quoteId=ids["rehearsalQuote"])
             refresh = str(uuid4())
-            data = json.dumps(dict(request=dict(plan=plan), state="Unknown", operation="synthetic",
-                                   acceptedRefresh=refresh)).encode()
-            packet = dict(Packet=base64.b64encode(data).decode(), Digest=hashlib.sha256(data).hexdigest().upper(),
-                          Refresh=refresh, IssuedAt=now.isoformat())
-            transport(target, image, binding, packet)
+            for lookup in (False,True):
+                row=dict(request=dict(plan=plan),state="Unknown",operation="synthetic",acceptedRefresh=refresh)
+                if lookup:
+                    row.update(operation=None,lookupOnly=True,monitorRun=key["run"],notBefore=None)
+                data=json.dumps(row).encode()
+                packet=dict(Packet=base64.b64encode(data).decode(),Digest=hashlib.sha256(data).hexdigest().upper(),
+                            Refresh=refresh,IssuedAt=now.isoformat())
+                if lookup:
+                    packet["LookupOnly"]=True
+                transport(target,image,dict(binding,lookupOnly=lookup),packet)
 
 
 if __name__=="__main__":

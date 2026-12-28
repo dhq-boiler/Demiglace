@@ -119,6 +119,15 @@ static partial class InventoryChecks
                     else mock.Page(new{kind="compute#operationList",items=Array.Empty<object>()},prefix+"/operations");
                     await Expect(CreationState.Unknown,Next.Reconcile);
                     time.Advance(31);
+                    if(!azure)
+                    {
+                        mock.Page(new{kind="compute#operationList",items=new[]{Operation("DONE",target)},
+                            unreachables=new[]{"unavailable"}});
+                        await Expect(CreationState.Unknown,Next.Reconcile);
+                        mock.Page(new{kind="compute#operationList",items=new[]{Operation("DONE",target)},
+                            warning=new{code="NO_RESULTS_ON_PAGE"}});
+                        await Expect(CreationState.Unknown,Next.Reconcile);
+                    }
                     if(azure)mock.Page(new{id=vm,location=scope.Region,tags=new{},properties=new{provisioningState="Succeeded"}});
                     else mock.Page(new{kind="compute#operationList",items=new[]{Operation("DONE",target),Operation("DONE",target)}});
                     await Expect(CreationState.Unknown,Next.Reconcile,true);

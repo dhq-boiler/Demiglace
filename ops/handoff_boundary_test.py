@@ -46,6 +46,21 @@ class Boundary(unittest.TestCase):
             with self.subTest(size=len(packet)), self.assertRaises(ValueError):
                 wire.verify(packet, dict(self.expected,digest=self.digest(packet)))
 
+    def test_lookup_only_needs_a_pinned_mode_and_monitored_receipt(self):
+        row=dict(self.row,operation=None,monitorRun="c",lookupOnly=True,notBefore=None)
+        packet=json.dumps(row).encode()
+        expected=dict(self.expected,digest=self.digest(packet),lookupOnly=True)
+        self.assertEqual(wire.verify(packet,expected).hex().upper(),expected["digest"])
+        for change in (dict(lookupOnly=False),dict(lookupOnly=1),dict(monitorRun="different"),dict(operation="late"),
+                       dict(notBefore="2029-01-01"),dict(acceptedRefresh=None),dict(state="Succeeded")):
+            data=json.dumps(dict(row,**change)).encode()
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                wire.verify(data,dict(expected,digest=self.digest(data)))
+        with self.assertRaises(ValueError):
+            wire.verify(packet,dict(expected,lookupOnly=False))
+        with self.assertRaises(ValueError):
+            wire.verify(self.packet,dict(self.expected,lookupOnly=True))
+
     def test_expiry(self):
         with self.assertRaises(ValueError):
             wire.live(dict(until="2000-01-01T00:00:00+00:00"))

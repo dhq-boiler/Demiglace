@@ -28,12 +28,19 @@ def verify(packet, expected):
     plan=row["request"]["plan"]
     key=plan["key"]
     scope=key["scope"]
+    lookup=expected.get("lookupOnly",False)
+    if type(lookup)!=bool or row.get("lookupOnly",False) is not lookup:
+        raise ValueError("unexpected handoff mode")
+    if lookup:
+        if row["operation"] is not None or row.get("notBefore") is not None or row.get("monitorRun")!=expected["run"]:
+            raise ValueError("unbound lookup receipt")
+    elif not isinstance(row["operation"],str) or not row["operation"]:
+        raise ValueError("missing operation")
     if (key["project"]!=expected["project"] or key["id"]!=expected["attempt"] or
         key["run"]!=expected["run"] or plan["quoteId"]!=expected["quote"] or
         scope["provider"]!={"azure":"Azure","gcp":"Google"}[expected["provider"]] or
         scope["region"]!=expected["region"] or scope["accountRef"]!="demiglace-trial" or
-        row["acceptedRefresh"]!=expected["refresh"] or row["state"]!="Unknown" or
-        not isinstance(row["operation"],str) or not row["operation"]):
+        row["acceptedRefresh"]!=expected["refresh"] or row["state"]!="Unknown"):
         raise ValueError("unapproved scope")
     return bytes.fromhex(expected["digest"])
 
@@ -191,8 +198,11 @@ def main():
             raise ValueError("invalid digest")
         packet=(args.inbox/(digest+".packet")).read_bytes()
         verify(packet,expected)
-        print(json.dumps(dict(Packet=base64.b64encode(packet).decode("ascii"),Digest=digest,
-                              Refresh=expected["refresh"],IssuedAt=expected["issuedAt"])))
+        receipt=dict(Packet=base64.b64encode(packet).decode("ascii"),Digest=digest,
+                     Refresh=expected["refresh"],IssuedAt=expected["issuedAt"])
+        if expected.get("lookupOnly"):
+            receipt["LookupOnly"]=True
+        print(json.dumps(receipt))
 
 
 if __name__=="__main__":

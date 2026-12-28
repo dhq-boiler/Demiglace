@@ -46,15 +46,16 @@ def supervise():
         output.write(raw)
         output.flush()
         os.fsync(output.fileno())
-    if stage == "committed":
+    if stage in ("committed","accepted"):
+        request["LookupOnly"] = stage=="accepted"
         with (proof/"context.sha256").open("xb") as output:
             output.write(hashlib.sha256(raw).digest())
             output.flush()
             os.fsync(output.fileno())
         child = subprocess.run(CLIENT+["--dispatch-loopback"], input=json.dumps(request)+"\n",
                                text=True, capture_output=True, timeout=25, check=True)
-        if child.stdout.strip()!="committed":
-            raise RuntimeError("No committed operation")
+        if child.stdout.strip()!=stage:
+            raise RuntimeError("Unexpected dispatch checkpoint")
     # No handoff bytes are passed to the test orchestrator before the forced termination.
     (root/stage).touch(exist_ok=False)
     sys.stdin.readline()
@@ -93,6 +94,8 @@ def recover(store, binding):
         context[key]!=binding[field] for key,field in (("Project","project"),("Run","run"),
         ("Attempt","attempt"),("Provider","provider"),("Quote","rehearsalQuote"))):
         return None
+    if binding.get("lookupOnly") is True:
+        context["LookupOnly"]=True
     result = subprocess.run(CLIENT+["--recover-handoff"], input=json.dumps(context)+"\n",
                             text=True, capture_output=True, timeout=12, check=True)
     if result.stdout.strip()=="unavailable":
@@ -101,6 +104,8 @@ def recover(store, binding):
     packet = base64.b64decode(receipt["Packet"],validate=True)
     if hashlib.sha256(packet).hexdigest().upper()!=receipt["Digest"]:
         raise RuntimeError("Handoff changed in transit")
+    if context.get("LookupOnly"):
+        receipt["LookupOnly"]=True
     return dict(receipt,IssuedAt=context["IssuedAt"],Refresh=context["Refresh"])
 
 

@@ -6,7 +6,7 @@ static class DispatchLoopback
 {
     record Fixture(int Port,string Pin,string Token,Guid Project,Guid Attempt,Guid Quote,Guid Refresh,
         string Provider,decimal Held,Guid? Run=null,bool Monitor=false,
-        DateTimeOffset? IssuedAt=null,byte[]? Packet=null,string? Digest=null,Guid? Store=null);
+        DateTimeOffset? IssuedAt=null,byte[]? Packet=null,string? Digest=null,Guid? Store=null, bool LookupOnly=false);
     static TrialRequest Request(Fixture data)
     {
         var provider=data.Provider switch {"azure"=>Provider.Azure,"gcp"=>Provider.Google,_=>throw new ArgumentException()};
@@ -28,7 +28,7 @@ static class DispatchLoopback
         try
         {
             var journal=new CreationJournal(root,root+"-proof",Request(data));
-            var packet=journal.RecoverHandoff(data.Refresh);
+            var packet=data.LookupOnly?journal.RecoverLookupHandoff(data.Refresh):journal.RecoverHandoff(data.Refresh);
             Console.WriteLine(JsonSerializer.Serialize(new {Packet=packet,Digest=Convert.ToHexString(SHA256.HashData(packet))}));
         }
         catch(Exception e) when(e is InvalidDataException or InvalidOperationException or JsonException or IOException)
@@ -60,14 +60,24 @@ static class DispatchLoopback
             if(data.Monitor)
             {
                 if(data.Run==null)throw new ArgumentException();
-                string operation;
-                try {operation=journal.ImportHandoff(data.Packet!,data.Digest!,data.Refresh);}
+                string? operation=null;
+                try
+                {
+                    if(data.LookupOnly)journal.ImportLookupHandoff(data.Packet!,data.Digest!,data.Refresh);
+                    else operation=journal.ImportHandoff(data.Packet!,data.Digest!,data.Refresh);
+                }
                 catch(InvalidDataException){Console.WriteLine("rejected");return;}
                 await InventoryChecks.VerifyDelivery(request,journal,operation,client);
                 Console.WriteLine("confirmed");
                 return;
             }
+            if(data.LookupOnly && data.Store==null)throw new ArgumentException();
             var ok=await journal.TryDispatchRehearsalAsync(client,data.Refresh,default);
+            if(ok && data.LookupOnly)
+            {
+                Console.WriteLine("accepted");
+                return;
+            }
             if(ok && data.Run!=null)
             {
                 var op=Guid.NewGuid().ToString();
