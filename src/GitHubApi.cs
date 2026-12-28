@@ -40,6 +40,54 @@ sealed class GitHubJob(Guid project,Guid actor,Guid? issue,GitHubLink link,GitHu
         return req;
     }
 
+    async Task<PullFile[]?> ReadFiles(PullObservation pull,CancellationToken token)
+    {
+        if(pull.FileCount is not int count || count>3000)return null;
+        if(count==0)return [];
+        var files=new List<PullFile>();
+        var names=new HashSet<string>();
+        static bool Valid(string? name)=>!string.IsNullOrEmpty(name) && name.Length<=1024 &&
+            !name.Any(char.IsControl) && !name.Split('/').Any(part=>part is "" or "." or "..");
+        // GitHub includes patches in this response. Only keep file metadata.
+        try
+        {
+            for(int page=1;files.Count<count;page++)
+            {
+                using var request=Request(HttpMethod.Get,$"/files?per_page=100&page={page}");
+                using var reply=await Client.SendAsync(request,token);
+                if(reply.StatusCode!=System.Net.HttpStatusCode.OK)return null;
+                var rows=await reply.Content.ReadFromJsonAsync<JsonElement>(token);
+                if(rows.GetArrayLength()!=Math.Min(100,count-files.Count))return null;
+                foreach(var row in rows.EnumerateArray())
+                {
+                    var path=row.GetProperty("filename").GetString();
+                    var status=row.GetProperty("status").GetString();
+                    if(!Valid(path) || !names.Add(path!) ||
+                        status is not ("added" or "modified" or "removed" or "renamed" or "copied" or "changed" or "unchanged"))return null;
+                    var previous=status=="renamed"?row.GetProperty("previous_filename").GetString():null;
+                    if(status=="renamed" && !Valid(previous))return null;
+                    files.Add(new(path!,status,previous));
+                }
+            }
+        }
+        catch(Exception e) when(e is HttpRequestException or JsonException or InvalidOperationException or KeyNotFoundException or IOException)
+        {
+            return null;
+        }
+        if(JsonSerializer.SerializeToUtf8Bytes(files).Length>256*1024)return null;
+        // The files endpoint takes a PR number, not an immutable pair of commits.
+        using var check=Request(HttpMethod.Get);
+        using var response=await Client.SendAsync(check,token);
+        if(response.StatusCode!=System.Net.HttpStatusCode.OK)throw new Denied(502);
+        var json=await response.Content.ReadFromJsonAsync<JsonElement>(token);
+        var latest=PullObservation.Parse(json,link);
+        if(!string.Equals(json.GetProperty("html_url").GetString(),link.Url,StringComparison.OrdinalIgnoreCase) ||
+            latest.Id!=pull.Id || latest.Target!=pull.Target || latest.Head!=pull.Head ||
+            latest.HeadRepository!=pull.HeadRepository || latest.State!=pull.State ||
+            latest.MergedCommit!=pull.MergedCommit || latest.FileCount!=count)throw new Denied(409);
+        return files.ToArray();
+    }
+
     static async Task<object> Transaction(Func<Store,object> action)
     {
         await AccessApi.Gate.WaitAsync();
@@ -92,6 +140,7 @@ sealed class GitHubJob(Guid project,Guid actor,Guid? issue,GitHubLink link,GitHu
                             pull=pull with {Tree=PullTip.Commit(data.GetProperty("tree").GetProperty("sha"))};
                     }
                 }
+                pull=pull with {Files=await ReadFiles(pull,token)};
                 result=await Transaction(db=>db.ObservePull(project,User(db),issue!.Value,link,settings,pull,poll!.Value));
             }
             else

@@ -19,7 +19,9 @@ record PullTip(string Branch,string Sha)
     }
 }
 
-record PullObservation(string Id,string State,PullTip Target,PullTip Head,string? MergedCommit,DateTimeOffset CheckedAt,string? Tree=null,string? HeadRepository=null)
+record PullFile(string Path,string Status,string? Previous);
+record PullObservation(string Id,string State,PullTip Target,PullTip Head,string? MergedCommit,DateTimeOffset CheckedAt,
+    string? Tree=null,string? HeadRepository=null,int? FileCount=null,PullFile[]? Files=null)
 {
     public static PullObservation Parse(JsonElement json,GitHubLink link)
     {
@@ -42,7 +44,9 @@ record PullObservation(string Id,string State,PullTip Target,PullTip Head,string
             ?headRepo.GetProperty("full_name").GetString()?.ToLowerInvariant():null;
         if(repo!=null && !GitHubLink.ValidRepository(repo))throw new Denied(502);
         return new(id.ToString(),state,PullTip.Parse(target),PullTip.Parse(json.GetProperty("head")),
-            merged,DateTimeOffset.UtcNow,HeadRepository:repo);
+            merged,DateTimeOffset.UtcNow,HeadRepository:repo,
+            FileCount:json.TryGetProperty("changed_files",out var count) && count.ValueKind==JsonValueKind.Number &&
+                count.TryGetInt32(out var n) && n>=0?n:null);
     }
 }
 

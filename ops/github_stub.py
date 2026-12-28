@@ -12,6 +12,7 @@ class Handler(BaseHTTPRequestHandler):
     attempts = 0
     gets = 0
     polls = 0
+    changed = False
     waiting = Event()
     release = Event()
 
@@ -34,6 +35,20 @@ class Handler(BaseHTTPRequestHandler):
             sha=self.path.split("/")[-1]
             return self.reply(200,dict(sha=sha,tree=dict(sha="e"*40),
                 parents=[dict(sha="a"*40),dict(sha="d"*40 if sha=="f"*40 else "b"*40)]))
+        if "/files?per_page=100&page=" in self.path:
+            number=int(self.path.split("/")[-2])
+            page=int(self.path.split("=")[-1])
+            if number==12:
+                return self.reply(200,[dict(filename="src/新.cs",status="renamed",previous_filename="src/旧.cs",patch="PRIVATE"),
+                                       dict(filename="src/<img>.cs",status="removed")])
+            if number==13:return self.reply(200,[dict(filename="src/旧.cs",status="modified")])
+            if number==15:Handler.changed=True
+            if number==16:return self.reply(200,[])
+            if number==17:return self.reply(503,{})
+            if number==18:return self.reply(200,[dict(filename="same",status="added")]*2)
+            if number==9:
+                return self.reply(200,[dict(filename=f"file{i}",status="added") for i in range((page-1)*100,min(page*100,101))])
+            return self.reply(200,[dict(filename="one",status="modified")])
         number=int(self.path.split("/")[-1])
         if number==5:
             return self.reply(503,{})
@@ -60,6 +75,9 @@ class Handler(BaseHTTPRequestHandler):
                       mergeable=True,merge_commit_sha=("f" if number==13 or Handler.polls%3==2 else "c")*40,body="PRIVATE PR DETAILS",
                       base=dict(repo=dict(full_name="demo/test"),ref="main",sha="a"*40),
                       head=dict(repo=dict(full_name="demo/test"),ref="feature/demo" if number in (4,13) else f"feature/{number}",sha=("d" if Handler.polls%3==2 else "b")*40))
+            if number in (7,8,9,12,13,15,16,17,18):
+                data["changed_files"]={7:0,8:3001,9:101,12:2,18:2}.get(number,1)
+            if number==15 and Handler.changed:data["head"]["sha"]="d"*40
             if number==10:data["head"]["sha"]="invalid"
             if number==11:data["base"]["repo"]["full_name"]="other/repo"
             return self.reply(200,data)

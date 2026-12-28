@@ -42,7 +42,8 @@ async function loadPullQueue(){
       section.append(detail)
       box.append(section)
     }
-    const overlaps=plannedOverlapIndex(rows)
+    const overlaps=pullOverlapIndex(rows,r=>r.plan?.assigned?.stopped?[]:r.plan?.assigned?.paths||[])
+    const submitted=pullOverlapIndex(rows,r=>['open','draft'].includes(r.observation?.state)?changedPaths(r.observation):[])
     let last
     for(const r of pending){
       const p=r.observation
@@ -59,7 +60,8 @@ async function loadPullQueue(){
       }))
       card.append(node('strong','PR #'+r.link.reference+'　'+(labels[r.reason]||'未確認')),node('div',
         p?p.head.branch+' ／ '+localDate(p.checkedAt)+' 時点':'照合記録は利用できません。'),open)
-      addPullPlan(card,r,rows,settings,overlaps)
+      if(p)addSubmittedFiles(card,p,r,submitted)
+      addPullPlan(card,r,rows,settings,overlaps,submitted)
       if(r.evidence){
         const proof=node('details')
         proof.append(node('summary','検証記録 第'+r.evidence.sequence+'回'),
@@ -74,13 +76,51 @@ async function loadPullQueue(){
     if(generation===queueGeneration)total.textContent='取得できません。権限と接続を確認してください。'
   }
 }
-function plannedOverlapIndex(rows){
+function changedPaths(p){
+  return [...new Set((p.files||[]).flatMap(f=>f.previous?[f.previous,f.path]:[f.path]))]
+}
+function addSubmittedFiles(card,p,r,submitted){
+  if(!p.files){
+    const count=p.fileCount==null?'':p.fileCount+'件 ／ '
+    card.append(node('div','PRの変更　'+count+(p.fileCount>3000?'取得上限を超えています':'ファイル一覧未確認'),'pullFileStatus'))
+    return
+  }
+  const planned=new Set(r?.plan?.assigned?.paths||[])
+  const changes=new Set(changedPaths(p))
+  const missing=[...planned].filter(path=>!changes.has(path))
+  const outside=f=>!planned.has(f.path)&&!planned.has(f.previous)
+  const other=planned.size?p.files.filter(outside).length:0
+  const shared=r&&['open','draft'].includes(p.state)?submitted(r,changes):[]
+  const panel=node('details','','pullFiles')
+  const title=['PRの変更 '+p.files.length+'件']
+  if(other)title.push('予定外 '+other+'件')
+  if(missing.length)title.push('予定のみ '+missing.length+'件')
+  if(shared.length)title.push('他のPRと重複 '+shared.length+'件')
+  panel.append(node('summary',title.join(' ／ ')))
+  panel.ontoggle=()=>{
+    if(!panel.open||panel.children.length>1)return
+    const list=node('div','','pullFileList')
+    if(r&&!planned.size)list.append(node('div','変更予定が未登録のため予定との比較はできません。'))
+    for(const {other,shared:paths} of shared)
+      list.append(node('div','提出済みの PR #'+other.link.reference+' と重複　'+paths.join('、'),'pullOverlap'))
+    const labels={added:'追加',modified:'変更',changed:'変更',removed:'削除',renamed:'改名',copied:'コピー',unchanged:'変更なし'}
+    function file(label,path){
+      const row=node('div','')
+      row.append(node('span',label),node('bdi',path))
+      list.append(row)
+    }
+    for(const f of p.files)
+      file((planned.size&&outside(f)?'予定外・':'')+labels[f.status],f.previous?f.previous+' → '+f.path:f.path)
+    for(const path of missing)file('予定のみ',path)
+    panel.append(list)
+  }
+  card.append(panel)
+}
+function pullOverlapIndex(rows,pathsFor){
   const byFile=new Map()
   const key=(r,path)=>r.link.repository+'/'+path
   for(const r of rows){
-    const a=r.plan?.assigned
-    if(!a||a.stopped)continue
-    for(const path of a.paths||[]){
+    for(const path of pathsFor(r)){
       const k=key(r,path)
       if(!byFile.has(k))byFile.set(k,new Map())
       byFile.get(k).set(r.link.url,r)
@@ -98,7 +138,7 @@ function plannedOverlapIndex(rows){
     return [...matches.values()]
   }
 }
-function plannedChanges(controls,r,overlaps,worker,update){
+function plannedChanges(controls,r,overlaps,submitted,worker,update){
   const input=node('textarea',''),label=node('label','変更予定ファイル（任意・1行1件、32件まで）')
   input.rows=3
   input.placeholder='src/Example.cs'
@@ -110,6 +150,8 @@ function plannedChanges(controls,r,overlaps,worker,update){
   agree.type='checkbox'
   check.prepend(agree)
   warning.append(message,check)
+  const existing=node('div','','pullOverlap')
+  existing.setAttribute('role','status')
   let paths=[],confirmed=[]
   const save=button(worker?'担当を引き受ける':'変更予定を保存',()=>{
     if(!input.reportValidity()||confirmed.length&&!agree.checked)return
@@ -124,6 +166,10 @@ function plannedChanges(controls,r,overlaps,worker,update){
     confirmed=[]
     agree.checked=false
     message.replaceChildren()
+    existing.replaceChildren()
+    for(const {other,shared} of invalid?[]:submitted(r,paths))
+      existing.append(node('div','提出済みの PR #'+other.link.reference+' と重複　'+shared.join('、')))
+    existing.hidden=!existing.childElementCount
     for(const {other:x,shared} of invalid?[]:overlaps(r,paths)){
       const a=x.plan.assigned
       confirmed.push(x.link.url+'@'+x.plan.revision)
@@ -137,10 +183,10 @@ function plannedChanges(controls,r,overlaps,worker,update){
   input.oninput=refresh
   if(worker)worker.onchange=refresh
   agree.onchange=()=>{save.disabled=!agree.checked}
-  controls.append(label,warning,save)
+  controls.append(label,existing,warning,save)
   refresh()
 }
-function addPullPlan(card,r,rows,settings,overlaps){
+function addPullPlan(card,r,rows,settings,overlaps,submitted){
   const p=r.observation,plan=r.plan,a=plan?.assigned
   const who=!a?'未担当':(a.agent?'AI '+a.agent+'（委任元 '+a.name+'）':'人間 '+a.name)
   const order=plan?.rank?'順序 '+plan.rank:'順序未定'
@@ -182,14 +228,14 @@ function addPullPlan(card,r,rows,settings,overlaps){
     clean.onchange=()=>{stop.disabled=!clean.checked}
     field('書き込みを停止し、未保存・未送信の変更がないことを確認した',clean)
     controls.append(stop)
-    if(active&&!a.changed&&!a.stopped)plannedChanges(controls,r,overlaps,null,update)
+    if(active&&!a.changed&&!a.stopped)plannedChanges(controls,r,overlaps,submitted,null,update)
   }
   if(active&&(!a||a.stopped&&!a.changed)&&p.headRepository){
     const worker=node('select','')
     worker.add(new Option('自分（人間）',''))
     for(const name of settings.builders)worker.add(new Option('AI '+name,name))
     field('担当する主体',worker)
-    plannedChanges(controls,r,overlaps,worker,update)
+    plannedChanges(controls,r,overlaps,submitted,worker,update)
   }
   if(active&&settings.canOrder){
     const priority=node('input',''),after=node('select','')
@@ -319,6 +365,7 @@ function pullControls(box,line,link){
       if(p.tree)result.append(node('div','統合候補のツリー'),node('code',p.tree))
       else if(p.state==='open')result.append(node('div','統合候補のツリーは未確認です。'))
       if(p.mergedCommit)result.append(node('div','統合コミット'),node('code',p.mergedCommit))
+      addSubmittedFiles(result,p)
       result.append(node('div',note))
       previous=p
     }catch{

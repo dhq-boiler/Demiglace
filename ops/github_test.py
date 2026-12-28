@@ -137,7 +137,8 @@ def exercise(compose,port,folder):
         subprocess.run(["node","ops/github_ux.cjs"],check=True,timeout=80,
             input=json.dumps(dict(port=port,key=owner,reader=reader,project=p[1:],number=item["item"]["number"])).encode(),
             env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())))
-    for n,state in [(7,"merged"),(8,"withdrawn"),(9,"draft"),(12,"open"),(10,502),(11,422),(6,502)]:
+    for n,state in [(7,"merged"),(8,"withdrawn"),(9,"draft"),(12,"open"),(10,502),(11,422),(6,502),
+                    (15,409),(16,"open"),(17,"open"),(18,"open")]:
         call(git,dict(query(n),issue=ident))
         if isinstance(state,int):
             call(pull,query(n),state)
@@ -146,6 +147,12 @@ def exercise(compose,port,folder):
         assert observed["state"]==state and observed["id"]==str(9007199254740993+n)
         assert observed["mergedCommit"]==("c"*40 if n==7 else None)
         assert "PRIVATE" not in str(observed) and "fixture" not in str(observed)
+        if n==7:assert observed["files"]==[]
+        if n in (8,16,17,18):assert observed["files"] is None and observed["fileCount"]>0
+        if n==9:assert [f["path"] for f in observed["files"]]==[f"file{i}" for i in range(101)]
+        if n==12:assert observed["files"][0]==dict(path="src/新.cs",previous="src/旧.cs",status="renamed")
+    assert next(x for x in call(queue)["rows"] if x["link"]["reference"]=="15")["observation"] is None
+    print("PASS #88 file pagination, empty, oversize, incomplete, failure, duplicates, stripped patch and concurrent head change")
     links=call(detail)["gitHub"]["links"]
     assert call(detail)["item"]==item["item"] and counts()["posts"]==0
     print("PASS #88 linked PR status, permissions, mismatch, no post or issue mutation")
