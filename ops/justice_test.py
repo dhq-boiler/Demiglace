@@ -76,6 +76,47 @@ def cancel_pull_review(installed,config,post,update):
     print('PASS #88 cancelled live stub, no model or answer, removed Git/TLS fixtures and Compose resources')
 
 
+def exercise_security_reviews(folder,create,transition,review,post):
+    from unittest.mock import patch
+    from justice_ai import SUITES
+    from justice_stage import stage
+    installed=folder/'security'
+    config=dict(versions={},sha256=stage(installed))
+    for number in range(4,99):
+        ticket=create(number)
+        assert ticket['number']==number
+        if number<95:
+            continue
+        ident=ticket['id']
+        for revision,action in enumerate(['start','review'],1):
+            transition(ident,action,revision)
+        plan=review(ident,'request')['request']['criteria']
+        markers=SUITES[number][1]
+        assert [c['key'] for c in plan]==markers+['assessment']
+        assert len({c['label'] for c in plan})==len(plan)
+        config['versions'][ident]=[number,3]
+        with patch('justice_ai.codex',return_value=dict(outcome='pass',summary='合成評価')) as model:
+            outcome=once(post,installed/'suite',config)
+        receipt=review(ident,'history')
+        result=receipt['request']['response']
+        if outcome!='pass':
+            proof=result['report'].split()[-1]
+            if len(proof)==64:
+                print((installed/'evidence'/(proof+'.log')).read_text(encoding='utf8',errors='replace')[-1500:])
+        assert outcome==result['outcome']=='pass',result['report']
+        model.assert_called_once()
+        lines=model.call_args.args[1].splitlines()[1:]
+        assert len(lines)==len(markers)+1 and lines[-1]==f'PASS review scope {number}'
+        assert [r['key'] for r in result['findings']]==markers+['assessment']
+        assert all(r['status']=='pass' for r in result['findings'])
+        assert sorted(lines[:-1])==sorted(row['evidence'] for row in result['findings'][:-1])
+        assert receipt['state']=='answered' and review(ident,'item')['item']['state']=='review'
+        assert result['artifact']==config['sha256']==fingerprint(installed/'suite')
+        proof=result['report'].split()[-1]
+        assert hashlib.sha256((installed/'evidence'/(proof+'.log')).read_bytes()).hexdigest()==proof
+        print('PASS staged security review',number,len(markers),'checks, stored receipt, no closure',proof,flush=True)
+
+
 def stop_local_tree(folder,issue,post,stop):
     import _winapi as win
     import time
@@ -232,8 +273,12 @@ try:
                 live=post(claim)
                 check=dict(issue=extra,requestId=live['requestId'],action='check')
                 assert post(check)['active']
+                queued=base+'/issues/'+issue+'/rechecks'
+                pending=call(owner,queued,dict(action='request',sequence=call(owner,queued)['total'],entries=0,revision=3))
+                assert pending['state']=='pending'
                 control=base+'/automation'
                 assert call(owner,control,dict(action='stop',revision=0))['stopped']
+                assert call(owner,queued)['state']=='cancelled'
                 assert not post(claim)['available']
                 call(token,path,check,409)
                 call(token,path,dict(check,action='answer'),409)
@@ -244,6 +289,10 @@ try:
                 call(owner,reviews,dict(action='request',sequence=2,entries=0,revision=3),409)
                 assert not call(owner,control,dict(action='resume',revision=1))['stopped']
                 assert not post(claim)['available']
+                prior=call(owner,queued)
+                assert prior['request']['id']==pending['request']['id'] and prior['state']=='cancelled'
+                assert prior['canRequest'] and not prior['request'].get('response')
+                print('PASS queued review stays cancelled after resume, no answer and no automatic requeue')
                 call(token,path,check,409)
                 assert call(owner,item+'/timeline')['canRequest']
                 update('request',2)
@@ -256,6 +305,18 @@ try:
                     update('request',3)
                 assert post(claim)['requestId']!=live['requestId']
                 print('PASS emergency stop invalidates the lease, rejects late results and permits fresh requests')
+            if '--security-review' in sys.argv:
+                def ticket_path(ident):
+                    return base+'/issues/'+ident
+                def read_review(ident,action):
+                    route=ticket_path(ident)
+                    if action=='item':return call(owner,route)
+                    return call(owner,route+'/rechecks',None if action=='history' else
+                                dict(action=action,sequence=0,entries=0,revision=3))
+                exercise_security_reviews(Path(tmp),
+                    lambda n:call(owner,base+'/issues',dict(fields=dict(title=f'Synthetic {n}'))),
+                    lambda ident,a,v:call(owner,ticket_path(ident)+'/transition',dict(action=a,revision=v)),
+                    read_review,post)
             if '--pmo' in sys.argv or '--pull-review' in sys.argv:
                 target=88 if '--pull-review' in sys.argv else 94
                 from unittest.mock import patch

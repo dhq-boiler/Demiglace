@@ -19,6 +19,38 @@ sealed partial class Store
     {
         ReviewCriterion[] tests=number switch {
             1 or 2 or 3 => [new("offline","DG-001 独立テスト26件と入力検証の回帰テスト4件")],
+            95 => [
+                new("REST and MCP scopes","RESTとMCPで委任範囲、別案件の分離、証拠の重複防止と失効を確認する"),
+                new("G02 three-branch","実装・監督・司法の兼任と別名による操作を拒否し、監査に残す"),
+                new("G02 expired peer","期限切れと再割当後の旧委任を拒否する"),
+                new("A17 alternate clients","別クライアントからの試験計画と証拠の操作を拒否する"),
+                new("PMO reference pass","参考チェックの合格だけでは課題を完了しない"),
+                new("PMO rechecks all dependencies","再起動後も依存先、再開、要件改版を完了前に再確認する"),
+                new("emergency stop excludes PMO","緊急停止中の自動完了を防ぎ、停止と再開を独立監査できる"),
+                new("identity child environment","親プロセスの模擬機密を子プロセスに引き継がない"),
+                new("offline reconstruction of","監査記録から4区分の判定、権限喪失、停止履歴を復元する"),
+                new("read-only offline CLI recovery","元環境の撤去後に読取専用の監査原本から判定を復元し、誤った照合値を拒否する")],
+            96 => [
+                new("identity child environment","実際の子プロセスに模擬機密や外部設定8種を渡さない"),
+                new("identity Git and request","Gitと専用認証の通信処理に許可した環境変数だけを渡す"),
+                new("identity preflight and cleanup","事前確認、検証、中断後の撤去で同じ環境変数の制限を使う"),
+                new("identity partial setup","専用設定の一方しかない場合も本人用認証を選ばない"),
+                new("identity account and certificate","模擬環境で別ユーザー、管理者、本人用ファイルの混在、不適切な証明書を拒否する")],
+            97 => [
+                new("emergency stop across restart","管理者だけが停止・再開でき、再起動後も旧キーは失効し、他案件は利用できる"),
+                new("emergency stop invalidates the lease","実行中の依頼と遅延回答を無効にし、再開後は新規依頼を受け付ける"),
+                new("queued review stays cancelled","待機中の依頼は再開しても自動で実行しない"),
+                new("local review and child exited","試験用の親子プロセスを停止し、モデル呼出しと回答を行わない"),
+                new("emergency stop removes the running work container","実装作業中のコンテナを停止して撤去する"),
+                new("emergency stop interrupts an active order","作業中の委任を停止し、再開後も旧キーでの操作を拒否する"),
+                new("emergency stop excludes PMO","自動完了を停止し、監査人が停止・再開の履歴を照合できる"),
+                new("replay pending across resume","再開・再起動・期限切れ後も模擬端末から署名付き解放が届くまで未回収を表示する")],
+            98 => [
+                new("device before enrollment","合成証明書で主端末を維持し、追加前のノートPCと司法端末を拒否する"),
+                new("device after enrollment","追加後は本人認証を経て同じ課題を参照でき、司法端末はセッションを流用できない"),
+                new("device after removal","個別解除後は主端末だけが引き続き参照できる"),
+                new("generation 2","発行元交換後は旧証明書と個人用キーなしのアクセスを拒否する"),
+                new("isolated encrypted recovery","隔離復元で4課題と添付3件の一致を確認し、試験環境を撤去する")],
             88 => [
                 new("#88 Chrome PR changes","狭い画面で変更内容と再取得失敗を表示し、閲覧者の操作を制限する"),
                 new("#88 file pagination","変更ファイルのページ分割・欠落・上限超過・取得中の版変更を区別する"),

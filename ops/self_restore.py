@@ -2,6 +2,7 @@
 import argparse
 from datetime import datetime, timedelta, timezone
 import json
+import os
 from pathlib import Path
 import secrets
 import subprocess as sp
@@ -66,9 +67,10 @@ def check(project, compose, ux, synthetic=None):
         phases[0:1] = [(0, pem(issuers[0]), [extra, False]),
                        (0, pem(issuers[0])+pem(laptop), [extra, True]),
                        (0, pem(issuers[0]), [extra, False])]
-    for index, trust, devices in phases:
+    labels=['--label',os.environ['DG_REVIEW_LABEL']] if synthetic and 'DG_REVIEW_LABEL' in os.environ else []
+    for phase,(index, trust, devices) in enumerate(phases):
         # Destroy the previous proxy namespace member to invalidate old TLS sessions.
-        proxy = docker('run','-d','--rm','--network','container:'+db,'--tmpfs','/trial:mode=700',
+        proxy = docker('run','-d','--rm',*labels,'--network','container:'+db,'--tmpfs','/trial:mode=700',
                        '--entrypoint','sleep','nginx:stable-alpine','300')
         try:
             for name, content in [('server', server), ('client', trust), ('upstream', upstream),
@@ -76,10 +78,14 @@ def check(project, compose, ux, synthetic=None):
                 docker('exec','-i',proxy,'sh','-ec','umask 077; cat > /trial/'+name,data=content.encode())
             docker('exec',proxy,'nginx','-c','/trial/nginx.conf')
             payload = json.dumps([pem(server_ca), clients, index, owner, ux, synthetic[1:] if synthetic else None,devices]).encode()
-            print(docker('run','-i','--rm','--network','container:'+db,'--tmpfs','/trial:mode=700',
+            print(docker('run','-i','--rm',*labels,'--network','container:'+db,'--tmpfs','/trial:mode=700',
                          PYTHON,'python','-c',probe,data=payload))
         finally:
             docker('rm','-f',proxy)
+        if devices:
+            print('PASS device', ('before enrollment: laptop denied',
+                  'after enrollment: session accepted, missing key and worker with session denied',
+                  'after removal: laptop denied')[phase], 'primary retained and worker denied', flush=True)
 
 
 CONFIG = """

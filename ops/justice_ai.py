@@ -13,6 +13,19 @@ from justice_env import child_env
 
 MODEL = 'gpt-6.2-sol'
 SUITES = {
+    95: ('AIの委任・独立判定・実行環境・監査復元。隔離した合成案件と模擬機密のみ。本番への攻撃、外部保管・実請求の検証は対象外',
+         ['REST and MCP scopes','G02 three-branch','G02 expired peer','A17 alternate clients',
+          'PMO reference pass','PMO rechecks all dependencies','emergency stop excludes PMO',
+          'identity child environment','offline reconstruction of','read-only offline CLI recovery']),
+    96: ('司法AIの環境変数と専用認証の選択・拒否を合成プロファイルで検証。実端末の分離、専用アカウントへの移行と実認証は対象外',
+         ['identity child environment','identity Git and request','identity preflight and cleanup',
+          'identity partial setup','identity account and certificate']),
+    97: ('プロジェクトの緊急停止と明示再開。ローカルの合成案件、実プロセスと模擬再生端末。実端末の停止や外部推論の中断は対象外',
+         ['emergency stop across restart','emergency stop invalidates the lease','queued review stays cancelled',
+          'local review and child exited','emergency stop removes the running work container',
+          'emergency stop interrupts an active order','emergency stop excludes PMO','replay pending across resume']),
+    98: ('本人用端末の追加・個別解除とロールバック。隔離環境の合成証明書のみ。実機のWindows鍵・ブラウザー・既存TLS接続の遮断は対象外',
+         ['device before enrollment','device after enrollment','device after removal','generation 2','isolated encrypted recovery']),
     88: ('Gitによる分担・引継ぎ、PR単独と組合せの検証、統合待ちと履歴の照合。ローカルGitと模擬GitHubのみ。実際の外部接続・統合・公開は対象外',
          ['#88 Chrome PR changes', '#88 file pagination', '#88 linked PR status',
           '#88 planned paths', '#88 real Git three-PR candidate', '#88 timeline handover',
@@ -110,7 +123,8 @@ def run(args, cwd, seconds, env, data=None, active=lambda: True, capture=None):
                         raise TimeoutError()
         finally:
             if proc.poll() is None:
-                sp.run(['taskkill.exe','/T','/F','/PID',str(proc.pid)],env=child_env(),capture_output=True)
+                sp.run(['taskkill.exe','/T','/F','/PID',str(proc.pid)],env=child_env(),capture_output=True,timeout=15)
+                proc.wait(timeout=10)
         output.seek(0)
         return proc.returncode, output.read().decode('utf-8','replace')
 
@@ -142,9 +156,9 @@ def codex(scope, facts, active):
 
 def preflight(env,number,partial,active):
     checks=[['version','--format','{{.Server.Os}}']]
-    if number in (4,7,11,66,88):
+    if number in (4,7,11,66,88,95,97,98):
         checks.append(['image','inspect','python:3.12-slim-bookworm','--format','{{.Os}}'])
-    if number==4:
+    if number in (4,98):
         checks.append(['image','inspect','nginx:stable-alpine','--format','{{.Os}}'])
     for args in checks:
         for delay in (0,2,5):
@@ -220,6 +234,39 @@ def pull_observations(passes,markers):
     return facts,'\n'.join(detail)
 
 
+def cleanup_review(root,env,number):
+    project='dgtest'+uuid.UUID(env['DG_TEST_UUID']).hex
+    def docker(*args,check=True):
+        return sp.run(['docker',*args],cwd=root,env=env,capture_output=True,
+                      timeout=80,creationflags=sp.CREATE_NO_WINDOW,check=check)
+
+    try:
+        if 'DG_REVIEW_LABEL' in env:
+            # The proxy, work container and archive are outside Compose.
+            label='label='+env['DG_REVIEW_LABEL']
+            for resource in ('container','volume'):
+                query=(resource,'ls','-q','--filter',label)
+                if resource=='container':
+                    query+=('-a','--no-trunc')
+                for ident in docker(*query).stdout.decode('ascii').split():
+                    if not re.fullmatch('[a-f0-9]{64}',ident):
+                        raise RuntimeError('Unexpected review resource')
+                    docker(resource,'rm',*(['-f'] if resource=='container' else []),ident,check=False)
+                if docker(*query).stdout.strip():
+                    raise RuntimeError('Review resource still present')
+    finally:
+        try:
+            if number in (4,98):
+                docker('compose','-p',project+'restore','down','-v')
+        finally:
+            cleanup=['compose','-p',project]
+            if 'DG_PULL_FIXTURE' in env:
+                override=Path(env['DG_PULL_FIXTURE'])/'mock.yaml'
+                if override.is_file():
+                    cleanup.extend(['-f','compose.yaml','-f',str(override)])
+            docker(*cleanup,'down','-v','--rmi','local',check=number in (4,88,95,97,98))
+
+
 def evaluate_scope(root, expected, number, active, partial, findings=None):
     digest=fingerprint(root)
     if digest!=expected:
@@ -229,6 +276,8 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
     offline=number in (1,2,3)
     python=Path(sys.executable).with_name('python.exe')
     tests=['ops/justice_scope.py',str(number)] if number in SUITES else ['ops/verify.py']
+    if number==96:
+        tests=['ops/justice_env_test.py','--scope']
     if number in (69,70):
         tests=['ops/wordmark_test.py' if number==69 else 'ops/issue_agents_test.py','--scope']
     if number==76:
@@ -285,21 +334,21 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
     env['DOCKER_CONTEXT']='desktop-linux'
     # A killed test process cannot clean up its own isolated Compose project.
     env['DG_TEST_UUID']=uuid.uuid4().hex
-    workspace=tempfile.TemporaryDirectory() if number==88 else None
-    if workspace:
+    workspace=tempfile.TemporaryDirectory() if number in (4,88,95,96,97,98) else None
+    if number==88:
         env['DG_PULL_FIXTURE']=workspace.name
+    elif workspace:
+        env.update(TEMP=workspace.name,TMP=workspace.name)
+        if number!=96:
+            env['DG_REVIEW_LABEL']='io.demiglace.review='+env['DG_TEST_UUID']
     try:
-        if not offline:
+        if not offline and number!=96:
             preflight(env,number,partial,active)
         code,log=run(args,root,850,env,active=active,capture=partial)
     finally:
         try:
-            if not offline:
-                cleanup=['docker','compose','-p','dgtest'+env['DG_TEST_UUID']]
-                if workspace and (Path(workspace.name)/'mock.yaml').is_file():
-                    cleanup.extend(['-f','compose.yaml','-f',str(Path(workspace.name)/'mock.yaml')])
-                sp.run([*cleanup,'down','-v','--rmi','local'],cwd=root,env=env,capture_output=True,
-                       timeout=80,creationflags=sp.CREATE_NO_WINDOW,check=bool(workspace))
+            if not offline and number!=96:
+                cleanup_review(root,env,number)
         finally:
             if workspace:
                 workspace.cleanup()
@@ -311,11 +360,17 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
     else:
         hits=[m for m in markers if any(line.startswith('PASS '+m) for line in passes)]
         complete=bool(markers) and code==0 and hits==markers and f'PASS review scope {number}' in passes
-        if 66<=number<=94:
+        if 66<=number<=98:
             complete=complete and all(sum(line.startswith('PASS '+m) for line in passes)==1 for m in markers)
         if number==88:
             complete=complete and passes.count('PASS review scope 88')==1
             facts,detail=pull_observations(passes,markers)
+        elif 95<=number<=98:
+            end=f'PASS review scope {number}'
+            complete=complete and passes.count(end)==1 and passes[-1]==end
+            evidence=[line[:195] for line in passes if any(line.startswith('PASS '+m) for m in markers)]
+            facts=f'専用の必須検査{len(markers)}項目。該当する成功記録{len(evidence)}行。終了記録{passes.count(end)}行'
+            detail='\n'.join(evidence+[end]*passes.count(end))
         else:
             facts=f'Docker統合テスト PASS {len(passes)}行。確認項目 '+', '.join(hits)
             detail='\n'.join(line[:195] for line in passes if any(line.startswith('PASS '+m) for m in hits))

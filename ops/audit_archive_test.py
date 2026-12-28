@@ -1,6 +1,7 @@
 """Synthetic audit retention drill. No access to the live project or its credentials."""
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess as sp
 
@@ -12,11 +13,12 @@ def docker(*args, data=None):
 class AuditArchive:
     def __init__(self):
         self.image = docker('image', 'inspect', 'python:3.12-slim-bookworm', '--format', '{{.Id}}').decode()
-        self.volume = docker('volume', 'create').decode()
+        self.labels = ['--label',os.environ['DG_REVIEW_LABEL']] if 'DG_REVIEW_LABEL' in os.environ else []
+        self.volume = docker('volume', 'create', *self.labels).decode()
 
     def run(self, *args, data, write=False):
         mount = 'type=volume,src='+self.volume+',dst=/archive,volume-nocopy'
-        return docker('run', '--pull=never', '--rm', '-i', '--network=none', '--read-only',
+        return docker('run', '--pull=never', '--rm', '-i', *self.labels, '--network=none', '--read-only',
                       '--cap-drop=ALL', '--security-opt=no-new-privileges', '--pids-limit=32',
                       '--mount', mount if write else mount+',readonly', *args, data=data)
 

@@ -21,6 +21,8 @@ def run(*cmd):
 
 def helper(engine, project, mode):
     cmd = [engine, "run", "--rm", "-i", "--network", "none"]
+    if 'DG_REVIEW_LABEL' in os.environ and project.startswith('dgtest'):
+        cmd.extend(['--label',os.environ['DG_REVIEW_LABEL']])
     for name in VOLUMES:
         mount = f"{project}_{name}:/snapshot/{name}"
         cmd.extend(["-v", mount + (":ro" if mode == "pack" else "")])

@@ -262,6 +262,7 @@ def run_work(order, sources, command, cancelled):
         raise WorkRejected("oversized work payload")
 
     name = f"demiglace-work-{order_id.hex}-{uuid4().hex}"
+    labels = ["--label", os.environ["DG_REVIEW_LABEL"]] if "DG_REVIEW_LABEL" in os.environ else []
     try:
         docker = _local_engine(guard)
         image = _local_image(docker, guard)
@@ -269,7 +270,7 @@ def run_work(order, sources, command, cancelled):
             guard()
             # Cancelling the client during creation can race cleanup by name.
             created = subprocess.run([
-                *docker, "create", "--name", name, "--pull=never", "--rm", "-i",
+                *docker, "create", "--name", name, *labels, "--pull=never", "--rm", "-i",
                 "--network=none", "--ipc=none", "--read-only", "--log-driver=none", "--init=false",
                 "--user=0:0", "--cap-drop=ALL", "--cap-add=SETUID", "--cap-add=SETGID",
                 "--cap-add=KILL", "--security-opt=no-new-privileges",

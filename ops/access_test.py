@@ -155,17 +155,20 @@ def exercise_review(number,compose,port,tls,key,call,archive=None):
     if number==66:
         from hours_review_test import exercise_hours
         after.append(exercise_hours(compose,call,owner,key("hours_reader"),port))
-    if number in (5,94):
+    if number==95:
+        other="/"+call(owner,"","POST",dict(name="Separate"))["id"]
+        exercise_integration(call,compose,owner,key("api_reader"),key("api_auditor"),other,port,tls)
+    if number in (5,94,95):
         after.append(lifecycle(call,owner,key("g02super"),key("g02judge"),key("g02audit"),port,tls))
         after.append(exercise_governance(call,compose,owner,key("dg_reader"),key("dg_auditor"),key("dg_other"),port,tls))
     if number in (6,11):
         after.extend([exercise_terms(call,key,owner),exercise_legislation(call,key,owner)])
-    if number in (7,11):
+    if number in (7,11,97):
         exercise_work_orders(call,key,owner,port,tls)
-    if number in (8,9,10,11,94):
+    if number in (8,9,10,11,94,95,97):
         # This fixture builds the signed submission, court checks and appeal used by G04-G08.
         after.append(race(call,key,owner,port,tls,compose,fixture_only=number!=11))
-    if number in (8,9,11,94):
+    if number in (8,9,11,94,95,97):
         snapshot = exercise_judiciary(call,key,owner,port,tls,compose)
         if archive:
             archive(*snapshot)

@@ -19,6 +19,12 @@ class OfflineReview(unittest.TestCase):
         self.assertEqual(len(set(keys)),26)
         self.check_unique(88,keys)
 
+    def test_security_reviews_require_all_observations_and_one_final_marker(self):
+        for number,count in ((95,10),(96,5),(97,8),(98,5)):
+            keys=SUITES[number][1]
+            self.assertEqual((len(keys),len(set(keys))),(count,count))
+            self.check_unique(number,keys)
+
     def test_pull_assessment_accounts_for_each_pass_without_disclosing_fixture_ids(self):
         checks=['PASS '+key+' verified' for key in SUITES[88][1]]
         issue='11111111-1111-4111-8111-111111111111'
@@ -67,15 +73,18 @@ class OfflineReview(unittest.TestCase):
     def check_unique(self,number,keys):
         lines=['PASS '+key+' verified' for key in keys]+[f'PASS review scope {number}']
         cases=[(0,lines,'pass'),(1,lines,'inconclusive'),(0,lines[:-1],'inconclusive')]
+        if 95<=number<=98:
+            cases.extend([(0,lines+[lines[-1]],'inconclusive'),(0,lines[-1:]+lines[:-1],'inconclusive')])
         for i in range(len(keys)):
-            cases.extend([(0,lines[:i]+lines[i+1:],'inconclusive'),(0,lines+[lines[i]],'inconclusive')])
-        with TemporaryDirectory() as tmp, patch('justice_ai.preflight'), patch('justice_ai.sp.run'), \
+            cases.extend([(0,lines[:i]+lines[i+1:],'inconclusive'),(0,lines[:i+1]+lines[i:],'inconclusive')])
+        with TemporaryDirectory() as tmp, patch('justice_ai.preflight'), patch('justice_ai.sp.run') as docker, \
                 patch('justice_ai.codex',return_value=dict(outcome='pass',summary='stub')):
+            docker.return_value.stdout=b''
             root=Path(tmp)/'suite'
             root.mkdir()
             digest=fingerprint(root)
             for code,log,expected in cases:
-                with self.subTest(code=code,log=log), patch('justice_ai.run',return_value=(code,'\n'.join(log))):
+                with self.subTest(number=number,code=code,log=log), patch('justice_ai.run',return_value=(code,'\n'.join(log))):
                     rows=[]
                     verdict,_,_=evaluate(root,digest,number,lambda:True,findings=rows)
                     self.assertEqual(verdict,expected)

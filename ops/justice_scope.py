@@ -14,7 +14,7 @@ import uuid
 from access_test import exercise
 
 number=int(sys.argv[1])
-if not __debug__ or number not in (*range(4,12),66,67,94):
+if not __debug__ or number not in (*range(4,12),66,67,94,95,97,98):
     raise ValueError('Expected a supported review and enabled assertions')
 project='dgtest'+uuid.UUID(os.environ['DG_TEST_UUID']).hex
 with socket.socket() as reserve:
@@ -88,7 +88,7 @@ def run(archive):
         compose('up','--build','--wait','--wait-timeout','90')
         port=int(compose('port','silverhamu','8443').rsplit(':',1)[1])
         tls=ssl.create_default_context(cadata=compose('exec','-T','web','cat','/vault/server.pem'))
-        if number==4:
+        if number in (4,98):
             recovery(port,tls)
         else:
             checks=exercise(compose,port,tls,number,archive=archive.save if archive else None)
@@ -100,7 +100,13 @@ def run(archive):
         compose('down','-v','--rmi','local')
 
 
-if sys.argv[2:]==['--archive-check'] and number==8:
+if len(sys.argv)==2 and number==95:
+    sp.run([sys.executable,'-B','-X','utf8','ops/justice_env_test.py','-q'],env=env,check=True)
+if len(sys.argv)==2 and number==97:
+    for case in (['justice_test.py','--stop','--local-stop'],
+                 ['issue_agents_test.py','--permissions'],['issue_agents_test.py','--replay-stop']):
+        sp.run([sys.executable,'-B','-u','-X','utf8','ops/'+case[0],'--scope',*case[1:]],env=env,check=True)
+if (sys.argv[2:]==['--archive-check'] and number==8) or (len(sys.argv)==2 and number==95):
     from audit_archive_test import AuditArchive
     archive=AuditArchive()
     try:

@@ -24,6 +24,7 @@ class Isolation(unittest.TestCase):
     def test_actual_child_has_no_parent_markers(self):
         code = "import os,sys;sys.exit(int(any(k in os.environ for k in sys.argv[1:])))"
         subprocess.run([sys.executable,'-I','-c',code,*self.markers],env=child_env(),check=True)
+        print('PASS identity child environment excludes all eight synthetic markers')
 
     def test_git_and_dedicated_request_use_filtered_environment(self):
         with patch('subprocess.run') as run:
@@ -36,6 +37,7 @@ class Isolation(unittest.TestCase):
             self.assertIn('-Dedicated',run.call_args.args[0])
             for call in run.call_args_list:
                 self.assertFalse(self.markers.keys() & call.kwargs['env'].keys())
+        print('PASS identity Git and request use filtered settings, dedicated switch retained')
 
     def test_preflight_suite_and_cleanup_exclude_parent_markers(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(ai,'preflight') as preflight, \
@@ -48,6 +50,7 @@ class Isolation(unittest.TestCase):
             self.assertFalse(self.markers.keys() & env.keys())
             self.assertEqual(preflight.call_args.args[0],env)
             self.assertEqual(cleanup.call_args.kwargs['env'],env)
+        print('PASS identity preflight and cleanup use the same filtered environment as the test')
 
     def test_partial_provisioning_never_uses_owner_credentials(self):
         ops=Path(__file__).resolve().parent
@@ -77,6 +80,7 @@ class Isolation(unittest.TestCase):
                 self.assertEqual(chosen,b'worker' if marker else b'owner')
                 if marker:
                     (worker/marker).unlink()
+        print('PASS identity partial setup selects dedicated mode with either marker alone')
 
     def test_dedicated_identity_checks_use_only_synthetic_profile(self):
         source=Path(__file__).with_name('justice_identity.ps1').read_text(encoding='utf8')
@@ -153,7 +157,14 @@ foreach($kind in 'server','ca','public','expired','future','no-usage','mismatch'
                 if owner:
                     self.assertIn(b'Owner profile refused',result.stderr)
                     (folder/owner).unlink()
+        print('PASS identity account and certificate reject wrong SID, admin group, owner files and invalid client certificates')
 
 
 if __name__=='__main__':
-    unittest.main()
+    if sys.argv[1:]==['--scope']:
+        result=unittest.main(argv=sys.argv[:1],exit=False,verbosity=0).result
+        if not result.wasSuccessful() or result.skipped or result.expectedFailures:
+            raise SystemExit(1)
+        print('PASS review scope 96')
+    else:
+        unittest.main()
