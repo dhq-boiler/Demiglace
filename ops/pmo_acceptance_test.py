@@ -116,6 +116,24 @@ def exercise_acceptance(call, base, compose, post, owner, issue, extra, port, fo
     assert api(registered+'/rechecks')['state']=='accepted' and not claim()['available']
     print('PASS a pre-registered review triggers once, dependencies hold, successful release sets zero hours',flush=True)
 
+    def start(**fields):
+        ident=api('issues',dict(fields=dict(title='Reserved',**fields)))['id']
+        api('issues/'+ident+'/transition',dict(action='start',revision=1))
+        return ident
+    own=start(assignee=agent,agentName='demiglace-pmo')
+    api('pmo/intake',release(target(own)),409)
+    for drift in ('comment','edit'):
+        ident=start()
+        path='issues/'+ident
+        enroll(ident)
+        if drift=='edit':
+            api(path,dict(revision=2,fields=dict(title='Changed')),method='PUT')
+        else:
+            api(path+'/comments',dict(text='New timeline entry'))
+        api(path+'/transition',dict(action='review',revision=3 if drift=='edit' else 2))
+        assert api(path+'/rechecks')['total']==0 and not claim()['available']
+    print('PASS PMO self-assignment refused, edited issue or new comment prevents a reserved request',flush=True)
+
     enroll(issue)
     config=dict(versions={issue:[2,3]},sha256=digest)
     with patch('justice_ai.codex',return_value={'outcome':'pass','summary':'合成評価'}) as model:

@@ -9,6 +9,12 @@ from justice_stage import stage
 
 
 class OfflineReview(unittest.TestCase):
+    def test_p4_intake_review_rejects_missing_duplicate_and_out_of_order_end_records(self):
+        keys=SUITES[99][1]
+        self.assertGreaterEqual(len(keys),10)
+        self.assertEqual(len(set(keys)),len(keys))
+        self.check_unique(99,keys)
+
     def test_pmo_requires_unique_evidence_even_when_model_passes(self):
         keys=['PMO preview','PMO reference','PMO opt-in','PMO rechecks','PMO audit']
         self.check_unique(94,keys)
@@ -73,7 +79,7 @@ class OfflineReview(unittest.TestCase):
     def check_unique(self,number,keys):
         lines=['PASS '+key+' verified' for key in keys]+[f'PASS review scope {number}']
         cases=[(0,lines,'pass'),(1,lines,'inconclusive'),(0,lines[:-1],'inconclusive')]
-        if 95<=number<=98:
+        if 95<=number<=99:
             cases.extend([(0,lines+[lines[-1]],'inconclusive'),(0,lines[-1:]+lines[:-1],'inconclusive')])
         for i in range(len(keys)):
             cases.extend([(0,lines[:i]+lines[i+1:],'inconclusive'),(0,lines[:i+1]+lines[i:],'inconclusive')])

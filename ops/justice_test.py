@@ -320,13 +320,19 @@ try:
                     lambda n:call(owner,base+'/issues',dict(fields=dict(title=f'Synthetic {n}'))),
                     lambda ident,a,v:call(owner,ticket_path(ident)+'/transition',dict(action=a,revision=v)),
                     read_review,post)
-            if '--pmo' in sys.argv or '--pull-review' in sys.argv:
-                target=88 if '--pull-review' in sys.argv else 94
+            if {'--pmo','--pull-review','--acceptance-review'}.intersection(sys.argv):
+                target=99 if '--acceptance-review' in sys.argv else 88 if '--pull-review' in sys.argv else 94
                 from unittest.mock import patch
                 from justice_stage import stage
                 from justice_ai import SUITES
+                if target==99:
+                    agent=call(owner,base+'/issue-agents')['owners'][0]['id']
+                    call(owner,base+'/issue-agents',dict(revision=0,owner=agent,name='demiglace-pmo',permissions=[]),method='PUT')
                 for number in range(4,target+1):
-                    ticket=call(owner,base+'/issues',dict(fields=dict(title=f'Synthetic {number}')))
+                    fields=dict(title=f'Synthetic {number}')
+                    if number==99:
+                        fields.update(assignee=agent,agentName='demiglace-pmo')
+                    ticket=call(owner,base+'/issues',dict(fields=fields))
                 assert ticket['number']==target
                 item=base+'/issues/'+ticket['id']
                 for i,action in enumerate(['start','review'],1):
@@ -348,6 +354,12 @@ try:
                 assert all(f['status']=='pass' for f in result['findings'])
                 assert call(owner,item)['item']['state']=='review'
                 print('PASS staged checklist',target,len(criteria)-1,'checks, simulated assessment, stored response and no closure')
+                if target==99:
+                    facts=model.call_args.args[1]
+                    evidence=[line for line in facts.splitlines() if line.startswith('PASS ')]
+                    assert len(evidence)==len(criteria) and evidence[-1]=='PASS review scope 99'
+                    assert call(owner,item)['item']['fields']['agentName']=='demiglace-pmo'
+                    assert call(owner,reviews)['request']['result'] is None
                 if target==88:
                     facts=model.call_args.args[1]
                     assert '専用テスト26行（必須26項目）、共通テスト2行、終了記録1行、未分類0行' in facts
@@ -357,5 +369,11 @@ try:
 finally:
     override=None
     compose('down','-v','--rmi','local')
-if '--scope' in sys.argv:print('PASS review scope 68')
+if '--scope' in sys.argv:
+    if '--acceptance' in sys.argv:
+        sp.run([sys.executable,'-B','-X','utf8','ops/justice_candidate_test.py'],check=True)
+        print('PASS PMO candidate pins only active review or explicitly reserved next working revision')
+        print('PASS review scope 99')
+    else:
+        print('PASS review scope 68')
 

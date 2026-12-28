@@ -18,6 +18,29 @@ class Candidate(TestCase):
     def test_preserve_historical_version(self):
         self.assertEqual(extend(self.old,self.add,[self.row]), {self.a:[2,5], self.b:[1,5]})
 
+    def test_p1_reserve_only_the_immediately_following_review_version(self):
+        working=dict(self.row,state='working',revision=4)
+        with self.assertRaises(ValueError):
+            extend(self.old,self.add,[working])
+        self.assertEqual(extend(self.old,self.add,[working],reserve_working=True),
+                         {self.a:[2,5], self.b:[1,5]})
+        for version in (4,6):
+            with self.subTest(version=version), self.assertRaises(ValueError):
+                extend(self.old,{self.b:[1,version]},[working],reserve_working=True)
+
+    def test_p2_reserving_cannot_rebind_or_anticipate_an_unrelated_transition(self):
+        working=dict(self.row,state='working',revision=4)
+        for field,value in [('state','open'), ('state','done'), ('state','review'), ('id',self.a),
+                            ('number',2), ('revision',True), ('revision',0), ('revision',2147483647)]:
+            with self.subTest(field=field,value=value), self.assertRaises(ValueError):
+                candidate={self.b:[1,value+1]} if field=='revision' else self.add
+                extend(self.old,candidate,[{**working,field:value}],reserve_working=True)
+        for old,snapshot in [({self.b:[1,3]},[working]),(self.old,[working]*2)]:
+            with self.assertRaises(ValueError):
+                extend(old,self.add,snapshot,reserve_working=True)
+        self.assertEqual(extend(self.old,self.add,[self.row],reserve_working=True),
+                         {self.a:[2,5], self.b:[1,5]})
+
     def test_refresh_same_version_only(self):
         self.assertEqual(extend(dict(self.add),self.add,[self.row]),self.add)
         with self.assertRaises(ValueError):
@@ -30,7 +53,7 @@ class Candidate(TestCase):
                 extend(self.old,self.add,rows)
 
     def test_no_rebinding_or_unknown_suite(self):
-        for addition in ({self.a:[1,5]}, {self.b:[2,5]}, {self.b:[99,5]}, {self.b:[True,5]}):
+        for addition in ({self.a:[1,5]}, {self.b:[2,5]}, {self.b:[100,5]}, {self.b:[True,5]}):
             with self.assertRaises(ValueError):
                 extend(self.old,addition,[self.row])
 
