@@ -16,7 +16,7 @@ const {url,owner,confirmed,rollback,timing}=JSON.parse(require('fs').readFileSyn
      await page.click('#menuToggle')
      await page.click('#railNav a[data-page="cloud"]')
      await page.click('#quoteHistory')
-     await page.locator('#quoteArchive button').first().click()
+     await page.locator('#quoteArchive button').last().click()
      const card=page.locator('#quoteOutput .quoteBest')
      const details=card.locator('details')
      await details.locator('summary').click()

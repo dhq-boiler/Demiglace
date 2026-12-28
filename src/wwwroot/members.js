@@ -1,5 +1,7 @@
 'use strict'
 const el = id => document.getElementById(id)
+// API cursors and audit exports depend on newest-first order. Reverse only a copy for presentation.
+const oldestFirst = newestFirst => [...newestFirst].reverse()
 const labels = {pm:'プロジェクトマネージャー（PM）',po:'プロダクトオーナー（PO）',read:'閲覧',write:'登録',run:'実行',approve:'検証',environment:'環境管理',manage:'メンバー管理',legislate:'要件審議',audit:'システム監査人（単独）'}
 const kinds = {log:'ログ',video:'録画',file:'ファイル'}
 for (const [id, options] of [['roles',labels],['sensitive',kinds]]) {

@@ -43,7 +43,7 @@ function amendmentEntry(item,latest){
 async function loadAmendments(before){
   const project=selected,ticket=++amendmentRequest
   const list=el('amendmentList'),state=el('historyState'),more=el('earlierAmendments')
-  if(!before)list.replaceChildren()
+  if(!before){list.replaceChildren();el('lastAmendment').hidden=true}
   state.textContent='改正履歴を読み込み中…'
   more.disabled=true
   more.hidden=!before
@@ -53,9 +53,10 @@ async function loadAmendments(before){
     if(!active())return
     if(before&&amendmentLatest!==data.latest)return loadAmendments()
     amendmentLatest=data.latest
-    const rows=data.items.map(item=>amendmentEntry(item,data.latest))
-    list.append(...rows)
-    state.textContent=data.latest?'新しい順　'+list.children.length+' / '+data.latest+' 件':'まだ制定されていません。'
+    const rows=oldestFirst(data.items).map(item=>amendmentEntry(item,data.latest))
+    list.prepend(...rows)
+    el('lastAmendment').hidden=list.children.length<2
+    state.textContent=data.latest?'古い順　'+list.children.length+' / '+data.latest+' 件':'まだ制定されていません。'
     more.hidden=!data.before
     more.textContent='以前の履歴を表示'
     more.onclick=()=>loadAmendments(data.before)
@@ -89,6 +90,7 @@ function openAmendments(){
     loadAmendments()
   }
 }
+el('lastAmendment').onclick=()=>moveFocus(el('amendmentList').lastElementChild?.querySelector('button'))
 el('openCharter').onclick=openAmendments
 el('backToAmendments').onclick=openAmendments
 charterDialog.addEventListener('close',()=>{

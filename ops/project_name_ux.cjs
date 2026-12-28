@@ -76,7 +76,7 @@ const {port,key,reader,project,save}=JSON.parse(require('node:fs').readFileSync(
    await r.click('#openProjectTimeline')
    await r.waitForSelector('#projectEvents li')
    assert(await r.isHidden('#projectRename'))
-   assert.equal(await r.locator('#projectEvents li').count(),2)
+   assert.deepEqual(await r.locator('#projectEvents li strong').allTextContents(),['プロジェクトを作成','プロジェクト名を変更'])
    assert(await r.locator('#projectHistory').evaluate(e=>e.scrollWidth<=e.clientWidth))
    if(save)await r.screenshot({path:'artifacts/85-narrow.png'})
    console.log('PASS project name UI: manager, escaped history, stable URL and read-only mobile')

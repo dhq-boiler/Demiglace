@@ -22,13 +22,14 @@ function updateNameButton(){
 async function loadProjectHistory({edit=false,save=false,older=false}={}){
   const project=selected,request=++historyRequest
   const members=memberView
-  el('historyLabel').textContent=members?'メンバーの変更履歴':'プロジェクト名の履歴'
+  el('historyLabel').textContent=(members?'メンバーの変更履歴':'プロジェクト名の履歴')+'（古い順）'
   el('nameHistory').setAttribute('aria-pressed',String(!members))
   el('memberHistory').setAttribute('aria-pressed',String(members))
   if(!older&&!save){
     el('projectEvents').replaceChildren()
     el('olderProjectEvents').hidden=true
   }
+  if(!older)el('lastProjectEvent').hidden=true
   const status=el('projectHistoryStatus')
   const events=el('projectEvents')
   const input=el('nextProjectName')
@@ -49,11 +50,11 @@ async function loadProjectHistory({edit=false,save=false,older=false}={}){
       events.replaceChildren()
       updateNameButton()
     }
-    let first
+    const rows=[]
     for(const event of data.events){
       const item=node('li','')
       item.tabIndex=-1
-      first??=item
+      rows.push(item)
       if(members){
         const actions={'display-name':'表示名を変更',create:'管理者として参加',invite:'招待',accept:'参加を承諾',change:'権限・期限を変更',revoke:'参加・招待を失効'}
         const describe=g=>g?(g.displayName||g.name)+' ／ '+(g.pending?'招待中 ／ ':'')+roles(g)+(g.until?'':' ／ 無期限'):'未所属'
@@ -66,13 +67,15 @@ async function loadProjectHistory({edit=false,save=false,older=false}={}){
         if(event.previous!==null)item.append(node('div','変更前　'+event.previous))
         item.append(node('div',(event.previous===null?'':'変更後　')+event.name))
       }
-      events.append(item)
+      item.dataset.revision=event.revision
       olderNames=event.revision
     }
+    events.prepend(...oldestFirst(rows))
+    el('lastProjectEvent').hidden=events.children.length<2
     el('olderProjectEvents').hidden=!data.more
     status.textContent=save?'プロジェクト名を保存しました。':''
     projectHistory.inert=false
-    if(older)first?.focus()
+    if(older)events.firstElementChild?.focus()
     else if(edit)input.focus()
     else if(!el('historyFilter').hidden)el(members?'memberHistory':'nameHistory').focus()
     else el('closeProjectHistory').focus()
@@ -101,6 +104,7 @@ for(const [id,view] of [['nameHistory',false],['memberHistory',true]]){
 }
 el('renameProject').onclick=()=>openProjectHistory(dutyRoles.includes('manage'))
 el('openProjectTimeline').onclick=()=>openProjectHistory(false)
+el('lastProjectEvent').onclick=()=>moveFocus(el('projectEvents').lastElementChild)
 el('olderProjectEvents').onclick=()=>loadProjectHistory({older:true})
 el('nextProjectName').oninput=updateNameButton
 el('projectRename').onsubmit=event=>{

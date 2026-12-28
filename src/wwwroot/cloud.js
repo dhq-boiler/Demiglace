@@ -386,17 +386,19 @@ function quoteHistory(before){
   run(async()=>{
     const history=await api(quotePath()+(before?'?before='+before:''))
     const box=el('quoteArchive')
-    if(!before)box.replaceChildren(node('h3','保存履歴　'+history.total+' 件（新しい順）'))
-    else box.lastElementChild.remove()
+    if(!before)box.replaceChildren(node('h3','保存履歴　'+history.total+' 件（古い順）'))
+    else box.querySelector('.earlierQuotes').remove()
     let first
-    for(const item of history.items){
+    const links=[]
+    for(const item of oldestFirst(history.items)){
       const label=(item.selection?referenceLabels.get(item.selection)+' に限定　':'')+quoteDate(item.at)+'　'+item.count+' 回　'+(item.selected?
         (quoteProviders[item.provider]||item.selected)+' ／ '+quoteMoney(item.totalYen):'候補なし')
       const link=button((item.monitorRequote?'監視による再見積　':'')+label,()=>openQuote(item.id))
       first??=link
-      box.append(link)
+      links.push(link)
     }
-    if(history.next)box.append(button('さらに前の見積',()=>quoteHistory(history.next)))
+    if(history.next)links.unshift(button('さらに前の見積',()=>quoteHistory(history.next),'earlierQuotes'))
+    box.firstChild.after(...links)
     box.hidden=false
     box.firstChild.tabIndex=-1
     nextFocus=before?first:box.firstChild

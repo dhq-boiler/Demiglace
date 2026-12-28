@@ -24,7 +24,7 @@ assert(Number.isInteger(port))
       const output=p.locator('#quoteOutput')
       if(approve){
         await budget()
-        const active=p.locator('#budgetHistory article').first()
+        const active=p.locator('#budgetHistory article').last()
         const label=mobile?'確認済みの再見積を開く':'模擬送信の条件を確認する'
         await active.getByText(label).waitFor()
         assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
@@ -143,7 +143,7 @@ assert(Number.isInteger(port))
       for(const [index,reason,counts] of [[0,'割当枠不足','空き 1 台 ／ 割当枠の残り 0 台'],
                                          [1,'空き不足','空き 0 台 ／ 割当枠の残り 1 台']]){
         await p.click('#quoteHistory')
-        await p.locator('#quoteArchive button').filter({hasText:'監視による再見積'}).nth(index).click()
+        await p.locator('#quoteArchive button').filter({hasText:'監視による再見積'}).nth(-1-index).click()
         const notice=output.locator('.capacityNotice')
         await notice.waitFor()
         const text=await notice.innerText()

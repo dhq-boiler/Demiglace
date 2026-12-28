@@ -99,7 +99,7 @@ function renderRows(page){
   const box=el('runRows')
   box.replaceChildren()
   const rates=new Map()
-  for(const row of list.slice(page*10,page*10+10)){
+  for(const row of oldestFirst(list.slice(page*10,page*10+10))){
     const card=node('div','','line')
     card.append(node('strong',resultNames[row.result]),node('span',trialName(row)))
     const n=row.pick.number
