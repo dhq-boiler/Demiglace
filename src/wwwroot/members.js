@@ -75,6 +75,8 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     body:JSON.stringify(body),signal:AbortSignal.timeout(10000)
   })
   if (!response.ok) {
+    if(response.status===422 && (path.endsWith('/constitution')||path.includes('/documents')))
+      throw Error('AIへの操作指示に見える記述があるため、処理を中止しました。文書・理由・抜粋を確認してください。')
     if(path.endsWith('/plan')&&[400,403,409].includes(response.status))
       throw Error(({400:'変更予定の相対パス、統合順、先行PRを確認してください。',403:'担当、変更予定または統合順を変更する権限がありません。',409:'担当・変更予定・照合記録の更新、または統合順の矛盾があります。入力を控えて統合待ちを開き直してください。'})[response.status])
     if(path.endsWith('/logo')&&response.status===409)throw Error('別の人がロゴを変更しました。設定を開き直してください。')

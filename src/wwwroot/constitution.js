@@ -111,6 +111,22 @@ async function charterRequest(version,body,edit=false){
   el('charterMessage').textContent='確認中…'
   charterDialog.inert=true
   try{
+    if(body){
+      const check=await api('/'+project+'/constitution/check','POST',body)
+      if(!charterDialog.open||project!==selected)return
+      const why=check.alerts.map(x=>x.field+' '+x.line+'行目　'+x.reason).join('\n')
+      if(check.blocked){
+        el('charterMessage').textContent='操作指示を検出したため保存を拒否しました。'+why
+        return
+      }
+      if(check.alerts.length){
+        if(!confirm('AIへの操作指示に見える記述があります。\n'+why+'\n引用や禁止例など正当な記述であることを確認して保存しますか？')){
+          el('charterMessage').textContent='未保存です。該当箇所を確認してください。'
+          return
+        }
+        body.confirmation=check.confirmation
+      }
+    }
     const data=await api('/'+project+'/constitution'+(version?'?revision='+version:''),body?'PUT':'GET',body)
     if(!charterDialog.open||project!==selected)return
     paintCharter(data)

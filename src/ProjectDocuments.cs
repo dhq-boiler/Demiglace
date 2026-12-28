@@ -107,6 +107,8 @@ sealed partial class Store
             input.Changes.Select(x=>x.Kind).Distinct().Count()!=input.Changes.Length ||
             !input.Changes.Any(x=>x.Kind==input.Origin))throw new Denied(400);
         var now=DateTimeOffset.UtcNow;
+        UntrustedText.RequireSafe(input.Reason);
+        foreach(var edit in input.Changes)UntrustedText.RequireSafe(edit.Body);
         var prior=head.Latest==0?null:ChangeAt(project,head.Latest);
         if(prior is {Status:"pending"})
         {
@@ -192,6 +194,22 @@ sealed partial class Store
         return change with {Status="approved",ClosedAt=now,Git=pin};
     }
 
+    void CheckImpactSource(Guid project,DocumentChange change)
+    {
+        UntrustedText.RequireSafe(change.Origin,change.Reason);
+        foreach(var v in change.Before)
+        {
+            void CheckVersion(int source,bool git)
+            {
+                if(!git)UntrustedText.RequireSafe(SourceAt(project,source,v.Kind));
+                else foreach(var chapter in ChaptersAt(project,source,v.Kind))
+                    UntrustedText.RequireSafe(chapter.Path,chapter.Body);
+            }
+            CheckVersion(v.Source,v.Git);
+            if(change.Changed.Contains(v.Kind))CheckVersion(change.Number,change.Git!=null);
+        }
+    }
+
     object ImpactRequest(ClientKey client)
     {
         var p=client.Project;
@@ -199,6 +217,7 @@ sealed partial class Store
         if(head.Latest==0 || ChangeAt(p,head.Latest) is not {Status:"pending",Analysis:null} c)
             return new {pending=false};
         if(c.Git!=null && !GitComparison(ReadGit(p),c.Git).Valid)return new {pending=false};
+        CheckImpactSource(p,c);
         return new {pending=true,requestId=c.Id,c.Origin,c.Reason,current=TextsAt(p,c.Before),changes=ProposedTexts(p,c)};
     }
 
@@ -207,6 +226,7 @@ sealed partial class Store
         var p=client.Project;
         var change=PendingChange(p,DocumentIndex(p),id);
         if(change.Git!=null)CheckGit(p,change.Git);
+        CheckImpactSource(p,change);
         if(change.Analysis!=null)throw new Denied(409);
         if(!input.TryGetProperty("impacts",out var rows) || rows.ValueKind!=JsonValueKind.Array ||
             rows.GetArrayLength()!=3)throw new Denied(400);

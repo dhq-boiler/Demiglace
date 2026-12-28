@@ -112,6 +112,7 @@ sealed partial class Store
             Explainer(agents) is not {ExplanationTerm:Guid term} agent || input.Directory!=agents.Revision ||
             !ActiveVersion(p,change) || change.Id!=input.Version || Count(path)!=input.Latest ||
             WaitingExplanation(p)!=null)throw new Denied(409);
+        UntrustedText.RequireSafe(input.Purpose,input.Source,input.Code,input.Test);
         var slot=new ExplanationSlot(input.Number,checked(input.Latest+1));
         var task=input with {Code=input.Code.ReplaceLineEndings("\n"),
             Test=string.IsNullOrWhiteSpace(input.Test)?null:input.Test.ReplaceLineEndings("\n")};
@@ -144,12 +145,14 @@ sealed partial class Store
     {
         if(AssignedExplanation(client) is not {} job)return new {pending=false};
         var input=job.Input;
+        UntrustedText.RequireSafe(input.Purpose,input.Source,input.Code,input.Test);
         return new {pending=true,requestId=job.Id,input.Number,input.Importance,input.Purpose,input.Source,input.Code,input.Test};
     }
 
     object AnswerExplanation(ClientKey client,Guid id,JsonElement input)
     {
         if(AssignedExplanation(client) is not {} job || id!=job.Id)throw new Denied(409);
+        UntrustedText.RequireSafe(job.Input.Purpose,job.Input.Source,job.Input.Code,job.Input.Test);
         var result=ExplanationAnswer.Parse(input,job.Input);
         Save($"{ExplanationKey(client.Project)}/{job.Input.Number}/{job.Input.Latest+1}",
             job with {Result=result,Answered=DateTimeOffset.UtcNow});

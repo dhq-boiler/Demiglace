@@ -165,6 +165,7 @@ static partial class AccessApi
     {
         group.MapGet("/{id:guid}/constitution/history",(HttpContext c,Guid id,int? before)=>Results.Ok(Db(c).CharterHistory(id,Actor(c),before)));
         group.MapGet("/{id:guid}/constitution",(HttpContext c,Guid id,int? revision)=>Results.Ok(Db(c).ReadCharter(id,Actor(c),revision)));
+        group.MapPost("/{id:guid}/constitution/check",(HttpContext c,Guid id,CharterInput body)=>Results.Ok(Db(c).PreviewCharter(id,Actor(c),body)));
         group.MapPut("/{id:guid}/constitution",(HttpContext c,Guid id,CharterInput body)=>Results.Ok(Db(c).AmendCharter(id,Actor(c),body)));
         var r=group.MapGroup("/{id:guid}/requirements");
         r.MapGet("/",(HttpContext c,Guid id,int? page)=>Results.Ok(Db(c).Bills(id,Actor(c),page??0)));

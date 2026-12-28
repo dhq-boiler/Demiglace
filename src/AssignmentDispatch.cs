@@ -65,6 +65,8 @@ sealed partial class Store
         var edge=Flow(id).Edges.SingleOrDefault(e=>e.From=="open" && e.To=="working");
         if(edge==null || edge.RequireReason || edge.Role is not (null or "write"))return "通常の開始操作に追加条件あり";
         if(item.Fields.Dependencies?.Any(dep=>GetIssue(id,dep).Resolution==null)==true)return "先行課題が未解決";
+        if(UntrustedText.Unsafe(item.Fields.Title,item.Fields.Body,item.Fields.Expected))
+            return "操作指示の疑い。引き継ぎとAIへの送信を中止。人が課題を確認してください";
         var mode=Decision(Policy(id,null),Policy(id,item.Id),"dispatch");
         if(mode==2 || mode==1 && job.State is not ("approved" or "started"))return mode==2?"自動着手を禁止":"人の承認待ち";
         if(job.Until<=DateTimeOffset.UtcNow)return "期限切れ。結果を照合し自動再試行は保留";
@@ -165,6 +167,7 @@ sealed partial class Store
         if(JobFor(p.Id,issue) is not {State:"started"} job || job.Id!=request || job.Client!=key.Id ||
             DispatchBlock(p,item,job)!=null)throw new Denied(409);
         if(!Filled(text,3000))throw new Denied(400);
+        UntrustedText.RequireSafe(text);
         var receipt=Comment(p.Id,user,issue,new($"【担当AIの着手報告】{key.Name} ／ v{item.Revision}\n{text}"));
         StoreJob(p.Id,job with {State="reported",Reason=key.Name+" が着手報告を登録"},user.Id);
         return new {receipt};

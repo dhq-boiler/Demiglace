@@ -150,6 +150,9 @@ sealed partial class Store
         if(preview)return new {pin,changes=changed.Select(i=>new {kind=DocumentKinds[i],chapters=books[i]}).ToArray()};
         if(!Filled(input.Reason,500))throw new Denied(400);
         if(input.Digests==null || !digests.SequenceEqual(input.Digests))throw new Denied(409);
+        UntrustedText.RequireSafe(input.Reason);
+        foreach(var book in books)
+            foreach(var chapter in book)UntrustedText.RequireSafe(chapter.Path,chapter.Body);
         var now=DateTimeOffset.UtcNow;
         if(prior is {Status:"pending"})
         {

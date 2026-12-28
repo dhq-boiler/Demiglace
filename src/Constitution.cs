@@ -1,5 +1,5 @@
 record CharterInput(int Revision, string Principles, string Reason, int Quorum, int RequiredYes,
-    bool SeparateAuthor, int PolicyRevision, string[] Mandatory,bool? AutoComplete=null,bool? PmoAcceptance=null);
+    bool SeparateAuthor, int PolicyRevision, string[] Mandatory,bool? AutoComplete=null,bool? PmoAcceptance=null,Guid? Confirmation=null);
 record ProjectCharter(int Revision, string Principles, string Reason, int Quorum, int RequiredYes,
     bool SeparateAuthor, CourtPolicy Policy, string? Author, DateTimeOffset? At,bool AutoComplete=false,bool PmoAcceptance=false);
 
@@ -56,6 +56,7 @@ sealed partial class Store
         if(!Filled(input.Principles,8000)||!Filled(input.Reason,500)||
             input.Quorum is <2 or >32 || input.RequiredYes is <1 or >32 ||
             input.Mandatory==null)throw new Denied(400);
+        VerifyCharterText(project,actor,input);
         if(!policy.Mandatory.SequenceEqual(input.Mandatory))
             policy=SetCourtPolicy(project,actor,new(input.PolicyRevision,input.Mandatory));
         var previous=Charter(project);
