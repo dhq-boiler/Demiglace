@@ -6,6 +6,7 @@
 <link rel="stylesheet" href="/members.css">
 <link rel="stylesheet" href="/dashboard.css">
 <link rel="stylesheet" href="/workspace.css">
+<link rel="stylesheet" href="/participation.css">
 <link rel="stylesheet" href="/cloud.css">
 <link rel="stylesheet" href="/duties.css">
 <link rel="stylesheet" href="/documents.css">
@@ -46,7 +47,11 @@
 <form id="create"><label>新しいプロジェクト名<input id="title" required maxlength="80"></label><button>作成</button></form>
 <div class="line"><h2>参加中・招待中</h2><button id="refresh">最新の情報に更新</button></div>
 <div id="projects"></div>
-<div id="unassigned" hidden><h3>未参加のプロジェクト</h3><p>名前のみ確認できます。開くにはプロジェクト管理者からの招待が必要です。</p><div id="otherProjects"></div></div></details>
+<details id="myApplications" class="accessDesk"><summary>参加申請と申請履歴</summary>
+<p>POから共有された受付コードで参加を申請できます。公開ページの閲覧とは別の手続きです。</p>
+<button id="reloadApplications" type="button">申請状況を更新</button>
+<div id="applicationsView"></div></details>
+<div id="unassigned" hidden><h3>未参加のプロジェクト</h3><p>名前のみ確認できます。参加申請または管理者からの招待で参加できます。</p><div id="otherProjects"></div></div></details>
 <section id="panel" hidden>
 <div class="projectTitle"><div><div class="eyebrow" id="projectRole"></div><div class="projectIdentity"><canvas id="projectLogo" class="projectLogo" width="96" height="96" hidden aria-hidden="true"></canvas><h1 id="heading" tabindex="-1"></h1></div><a id="projectOverview">ダッシュボード</a></div>
 <div class="dutyChoice"><label id="dutyPicker" hidden>担当を切り替える<select id="duty"></select></label>
@@ -76,6 +81,13 @@
 <div id="charterViewport" class="flowViewport" role="region" aria-label="通常課題の状態と遷移" aria-describedby="flowScrollHint" tabindex="0"><div id="charterGraph" class="flowCanvas"></div></div>
 <div class="line flowLegend"><span>実線　通常・承認・終了</span><span>破線　差し戻し・再開</span></div>
 <details id="charterTransitions"><summary>遷移の一覧と条件</summary><div id="charterEdges"></div></details>
+</section>
+<section id="poAccess" class="charterPart" hidden>
+<h3>参加と公開の管理</h3><p>プロダクトオーナー専用　参加権限と公開ページは別々に管理します。</p>
+<details class="accessDesk" id="joinDesk"><summary>参加申請の受付と審査</summary>
+<button type="button" id="reloadIntake">受付状況を更新</button><div id="intakeView"></div></details>
+<details class="accessDesk" id="publishDesk"><summary>公開ページの管理</summary>
+<button type="button" id="reloadPublic">公開状況を更新</button><div id="publishView"></div></details>
 </section>
 <section id="handoffCharter" class="charterPart" aria-label="担当者ワークフロー" hidden></section>
 <section id="charterRules" class="charterPart" aria-labelledby="charterRulesHeading" hidden>
@@ -873,5 +885,6 @@
 <script src="/project-logo.js"></script>
 <script src="/project-timeline.js"></script>
 <script src="/shortcuts.js"></script>
+<script src="/participation.js"></script>
 <script src="/workspace.js"></script>
 </html>

@@ -175,6 +175,23 @@ def version():
     observe(2,'320〜1440pxで開閉、文字の収まりと動き低減を確認。2タブ別案件、期限切れ再認証、直接リンクと再読込を検査。')
 
 
+def participation():
+    run('justice_scope.py','126',require=['J1 ','J2 ','J3 ','J4 ','J5 ','access UI apply 1360 ','access UI apply 360 ','review scope 126'])
+    observe(1,'未認証は401。本人がコード、役割、目的で申請し状態照会・取下げ。申請中の課題取得・別人の操作を拒否し、参加前にメンバー権限なし。')
+    observe(2,'現職POのみ承認・差し戻し・却下。本人の自己申請・許可外の役割、機密区分、監査兼任、期限超過、別人や他案件の指定を拒否。')
+    observe(3,'重複申請を拒否し、同時承認は一つだけ成立。本人の確認後に期限付き閲覧を付与。PO交代、失効、取消、受付停止、再申請、再起動を確認。')
+    observe(4,'公開を使わず合成案件の1360pxと360pxで申請から権限取消。申請履歴、監査人の記録に承認者・理由・日時・失効を確認。')
+
+
+def publication():
+    run('justice_scope.py','127',require=['P127A ','P127B ','P127C ','P127D ','P127E ',
+        'access UI publish 1360 ','access UI publish 360 ','review scope 127'])
+    observe(1,'初期非公開。POが選んだ合成課題の版・件名または状態と概要を固定し、プレビューと匿名ページを照合。編集後の古い確認を拒否し、内部更新と新規投稿を反映せず。')
+    observe(2,'公開HTMLは見出し、概要、選択項目と作成時刻等に限定。内部の件名・本文・ID・非公開件数を含めず、直接API、検索、履歴、メンバー等は未認証拒否。no-storeとHTMLエスケープを確認。')
+    observe(3,'匿名ページに操作や実行スクリプトはなく、閲覧と参加の違いを表示。POST・PUT・DELETEは405。PO画面で公開状況と更新を確認し、停止後は404。')
+    observe(4,'別案件、同版の重複更新、旧URLを拒否し、期限切れ・PO交代・停止後と再起動を確認。公開・更新・停止を監査し、1360pxと360pxの合成画面を照合。本番公開なし。')
+
+
 def handoff():
     run('justice_scope.py',str(number),require=['H1 explicit','H2 one issue','H3 changed state','H4 assignment workflow',
         'H5 desktop','H6 PMO','H7 saved policy','H8 single-purpose','review scope '+str(number)])
@@ -215,7 +232,7 @@ def release():
 
 if __name__ == '__main__':
     number = int(sys.argv[1])
-    {125:assignments,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
+    {125:assignments,126:participation,127:publication,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
      134:handoff,135:handoff,136:reload_focus,
      105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,123:drill,122:effort,121:procedures,119:inspections}[number]()
     print('PASS review scope',number)

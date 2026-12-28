@@ -1,0 +1,23 @@
+.accessDesk{margin:1rem 0 0;border-top:1px solid var(--line);padding-top:.8rem;overflow-wrap:anywhere;min-width:0}
+.accessDesk>summary{font-weight:700;color:#135e52;padding:.4rem 0;cursor:pointer}
+.accessDesk>button{margin:.5rem 0}
+.accessDesk h4{font-size:1rem;margin:.6rem 0 .2rem}
+.accessCard,.publicPreview:not(:empty){display:grid;grid-template-columns:minmax(0,1fr);gap:.85rem;padding:clamp(.8rem,2vw,1.25rem);margin-top:.9rem;border:1px solid #cadfd9;border-radius:.8rem;background:#f5faf8}
+.accessCard :is(h4,p),.publicPreview h4{margin:0}
+.accessCard p{white-space:pre-wrap;line-height:1.6}
+.accessCard small,.accessEvents{color:#405b56;line-height:1.65}
+.accessEvents{margin:0;padding-left:1.4rem;font-size:.9rem}
+.accessField{display:grid;gap:.35rem;font-weight:600;min-width:0}
+.accessField :is(input,select,textarea){width:100%;max-width:100%;min-width:0;font:inherit;font-weight:400}
+.accessChecks{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem 1.1rem;margin:0;min-width:0;padding:.75rem;background:#fff;border:1px solid #ceded9;border-radius:.55rem}
+.accessChecks legend{font-weight:650;max-width:100%;overflow-wrap:anywhere}
+.accessChecks label,.publicPreview label{display:flex;align-items:center;gap:.4rem;line-height:1.55;padding:.3rem 0;cursor:pointer}
+.accessDesk input[type=checkbox]{min-width:1.1rem;width:1.1rem;height:1.1rem;accent-color:#14695c}
+.accessDesk button{justify-self:start;max-width:100%;white-space:normal}
+.publicChoices:empty{display:none}
+.publicChoice{display:flex;align-items:center;flex-wrap:wrap;gap:.5rem 1rem}
+.publicChoice+.publicChoice{margin-top:.8rem}
+.publicChoice fieldset{flex:1 1 18rem}
+.publicPreview iframe{border:1px solid var(--line);border-radius:.6rem;width:100%;height:24rem;background:white}
+@media(max-width:35rem){.accessDesk button,.accessDesk .line{width:100%}.accessChecks{align-items:stretch;flex-direction:column}}
+@media(prefers-reduced-motion:no-preference){.accessDesk[open]>.accessCard,.accessDesk[open]>div,.publicChoice,.publicPreview:not(:empty){animation:reveal .16s ease-out}}

@@ -68,6 +68,9 @@ def exercise(compose, port, tls, review=None, *, archive=None):
     from assignment_test import exercise_assignments
     check_assignment=exercise_assignments(call,owner,port,tls)
     from translation_test import exercise_translation
+    from participation_test import exercise_participation,exercise_publication
+    check_participation=exercise_participation(call,key,owner,port,tls)
+    check_publication=exercise_publication(call,key,owner,port,tls)
     from handoff_test import exercise_handoffs
     check_handoffs=exercise_handoffs(call,key,owner,port,tls)
     check_translation=exercise_translation(call,key,owner,port,tls)
@@ -147,6 +150,8 @@ def exercise(compose, port, tls, review=None, *, archive=None):
 
     def persisted():
         check_assignment()
+        check_participation()
+        check_publication()
         check_handoffs()
         check_translation()
         check_documents()
@@ -184,6 +189,9 @@ def exercise_review(number,compose,port,tls,key,call,archive=None):
     if number==123:
         from drill_test import exercise_drill
         after.append(exercise_drill(call,key,owner,port))
+    if number in (126,127):
+        from participation_test import exercise_participation,exercise_publication
+        after.append((exercise_participation if number==126 else exercise_publication)(call,key,owner,port,tls))
     if number in (134,135):
         from handoff_test import exercise_handoffs
         after.append(exercise_handoffs(call,key,owner,port,tls))

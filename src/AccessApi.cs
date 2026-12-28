@@ -78,6 +78,8 @@ static partial class AccessApi
             Results.Ok(Db(c).RunReview(id,input))).WithMetadata(new ReviewRunnerEndpoint());
         group.MapPost("/session",(HttpContext c)=>BrowserSession.Create(c,Actor(c)));
         group.MapDelete("/session",(HttpContext c)=>BrowserSession.End(c));
+        MapParticipation(group);
+        MapPublication(app,group,slots);
         MapDelegation(group);
         MapLegislation(group);
         MapDocuments(group);

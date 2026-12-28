@@ -51,6 +51,7 @@ function resumeSession(){
   })
 }
 function logout(expired=false){
+  resetParticipation()
   if(!expired)rememberProject()
   document.title='Demiglace'
   systemAdmin=false
@@ -151,6 +152,12 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
       if(!expired||authorization==='Session '+token) logout(expired)
       if(expired)throw Error('ログインの有効期限が切れました。個人用キーを再入力してください。')
     }
+    if(/\/(join-requests|join-gate|publication)(\/|\?|$)/.test(path))throw Error(({
+      400:'選択と期限を確認してください。承認や公開には有効な期限が必要です。',
+      403:'操作に必要な役割、付与できる権限の範囲、期限を確認してください。',
+      404:'受付コードや対象が無効です。現在の受付状況を確認してください。',
+      409:'申請、権限または版が変わったか、すでに登録されています。最新の状況に更新してください。'
+    })[response.status]||'情報を取得できません。再読み込みしてください。')
     if(path.endsWith('/automation') && response.status===409)
       throw Error('受付状態が変わりました。最新の状態を確認してください。')
     if(path.endsWith('/clients') && response.status===409 && (await api('/'+selected+'/automation')).stopped){
@@ -335,6 +342,7 @@ async function refresh(id=selected,duty=id===selected?chosenDuty:''){
   }
 }
 async function refreshProject(id,duty,strict=false){
+  resetParticipation()
   resetProjectHistory()
   el('constitution').close()
   clearDuty()
@@ -356,7 +364,7 @@ async function refreshProject(id,duty,strict=false){
   el('systemRole').hidden=!systemAdmin
   el('create').hidden=!systemAdmin
   el('catalogTitle').textContent=systemAdmin?'プロジェクト一覧':'参加先'
-  el('catalogGuide').textContent=systemAdmin?'デミグラスシステム管理者 ／ プロジェクトの作成と一覧の確認ができます。':'招待を承諾するか、参加中のプロジェクトを開いてください。'
+  el('catalogGuide').textContent=systemAdmin?'デミグラスシステム管理者 ／ プロジェクトの作成と一覧の確認ができます。':'参加中のプロジェクトを開くか、招待の承諾・参加申請に進んでください。'
   el('otherProjects').replaceChildren()
   el('unassigned').hidden=true
   el('home').hidden = el('logout').hidden = false

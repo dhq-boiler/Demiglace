@@ -153,6 +153,10 @@ sealed partial class Store
         if (!HasManager(p)) throw new Denied(409);
         if(p.Revision>0 && action!="display-name")
         {
+            if(action=="invite")SupersedeParticipation(p.Id,target);
+            if(previous?.Allows("po")==true || next?.Allows("po")==true)
+                Save(DocumentTerm(p.Id,target,"access-owner"),new GuidRef(Guid.NewGuid()));
+            if(Load<GuidRef>(JoinStamp(p.Id,target))!=null)Save(JoinStamp(p.Id,target),new GuidRef(Guid.Empty));
             InvalidateClients(p.Id,target,actor);
             ResetAgentPermissions(p.Id,target,actor);
         }

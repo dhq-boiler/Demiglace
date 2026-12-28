@@ -1,0 +1,111 @@
+const {chromium}=require('playwright-core')
+const assert=require('node:assert/strict')
+const {mode,port,base,po,guest}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+const url='https://127.0.0.1:'+port
+const project=url+'/projects'+base
+const deadline=()=>{
+  const d=new Date(Date.now()+3600000)
+  return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,16)
+}
+;(async()=>{
+  const b=await chromium.launch({channel:'chrome'}),errors=[]
+  try{
+    for(const width of [1360,360]){
+      const open=async(path,key)=>{
+        const p=await b.newPage({ignoreHTTPSErrors:true,viewport:{width,height:900},reducedMotion:width===360?'reduce':'no-preference'})
+        p.setDefaultTimeout(9000)
+        p.on('pageerror',e=>errors.push(e.message))
+        p.on('dialog',d=>d.accept())
+        await p.goto(path)
+        if(key){
+          await p.fill('#key',key)
+          await p.press('#key','Enter')
+          await p.waitForSelector('#home:not([inert])')
+        }
+        return p
+      }
+      const fits=async(p,name)=>{
+        assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name+' overflow '+width)
+        if(process.env.DG_ACCESS_SHOTS)await p.screenshot({path:'artifacts/participation-'+name+'-'+width+'.png',animations:'disabled'})
+      }
+      const p=await open(project+'/charter',po)
+      const desk=mode==='apply'?'#joinDesk':'#publishDesk'
+      await p.locator(desk+'>summary').press('Enter')
+      const owner=p.locator(desk)
+      const click=(where,name)=>where.getByRole('button',{name,exact:true}).click()
+      if(mode==='apply'){
+        await click(owner,'受付を開始')
+        const code=await owner.getByLabel('共有用の受付コード').inputValue()
+        const a=await open(url+'/projects',guest)
+        assert(await a.isHidden('#poAccess'))
+        await a.locator('#myApplications>summary').press('Space')
+        const form=a.locator('#applyForAccess')
+        await form.getByLabel('受付コード').fill(code)
+        await form.getByLabel('参加の目的').fill('確認希望 '+width)
+        await form.getByLabel('閲覧',{exact:true}).check()
+        await fits(a,'request')
+        await click(form,'申請を送信')
+        await a.locator('#applicationsView .accessCard h4').filter({hasText:'申請中'}).waitFor()
+        await click(owner,'受付状況を更新')
+        const row=owner.locator('.accessCard').filter({hasText:'確認希望 '+width})
+        await row.getByLabel('閲覧',{exact:true}).check()
+        await row.getByLabel('参加期限').fill(deadline())
+        await row.getByLabel('判断理由').fill('合成メンバーの確認')
+        await fits(p,'approve')
+        await click(row,'承認する')
+        await row.getByText(/承認内容/).waitFor()
+        await a.click('#reloadApplications')
+        const response=a.locator('#applicationsView .accessCard').filter({hasText:'確認希望 '+width})
+        await response.getByText(/承認内容/).waitFor()
+        assert.equal(await a.locator('#projects [data-project]').count(),0)
+        await click(response,'内容を確認して参加')
+        await a.waitForSelector('#projects [data-project]')
+        await click(owner,'受付状況を更新')
+        await row.locator('h4').filter({hasText:'参加中'}).waitFor()
+        await row.getByLabel('判断理由').fill('確認完了')
+        await click(row,'承認・権限を取り消す')
+        await row.locator('h4').filter({hasText:'取消済み'}).waitFor()
+        await click(owner,'受付を停止')
+        await owner.getByText('参加申請は停止中',{exact:true}).waitFor()
+        await a.close()
+      }else{
+        const form=owner.locator('#preparePage')
+        await form.getByLabel('公開用の見出し').fill('プロジェクトの見学')
+        await form.getByLabel('公開用の概要').fill('公開項目の確認')
+        await form.getByLabel('公開期限').fill(deadline())
+        await form.locator('select').selectOption({index:1})
+        await click(form,'掲載項目を選ぶ')
+        await form.getByLabel('状態',{exact:true}).check()
+        await click(form,'匿名表示をプレビュー')
+        const frame=p.frameLocator('.publicPreview iframe')
+        await frame.getByText('未対応').waitFor()
+        const submit=owner.getByRole('button',{name:'この内容で公開',exact:true})
+        assert(await submit.isDisabled())
+        await form.getByLabel('公開用の概要').fill('掲載内容を確認済み')
+        assert.equal(await owner.locator('iframe').count(),0)
+        await click(form,'匿名表示をプレビュー')
+        await frame.getByText('掲載内容を確認済み').waitFor()
+        const expected=await frame.locator('main').innerText()
+        await owner.getByLabel('掲載内容と公開期限を確認しました').check()
+        await fits(p,'preview')
+        await submit.click()
+        const link=await owner.getByRole('link',{name:'公開ページを開く'}).getAttribute('href')
+        const visitor=await open(url+link)
+        assert.equal(await visitor.locator('main').innerText(),expected)
+        assert(!expected.includes('PRIVATE'))
+        assert.equal(await visitor.locator('button,a,form,script').count(),0)
+        await fits(visitor,'visitor')
+        await click(owner,'公開を停止')
+        await owner.getByText('非公開',{exact:true}).waitFor()
+        assert.equal((await visitor.reload()).status(),404)
+        assert.equal((await visitor.locator('body').innerText()).trim(),'このページは公開されていません。')
+        await visitor.close()
+      }
+      assert.equal(await owner.locator(':scope>div').first().evaluate(e=>getComputedStyle(e).animationName),width===360?'none':'reveal')
+      await fits(p,mode)
+      await p.close()
+      console.log('PASS access UI '+mode+' '+width+' keyboard, confirmation, stop and motion')
+    }
+    assert.deepEqual(errors,[])
+  }finally{await b.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})
