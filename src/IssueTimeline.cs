@@ -4,7 +4,7 @@ record TimelineVersion(Issue item,Guid Id,DateTimeOffset At,string action,string
 record FieldChange(string Field,JsonElement? Before,JsonElement? After);
 record TimelineEvent(DateTimeOffset At,string Kind,string? Actor,string Text,
     Entry? Entry=null,int? Sequence=null,string? Destination=null,string? DecisionNumber=null,
-    FieldChange[]? Changes=null,bool CanCancel=false);
+    FieldChange[]? Changes=null,bool CanCancel=false,PullHistoryRow? PullHistory=null);
 
 sealed partial class Store
 {
@@ -25,6 +25,7 @@ sealed partial class Store
         var grant=p.Members[actor];
         var detail=Detail(project,actor,issue);
         var rows=new List<TimelineEvent>();
+        var visiblePulls=AppendPullHistory(project,detail.GitHub,grant,rows);
         string? Name(Guid id)=>p.Members.GetValueOrDefault(id)?.Caption();
         IssueFields? previous=null;
         for(int n=1;n<=detail.Item.Revision;n++)
@@ -116,7 +117,7 @@ sealed partial class Store
                 var total=r.Criteria?.Length??0;
                 var passed=a.Findings?.Count(f=>f.Status=="pass")??0;
                 rows.Add(new(a.At,"rechecked",a.Account,$"{label} ／ {result}"+
-                    (total>0?$"（{passed} / {total} 充足）":""),Sequence:n));
+                    (total>0?$"（{passed} / {total} 充足）":"")+ReviewPullSummary(a,visiblePulls),Sequence:n));
             }
         }
         if(grant.Allows("manage"))

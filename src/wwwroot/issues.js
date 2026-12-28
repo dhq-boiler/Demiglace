@@ -78,6 +78,7 @@ function showEntries(entries){
 }
 let timelineGeneration=0,timelineTimer
 const eventLabels={authorize:'承認',step:'状態を変更',created:'課題を登録',edit:'課題を編集',progress:'進捗を更新',governance:'担当を分掌',
+  pullObserved:'PRの状態を照合',pullOrder:'PRの統合順を変更',pullClaim:'PRを担当',pullStop:'PRの作業を停止',pullPaths:'PRの変更予定を更新',
   comment:'コメント',attachment:'添付',recheck:'要件適合チェックを依頼',rechecked:'要件適合チェックの結果',cancelled:'要件適合チェックを取消',
   published:'再現手順を公開',manual:'手動試行を記録',resolved:'改善を解決',finding:'正式な司法判定',
   order:'作業を委託',claimed:'作業を開始',submitted:'成果物を提出',
@@ -97,6 +98,17 @@ function timelineRow(event,files){
     item.append(host)
     commentViews.observe(host)
   }else item.append(node('p',event.text))
+  if(event.pullHistory){
+    const h=event.pullHistory,details=node('details','','pullHistory')
+    details.append(node('summary','操作元 #'+h.issueNumber+' 第'+h.issueRevision+'版 ／ コミットを確認'))
+    for(const [label,branch,sha] of [['統合先',h.target,h.baseSha],['提案側',h.head,h.headSha],['統合実績','',h.mergedCommit]]){
+      if(!sha)continue
+      const row=node('div',label+'　')
+      row.append(node('bdi',branch),node('code',sha))
+      details.append(row)
+    }
+    item.append(details)
+  }
   const e=event.entry
   if(e?.kind){
     item.append(node('small',(e.kind==='normal'?'通常':'機密'+kinds[e.kind])+' ／ '+e.id+' ／ '+

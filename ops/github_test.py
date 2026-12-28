@@ -187,7 +187,8 @@ def exercise(compose,port,folder):
         return dict(url=query(n)["url"],poll=r["poll"],revision=(r["plan"] or {}).get("revision",0),action=action,**kwargs)
     owner_id=call(p+"/issues")["viewer"]
     call(p+"/issue-agents",dict(owner=owner_id,revision=0,name="build88",permissions=["builder"]),method="PUT")
-    order=edit(12,"order",rank=10)
+    order=edit(12,"order",rank=10,reason="先に移行 <img>")
+    call(plan,dict(order,reason="a"*301),400,method="PUT")
     call(plan,order,403,reader,method="PUT")
     call(plan,order,method="PUT")
     call(plan,order,409,method="PUT")
@@ -255,6 +256,30 @@ def exercise(compose,port,folder):
     assert combo(21)["combination"]["state"]=="matched"
     assert row(12)["plan"]["assigned"]["mine"] and row(13)["plan"]["waiting"]
     assert row(13)["plan"]["assigned"]["paths"]==[shared]
+    def history(url,who):
+        return [e for e in call(url+"/timeline",token=who)["items"] if e.get("pullHistory")]
+    events=history(detail,owner)
+    assert events==history(detail,judge) and not history(detail,reader)
+    twelve=[e for e in events if " PR #12 ／" in e["text"]]
+    assert [e["kind"] for e in twelve]==["pullObserved","pullOrder","pullClaim","pullStop","pullClaim","pullPaths","pullPaths","pullPaths"]
+    assert "先に移行 <img>" in twelve[1]["text"] and "AI build88" in twelve[4]["text"] and "引継ぎ" in twelve[4]["text"]
+    assert twelve[3]["pullHistory"]["headSha"]=="b"*40 and twelve[3]["pullHistory"]["issueRevision"]==2
+    assert any("未統合で終了" in e["text"] for e in events)
+    assert any(e["pullHistory"]["mergedCommit"]=="c"*40 for e in events)
+    assert call(detail+"/rechecks")["state"]=="answered"
+    def review_text(who):
+        return next(e["text"] for e in call(detail+"/timeline",token=who)["items"] if e["kind"]=="rechecked")
+    assert "単独候補　demo/test PR #4" in review_text(judge) and "e"*40 in review_text(owner)
+    assert "単独候補" not in review_text(reader)
+    configure_path=folder/"config"/(p[1:]+".json")
+    original=configure_path.read_bytes()
+    try:
+        configure_path.write_text(json.dumps(dict(repositories=[])))
+        assert not history(detail,owner)
+        assert "単独候補" not in review_text(owner)
+    finally:
+        configure_path.write_bytes(original)
+    print("PASS #88 timeline handover, dedup, rejected writes excluded, scoped visibility, no review invalidation and restart")
     print("PASS #88 exclusive branch, AI delegation, clean handover, stale plan, dependency cycle and restart")
     if os.environ.get("DG_WORK_UI")=="1":
         subprocess.run(["node","ops/pull_queue_ux.cjs"],check=True,timeout=50,
@@ -262,6 +287,10 @@ def exercise(compose,port,folder):
             env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())))
     change_order(23,24)
     assert combo(21)["combination"]["state"]=="changed"
+    changed=p+"/issues/"+combo(21)["issue"]+"/timeline"
+    old=next(e for e in call(changed)["items"] if e["kind"]=="rechecked")
+    assert "PR #23 → demo/test PR #21 → demo/test PR #22" in old["text"]
+    print("PASS #88 original review order preserved after plan change")
     call(pull,query(4))
     assert row(4)["reason"]=="changed" and row(4)["evidence"]["digest"]==proof["digest"]
     call(pull,query(4),502)
@@ -306,6 +335,9 @@ def exercise(compose,port,folder):
     call(plan,dict(changes[loser],confirmed=overlaps(13+winner)),token=(owner,judge)[loser],method="PUT")
     call(plan,edit(14,"stop",clean=True),403,method="PUT")
     call(plan,edit(14,"stop",clean=True),token=judge,method="PUT")
+    linked=history(p+"/issues/"+second,owner)
+    assert [e["kind"] for e in linked if " PR #14 ／" in e["text"]]==["pullObserved","pullClaim","pullPaths","pullStop"]
+    assert all(" PR #14 ／" in e["text"] for e in linked)
     call(plan,edit(13,"paths",paths=race),method="PUT")
     print("PASS #88 simultaneous path updates require loser acknowledgement and stopped plans are excluded")
     call(plan,edit(14,"claim"),method="PUT")

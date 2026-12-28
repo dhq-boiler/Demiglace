@@ -208,8 +208,12 @@ function addPullPlan(card,r,rows,settings,overlaps,submitted){
   if(a?.changed)card.append(node('div','引継ぎ先の確認が必要です。担当者が最新の状態で停止を確認してください。'))
   if(!writable||!p)return
   const active=['open','draft'].includes(p.state)
+  const reason=node('input','')
+  reason.type='text'
+  reason.maxLength=300
+  reason.placeholder='例　DB移行を先に適用するため'
   const update=change=>run(async()=>{
-    await api(gitPath()+'/'+r.issue+'/plan','PUT',{url:r.link.url,poll:r.poll,revision:plan?.revision??0,...change})
+    await api(gitPath()+'/'+r.issue+'/plan','PUT',{url:r.link.url,poll:r.poll,revision:plan?.revision??0,reason:reason.value.trim(),...change})
     await loadPullQueue()
     return 'PR #'+r.link.reference+' の計画を更新しました。'
   })
@@ -258,7 +262,12 @@ function addPullPlan(card,r,rows,settings,overlaps,submitted){
       if(priority.reportValidity())update({action:'order',rank:priority.value?Number(priority.value):null,after:after.value||null})
     }))
   }
-  if(controls.children.length>1)card.append(controls)
+  if(controls.children.length>1){
+    const label=node('label','次の操作の理由（任意・関連課題のタイムラインに記録）')
+    label.append(reason)
+    controls.children[0].after(label)
+    card.append(controls)
+  }
 }
 el('pullQueue').ontoggle=()=>{if(el('pullQueue').open)loadPullQueue()}
 el('reloadPulls').onclick=loadPullQueue

@@ -81,6 +81,13 @@ sealed partial class Store
         var key=PollKey(project,link);
         if(original.Token!=settings.Token || Load<PullPoll>(key)?.Id!=poll)throw new Denied(409);
         Save(key,new PullPoll(poll,pull));
+        RecordPullHistory(project,issue,actor,link,pull,"pullObserved",pull.State switch
+        {
+            "merged"=>"統合済みを確認",
+            "withdrawn"=>"未統合で終了したことを確認",
+            "draft"=>"下書きを確認",
+            _=>"未統合を確認"
+        });
         Log(project,actor.Id,"github.pull.observed",issue,
             $"{link.Url} {pull.Id} {pull.State} {pull.Target.Sha} {pull.Head.Sha} {pull.MergedCommit} {pull.Tree}");
         return pull;

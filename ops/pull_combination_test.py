@@ -94,6 +94,9 @@ def exercise_combination(call,p,judge,folder):
         assert r["reason"]=="noProof" and r["combination"]["state"]=="matched"
         assert r["combination"]["digest"]==receipt["digest"]
     assert call(detail)["item"]["state"]=="review"
+    report=next(e for e in call(detail+"/timeline")["items"] if e["kind"]=="rechecked")
+    assert "PR #23 → demo/test PR #21 → demo/test PR #22" in report["text"]
+    assert latest["combinedTree"] in report["text"] and report["sequence"]==1
     print("PASS #88 real Git three-PR candidate, unchanged refs, order pin even for identical trees, separate proof")
     return row,order
 

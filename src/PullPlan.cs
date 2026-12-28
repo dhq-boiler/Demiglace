@@ -1,5 +1,5 @@
 record PullPlanEdit(string Url,Guid Poll,int Revision,string Action,string? Agent=null,
-    bool Clean=false,int? Rank=null,string? After=null,string[]? Paths=null,string[]? Confirmed=null);
+    bool Clean=false,int? Rank=null,string? After=null,string[]? Paths=null,string[]? Confirmed=null,string? Reason=null);
 record PullAssignment(Guid Owner,string? Agent,string Repository,string Branch,string Commit,bool Stopped,string[]? Paths=null);
 record PullPlan(string Id,string Target,int Revision=0,int? Rank=null,string? After=null,
     PullAssignment? Assignment=null,Guid[]? Contributors=null);
@@ -44,7 +44,8 @@ sealed partial class Store
 
     public object EditPullPlan(Guid project,Human actor,Guid issue,PullPlanEdit edit)
     {
-        var grant=Require(project,actor.Id,"write").Members[actor.Id];
+        var members=Require(project,actor.Id,"write").Members;
+        var grant=members[actor.Id];
         var settings=GitHubSettings.Read(project);
         var link=LinkedPull(project,actor,issue,edit.Url,settings);
         var poll=Load<PullPoll>(PollKey(project,link));
@@ -53,6 +54,8 @@ sealed partial class Store
         var plan=plans.GetValueOrDefault(link.Url)??new PullPlan(p.Id,p.Target.Branch);
         if(plan.Revision!=edit.Revision || plan.Id!=p.Id)throw new Denied(409);
         var prior=plan.Assignment;
+        var reason=edit.Reason?.Trim();
+        if(reason is {Length:>300} || reason?.Any(char.IsControl)==true)throw new Denied(400);
         if(edit.Action is not ("claim" or "paths") && (edit.Paths!=null || edit.Confirmed!=null))throw new Denied(400);
         if(edit.Action=="stop")
         {
@@ -101,6 +104,20 @@ sealed partial class Store
         plan=plan with {Revision=checked(plan.Revision+1)};
         plans[link.Url]=plan;
         Save(PlansKey(project),plans);
+        string Who(PullAssignment a)=>a.Agent is null?"人間":$"AI {a.Agent}";
+        var (kind,text)=edit.Action switch
+        {
+            "claim"=>("pullClaim",prior==null?$"{Who(plan.Assignment!)} が担当":
+                $"{Who(prior)}（{members.GetValueOrDefault(prior.Owner)?.Caption()??"元メンバー"}）から {Who(plan.Assignment!)} に引継ぎ"),
+            "stop"=>("pullStop",$"{Who(prior!)} の書き込み停止・引継ぎコミットを確認"),
+            "paths"=>("pullPaths",$"{Who(prior!)} の変更予定を更新"),
+            _=>("pullOrder",(plan.Rank is int rank?$"統合順 {rank}":"統合順を解除")+
+                (plan.After==null?"":$" ／ 先行 PR #{plan.After.Split('/')[^1]}"))
+        };
+        if(edit.Action is "claim" or "paths")
+            text+=$" ／ 変更予定 {plan.Assignment!.Paths!.Length}件 ／ 重複確認 {edit.Confirmed?.Length??0}件";
+        if(!string.IsNullOrEmpty(reason))text+=" ／ 理由　"+reason;
+        RecordPullHistory(project,issue,actor,link,p,kind,text);
         Log(project,actor.Id,"github.plan."+edit.Action,issue,
             $"{link.Url} v{plan.Revision} {p.Head.Sha} {plan.Assignment?.Agent} rank={plan.Rank} after={plan.After}");
         return new {plan.Revision};
