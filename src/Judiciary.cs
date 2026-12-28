@@ -150,7 +150,8 @@ sealed partial class Store
             var index=checked(Count(history)+1);
             Save($"{history}/{index}",finding);
             Save(history,new IssueCount(index));
-            Log(p.Id,user.Id,"court.decide",finding.Id,$"{plan.Id} {status} {reason}");
+            Log(p.Id,user.Id,"court.decide",finding.Id,
+                $"{plan.Id} {status} {reason} issue={issue.Id} v{issue.Revision} session={client.Id} artifact={delivery?.ArtifactDigest??"none"}");
             TraceDecision(p,issue,roles,finding,index);
             if(status=="合格")TryPmoCompletion(p,issue.Id);
             return finding;

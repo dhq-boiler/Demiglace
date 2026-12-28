@@ -473,3 +473,31 @@ def exercise_judiciary(call, key, owner, port, tls, compose):
     assert [e['action'] for e in sorted(actions,key=lambda e:e['sequence'])]==['automation.stop','automation.resume']
     assert actions[0]['actor'] and actions[0]['actor']==actions[1]['actor']
     print('PASS emergency stop excludes PMO candidates and preserves independent audit of stop and resume')
+    from audit_decision import reconstruct
+    request = urllib.request.Request(
+        f'https://127.0.0.1:{port}/api/projects{casepath}/journal/export',
+        headers={'Authorization': 'Bearer ' + auditor}, method='POST')
+    with urllib.request.urlopen(request, timeout=10, context=tls) as response:
+        raw = response.read()
+    digest = hashlib.sha256(raw).hexdigest()
+    restored = [reconstruct(raw, digest, casepath[1:], e['target'])
+                for e in entries if e['action']=='court.decide']
+    assert {r['status'] for r in restored} == {'合格','不合格','判定不能','再審議'}
+    result, = [r for r in restored if r['finding'] == verdict['id']]
+    assert result['issue'] == ctx['issue'] and result['revision'] == before['revision']
+    assert result['artifact'] == verdict['artifact'] and result['plan'] == plan_id
+    assert result['session'] == ctx['j']['client']['id'] and result['judge'] == decision['actor']
+    assert [e['action'] for e in result['timeline']][-2:] == ['automation.stop','automation.resume']
+    assert 'client.revoke' in [e['action'] for e in result['timeline']]
+    damaged = raw.replace(b'court.decide', b'court.change')
+    for content, fingerprint, project, target in [
+            (raw, '0'*64, casepath[1:], verdict['id']),
+            (raw, digest, str(uuid.uuid4()), verdict['id']),
+            (raw, digest, casepath[1:], str(uuid.uuid4())),
+            (damaged, hashlib.sha256(damaged).hexdigest(), casepath[1:], verdict['id'])]:
+        try:
+            reconstruct(content, fingerprint, project, target)
+        except ValueError:
+            continue
+        raise AssertionError('Invalid audit evidence accepted')
+    print('PASS offline reconstruction of',len(restored),'decisions, four statuses, revocation and stop history')
