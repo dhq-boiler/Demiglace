@@ -296,6 +296,25 @@ def exercise(compose,port,folder):
         subprocess.run(["node","ops/pull_queue_ux.cjs"],check=True,timeout=50,
             input=json.dumps(dict(port=port,key=judge,owner=owner,project=p[1:],digest=proof["digest"])).encode(),
             env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())))
+    group_path=git+"/"+combo(21)["issue"]
+    for n,mode,expected in [(23,"integrate","partial"),(21,"integrate","partial"),
+                            (22,"squash","unverifiedOrder"),(22,"wrongbase","diverged"),
+                            (22,"edited","different"),(22,"integrate","integrated")]:
+        assert counts("/"+mode)
+        actual=call(group_path+"/pull",query(n))
+        report=call(group_path+"/progress",token=judge)["combination"]
+        assert report==combo(21)["combination"] and report["state"]==expected,(mode,report)
+        if expected in ("different","integrated"):
+            assert report["finalCommit"]==actual["mergedCommit"] and report["actualTree"]==actual["mergedTree"]
+            assert (report["tree"]==report["actualTree"])==(expected=="integrated")
+        else:assert report["actualTree"] is None
+    if os.environ.get("DG_WORK_UI")=="1":
+        subprocess.run(["node","ops/pull_queue_ux.cjs"],check=True,timeout=35,
+            input=json.dumps(dict(port=port,key=judge,project=p[1:],integrated=report)).encode(),
+            env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())))
+    for n in (23,21,22):call(group_path+"/pull",query(n))
+    assert combo(21)["combination"]["state"]=="matched"
+    print("PASS #88 real three-merge chain, partial, squash, wrong parent despite same tree, edited and verified tree")
     change_order(23,24)
     assert combo(21)["combination"]["state"]=="changed"
     changed=p+"/issues/"+combo(21)["issue"]+"/timeline"

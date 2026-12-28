@@ -1,6 +1,6 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
-const {port,key,owner,project,digest,difference}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+const {port,key,owner,project,digest,difference,integrated}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
 ;(async()=>{
   const browser=await chromium.launch({channel:'chrome'})
   try{
@@ -12,6 +12,24 @@ const {port,key,owner,project,digest,difference}=JSON.parse(require('node:fs').r
     await p.fill('#key',key)
     await p.press('#key','Enter')
     await p.click('#pullQueue summary')
+    if(integrated){
+      for(const host of ['#pullRows','#gitProgress']){
+        const section=p.locator(host+' .combinedReport')
+        await section.locator('summary').click()
+        const text=await section.innerText()
+        assert.match(text,/統合順と最終ツリーが一致.*参考チェック合格.*PR #23 → PR #21 → PR #22/s)
+        assert(text.includes(integrated.finalCommit) && text.split(integrated.tree).length===3)
+        assert(await section.evaluate(e=>e.scrollWidth<=e.clientWidth))
+        if(host==='#pullRows'){
+          const group=p.locator('#pullRows .pullProgress[data-issue="'+integrated.number+'"]')
+          await group.locator('summary').click()
+          await group.locator('button').click()
+        }
+      }
+      assert.deepEqual(errors,[])
+      console.log('PASS #88 combined merge proof on narrow queue and issue detail')
+      return
+    }
     if(difference){
       const warning=p.locator('#pullRows .pullProgress').filter({hasText:'要再検証'})
       await warning.locator('summary').click()

@@ -14,6 +14,7 @@ class Handler(BaseHTTPRequestHandler):
     polls = 0
     merge_polls = 0
     merged_four = False
+    variant = ""
     changed = False
     waiting = Event()
     release = Event()
@@ -25,6 +26,9 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps(value).encode())
 
     def do_GET(self):
+        if self.path in ("/integrate","/squash","/wrongbase","/edited") and self.client_address[0]=="127.0.0.1":
+            Handler.variant=self.path[1:]
+            return self.reply(200,True)
         if self.path=="/merge-four" and self.client_address[0]=="127.0.0.1":
             Handler.merged_four=True
             return self.reply(200,True)
@@ -35,6 +39,9 @@ class Handler(BaseHTTPRequestHandler):
         Handler.gets+=1
         if self.headers.get("Authorization") != "Bearer fixture":
             return self.reply(403,{})
+        if Handler.variant and Handler.variant+self.path in combination:
+            variant,Handler.variant=Handler.variant,""
+            return self.reply(200,combination[variant+self.path])
         if self.path in combination:return self.reply(200,combination[self.path])
         if self.path.startswith("/repos/demo/test/git/commits/"):
             sha=self.path.split("/")[-1]

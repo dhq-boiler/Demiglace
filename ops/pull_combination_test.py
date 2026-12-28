@@ -33,6 +33,24 @@ def fixture(folder):
             head=dict(repo=dict(full_name="demo/test"),ref=f"p{n}",sha=head))
         responses[f"/repos/demo/test/git/commits/{merge}"]=dict(sha=merge,tree=dict(sha=tree),
             parents=[dict(sha=base),dict(sha=head)])
+    previous=base
+    for n in (23,21,22):
+        path=f"/repos/demo/test/pulls/{n}"
+        pr=responses[path]
+        head=pr["head"]["sha"]
+        tree=git(root,"merge-tree","--write-tree",previous,head)
+        def merged(mode,content,parents):
+            args=[arg for parent in parents for arg in ("-p",parent)]
+            sha=git(root,"commit-tree",content,*args,"-m",mode)
+            responses[f"/repos/demo/test/git/commits/{sha}"]=dict(sha=sha,tree=dict(sha=content),
+                parents=[dict(sha=x) for x in parents])
+            responses[mode+path]=dict(pr,merged=True,state="closed",merge_commit_sha=sha,base=dict(pr["base"],sha=sha))
+            return sha
+        if n==22:
+            merged("squash",tree,[previous])
+            merged("wrongbase",tree,[base,head])
+            merged("edited",git(root,"rev-parse",head+"^{tree}"),[previous,head])
+        previous=merged("integrate",tree,[previous,head])
     (folder/"tls"/"combination.json").write_text(json.dumps(responses))
 
 

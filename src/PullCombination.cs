@@ -5,9 +5,55 @@ record CombinedPart(PullPin Pin,int Rank,int Revision,string? After,string Sourc
 record CombinedBasis(string Id,CombinedPart[] Parts,string Manifest);
 record CombinedAnswer(string CombinationId,string CombinedTree);
 record CombinedReport(CombinedBasis Basis,string Tree);
+record CombinedSummary(Guid Id,int Number,string Tree,string Digest,string Outcome,string[] Order,
+    string State,string? ActualTree=null,string? FinalCommit=null);
 
 sealed partial class Store
 {
+    CombinedSummary? DescribeCombination(Guid project,Issue item,ReviewRequest? review,bool current,
+        GitHubLink[] links,GitHubSettings settings,Dictionary<string,PullPlan> plans)
+    {
+        if(review?.Response is not {Combination:{} report} response ||
+            links.Any(l=>!settings.Repositories.Contains(l.Repository,StringComparer.OrdinalIgnoreCase)))return null;
+        var parts=report.Basis.Parts;
+        var summary=new CombinedSummary(item.Id,item.Number,report.Tree,response.Digest,response.Outcome,
+            parts.Select(x=>x.Pin.Url.Split('/')[^1]).ToArray(),"stale");
+        if(!current || WasPullWorker(project,item.Id,response.Reviewer))return summary;
+        var byUrl=links.ToDictionary(l=>l.Url);
+        if(links.Length!=parts.Length || parts.Any(x=>!byUrl.ContainsKey(x.Pin.Url)))
+            return summary with {State="changed"};
+        var observations=parts.Select(x=>Load<PullPoll>(PollKey(project,byUrl[x.Pin.Url]))?.Observation).ToArray();
+        if(!observations.Any(p=>p?.State=="merged"))
+        {
+            var group=Combination(project,item.Id,review,links,settings,plans);
+            return summary with {State=group==null?"unknown":group.Id==report.Basis.Id?"matched":"changed"};
+        }
+        var previous=parts[0].Pin.Target.Sha;
+        string? tree=null;
+        bool pending=false;
+        for(int i=0;i<parts.Length;i++)
+        {
+            var part=parts[i];
+            var pin=part.Pin;
+            var p=observations[i];
+            if(p==null)return summary with {State="unknown"};
+            var plan=plans.GetValueOrDefault(pin.Url);
+            if(p.Id!=pin.Id || p.Head!=pin.Head || p.HeadRepository!=part.Source || p.Target.Branch!=pin.Target.Branch ||
+                plan?.Rank!=part.Rank || plan.After!=part.After || plan.Revision!=part.Revision)
+                return summary with {State="changed"};
+            if(p.State!="merged"){pending=true;continue;}
+            // A matching final tree alone cannot establish the reviewed order.
+            if(p.MergeParents is not [var first,var second] || p.MergedTree==null || p.MergedCommit==null)
+                return summary with {State="unverifiedOrder"};
+            if(pending || first!=previous || second!=pin.Head.Sha)
+                return summary with {State="diverged"};
+            previous=p.MergedCommit;
+            tree=p.MergedTree;
+        }
+        if(pending)return summary with {State="partial"};
+        return summary with {State=tree==report.Tree?"integrated":"different",ActualTree=tree,FinalCommit=previous};
+    }
+
     CombinedBasis? Combination(Guid project,Guid issue,ReviewRequest request,
         GitHubLink[] links,GitHubSettings settings,Dictionary<string,PullPlan> plans,bool allowSingle=false)
     {

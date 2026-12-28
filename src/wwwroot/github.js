@@ -42,6 +42,22 @@ function pullProgressPanel(group,inQueue){
   panel.append(list,node('small','最終照合時点の記録です。PRの統合と課題の完了・公開は別に管理します。'))
   return panel
 }
+function combinedReport(g){
+  const result=({pass:'参考チェック合格',fail:'不合格',inconclusive:'判定保留'})[g.outcome]||'判定保留'
+  const label={stale:'課題変更・再検証が必要',unknown:'現在の候補を確認できません',changed:'組合せ変更・再検証が必要',
+    matched:'候補一致 ／ '+result,partial:'一部統合・最終比較待ち',unverifiedOrder:'順序未確認・統合履歴が不足しています',
+    diverged:'検証時と統合経路が異なります・要再検証',different:'統合後の内容が異なります・要再検証',
+    integrated:'統合順と最終ツリーが一致 ／ '+result}
+  const section=node('div','','pullResult combinedReport')
+  section.append(node('strong','課題 #'+g.number+' の組合せ検証 ／ '+label[g.state]),
+    node('div','検証時の順序　'+g.order.map(n=>'PR #'+n).join(' → ')))
+  const detail=node('details')
+  detail.append(node('summary','組合せの検証記録'),node('div','検証担当が報告した統合ツリー'),node('code',g.tree))
+  if(g.actualTree)detail.append(node('div','最終統合コミット'),node('code',g.finalCommit),node('div','統合後のツリー'),node('code',g.actualTree))
+  detail.append(node('div','報告の SHA-256'),node('code',g.digest))
+  section.append(detail)
+  return section
+}
 let progressGeneration=0
 async function loadIssuePullProgress(){
   const generation=++progressGeneration
@@ -53,6 +69,7 @@ async function loadIssuePullProgress(){
     const panel=pullProgressPanel(group,false)
     panel.open=!!opened
     host.replaceChildren(panel)
+    if(group.combination)host.append(combinedReport(group.combination))
   }catch{
     if(generation===progressGeneration)host.textContent='統合状況を取得できません。課題を開き直してください。'
   }
@@ -93,19 +110,7 @@ async function loadPullQueue(){
     const group=r=>r.link.repository+' → '+(r.observation?.target.branch||'統合先未確認')
     const rank=r=>r.plan?.retargeted?Infinity:r.plan?.rank??Infinity
     pending.sort((a,b)=>group(a).localeCompare(group(b))||rank(a)-rank(b)||Number(a.link.reference)-Number(b.link.reference)||a.number-b.number)
-    const groups=new Map(rows.filter(r=>r.combination).map(r=>[r.issue,r.combination]))
-    for(const g of groups.values()){
-      const label={stale:'課題変更・再検証が必要',unknown:'現在の候補を確認できません',changed:'組合せ変更・再検証が必要',
-        matched:'候補一致 ／ '+({pass:'参考チェック合格',fail:'不合格',inconclusive:'判定保留'})[g.outcome]}
-      const section=node('div','','pullResult combinedReport')
-      section.append(node('strong','課題 #'+g.number+' の組合せ検証 ／ '+label[g.state]),
-        node('div','検証時の順序　'+g.order.map(n=>'PR #'+n).join(' → ')))
-      const detail=node('details')
-      detail.append(node('summary','組合せの検証記録'),node('div','検証担当が報告した統合ツリー'),
-        node('code',g.tree),node('div','報告の SHA-256'),node('code',g.digest))
-      section.append(detail)
-      box.append(section)
-    }
+    for(const g of progress)if(g.combination)box.append(combinedReport(g.combination))
     const overlaps=pullOverlapIndex(rows,r=>r.plan?.assigned?.stopped?[]:r.plan?.assigned?.paths||[])
     const submitted=pullOverlapIndex(rows,r=>['open','draft'].includes(r.observation?.state)?changedPaths(r.observation):[])
     let last

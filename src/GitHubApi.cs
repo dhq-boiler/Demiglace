@@ -42,15 +42,17 @@ sealed class GitHubJob(Guid project,Guid actor,Guid? issue,GitHubLink link,GitHu
         return req;
     }
 
-    async Task<string?> ReadMergedTree(string sha,CancellationToken token)
+    async Task<PullObservation> ReadMerge(PullObservation pull,string sha,CancellationToken token)
     {
         // Squash and rebase do not preserve the candidate's two parents.
         using var lookup=Request(HttpMethod.Get,commit:sha);
         using var response=await Client.SendAsync(lookup,token);
-        if(response.StatusCode!=System.Net.HttpStatusCode.OK)return null;
+        if(response.StatusCode!=System.Net.HttpStatusCode.OK)return pull;
         var data=await response.Content.ReadFromJsonAsync<JsonElement>(token);
-        if(PullTip.Commit(data.GetProperty("sha"))!=sha)return null;
-        return PullTip.Commit(data.GetProperty("tree").GetProperty("sha"));
+        if(PullTip.Commit(data.GetProperty("sha"))!=sha)return pull;
+        var parents=data.TryGetProperty("parents",out var list) && list.ValueKind==JsonValueKind.Array &&
+            list.GetArrayLength()==2?list.EnumerateArray().Select(p=>PullTip.Commit(p.GetProperty("sha"))).ToArray():null;
+        return pull with {MergedTree=PullTip.Commit(data.GetProperty("tree").GetProperty("sha")),MergeParents=parents};
     }
 
     async Task<PullFile[]?> ReadFiles(PullObservation pull,CancellationToken token)
@@ -137,7 +139,7 @@ sealed class GitHubJob(Guid project,Guid actor,Guid? issue,GitHubLink link,GitHu
             {
                 var pull=PullObservation.Parse(json,link);
                 if(pull.MergedCommit is string merged)
-                    pull=pull with {MergedTree=await ReadMergedTree(merged,token)};
+                    pull=await ReadMerge(pull,merged,token);
                 if(pull.State=="open" && json.TryGetProperty("mergeable",out var ready) &&
                     ready.ValueKind==JsonValueKind.True && json.TryGetProperty("merge_commit_sha",out var candidate) &&
                     candidate.ValueKind==JsonValueKind.String)

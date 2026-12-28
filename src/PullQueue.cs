@@ -3,7 +3,7 @@ record PullProof(string PullUrl,string BaseSha,string HeadSha,string Tree);
 record PullPin(string Url,string Id,PullTip Target,PullTip Head,string Tree);
 record PullStatus(string Repository,string Reference,string State,DateTimeOffset? CheckedAt,string? MergedCommit,bool StopPending,
     string? MergedTree,string? TestedTree,string? Comparison);
-record PullProgress(Guid Issue,int Number,string Title,PullStatus[] Items)
+record PullProgress(Guid Issue,int Number,string Title,PullStatus[] Items,CombinedSummary? Combination)
 {
     public int Merged=>Items.Count(x=>x.State=="merged");
     public int Unconfirmed=>Items.Count(x=>x.State is "unknown" or "restricted");
@@ -82,9 +82,10 @@ sealed partial class Store
         var settings=GitHubSettings.Read(project);
         var plans=PullPlans(project);
         var (_,review,current)=PullReview(project,item);
-        var items=GitData(project,issue).Links.Where(l=>l.Kind=="pull")
+        var links=GitData(project,issue).Links.Where(l=>l.Kind=="pull").ToArray();
+        var items=links
             .Select(l=>PullStatusAt(project,l,settings,plans,review,current).Status).ToArray();
-        return new(issue,item.Number,item.Fields.Title,items);
+        return new(issue,item.Number,item.Fields.Title,items,DescribeCombination(project,item,review,current,links,settings,plans));
     }
 
     public object PullQueue(Guid project,Guid actor,int page)
@@ -104,13 +105,7 @@ sealed partial class Store
             if(links.Length==0)continue;
             var item=GetIssue(project,row.Id);
             var (latest,review,current)=PullReview(project,item);
-            var combined=review?.Response?.Combination;
-            var group=combined==null?null:Combination(project,item.Id,review!,links,settings,plans);
-            var summary=combined==null || links.Any(l=>!settings.Repositories.Contains(l.Repository,StringComparer.OrdinalIgnoreCase))
-                ? null : new {item.Id,item.Number,combined.Tree,review!.Response!.Digest,review.Response.Outcome,
-                    order=combined.Basis.Parts.Select(x=>x.Pin.Url.Split('/')[^1]).ToArray(),
-                    state=!current || WasPullWorker(project,item.Id,review.Response.Reviewer)?"stale":
-                        group==null?"unknown":group.Id==combined.Basis.Id?"matched":"changed"};
+            var summary=DescribeCombination(project,item,review,current,links,settings,plans);
             var statuses=new List<PullStatus>();
             foreach(var link in links)
             {
@@ -125,7 +120,7 @@ sealed partial class Store
                         (proof==null || plans.GetValueOrDefault(link.Url)?.Contributors?.Contains(proof.Reviewer)!=true)):"restricted",
                     evidence=proof==null?null:new {proof.Pull,proof.Digest,proof.Outcome,sequence=latest}});
             }
-            progress.Add(new(item.Id,item.Number,item.Fields.Title,statuses.ToArray()));
+            progress.Add(new(item.Id,item.Number,item.Fields.Title,statuses.ToArray(),summary));
         }
         return new {rows,progress,canOrder=grant.Allows("manage") && grant.Allows("write"),
             builders=page==0 && grant.Allows("write")?Builders(project,actor):[],more=(page+1L)*PageSize<count};
