@@ -9,6 +9,7 @@ def exercise_work_orders(call, key, owner, port, tls):
     roster = [
         ('wo_builder', 'write'), ('wo_supervisor', 'write'), ('wo_judge', 'approve'),
         ('wo_leg_one', 'legislate'), ('wo_leg_two', 'legislate'),
+        ('wo_audit', 'audit'),
     ]
     accounts = {}
     for idx, (handle, role) in enumerate(roster):
@@ -141,6 +142,33 @@ def exercise_work_orders(call, key, owner, port, tls):
     work(s, dict(issue=issue, action='submit', order=o['id'], version=o['version'], files=good_files, selfTest='ok', tokens=100, yen=5, done=2), expect=403)
     o = work(b, dict(issue=issue, action='submit', order=o['id'], version=o['version'], files=good_files, selfTest='ok', tokens=100, yen=5, done=2))
     assert o['state'] == 'submitted', o
+    from work_usage import compare
+    request = urllib.request.Request(
+        f'https://127.0.0.1:{port}/api/projects{casepath}/journal/export',
+        headers={'Authorization': 'Bearer ' + accounts['wo_audit']}, method='POST')
+    with urllib.request.urlopen(request, timeout=10, context=tls) as response:
+        raw = response.read()
+    head = json.loads(raw)['head']['digest']
+    rows = [dict(order=o['id'], call=n, tokens=100, yen=5) for n in (1, 2)]
+
+    def reconcile(items, audit=raw, anchor=head):
+        return compare(audit, json.dumps(dict(project=casepath[1:], usage=items)), anchor)
+
+    assert reconcile(rows[::-1])['status'] == 'match'
+    assert reconcile([])['status'] == 'mismatch'
+    assert reconcile(rows+[dict(rows[0], call=3)])['status'] == 'mismatch'
+    shifted = [dict(rows[0], tokens=99, yen=6), dict(rows[1], tokens=101, yen=4)]
+    assert len(reconcile(shifted)['differences']) == 2
+    for items, audit, anchor in [
+        (rows*2, raw, head), ([dict(rows[0], yen=True)], raw, head),
+        (rows, raw.replace(b'work.progress', b'work.interrupt'), head),
+        (rows, raw, '0'*64)]:
+        try:
+            reconcile(items, audit, anchor)
+        except ValueError:
+            continue
+        raise AssertionError('Invalid usage or journal accepted')
+    print('PASS work usage reconciliation with auditor export and synthetic provider records', flush=True)
     assert govern(s, 'review', issue_rev(3), mcp=True) == 200
     assert call(owner, path)['item']['state'] == 'review'
     assert govern(j, 'return', issue_rev(4), mcp=True) == 200
