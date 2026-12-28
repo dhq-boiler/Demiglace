@@ -22,6 +22,7 @@ sealed partial class Store
         else
         {
             var index = (item.Number-1)%PageSize;
+            if(AssigneeKey(old.Fields)!=AssigneeKey(item.Fields))EndHandoffKeys(project,old,actor?.Id);
             var previous = TagReference(old, refs);
             // A transition or a legacy editor must not restore the tags frozen in the old review.
             if (action != "edit" || item.Fields.Tags == null)

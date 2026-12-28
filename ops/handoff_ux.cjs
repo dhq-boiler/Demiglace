@@ -1,0 +1,67 @@
+const {chromium}=require('playwright-core')
+const assert=require('node:assert/strict')
+const {port,project,owner,guest,bot,gid,uid,number}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+const base='https://127.0.0.1:'+port+'/projects/'+project
+;(async()=>{
+  const browser=await chromium.launch({channel:'chrome'}),errors=[]
+  async function screen(width,key,path){
+    const p=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width,height:900},reducedMotion:width<500?'reduce':'no-preference'})
+    p.setDefaultTimeout(9500)
+    p.on('pageerror',e=>errors.push(e.message))
+    await p.goto(base+path)
+    await p.fill('#key',key)
+    await p.press('#key','Enter')
+    await p.waitForSelector('#home:not([inert])')
+    return p
+  }
+  async function fits(p){
+    assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  }
+  try{
+    for(const width of [1360,360]){
+      const p=await screen(width,owner,'/charter')
+      const h=p.locator('#handoffCharter')
+      await h.getByText('担当ルールを編集').click()
+      assert.equal(await h.locator('.handoffRow').count(),5)
+      await h.getByLabel('対象の種別').selectOption('task')
+      await h.getByLabel('変更先').selectOption(bot)
+      await h.getByText('経路を追加').click()
+      assert.equal(await h.locator('.handoffRow').count(),6)
+      await fits(p)
+      await h.getByText('キャンセル').click()
+      assert.equal(await h.locator('.handoffRow').count(),5)
+      assert.equal(await h.locator('.handoffRow').first().evaluate(x=>getComputedStyle(x).animationName),width<500?'none':'reveal')
+      await p.goto(base+'/issues/new')
+      const who=p.locator('#report [name=assignee]'),type=p.locator('#report [name=type]')
+      const choices=()=>who.locator('option').evaluateAll(list=>list.map(o=>o.value))
+      await who.waitFor()
+      assert.deepEqual(await choices(),['',uid])
+      await type.selectOption('feature')
+      assert.deepEqual(await choices(),['',gid,bot])
+      await who.selectOption(bot)
+      await type.selectOption('bug')
+      assert.equal(await who.inputValue(),bot)
+      assert(!await who.evaluate(x=>x.checkValidity()))
+      await p.getByText(/選択中の担当は候補外/).waitFor()
+      await type.selectOption('feature')
+      assert.equal(await who.inputValue(),bot)
+      assert(await who.evaluate(x=>x.checkValidity()))
+      await fits(p)
+      await type.selectOption('task')
+      assert((await choices()).includes(uid)&&(await choices()).includes(gid))
+      await p.close()
+      const member=await screen(width,guest,'/charter')
+      await member.locator('#handoffCharter .handoffRow').first().waitFor()
+      assert.equal(await member.getByText('担当ルールを編集').count(),0)
+      await member.goto(base+'/issues/'+number)
+      const list=member.locator('#report [name=assignee]')
+      await list.waitFor()
+      assert.equal(await list.inputValue(),bot)
+      assert.deepEqual(await list.locator('option:enabled').evaluateAll(rows=>rows.map(x=>x.value)),[gid,bot])
+      await fits(member)
+      await member.close()
+    }
+    assert.deepEqual(errors,[])
+    console.log('PASS H5 desktop/mobile charter editor, viewer, filtered creation, preserved manual selection and reduced motion')
+  }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

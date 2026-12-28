@@ -18,7 +18,7 @@ sealed class IntegrationApi(SemaphoreSlim slots)
                     .Where(x=>client.Scopes.Contains(x.Value.Scope))
                     .Select(x=>new Tool {Name=x.Key,Description=x.Value.Description,
                         InputSchema=JsonSerializer.SerializeToElement(x.Value.Schema(),Json),
-                        Annotations=new ToolAnnotations {ReadOnlyHint=x.Value.Scope is "read" or "observe" || x.Key is "get_document_impact" or "get_explanation" or "get_translation" or "get_inspection",
+                        Annotations=new ToolAnnotations {ReadOnlyHint=x.Value.Scope is "read" or "observe" || x.Key is "get_document_impact" or "get_explanation" or "get_handoffs" or "get_translation" or "get_inspection",
                             DestructiveHint=x.Key=="cancel_replay",OpenWorldHint=false}}).ToList()});
             })
             .WithCallToolHandler(async (request,ct)=>{
@@ -121,6 +121,8 @@ sealed class IntegrationApi(SemaphoreSlim slots)
         var api=app.MapGroup("/api/integration");
         api.MapPost("/assignment/claim",(HttpContext c,JsonElement body)=>Rest(c,"claim_assignment",body));
         api.MapPost("/assignment/report",(HttpContext c,JsonElement body)=>Rest(c,"report_assignment",body));
+        api.MapPost("/handoff/options",(HttpContext c,JsonElement body)=>Rest(c,"get_handoffs",body));
+        api.MapPost("/handoff/change",(HttpContext c,JsonElement body)=>Rest(c,"handoff_issue",body));
         api.MapPost("/translation/get",(HttpContext c,JsonElement body)=>Rest(c,"get_translation",body));
         api.MapPost("/translation/answer",(HttpContext c,JsonElement body)=>Rest(c,"answer_translation",body));
         api.MapPost("/inspection/get",(HttpContext c,JsonElement body)=>Rest(c,"get_inspection",body));

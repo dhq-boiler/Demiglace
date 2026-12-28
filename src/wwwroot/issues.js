@@ -1,6 +1,6 @@
 'use strict'
 let dirty = false
-let issueAgents=[]
+let issueAgents=[],assignmentGuide
 let current, refs=[], candidates=[], writable=false
 let issueTagRevision=0, loadedReport=''
 const reportValues=()=>JSON.stringify([...new FormData(el('report'))])
@@ -39,6 +39,7 @@ function clearIssues(){
   dirty = false
   current = null
   refs = []
+  assignmentGuide=null
   candidates = []
   issueAgents=[]
   el("myIssueAgents").replaceChildren()
@@ -190,11 +191,16 @@ function populateAssignees(value){
   const people=node('optgroup'),agents=node('optgroup')
   people.label='人間'
   agents.label='AIエージェント'
-  for(const m of candidates)people.append(new Option('人間　'+m.name,m.id))
+  const guide=assigneeChoices(value)
+  for(const m of candidates)if(!guide||guide.has(m.id))people.append(new Option('人間　'+m.name,m.id))
   el('myIssueAgents').replaceChildren()
   for(const a of issueAgents){
     const id=ownerValue(a.owner,a.name)
-    agents.append(new Option('AI　'+a.name+'（責任者 '+a.account+'）',id))
+    if(!guide||guide.has(id)){
+      const mode=guide&&id!==(current&&ownerValue(current.fields.assignee,current.fields.agentName))?
+        handoffMode(assignmentGuide,fields.namedItem('type').value,current?.state||'open',id):''
+      agents.append(new Option('AI　'+a.name+'（責任者 '+a.account+'）'+(mode?' ／ '+mode:''),id))
+    }
     if(!a.mine)continue
     const remove=button(a.name+' の登録を解除',()=>run(async()=>{
       if(!confirm('登録を解除しますか？ 既存の課題には担当履歴が残ります。連携キーは失効しません。'))return
@@ -208,8 +214,16 @@ function populateAssignees(value){
     remove.type='button'
     el('myIssueAgents').append(remove)
   }
-  select.replaceChildren(new Option('未割り当て',''),people,agents)
+  const empty=new Option('未割り当て','')
+  empty.disabled=!!guide&&!guide.has('')
+  select.replaceChildren(empty,people,agents)
   select.value=value
+  if(value&&guide&&!guide.has(value)&&!select.value){
+    const label=current&&ownerValue(current.fields.assignee,current.fields.agentName)===value?
+      assignmentLabel({...current.fields,assigneeName:persistedAssignee}):'選択した担当'
+    select.add(new Option(label+'（候補外・再選択）',value,false,true))
+  }
+  select.setCustomValidity(guide&&!guide.has(value)?'憲章で許可された担当を選び直してください。':'')
 }
 el('registerIssueAgent').onclick=()=>run(async()=>{
   const name=el('issueAgentName').value.trim()
@@ -223,7 +237,15 @@ el('registerIssueAgent').onclick=()=>run(async()=>{
   return 'AIを登録しました。課題を保存すると担当が反映されます。'
 })
 async function openReport(id,keepActivity=false,scroll=true){
-  const detail = id ? await api(issueRoot()+'/'+id+'?withMinutes=true') : null
+  const project=selected
+  const [detail,guide]=await Promise.all([id?api(issueRoot()+'/'+id+'?withMinutes=true'):null,
+    api('/'+selected+'/assignee-flow')])
+  if(selected!==project)return
+  if(guide.flowRevision!==issueFlow.revision)await loadRefs()
+  if(selected!==project)return
+  if(guide.flowRevision!==issueFlow.revision)throw new Error('状態の構成が変わりました。課題を開き直してください。')
+  assignmentGuide=guide
+  persistedAssignee=detail?.assigneeName
   if(!id || current?.id!==id){
     resetTimelineActions()
     clearRecipe()
@@ -253,6 +275,7 @@ async function openReport(id,keepActivity=false,scroll=true){
   const assignee = fields.namedItem('assignee')
   el('issueAgents').hidden=!writable||locked
   const owner=ownerValue(f?.assignee,f?.agentName)
+  if(f)fields.namedItem('type').value=f.type
   populateAssignees(owner)
   if(owner&&!assignee.value){
     const label=assignmentLabel({...f,assigneeName:detail.assigneeName})
@@ -317,6 +340,7 @@ form('report',async()=>{
 async function saveReport(images,tags){
   const f = Object.fromEntries(new FormData(el('report')))
   f.agentName=''
+  if(f.assignee==null)throw new Error('担当を選び直してください。')
   if(f.assignee.startsWith('ai:'))[,f.assignee,f.agentName]=f.assignee.split(':')
   f.tags=tags
   for(const name of ['due','assignee','parent']) f[name] ||= null
@@ -328,7 +352,7 @@ async function saveReport(images,tags){
   }) : []
   if(new Set(f.dependencies).size!==f.dependencies.length) throw new Error('依存先の番号が重複しています。')
   return api(issueRoot()+(current?'/'+current.id:''),current?'PUT':'POST',
-    {revision:current?.revision||0,tagRevision:issueTagRevision,fields:f,replaceHours:true,images})
+    {revision:current?.revision||0,tagRevision:issueTagRevision,handoffRevision:assignmentGuide.current.revision,fields:f,replaceHours:true,images})
 }
 async function append(path,body){
   const base = issueRoot()+'/'+current.id

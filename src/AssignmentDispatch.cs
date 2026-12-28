@@ -1,7 +1,7 @@
 record RoutingTable(int Revision,IssueAgent? Pmo,Dictionary<string,IssueAgent> Targets);
 record RoutingEdit(int Revision,int Directory,IssueAgent? Pmo,Dictionary<string,IssueAgent> Targets);
 record AssignmentJob(Guid Id,Guid Issue,int Revision,IssueAgent Target,PolicyStamp Stamp,int Routes,int Flow,
-    string State,string Reason,Guid? Client=null,DateTimeOffset? Until=null);
+    string State,string Reason,Guid? Client=null,DateTimeOffset? Until=null,int HandoffRevision=0);
 record AssignmentApproval(int Revision,int Routes,PolicyStamp Stamp);
 record AssignmentQueue(List<Guid> Pending);
 
@@ -56,7 +56,7 @@ sealed partial class Store
         var id=p.Id;
         if(Control(id).Stopped)return "緊急停止中";
         if(job.Stamp!=CurrentStamp(p,item.Id) || job.Routes!=RoutesFor(id).Revision ||
-            job.Flow!=Flow(id).Revision || item.Revision!=job.Revision)return "課題・権限・設定の変更。再確認が必要";
+            job.Flow!=Flow(id).Revision || job.HandoffRevision!=Handoffs(id).Revision || item.Revision!=job.Revision)return "課題・権限・設定の変更。再確認が必要";
         if(!AgentAllowed(p,job.Target) || item.Fields.Assignee!=job.Target.Owner ||
             item.Fields.AgentName!=job.Target.Name)return "担当または実行権限が無効";
         if(item.State!=(job.State=="started"?"working":"open") || item.Resolution!=null ||
@@ -91,8 +91,11 @@ sealed partial class Store
         var target=routes.Targets.GetValueOrDefault(type);
         bool allowed=target!=null && AgentAllowed(p,target) &&
             (pmo?AgentAllowed(p,assigned,true):target==assigned);
+        var handoffs=Handoffs(id);
+        if(allowed && pmo && handoffs.Edges.Any(e=>e.Type==type))
+            allowed=HandoffTargets(p,handoffs,type,item.State,AssigneeKey(item.Fields)).Contains(AssigneeKey(target!.Owner,target.Name));
         var job=new AssignmentJob(Guid.NewGuid(),item.Id,item.Revision,assigned,CurrentStamp(p,item.Id),
-            routes.Revision,Flow(id).Revision,"queued","担当AIの取得待ち");
+            routes.Revision,Flow(id).Revision,"queued","担当AIの取得待ち",HandoffRevision:handoffs.Revision);
         string? block=!allowed?"この種別の担当先または自動着手権限が未設定":
             DispatchBlock(p,item with {Fields=item.Fields with {Assignee=target!.Owner,AgentName=target.Name}},
                 job with {Target=target,State=manual?"approved":"queued"});

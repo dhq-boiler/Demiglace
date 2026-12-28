@@ -40,7 +40,7 @@ function setAgentPermissions(values=[]){
   const allowed=agentDirectory.owners.find(o=>o.id===el('agentOwner').value)?.permissions||[]
   const box=el('agentPermissions')
   box.replaceChildren(node('legend','許可する操作'))
-  for(const key of ['read','run','evidence','observe','impact','inspect','translate','explain','dispatch']){
+  for(const key of ['read','run','evidence','observe','impact','inspect','translate','explain','dispatch','handoff']){
     const label=node('label',''),input=document.createElement('input')
     input.type='checkbox'
     input.value=key
@@ -52,11 +52,13 @@ function setAgentPermissions(values=[]){
   const read=box.querySelector('[value=read]')
   const duty=el('agentDuty')
   const sync=()=>{
-    const exclusive=box.querySelector(':is([value=impact],[value=inspect],[value=translate],[value=explain],[value=dispatch]):checked')
+    const exclusive=box.querySelector(':is([value=impact],[value=inspect],[value=translate],[value=explain],[value=dispatch],[value=handoff]):checked')
     const occupied=!!box.querySelector('input:checked')||!!duty.value
-    for(const input of box.querySelectorAll('input'))
-      input.disabled=!allowed.includes(input.value)||(!input.checked&&
-        (['impact','inspect','translate','explain','dispatch'].includes(input.value)?occupied:!!exclusive))
+    for(const input of box.querySelectorAll('input')){
+      const compatible=['dispatch','handoff'].includes(input.value)&&['dispatch','handoff'].includes(exclusive?.value)
+      input.disabled=!allowed.includes(input.value)||(!input.checked&&!compatible&&
+        (['impact','inspect','translate','explain','dispatch','handoff'].includes(input.value)?occupied:!!exclusive))
+    }
     duty.disabled=!!exclusive
     if(box.querySelector(':is([value=run],[value=evidence]):checked'))read.checked=read.disabled=true
   }
@@ -138,7 +140,7 @@ async function loadMyAgents(){
       el(id).disabled=agent?!rights.includes(scope):!dutyRoles.includes(role)
     }
     const mode=el('clientMode')
-    for(const opt of mode.options)opt.disabled=['impact','inspect','translate','explain','dispatch'].includes(opt.value)?!rights?.includes(opt.value):
+    for(const opt of mode.options)opt.disabled=['impact','inspect','translate','explain','dispatch','handoff'].includes(opt.value)?!rights?.includes(opt.value):
       opt.value==='govern'?!rights?.some(k=>agentDuties.includes(k)):
       !!agent&&!rights.includes(opt.value==='project'?'read':'observe')
     mode.value=Array.from(mode.options).find(o=>!o.disabled).value

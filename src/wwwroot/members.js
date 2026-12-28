@@ -106,6 +106,9 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
       throw Error(response.status===409?'発議・分析・承認の状況が変わりました。入力を控えてから、最新の内容を確認してください。':'理由と変更する本文を確認してください。現行版と同じ本文は発議できません。')
     if(path.endsWith('/constitution')&&response.status===409)throw Error('憲法かテスト条件が更新されました。入力を控えて開き直してください。')
     if(path.includes('/requirements')&&response.status===422)throw Error('プロジェクト憲法の定足数、必要賛成数と提案者の投票条件を確認してください。')
+    if(path.endsWith('/assignee-flow'))throw Error(({400:'種別・状態・引き継ぎ先の重複や不足を確認してください。',
+      409:'担当ルールまたは構成が更新されました。憲章を再読み込みしてください。',
+      422:'担当者の所属と状態に必要な権限を確認してください。'})[response.status]||'担当ルールを取得できません。権限と接続を確認してください。')
     if(path.endsWith('/issue-flow'))throw Error(({400:'開始から全状態に到達し、確認待ちへ進めるようにつないでください。承認段階は別々の承認者で、確認待ち直前の一本道にします。',
       409:'設定が更新されたか、使用中の状態を削除・種別変更しようとしました。保存済みの図と課題を確認してください。',
       422:'承認者には検証権限のある有効なメンバーを選んでください。'})[response.status]||'権限と接続を確認してください。')

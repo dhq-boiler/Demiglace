@@ -410,6 +410,16 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 #edgeForm #edgeReason{width:auto}
 #edgeHint{font-size:.86rem}
 #edgeList .line span{flex:1 1 16rem;overflow-wrap:anywhere}
+.handoffRows,.handoffEditor{display:grid;gap:.65rem;min-width:0}
+.handoffRow{display:flex;gap:.55rem 1rem;align-items:center;flex-wrap:wrap;border-inline-start:3px solid #218273;padding:.5rem .8rem;background:#f1f8f6}
+.handoffRow strong{font-size:.9rem;min-width:10rem}
+.handoffRow span{overflow-wrap:anywhere;flex:1 1 15rem}
+.handoffEditor{margin-top:1rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr))}
+.handoffEditor label{display:grid;gap:.35rem;min-width:0}
+.handoffEditor select{width:100%;max-width:100%;min-width:0}
+.handoffEditor :is(.line,small){grid-column:1/-1}
+#assigneeHint{font-size:.92rem;margin:0;padding:.65rem .85rem;line-height:1.65;background:#e6f4f1;border-radius:.6rem}
+@media(prefers-reduced-motion:no-preference){.handoffRow,.handoffEditor,#assigneeHint{animation:reveal .16s ease-out}}
 .flowCanvas .flowState.endNode{border:3px double #216656}
 @media(prefers-reduced-motion:no-preference){#edgeList .line{animation:reveal .16s ease-out}}
 

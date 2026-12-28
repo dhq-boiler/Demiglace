@@ -72,7 +72,7 @@ function initClients(roles=[]){
   el('clients').hidden=!roles.some(role=>['read','write','run','approve'].includes(role))
   el('clientAgent').replaceChildren(new Option('通常の連携',''))
   el('agentLimits').textContent=''
-  for(const opt of el('clientMode').options)opt.disabled=['govern','impact','inspect','translate','explain','dispatch'].includes(opt.value)
+  for(const opt of el('clientMode').options)opt.disabled=['govern','impact','inspect','translate','explain','dispatch','handoff'].includes(opt.value)
   el('clientForm').reset()
   el('clientName').readOnly=false
   el('clientList').replaceChildren()
@@ -85,15 +85,16 @@ function changeClientMode(){
   forgetKey()
   const single=el('clientMode').value==='observe'
   const govern=el('clientMode').value==='govern'
+  el('handoffAccess').hidden=el('handoffAccess').disabled=el('clientMode').value!=='handoff'
   el('clientGovern').hidden=el('clientGovern').disabled=!govern
-  el('clientAccess').hidden=el('clientAccess').disabled=single||govern||['impact','inspect','translate','explain','dispatch'].includes(el('clientMode').value)
+  el('clientAccess').hidden=el('clientAccess').disabled=single||govern||['impact','inspect','translate','explain','dispatch','handoff'].includes(el('clientMode').value)
   el('clientTarget').hidden=el('clientTarget').disabled=!single
 }
 el('clientMode').onchange=changeClientMode
 el('clients').ontoggle=()=>{if(!el('clients').open)forgetKey();else if(selected)run(refreshControl)}
 el('dismissKey').onclick=forgetKey
 el('issuedKey').onclick=()=>el('issuedKey').select()
-const scopeLabels={translate:'翻訳専用',inspect:'要件インスペクション専用',dispatch:'担当課題の自動着手専用',explain:'コードの説明専用',impact:'文書の影響分析専用',govern:'統治案件の担当操作',read:'課題閲覧',run:'再生・取消',evidence:'機密ログ登録',observe:'1実行の観測のみ'}
+const scopeLabels={handoff:'担当変更専用',translate:'翻訳専用',inspect:'要件インスペクション専用',dispatch:'担当課題の自動着手専用',explain:'コードの説明専用',impact:'文書の影響分析専用',govern:'統治案件の担当操作',read:'課題閲覧',run:'再生・取消',evidence:'機密ログ登録',observe:'1実行の観測のみ'}
 async function listClients(){
   const clients=await api(clientsPath())
   el('clientList').replaceChildren()
@@ -101,7 +102,7 @@ async function listClients(){
   for(const client of clients){
     const detail=client.scopes.map(x=>scopeLabels[x]).join('・')
     row('clientList',(client.agentName?'AI　':'')+client.name+' ／ '+detail+' ／ 期限 '+localDate(client.expires)+
-      (client.run?' ／ 実行 '+client.run:'')+' ／ キー ID '+client.id,button('失効',()=>run(async()=>{
+      (client.scopes.includes('handoff')?' ／ 課題 '+client.issue:'')+(client.run?' ／ 実行 '+client.run:'')+' ／ キー ID '+client.id,button('失効',()=>run(async()=>{
         if(!confirm(client.name+' の連携を停止しますか？ このキーの実行予約も停止対象になります。'))return
         forgetKey()
         await api(clientsPath()+'/'+client.id,'DELETE')
@@ -114,8 +115,9 @@ el('refreshClients').onclick=()=>run(listClients)
 form('clientForm',async()=>{
   forgetKey()
   const body={name:el('clientName').value,minutes:Number(el('clientMinutes').value),scopes:['read']}
+  if(el('clientMode').value==='handoff')body.issue=el('handoffIssue').value.trim()
   if(el('clientAgent').value)body.agentName=el('clientAgent').value
-  if(['impact','inspect','translate','explain','dispatch'].includes(el('clientMode').value))body.scopes=[el('clientMode').value]
+  if(['impact','inspect','translate','explain','dispatch','handoff'].includes(el('clientMode').value))body.scopes=[el('clientMode').value]
   else if(el('clientMode').value==='govern'){
     body.scopes=['govern']
     body.issue=el('clientIssue').value.trim()

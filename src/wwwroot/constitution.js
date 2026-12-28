@@ -21,6 +21,8 @@ function resetCharterPage(){
   charterGeneration++
   charterLoaded=false
   el('charterRules').hidden=el('charterFlow').hidden=el('configureFlow').hidden=true
+  el('handoffCharter').hidden=true
+  el('handoffCharter').replaceChildren()
   el('charterTransitions').open=false
   for(const id of ['charterStatus','currentCharterVersion','currentPrinciples','charterTerms','currentFlowVersion',
     'flowCaptionText','charterGraph','charterEdges'])el(id).replaceChildren()
@@ -69,8 +71,8 @@ async function loadCharterPage(){
   charterLoaded=true
   el('charterStatus').textContent='現行のルールを確認中…'
   const requests=[api('/'+project+'/constitution')]
-  if(canViewFlow(dutyRoles))requests.push(api('/'+project+'/issue-flow'))
-  const [rules,flow]=await Promise.allSettled(requests)
+  if(canViewFlow(dutyRoles))requests.push(api('/'+project+'/issue-flow'),api('/'+project+'/assignee-flow'))
+  const [rules,flow,handoffs]=await Promise.allSettled(requests)
   if(generation!==charterGeneration||project!==selected||page!=='charter')return
   const errors=[]
   if(rules.status==='fulfilled'){
@@ -82,6 +84,8 @@ async function loadCharterPage(){
   else errors.push('プロジェクト憲法')
   if(flow?.status==='fulfilled')showCharterFlow(flow.value)
   else if(flow)errors.push('状態遷移図')
+  if(flow?.status==='fulfilled'&&handoffs?.status==='fulfilled')showHandoffs(handoffs.value,flow.value)
+  else if(handoffs)errors.push('担当者ワークフロー')
   el('charterStatus').textContent=errors.length?errors.join('と')+'を取得できません。再読み込みしてください。':''
 }
 el('reloadCharter').onclick=loadCharterPage

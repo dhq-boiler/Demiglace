@@ -77,6 +77,7 @@
 <div class="line flowLegend"><span>実線　通常・承認・終了</span><span>破線　差し戻し・再開</span></div>
 <details id="charterTransitions"><summary>遷移の一覧と条件</summary><div id="charterEdges"></div></details>
 </section>
+<section id="handoffCharter" class="charterPart" aria-label="担当者ワークフロー" hidden></section>
 <section id="charterRules" class="charterPart" aria-labelledby="charterRulesHeading" hidden>
 <div class="line"><h3 id="charterRulesHeading">プロジェクト憲法</h3><span class="charterVersion" id="currentCharterVersion"></span>
 <button id="openCharter" type="button" aria-haspopup="dialog">改正履歴</button>
@@ -361,8 +362,9 @@
 <textarea name="body" aria-label="詳細の Markdown 原文" maxlength="8000" rows="8"></textarea>
 <p id="mdStatus" role="status"></p>
 </div>
-<label>担当（人間・AI）<select name="assignee"></select></label>
+<label>担当（人間・AI）<select name="assignee" aria-describedby="assigneeHint"></select></label>
 <label>期限<input name="due" type="date"></label>
+<p class="wide" id="assigneeHint" role="status" hidden></p>
 <details class="wide fieldGroup" id="issueAgents"><summary>自分のAIエージェントを登録・解除</summary>
 <p>あなたが責任者になり、通知を受け取ります。担当の指定だけではAIの起動や権限付与は行いません。</p>
 <div><label>エージェント名<input id="issueAgentName" autocomplete="off" maxlength="32" placeholder="例　codex-builder"></label>
@@ -499,7 +501,10 @@
 <label>有効時間（分）<input id="clientMinutes" type="number" required min="1" max="1440" value="60"></label>
 </div>
 <small>連携名は小文字の英字で始め、英小文字・数字・ハイフン・下線で32文字以内。有効時間は最大1日です。</small>
-<label>利用目的<select id="clientMode"><option value="project">外部連携 ／ 課題・手順・実行の閲覧</option><option value="observe">調査用 AI ／ 1実行の観測のみ</option><option value="impact" disabled>文書の影響分析専用</option><option value="dispatch" disabled>担当課題の自動着手専用</option><option value="translate" disabled>翻訳専用</option><option value="inspect" disabled>要件インスペクション専用</option><option value="explain" disabled>コードの説明専用</option><option value="govern" disabled>統治担当 ／ 1課題のみ</option></select></label>
+<label>利用目的<select id="clientMode"><option value="project">外部連携 ／ 課題・手順・実行の閲覧</option><option value="observe">調査用 AI ／ 1実行の観測のみ</option><option value="impact" disabled>文書の影響分析専用</option><option value="handoff" disabled>担当変更専用 ／ 1課題</option><option value="dispatch" disabled>担当課題の自動着手専用</option><option value="translate" disabled>翻訳専用</option><option value="inspect" disabled>要件インスペクション専用</option><option value="explain" disabled>コードの説明専用</option><option value="govern" disabled>統治担当 ／ 1課題のみ</option></select></label>
+<fieldset id="handoffAccess" hidden disabled><legend>担当変更専用</legend>
+<label>現在担当する課題の ID<input id="handoffIssue" required></label>
+<p>指定課題の担当を、憲章で許可された相手にだけ渡せます。承認や完了はできません。</p></fieldset>
 <fieldset id="clientGovern" hidden disabled><legend>統治担当</legend>
 <label>課題 ID<input id="clientIssue" required></label><label>モデル名<input id="clientModel" required maxlength="80"></label></fieldset>
 <fieldset id="clientAccess">
@@ -837,6 +842,7 @@
 <script src="/github.js"></script>
 <script src="/board.js"></script>
 <script src="/issue-flow.js"></script>
+<script src="/handoffs.js"></script>
 <script src="/tags.js"></script>
 <script src="/dashboard.js"></script>
 <script src="/protection.js"></script>

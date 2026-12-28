@@ -68,6 +68,8 @@ def exercise(compose, port, tls, review=None, *, archive=None):
     from assignment_test import exercise_assignments
     check_assignment=exercise_assignments(call,owner,port,tls)
     from translation_test import exercise_translation
+    from handoff_test import exercise_handoffs
+    check_handoffs=exercise_handoffs(call,key,owner,port,tls)
     check_translation=exercise_translation(call,key,owner,port,tls)
     audit_project="/"+call(owner,"","POST",{"name":"監査"})["id"]
     exercise_journal(call,owner,key("reviewer"),audit_project,a)
@@ -145,6 +147,7 @@ def exercise(compose, port, tls, review=None, *, archive=None):
 
     def persisted():
         check_assignment()
+        check_handoffs()
         check_translation()
         check_documents()
         check_drill()

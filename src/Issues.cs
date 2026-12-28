@@ -10,7 +10,7 @@ record IssueFields(string Title, string Type = "bug", string Priority = "normal"
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AgentName = null);
 record IssueImage(Guid Id,byte[] Data);
 record IssueEdit(IssueFields Fields, int Revision = 0, bool ReplaceHours = false,IssueImage[]? Images=null,
-    int TagRevision = 0);
+    int TagRevision = 0,int? HandoffRevision=null);
 record IssueProgress(int Revision, decimal? RemainingHours, string Text);
 record Issue(Guid Id, int Number, Guid Reporter, string ReporterName, DateTimeOffset Created,
     int Revision, IssueFields Fields, string State = "open", string? Resolution = null, string? Reason = null);
@@ -157,6 +157,7 @@ sealed partial class Store
         if (f.Assignee is Guid person && (!p.Members.TryGetValue(person, out var member) ||
             !member.Allows("read") || Load<Human>("user/" + member.Name)?.Digest.Length is not > 0))
             throw new Denied(422);
+        CheckAssigneeEdit(p,old,f,input.HandoffRevision);
         var issue = id ?? Guid.NewGuid();
         CheckLinks(project, issue, f, true);
         CheckLinks(project, issue, f, false);
