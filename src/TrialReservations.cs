@@ -135,10 +135,10 @@ sealed partial class Store
         var check=CloudPricing.Compare(input,now);
         if(check.Selected!=quote.Selected) throw new Denied(409);
         var offer=input.Offers.Single(o=>o.Scope.Id==quote.Selected);
-        var amount=check.Rows.Single(r=>r.Id==quote.Selected).UpperYen;
+        var amount=check.Rows.Single(r=>r.Id==quote.Selected).RequiredYen;
         if(amount is null or <=0 or >500 || TrialMonth(now)!=TrialMonth(now.AddSeconds(offer.UpperSeconds)))
             throw new Denied(409);
-        return (offer,decimal.Ceiling(amount.Value));
+        return (offer,amount.Value);
     }
 
     bool MatchesHeldMachine(TrialReservation trial,CloudQuote refresh)

@@ -40,8 +40,9 @@ def expected(offer, request):
     upper = bill(offer["upperSeconds"])[1]
     ledger = request["ledger"]
     spent = sum(amount(ledger[k]) for k in ("settled", "reserved", "pending"))
-    reason = "trialCap" if upper > 500 else "monthlyCap" if spent + upper * count > 3000 else None
-    return reason, dict(billedSeconds=seconds, trialYen=single, totalYen=single*count, upperYen=upper*count)
+    reason = "trialCap" if upper > 500 else "monthlyCap" if spent + ceil(upper) * count > 3000 else None
+    return reason, dict(billedSeconds=seconds, trialYen=single, totalYen=single*count,
+                        upperYen=upper*count, requiredYen=ceil(upper)*count)
 
 
 def check_numbers(request, result):
@@ -117,6 +118,19 @@ def exercise_prices(port, tls, project, owner, *, dedicated_ledger=False):
         check_numbers(request, result)
         assert all(row.get("excluded")==reason for row in result["rows"])
     print("PASS 500 and 3000 yen boundaries including pending 0.00000001 yen", flush=True)
+
+    for count, spent, reason in [(1,2998,None),(1,2998.00000001,"monthlyCap"),
+                                 (3,2994,None),(3,2995,"monthlyCap")]:
+        request = deepcopy(template)
+        request["demand"]["count"] = count
+        request["ledger"]["settled"] = spent
+        for offer in request["offers"]:
+            offer.update(seconds=60,upperSeconds=61)
+            offer["rate"].update(computePerMinute=1)
+        result = api("quotes",request)
+        check_numbers(request,result)
+        assert all(r.get("excluded")==reason for r in result["rows"])
+    print("PASS per-attempt whole-yen holds for partial minutes and multiple trials", flush=True)
 
     single = deepcopy(template)
     single["demand"].update(count=1, manual="Y")
