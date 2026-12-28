@@ -56,6 +56,26 @@ class OfflineReview(unittest.TestCase):
             self.assertEqual((len(keys),len(set(keys))),(count,count))
             self.check_unique(number,keys)
 
+    def test_project_reviews_disclose_only_the_nine_scoped_observations_and_final_marker(self):
+        for number in (100,101):
+            keys=SUITES[number][1]
+            self.assertEqual((len(keys),len(set(keys))),(9,9))
+            self.check_unique(number,keys)
+            end=f'PASS review scope {number}'
+            evidence=['PASS '+key+': verified' for key in keys]
+            with TemporaryDirectory() as tmp, patch('justice_ai.preflight'), patch('justice_ai.sp.run'), \
+                    patch('justice_ai.codex',return_value=dict(outcome='pass',summary='stub')) as model:
+                root=Path(tmp)/'suite'
+                root.mkdir()
+                for extra,expected in [(['PASS private fixture','PASS review scope 67'],'pass'),
+                                       (['PASS #999 private: unrelated'],'inconclusive'),
+                                       (['PASS '+keys[0]+' private: duplicate'],'inconclusive')]:
+                    records=extra+evidence+[end]
+                    with self.subTest(extra=extra), patch('justice_ai.run',return_value=(0,'\n'.join(records))):
+                        verdict,_,_=evaluate(root,fingerprint(root),number,lambda:True)
+                        self.assertEqual(verdict,expected)
+                        self.assertEqual(model.call_args.args[1].splitlines()[1:],evidence+[end])
+
     def test_pull_assessment_accounts_for_each_pass_without_disclosing_fixture_ids(self):
         checks=['PASS '+key+' verified' for key in SUITES[88][1]]
         issue='11111111-1111-4111-8111-111111111111'
@@ -102,9 +122,13 @@ class OfflineReview(unittest.TestCase):
             self.assertFalse(folder.exists())
 
     def check_unique(self,number,keys):
-        lines=['PASS '+key+' verified' for key in keys]+[f'PASS review scope {number}']
+        suffix=': verified' if number in (100,101) else ' verified'
+        lines=['PASS '+key+suffix for key in keys]+[f'PASS review scope {number}']
         cases=[(0,lines,'pass'),(1,lines,'inconclusive'),(0,lines[:-1],'inconclusive')]
-        if 95<=number<=99:
+        if number in (100,101):
+            for suffix in (':  ',': '+'x'*196,' extra: verified',' verified'):
+                cases.append((0,['PASS '+keys[0]+suffix]+lines[1:],'inconclusive'))
+        if 95<=number<=101:
             cases.extend([(0,lines+[lines[-1]],'inconclusive'),(0,lines[-1:]+lines[:-1],'inconclusive')])
         for i in range(len(keys)):
             cases.extend([(0,lines[:i]+lines[i+1:],'inconclusive'),(0,lines[:i+1]+lines[i:],'inconclusive')])

@@ -3,7 +3,7 @@ const assert=require('node:assert/strict')
 const {X509Certificate,createHash}=require('node:crypto')
 const {execFileSync}=require('node:child_process')
 const [project,port,dir]=process.argv.slice(2)
-assert(/^dgux[a-f0-9]{32}$/.test(project)&&dir&&port)
+assert(/^dg(?:ux|test)[a-f0-9]{32}$/.test(project)&&dir&&/^\d+$/.test(port))
 const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T','web',...args],{encoding:'utf8'}).trim()
 ;(async()=>{
  const pin=createHash('sha256').update(new X509Certificate(exec('cat','/vault/server.pem')).publicKey.export({type:'spki',format:'der'})).digest('base64')
@@ -52,7 +52,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   const links=()=>p.locator('#railNav a').evaluateAll(list=>list.map(a=>a.dataset.page).sort())
   const shot=async role=>{
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),role)
-    await p.screenshot({path:'artifacts/duty-'+role+'.png',animations:'disabled'})
+    if(!process.env.DG_TEST_UUID)await p.screenshot({path:'artifacts/duty-'+role+'.png',animations:'disabled'})
   }
   const board=['issues','inbox','clients','decisions']
   const screens={read:board,write:board,run:board,approve:board,environment:['devices','protection'],
@@ -88,7 +88,8 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
     assert(await p.isHidden('#projectRename'))
     await p.click('#closeProjectHistory')
     const flowAllowed=!['environment','legislate'].includes(role)
-    await api(key,root+'/issue-flow','GET',undefined,flowAllowed?200:403)
+    const diagram=await api(key,root+'/issue-flow','GET',undefined,flowAllowed?undefined:403)
+    if(role!=='manage')await api(key,root+'/issue-flow','PUT',diagram||{revision:0,nodes:[],edges:[]},403)
     await p.click('#overviewLinks a[href$="/charter"]')
     await p.waitForSelector('#home:not([inert]) #charterRules')
     assert.equal(await p.isVisible('#charterFlow'),flowAllowed,role)
@@ -206,6 +207,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   assert(await p.isHidden('#newIssue'))
   assert.equal(await p.inputValue('#duty'),'')
   assert.deepEqual(errors,[])
+  if(process.env.DG_PROJECT_REVIEW==='101')console.log('PASS #101 charter roles: 8担当で憲法を閲覧。環境管理・要件審議単独では図を非表示、GETは403。管理者以外の7担当で編集非表示、PUTは403')
   console.log('PASS eight roles, navigation, deep links, edit and approval separation, audit exclusivity, multi-role focus, reload and revocation')
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

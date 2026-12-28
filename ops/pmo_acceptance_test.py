@@ -194,6 +194,14 @@ def exercise_acceptance(call, base, compose, post, owner, issue, extra, port, fo
     assert updated['tagRevision']==2 and updated['item']==dict(check,fields=dict(check['fields'],tags=[]))
     after=api(registered+'/rechecks')
     assert after['state']=='accepted' and after['request']==accepted['request'] and not claim()['available']
+    if os.getenv('DG_PROJECT_REVIEW')=='100':
+        audit_tags=[r['entry'] for r in api('journal/export',{},user=audit)['rows']
+                    if r['entry']['target']==check['id'] and r['entry']['action']=='issue.tags']
+        assert len(audit_tags)==2 and all(r['actor']==agent for r in audit_tags)
+        assert {r['outcome'] for r in audit_tags}=={f'v3 tags=1 catalog=1 [{tag}]','v4 tags=2 catalog=1 []'}
+        print('PASS #100 tag review: 司法の検証中に付与しても running の依頼ID・対象版・明細とコメント件数は同一',flush=True)
+        print('PASS #100 tag receipt: 合成合格後に解除しても第4版の accepted、PMOの照合結果・証拠・残0時間を維持。追加依頼なし',flush=True)
+        print('PASS #100 tag audit: 監査人が同じ課題の付与と解除の2件を取得。操作者、課題版3→4、タグ更新1→2、台帳版1を照合',flush=True)
     print('CHECK changing tags during and after independent acceptance preserves evidence, issue version and PMO decision',flush=True)
     print('PASS a pre-registered review triggers once, dependencies hold, successful release sets zero hours',flush=True)
 

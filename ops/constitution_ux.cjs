@@ -19,6 +19,7 @@ const {port,key,reader,project}=JSON.parse(require('node:fs').readFileSync(0,'ut
    await p.waitForSelector('#charterGraph .flowState')
    assert.equal(await nav.getAttribute('aria-current'),'page')
    assert.equal(await p.textContent('#charterHeading'),'プロジェクト憲章')
+   assert.equal(await p.locator('#charterGraph .flowState').count(),4)
    assert.equal(await p.locator('#charterGraph path[data-from]').count(),5)
    assert.equal(await p.locator('#charterGraph button').count(),0)
    assert.equal(await p.isVisible('#configureFlow'),token===key)
@@ -112,6 +113,14 @@ const {port,key,reader,project}=JSON.parse(require('node:fs').readFileSync(0,'ut
    await r.click('#newerCharter')
    await r.waitForSelector('#charterVersion:text("現行")')
    if(!process.env.DG_TEST_UUID)await r.screenshot({path:'artifacts/83-charter.png'})
+   if(process.env.DG_PROJECT_REVIEW==='101'){
+     console.log('PASS #101 charter navigation: 1360px・375pxの左メニューで憲章の直後が意思決定。ダッシュボードにも憲章リンク1件')
+     console.log('PASS #101 charter routes: /charter の再読み込み後も同じ画面。意思決定から戻ると第2版')
+     console.log('PASS #101 charter diagram: 標準4状態・5遷移。確認待ち→完了は検証権限と理由必須。図と一覧に編集用のボタンなし')
+     console.log('PASS #101 charter mobile: 375pxでページ横幅内。右矢印キーで図をスクロール。動き低減時は一覧のアニメーションなし')
+     console.log('PASS #101 charter versions: 改正直後に第2版と必須セキュリティテストを表示。閲覧者が第1版を読んでも概要は第2版')
+     console.log('PASS #101 charter recovery: 図の403で古い状態を0件にして憲法を表示。再読込で図が復帰')
+   }
    console.log('PASS charter screen: adoption, amendment, mobile read-only history and escaped text')
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

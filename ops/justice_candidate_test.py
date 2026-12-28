@@ -53,7 +53,7 @@ class Candidate(TestCase):
                 extend(self.old,self.add,rows)
 
     def test_no_rebinding_or_unknown_suite(self):
-        for addition in ({self.a:[1,5]}, {self.b:[2,5]}, {self.b:[100,5]}, {self.b:[True,5]}):
+        for addition in ({self.a:[1,5]}, {self.b:[2,5]}, {self.b:[2147483647,5]}, {self.b:[True,5]}):
             with self.assertRaises(ValueError):
                 extend(self.old,addition,[self.row])
 

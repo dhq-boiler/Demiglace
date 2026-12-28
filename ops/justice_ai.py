@@ -13,6 +13,14 @@ from justice_env import child_env
 
 MODEL = 'gpt-6.2-sol'
 SUITES = {
+    100: ('課題のタグ単独変更と独立受入れの保全。合成課題と模擬回答が対象。本番の分類結果と配備の再認定は対象外',
+         ['#100 tag rights','#100 tag isolation','#100 tag editor',
+          '#100 tag concurrency','#100 tag coverage','#100 tag history',
+          '#100 tag review','#100 tag receipt','#100 tag audit']),
+    101: ('プロジェクト憲章の導線、権限、現行版と履歴。合成案件のブラウザとAPIに限定し、本番の設定変更は対象外',
+         ['#101 charter navigation','#101 charter routes','#101 charter diagram',
+          '#101 charter mobile','#101 charter versions','#101 charter recovery',
+          '#101 charter roles','#101 charter approval','#101 charter ballot']),
     99: ('通常課題の独立受入れ。合成の課題と模擬AI回答でPMOの依頼、照合、保留、完了を検証。実運用や正式な三権判定は対象外',
          ['missing, duplicate, swapped','PMO excludes answered','scoped authentication','partial checklist',
           'opt-in, old answers','failure, inconclusive','comments, charter amendment','a pre-registered review',
@@ -297,7 +305,7 @@ def cleanup_review(root,env,number):
                 override=Path(env['DG_PULL_FIXTURE'])/'mock.yaml'
                 if override.is_file():
                     cleanup.extend(['-f','compose.yaml','-f',str(override)])
-            docker(*cleanup,'down','-v','--rmi','local',check=number in (4,88,95,97,98,99))
+            docker(*cleanup,'down','-v','--rmi','local',check=number in (4,88,95,97,98,99,100,101))
 
 
 def evaluate_scope(root, expected, number, active, partial, findings=None):
@@ -395,7 +403,7 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
     else:
         hits=[m for m in markers if any(line.startswith('PASS '+m) for line in passes)]
         complete=bool(markers) and code==0 and hits==markers and f'PASS review scope {number}' in passes
-        if 66<=number<=99:
+        if 66<=number<=101:
             complete=complete and all(sum(line.startswith('PASS '+m) for line in passes)==1 for m in markers)
         if number==88:
             complete=complete and passes.count('PASS review scope 88')==1
@@ -404,12 +412,21 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
             complete=complete and passes.count('PASS review scope 93')==1 and passes[-1]=='PASS review scope 93'
             complete=complete and all(any(line.startswith('PASS '+m+': ') for line in passes) for m in markers)
             facts,detail=terminology_observations(passes,markers)
-        elif 95<=number<=99:
+        elif 95<=number<=101:
             end=f'PASS review scope {number}'
             complete=complete and passes.count(end)==1 and passes[-1]==end
-            evidence=[line[:195] for line in passes if any(line.startswith('PASS '+m) for m in markers)]
-            facts=f'専用の必須検査{len(markers)}項目。該当する成功記録{len(evidence)}行。終了記録{passes.count(end)}行'
-            detail='\n'.join(evidence+[end]*passes.count(end))
+            endings=passes.count(end)
+            if number in (100,101):
+                # Nested suites also report unrelated successes. Only exact, scoped observations may reach the model.
+                observations=[line for line in passes if line.startswith('PASS #')]
+                passes=[line for line in observations if line[5:].partition(': ')[0] in markers
+                        and line.partition(': ')[2].strip() and len(line)<=195]
+                complete=complete and len(passes)==len(observations)==len(markers)
+                evidence=passes
+            else:
+                evidence=[line[:195] for line in passes if any(line.startswith('PASS '+m) for m in markers)]
+            facts=f'専用の必須検査{len(markers)}項目。該当する成功記録{len(evidence)}行。終了記録{endings}行'
+            detail='\n'.join(evidence+[end]*endings)
         else:
             facts=integration_summary(len(passes),hits)
             detail='\n'.join(line[:195] for line in passes if any(line.startswith('PASS '+m) for m in hits))

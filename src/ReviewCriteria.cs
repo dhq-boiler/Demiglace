@@ -18,6 +18,26 @@ sealed partial class Store
     static ReviewCriterion[] AutomatedPlan(int number,string[] lines)
     {
         ReviewCriterion[] tests=number switch {
+            100 => [
+                new("#100 tag rights","閲覧者の更新、課題本文の混入、重複タグと古い課題版・台帳版を拒否する"),
+                new("#100 tag isolation","別プロジェクトの課題とタグを拒否し、編集者はタグ台帳を変更せずに分類できる"),
+                new("#100 tag editor","画面で付け外しを保存しても課題は第1版を維持し、タグの更新回数だけが増える"),
+                new("#100 tag concurrency","同じタグ版に対する同時更新は一方だけを反映し、古い通常編集による上書きを防ぐ"),
+                new("#100 tag coverage","未分類と分類済みが混在する合成課題にタグを追加し、既存タグ・担当者・工数・コメントを保持する"),
+                new("#100 tag history","再起動後も課題の版とタグの変更履歴が区別され、分類と表示が一致する"),
+                new("#100 tag review","司法AIの検証中に分類を変更しても、依頼内容・対象版とコメント件数は変わらない"),
+                new("#100 tag receipt","受入れ後の変更でもPMOの合格と証拠を維持し、新たな依頼を作らない"),
+                new("#100 tag audit","監査人が付与と解除を同じ課題の版・タグ更新番号・操作主体から追跡できる")],
+            101 => [
+                new("#101 charter navigation","左メニューの「意思決定」の直上とダッシュボードからプロジェクト憲章へ移動できる"),
+                new("#101 charter routes","専用URLを再読み込みしたときも、意思決定からブラウザで戻ったときも同じ憲章を表示する"),
+                new("#101 charter diagram","通常課題の状態遷移図と遷移条件を表示し、表示用の図で直接編集させない"),
+                new("#101 charter mobile","375pxでページの横はみ出しを防ぎ、図はキーボードでも移動でき、動きの低減設定を尊重する"),
+                new("#101 charter versions","憲法の改正直後に現行版と必須テストを反映し、過去版の閲覧で現行版を取り違えない"),
+                new("#101 charter recovery","状態遷移図の取得に失敗しても憲法を表示し、以前の図を消して再取得できる"),
+                new("#101 charter roles","8つの担当で画面とAPIの表示範囲が一致し、状態遷移図を編集できるのは管理者だけとする"),
+                new("#101 charter approval","承認段階を保存した直後に憲章とカンバンで同じ状態を確認できる"),
+                new("#101 charter ballot","意思決定から議案の投票と改正に進み、適用された憲法の版と議案履歴を参照できる")],
             99 => [
                 new("missing, duplicate, swapped","必須項目の欠落・重複・順序変更・対象外項目を拒否する"),
                 new("PMO excludes answered","過去の参考回答だけでは正式な自動完了の対象にならない"),

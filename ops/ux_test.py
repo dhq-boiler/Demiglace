@@ -6,7 +6,7 @@ import sys
 import tempfile
 import uuid
 
-scoped = sys.argv[1:]==["--workspace","--scope"]
+scoped = sys.argv[1:] in (["--workspace","--scope"],["--duties","--scope"],["--legislation","--scope"])
 project = "dgtest"+uuid.UUID(os.environ["DG_TEST_UUID"]).hex if scoped else "dgux"+uuid.uuid4().hex
 print(project,flush=True)
 env = dict(os.environ, DEMIGLACE_PORT="0")
@@ -24,9 +24,9 @@ try:
     port = compose("port", "silverhamu", "8443").rsplit(":", 1)[1]
     with tempfile.TemporaryDirectory() as profile:
         script = {("--legislation",):"ops/legislation_ux.cjs", ("--workspace",):"ops/workspace_ux.cjs",
-                  ("--duties",):"ops/duties_ux.cjs", ():"ops/ux_test.cjs"}[("--workspace",) if scoped else tuple(sys.argv[1:])]
+                  ("--duties",):"ops/duties_ux.cjs", ():"ops/ux_test.cjs"}[tuple(sys.argv[1:-1] if scoped else sys.argv[1:])]
         subprocess.run(["node", script, project, port, profile], env=env, check=True)
-    if scoped:
+    if scoped and "--workspace" in sys.argv:
         print("PASS review scope 84")
 finally:
     compose("down", "-v", "--rmi", "local")

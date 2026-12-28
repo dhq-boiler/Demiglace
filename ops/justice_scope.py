@@ -14,7 +14,7 @@ import uuid
 from access_test import exercise
 
 number=int(sys.argv[1])
-if not __debug__ or number not in (*range(4,12),66,67,94,95,97,98):
+if not __debug__ or number not in (*range(4,12),66,67,94,95,97,98,100,101):
     raise ValueError('Expected a supported review and enabled assertions')
 project='dgtest'+uuid.UUID(os.environ['DG_TEST_UUID']).hex
 with socket.socket() as reserve:
@@ -106,7 +106,15 @@ if len(sys.argv)==2 and number==97:
     for case in (['justice_test.py','--stop','--local-stop'],
                  ['issue_agents_test.py','--permissions'],['issue_agents_test.py','--replay-stop']):
         sp.run([sys.executable,'-B','-u','-X','utf8','ops/'+case[0],'--scope',*case[1:]],env=env,check=True)
-if (sys.argv[2:]==['--archive-check'] and number==8) or (len(sys.argv)==2 and number==95):
+if number in (100,101) and len(sys.argv)==2:
+    # Sequential suites reuse the single Compose name reserved for cancellation cleanup.
+    suites={100:[('justice_scope.py','67'),('justice_test.py','--acceptance','--scope')],
+            101:[('issue_agents_test.py','--charter','--scope'),('issue_flow_test.py','--scope'),
+                 ('ux_test.py','--duties','--scope'),('ux_test.py','--legislation','--scope')]}
+    for script,*args in suites[number]:
+        sp.run([sys.executable,'-B','-u','-X','utf8','ops/'+script,*args],
+               env=dict(env,DG_PROJECT_REVIEW=str(number)),check=True)
+elif (sys.argv[2:]==['--archive-check'] and number==8) or (len(sys.argv)==2 and number==95):
     from audit_archive_test import AuditArchive
     archive=AuditArchive()
     try:

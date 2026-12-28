@@ -205,6 +205,7 @@ const {port,key,approve,listing,flex,titles}=JSON.parse(require('node:fs').readF
   assert.match(await p.innerText('#statePicks'),/公開許可待ち/)
   await p.locator('#statePicks button').filter({hasText:'デザイン確認'}).click()
   assert.equal(await p.locator('#results .ticket').count(),0)
+  if(process.env.DG_PROJECT_REVIEW==='101')console.log('PASS #101 charter approval: 公開許可待ちを含む7状態。保存直後に憲章は第1版、カンバンは7列')
   console.log('PASS flow editor: graphical edges, custom approval steps, mobile, kanban and filters')
  }finally{await b.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})
