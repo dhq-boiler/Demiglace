@@ -10,7 +10,8 @@ $exe = (Get-Command pythonw.exe -CommandType Application | Select-Object -First 
 $shortcut = Join-Path ([Environment]::GetFolderPath('Startup')) 'Demiglace Justice.lnk'
 $launcher = (New-Object -ComObject WScript.Shell).CreateShortcut($shortcut)
 $argsText = '-B -E -s "' + $entry + '"'
-if ($Dedicated -or (Test-Path -LiteralPath (Join-Path $folder 'worker.sid'))) {
+if ($Dedicated -or (Test-Path -LiteralPath (Join-Path $folder 'worker.sid')) -or
+    (Test-Path -LiteralPath (Join-Path $folder 'worker.thumbprint'))) {
     & (Join-Path $folder 'justice_identity.ps1')
     $argsText += ' --dedicated'
 }
