@@ -1,0 +1,31 @@
+const {chromium}=require('playwright-core')
+const assert=require('node:assert/strict')
+const {port,project,number,owner,mode}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+;(async()=>{
+  const browser=await chromium.launch({channel:'chrome'}),errors=[]
+  try{
+    for(const width of [1280,360]){
+      const p=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width,height:900},reducedMotion:width===360?'reduce':'no-preference'})
+      p.setDefaultTimeout(8000)
+      p.on('pageerror',e=>errors.push(e.message))
+      await p.goto('https://127.0.0.1:'+port+'/projects/'+project+'/issues/'+number)
+      await p.fill('#key',owner)
+      await p.press('#key','Enter')
+      const panel=p.locator('#'+mode+'Panel')
+      await panel.locator(':scope > summary').click()
+      const click=name=>panel.getByRole('button',{name,exact:true}).click()
+      await panel.getByText('最新の状態に更新',{exact:true}).waitFor()
+      assert.equal(await panel.locator(':scope > div:last-child').evaluate(x=>getComputedStyle(x).animationName),width===360?'none':'reveal')
+      assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      if(mode==='inspection'){
+        assert.equal(await panel.locator('article').count(),3)
+        await click('発議の理由に引き継ぐ')
+        await p.locator('dialog[open] textarea').first().waitFor()
+        assert((await p.locator('dialog[open] textarea').first().inputValue()).includes('登録前の送信禁止を追記'))
+      }
+      await p.close()
+    }
+    assert.deepEqual(errors,[])
+    console.log('PASS tool UI '+mode+' desktop, narrow, reduced motion')
+  }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

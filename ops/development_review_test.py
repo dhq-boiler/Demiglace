@@ -99,7 +99,15 @@ def delegation():
     observe(4, '旧版・設定変更後・二重の承認と取得を拒否し、保留・拒否・承認・再開の履歴と1回だけの着手を確認。')
 
 
+def inspections():
+    run('justice_scope.py','103',require=['I1 ','I2 ','I3 ','I4 ','tool UI inspection','review scope 103'])
+    observe(1,'合成の画像破棄課題の期待結果と要件定義・基本・詳細設計の3文書を指定。章、原文、版を照合し、別案件と閲覧専用の依頼を拒否。')
+    observe(2,'矛盾、曖昧、記載漏れの3件。画面の非表示と登録前送信を分けたテスト例、決定事項を保持。原文外の引用を拒否。')
+    observe(3,'既存規定の出典と誤検出の見送り、保留、採用理由を照合。PC・狭幅で発議の下書きに引継ぎ、課題と文書を維持。')
+    observe(4,'未設定・権限不足、分析失敗は未確認。改版後の回答は409、旧版と最新を区別し再起動後も採否と引用を保持。')
+
+
 if __name__ == '__main__':
     number = int(sys.argv[1])
-    {105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation}[number]()
+    {105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,119:inspections}[number]()
     print('PASS review scope',number)

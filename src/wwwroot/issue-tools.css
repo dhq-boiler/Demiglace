@@ -1,0 +1,11 @@
+.issueTool {overflow-wrap:anywhere; min-width:0}
+.issueTool>div {padding:.6rem 0}
+.issueTool>div:last-child {display:grid;gap:.85rem;min-width:0;grid-template-columns:minmax(0,1fr)}
+.issueTool article,.issueTool fieldset {padding:1rem;border:1px solid #8495a680;border-radius:.65rem;min-width:0;margin:0}
+.issueTool label {display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.issueTool :is(input,select,textarea){max-width:100%;min-width:0}
+.issueTool textarea {width:100%}
+.issueTool pre {white-space:pre-wrap;max-height:14rem;overflow:auto;overflow-wrap:anywhere}
+.issueTool blockquote {margin:.6rem 0;padding-left:.8rem;border-left:3px solid #479b96;white-space:pre-wrap}
+.issueTool[open]>div:last-child {animation:reveal .16s ease-out}
+@media(prefers-reduced-motion:reduce){.issueTool[open]>div:last-child{animation:none}}

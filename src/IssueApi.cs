@@ -17,6 +17,12 @@ static partial class AccessApi
             Results.Ok(Db(c).UpdateAgent(id,Actor(c),input)));
         group.MapPost("/{id:guid}/issue-agents",(HttpContext c,Guid id,AgentRegistration input)=>
             Results.Ok(Db(c).RegisterAgent(id,Actor(c),input)));
+        routes.MapGet("/{issue:guid}/inspections",(HttpContext c,Guid id,Guid issue,int? number)=>
+            Results.Ok(Db(c).InspectionView(id,issue,Actor(c),number)));
+        routes.MapPost("/{issue:guid}/inspections",(HttpContext c,Guid id,Guid issue,InspectionInput input)=>
+            Results.Ok(Db(c).AskInspection(id,issue,Actor(c),input)));
+        routes.MapPost("/{issue:guid}/inspections/decisions",(HttpContext c,Guid id,Guid issue,InspectionVote input)=>
+            Results.Ok(Db(c).DecideInspection(id,issue,Actor(c),input)));
         routes.MapGet("/{issue:guid}/timeline",(HttpContext c,Guid id,Guid issue)=>
             Results.Ok(Db(c).Timeline(id,Actor(c).Id,issue)));
         routes.MapPut("/{issue:guid}/tags", (HttpContext c, Guid id, Guid issue, IssueTagEdit input) =>

@@ -289,9 +289,9 @@ function documentArea(title,text,limit,rows){
   label.append(input)
   return label
 }
-function composeDocuments(data,replace){
+function composeDocuments(data,replace,draftReason=''){
   const c=data.change,origin=replace?c.origin:documentPages[page],fields=[]
-  const reason=documentArea('変更の理由',replace?c.reason:'',500,2)
+  const reason=documentArea('変更の理由',replace?c.reason:draftReason,500,2)
   const content=documentForm(documentTitles[origin]+'の'+(replace?'再発議':'発議'),
     '関連文書も同じ案に含められます。3文書と提案内容を専用AIに渡し、PM と PO が一式を承認します。'+
     (replace?' 以前の分析と承認は引き継ぎません。':''),'発議して影響分析を依頼',()=>{

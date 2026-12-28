@@ -122,10 +122,10 @@ const gitBooks=(()=>{
       body.append(pin(c.git),node('p','統合先　'+c.git.target+'　'+match.commit))
     },'primary'))
   }
-  function compose(data,replace){
+  function compose(data,replace,draftReason=''){
     const {feed,manage,current}=data.git,prior=replace?data.change:null
     const controls=node('div','','gitSettings'),results=node('div','','gitPreview')
-    const reason=documentArea('変更の理由',prior?.reason??'',500,2)
+    const reason=documentArea('変更の理由',prior?.reason??draftReason,500,2)
     let ticket=0,approval
     const form=documentForm(current?'Git の変更を発議':'Git の参照先を設定',
       'Git で編集した3文書を一緒に審議します。承認・統合後は Git のみで本文を編集します。'+

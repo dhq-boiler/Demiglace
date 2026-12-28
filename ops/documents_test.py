@@ -195,9 +195,12 @@ def exercise_documents(call,key,owner,port,tls):
             both=both,audit=audit,owner=owner,analyst=analyst)),text=True,env=env,check=True)
         assert [x["revision"] for x in call(owner,url)["current"]]==[3,2,2]
         print("PASS #103 screens: 3文書と意思決定の導線、合成の影響分析待ち、上限20件から30件の変更、1280pxでPMと360pxでPO承認、版3・2・2を確認。")
+    from inspections_test import exercise_inspections
+    check_inspection=exercise_inspections(call,external,project,other,owner,member,analyst,aid,read,port)
     saved=call(owner,url)["current"]
     def persisted():
         check_explanations()
+        check_inspection()
         assert call(owner,url)["current"]==saved
         assert call(both,url+"?number=2")["change"]==approved["change"]
         assert call(owner,url+"?number=3")["change"]["closureReason"]=="詳細不足"
