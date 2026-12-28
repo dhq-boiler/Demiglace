@@ -9,7 +9,8 @@ public enum CreationState { Unknown, Pending, Succeeded, Failed, Canceled }
 public sealed record CreationProgress(TrialRequest Request,string? Operation,DateTimeOffset? NotBefore,
     CreationState State,Guid? AcceptedRefresh=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] Guid? MonitorRun=null,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool LookupOnly=false);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool LookupOnly=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] AzureActivity? Activity=null);
 public sealed record ClosureReport(Guid Attempt,Guid Run,string Region,string Provider,string Reason,
     DateTimeOffset At,int ElapsedSeconds,string[] Remaining,DateTimeOffset Observed,DateTimeOffset FirstEmpty,
     bool CreationSettled);
@@ -126,6 +127,7 @@ public sealed partial class CreationJournal
             throw new InvalidDataException("Dispatch witness mismatch");
         var value=JsonSerializer.Deserialize<CreationProgress>(bytes,Json);
         if(value==null || value.Request!=request ||
+            value.Activity!=null && !value.Activity.ValidFor(value) ||
             value.MonitorRun!=null && (value.MonitorRun!=request.Plan.Key.Run || value.MonitorRun==Guid.Empty) ||
             value.LookupOnly && (value.MonitorRun==null || value.Operation!=null ||
                 value.AcceptedRefresh==null || value.AcceptedRefresh==Guid.Empty) ||

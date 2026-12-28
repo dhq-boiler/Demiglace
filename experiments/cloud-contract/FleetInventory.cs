@@ -106,13 +106,23 @@ public sealed partial class FleetInventory : IDisposable
         finally {gate.Release();}
     }
 
-    async Task<JsonDocument> PageAsync(Uri uri,string bearer,CancellationToken token,Action<DateTimeOffset>? defer=null)
+    async Task<JsonDocument> PageAsync(Uri uri,string bearer,CancellationToken token,Action<DateTimeOffset>? defer=null)=>
+        await ReadPage(uri,bearer,token,defer,false)??throw new InvalidDataException();
+
+    async Task<JsonDocument?> ReadPage(Uri uri,string bearer,CancellationToken token,Action<DateTimeOffset>? defer,bool probeVm)
     {
         using var req=new HttpRequestMessage(HttpMethod.Get,uri);
         req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",bearer);
         using var response=await client.SendAsync(req,token);
         if(defer!=null && response.Headers.RetryAfter is {} retry)
             defer(retry.Date??clock.GetUtcNow().Add(retry.Delta??TimeSpan.Zero));
+        if(probeVm && response.StatusCode==HttpStatusCode.NotFound && response.Headers.RetryAfter==null)
+        {
+            using var error=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token),
+                new JsonDocumentOptions{MaxDepth=48,AllowDuplicateProperties=false});
+            if(error.RootElement.TryGetProperty("error",out var problem) &&
+                Field(problem,"code")=="ResourceNotFound")return null;
+        }
         if(response.StatusCode!=HttpStatusCode.OK)throw new InvalidDataException();
         var data=await response.Content.ReadAsByteArrayAsync(token);
         return JsonDocument.Parse(data,new JsonDocumentOptions{MaxDepth=48,AllowDuplicateProperties=false});

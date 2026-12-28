@@ -28,15 +28,17 @@ static partial class InventoryChecks
                 (int)elapsed.Elapsed.TotalSeconds,limit.Token);
             if(sent!=expected || mock.Pages.Count!=0)throw new InvalidOperationException("Unexpected delivery");
         }
+        var opId=Guid.NewGuid();
+        var correlation=Guid.NewGuid();
+        var begin=AzureEvent(key,request.AccountId,vm,opId,correlation,request.Plan.Deadline.AddMinutes(-10));
         void Operation(bool done)
         {
             if(reference==null && azure)
             {
-                var tags=new {dg_project=key.Project.ToString("N"),dg_run=key.Run.ToString("N"),
-                    dg_attempt=key.Id.ToString("N"),dg_expires=request.Plan.Deadline.ToUnixTimeSeconds().ToString(
-                        System.Globalization.CultureInfo.InvariantCulture)};
-                mock.Page(new{id=vm,location=key.Scope.Region,tags,
-                    properties=new{provisioningState=done?"Succeeded":"Creating"}},vm+"?");
+                mock.Page(new{error=new{code="ResourceNotFound"}},vm+"?",System.Net.HttpStatusCode.NotFound);
+                var end=AzureEvent(key,request.AccountId,vm,opId,correlation,DateTimeOffset.UtcNow,"Failed");
+                object[] events=done?[end,begin]:[begin];
+                mock.Page(new{value=events},"/Microsoft.Insights/eventtypes/management/values?");
             }
             else if(reference==null)
             {
@@ -64,5 +66,12 @@ static partial class InventoryChecks
         await Probe(false);
         await Task.Delay(TimeSpan.FromSeconds(30.2),limit.Token);
         await Probe(true);
+        if(azure && reference==null)
+        {
+            using var held=journal.Lock();
+            if(journal.ReadLocked().Activity is not {Outcome:CreationState.Failed} evidence ||
+                evidence.Operation!=opId || evidence.Correlation!=correlation)
+                throw new InvalidOperationException("Missing operation history");
+        }
     }
 }

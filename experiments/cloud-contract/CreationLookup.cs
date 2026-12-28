@@ -37,7 +37,7 @@ public sealed partial class FleetInventory
             {
                 if(string.IsNullOrWhiteSpace(bearer))throw new InvalidDataException();
                 var state=plan.Key.Scope.Provider==Provider.Azure
-                    ?await AzureCreation(current.Operation,bearer,Defer,budget.Token)
+                    ?await AzureCreation(current,bearer,Defer,proof=>next=next with {Activity=proof},budget.Token)
                     :await GoogleCreation(current.Operation,bearer,Defer,budget.Token);
                 next=next with {State=state};
             }
@@ -57,12 +57,15 @@ public sealed partial class FleetInventory
 
     static bool Settled(CreationState state)=>state is CreationState.Succeeded or CreationState.Failed or CreationState.Canceled;
 
-    async Task<CreationState> AzureCreation(string? operation,string bearer,Action<DateTimeOffset> defer,CancellationToken token)
+    async Task<CreationState> AzureCreation(CreationProgress current,string bearer,Action<DateTimeOffset> defer,
+        Action<AzureActivity> record,CancellationToken token)
     {
+        var operation=current.Operation;
         var name=$"dg-{plan.Key.Id:N}";
         string vmId=$"/subscriptions/{account}/resourceGroups/{name}/providers/Microsoft.Compute/virtualMachines/{name}";
         var uri=new Uri(operation??$"https://management.azure.com{vmId}?api-version=2025-04-01");
-        using var doc=await PageAsync(uri,bearer,token,defer);
+        using var doc=await ReadPage(uri,bearer,token,defer,current.LookupOnly && assigned.Contains(vmId));
+        if(doc==null)return await AzureHistory(vmId,bearer,defer,record,token);
         var row=doc.RootElement;
         string status;
         if(operation==null)

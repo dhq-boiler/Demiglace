@@ -65,11 +65,28 @@ ControlPlane/Program.cs:442 はアセンブリ走査。WinDesktopMcp/Tools 内�
 
 [結果照会](../../experiments/cloud-contract/CreationLookup.cs) は記録済みの試行について GET だけを発行する。作成処理側は受け取った操作参照と次回照会可能時刻を `RecordOperation` で保存する。台帳には認証トークン、応答本文、エラー本文を保存しない。送信直前に停止して送信されたかどうか分からない試行も同じ扱いとする。
 
-- Azure は [Azure-AsyncOperation](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/async-operations) のうち、固定サブスクリプション、Microsoft.Compute、対象リージョン、UUID と日付版に一致する URL を扱う。参照がない場合は [VM 取得](https://learn.microsoft.com/en-us/rest/api/compute/virtual-machines/get?view=rest-compute-2025-04-01) で試行専用名 `dg-{作成試行UUIDのハイフンなし表記}`、登録済み ID、タグ、地域、provisioningState を照合する。404 は未確定。Location のみの応答や別形式の操作 URL は直接追跡しない。
+- Azure は [Azure-AsyncOperation](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/async-operations) のうち、固定サブスクリプション、Microsoft.Compute、対象リージョン、UUID と日付版に一致する URL を扱う。参照がない場合は [VM 取得](https://learn.microsoft.com/en-us/rest/api/compute/virtual-machines/get?view=rest-compute-2025-04-01) で試行専用名 `dg-{作成試行UUIDのハイフンなし表記}`、登録済み ID、タグ、地域、provisioningState を照合する。404 だけでは未確定。照会専用の監視で登録済み VM が見つからない場合の履歴照合は次節に記す。Location のみの応答や別形式の操作 URL は直接追跡しない。
 - Google Cloud は [作成要求](https://docs.cloud.google.com/compute/docs/reference/rest/v1/instances/insert) に作成試行 UUID を requestId として渡す前提。[操作名の照会](https://docs.cloud.google.com/compute/docs/reference/rest/v1/zoneOperations/get) または [ゾーン操作一覧](https://docs.cloud.google.com/compute/docs/reference/rest/v1/zoneOperations/list) で clientOperationId、insert、プロジェクト、ゾーン、試行専用 VM 名を確認する。一覧は最後まで照合し、一致なし、複数一致、途中失敗は未確定とする。DONE でもエラーがあれば失敗として扱う。予約 IP 一覧の型は [compute#addressAggregatedList](https://docs.cloud.google.com/compute/docs/reference/rest/v1/addresses/aggregatedList) と照合する。
 - 操作照会の Retry-After は次回の操作照会まで保持する。作成の成功・失敗・取消の記録が確定しても、残存資源の照会は続ける。未確定のまま期限を迎えると警告する。再起動後も確定結果は再利用し、連続空確認は最初からやり直す。
 
 [合成試験](../../experiments/cloud-contract/CreationChecks.cs) は4件の同時記録、応答消失、参照の範囲外、再照会待機、別の VM、重複した操作、残存ディスク、再読み込み、台帳破損、期限超過を含む。この試験の再起動は台帳と読取側の再生成で模擬する。
+
+#### Azure の操作履歴による作成結果の照合（#52・A09）
+
+[作成結果の照会](../../experiments/cloud-contract/CreationLookup.cs) で監視担当が照会専用の台帳を保持し、事前に割り当てた VM の取得に対して Azure が HTTP 404 と `ResourceNotFound` を返す場合に限り、[履歴照合](../../experiments/cloud-contract/AzureActivity.cs) を行う。送信元の受付結果が分からない場合、認可エラー、グループ自体の欠落、応答形式が不明な場合は履歴で代替しない。
+
+[Activity Logs の一覧 API](https://learn.microsoft.com/en-us/rest/api/monitor/activity-logs/list?view=rest-monitor-2015-04-01) を参照し、対象のサブスクリプションと VM の資源 ID、試行期限の30分前から照会時点までに範囲を絞る。継続先は同じ HTTPS のホストとパスに限定し、変更された検索条件、重複した継続先、64ページまたは2,048行を超える結果、途中のエラーを拒否する。
+
+[管理イベントの項目](https://learn.microsoft.com/en-us/azure/azure-monitor/platform/activity-log-schema#administrative-category) を使い、次の合成試験条件で照合する。
+
+- 作成側が試行 UUID をクライアント要求 ID として送る想定。対象 VM への PUT による書き込みで、開始と終了の双方に同じ要求 ID、操作 ID、相関 ID があり、イベント ID は別々であることを確認する。開始が試行期限内で、終了は開始以降かつ照会時点以前であることも求める。
+- 開始だけなら処理中。全ページを確認して成功・失敗・取消のいずれかを示す終了と一対になる場合だけ結果を確定する。開始と終了の掲載順は問わない。別の書き込み、要求 ID 欠落、重複、履歴なし、受付のみは確定に使わない。期限超過時は監視を続けて警告する。
+- 照合した ID・発生時刻・結果だけを監視側の台帳に保持する。応答本文や IP アドレス、認証情報は残さない。引き継ぎデータにあらかじめ判定結果が含まれていたら拒否する。
+- 作成が失敗してもディスク等の残存資源を検査する。完全な空確認が30秒以上離れて2回そろうまで回収済みとしない。監視再起動後は空確認を取り直す。作成要求の再送、削除要求、費用枠の直接解放はこの照合の対象外。
+
+[合成試験](../../experiments/cloud-contract/AzureActivityChecks.cs) は `dotnet run --project experiments/cloud-contract -c Release --no-restore` で実行する。続けて `python -B -X utf8 ops/dispatch_restore_test.py --lookup-only --retained` で送信台帳を失った後と復元後の照会、残存報告、精算待ちへの遷移をローカルで検査する。実試行の申請や認証は行わない。
+
+実環境で要求 ID が両イベントに残るか、処理中のステータスやページ継続の形式、履歴の反映遅延、監視者の閲覧権限は未確認。必要な項目が取得できなければ保留する。Windows 実機での操作・回収、同名再作成の識別と実費確認は引き続き必要。
 
 #### 送信記録の保全と強制終了
 
@@ -160,7 +177,7 @@ Web の受付とクラウド事業者の作成操作は別々に確認する。�
 
 照会専用への切替と操作参照の保存は同じ試行のロックで直列化する。切替後は遅着した操作参照の書き込みを拒否する。受信側は独立して指定した `lookupOnly` と記録上の区分、監視実行 ID、受付済みの再見積 ID を確認し、`ImportLookupHandoff` で送信済みの台帳を作る。再受信時は監視側の待機期限や確定状態を巻き戻さない。通常経路との相互代用はできない。
 
-- Azure は専用サブスクリプション、試行別グループ、決定済みの VM 資源 ID と所有タグを確認する。対象 VM の 404 や所有不明の応答では作成結果を確定しない。
+- Azure は専用サブスクリプション、試行別グループ、決定済みの VM 資源 ID と所有タグを確認する。対象 VM の 404 単独や所有不明の応答では作成結果を確定しない。対象 VM の不在時には上記 #52 の条件で操作履歴も確認する。
 - Google Cloud は専用プロジェクトとゾーンの操作一覧を最後まで照会し、作成試行 UUID と対象 VM の両方に一致する一意の作成操作を確認する。該当なし、重複、取得不能範囲、空を示す警告と項目の併存では保留する。
 - 作成結果の確定後、完全な残存照会で30秒以上離れた空確認が2回そろうまで精算待ちに進めない。これらの照会は再作成、資源削除、予算の手動解放を許可しない。
 
