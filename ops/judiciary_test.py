@@ -442,6 +442,9 @@ def exercise_judiciary(call, key, owner, port, tls, compose):
     waits=[e['outcome'].split('dependency=')[-1] for e in entries
            if e['target']==waiting['issue'] and e['action']=='pmo.wait']
     assert waits==[first,second,first],waits
+    receipt,=[e for e in completed if e['target']==ctx['issue']]
+    assert receipt['outcome']==f"v{done['revision']} finding={final['id']} charter=1 flow=0"
+    print('PASS PMO audit tracks waiting dependencies, system actor, verdict, issue, charter and flow revisions')
     assert any(e['target']==ctx['issue'] and final['id'] in e['outcome'] for e in completed)
     assert not any(e['action'] == 'trace.release' for e in entries)
     decision, = [e for e in entries if e['action'] == 'court.decide' and e['target'] == verdict['id']]

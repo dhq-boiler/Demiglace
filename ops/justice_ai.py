@@ -12,6 +12,8 @@ import uuid
 
 MODEL = 'gpt-6.2-sol'
 SUITES = {
+    94: ('PMOの完了候補、憲法による許可と自動完了、依存先、監査。隔離した合成課題のみ。実課題の変更と公開は対象外',
+         ['PMO preview','PMO reference','PMO opt-in','PMO rechecks','PMO audit']),
     1: ('DG-001 オフラインの兼任拒否と4区分、入力境界。人間の議決と公開は対象外', []),
     89: ('詳細と同じMarkdownでコメントを投稿・閲覧。隔離環境のみ', ['comment markdown preview, reload and reader','comment markdown rights and compatibility','markdown attachment persistence and access']),
     87: ('入力欄からの実行キーの選択と改行。隔離環境のみ', ['shortcut modes','shortcut markdown']),
@@ -271,7 +273,7 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
         complete=bool(markers) and code==0 and hits==markers and f'PASS review scope {number}' in passes
         facts=f'Docker統合テスト PASS {len(passes)}行。確認項目 '+', '.join(hits)
         detail='\n'.join(line[:195] for line in passes if any(line.startswith('PASS '+m) for m in hits))
-        if number in (66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93):
+        if number in (66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94):
             complete=complete and all(sum(line.startswith('PASS '+m) for line in passes)==1 for m in markers)
             detail+='\n'+f'PASS review scope {number}' if complete else '\n検査の欠落・重複または異常終了'
     complete=complete and fingerprint(root)==digest

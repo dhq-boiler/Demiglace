@@ -200,6 +200,10 @@ def exercise_governance(call, compose, owner, reader, auditor, other, port, tls)
     assert call(owner,path)["request"]["response"]["digest"]==receipt["digest"]
     assert call(owner,path3)["item"]["state"]=="review"
     assert call(owner,path3+"/governance")["roles"] is None
+    reference=next(x for x in call(owner,project+"/pmo/completions")["items"] if x["issue"]==id3)
+    assert reference["reference"]=="answered" and not reference["candidate"]
+    assert reference["reason"]=="formal_review_required"
+    print("PASS PMO reference pass remains in review without a formal finding")
     call(owner,path3+"/comments","POST",dict(text="additional evidence"))
     assert call(owner,path)["state"]=="outdated"
     call(owner,path,"POST",dict(cmd,sequence=2),409)

@@ -4,11 +4,32 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
-from justice_ai import evaluate, offline_results
+from justice_ai import evaluate, fingerprint, offline_results
 from justice_stage import stage
 
 
 class OfflineReview(unittest.TestCase):
+    def test_pmo_requires_unique_evidence_even_when_model_passes(self):
+        keys=['PMO preview','PMO reference','PMO opt-in','PMO rechecks','PMO audit']
+        lines=['PASS '+key+' verified' for key in keys]+['PASS review scope 94']
+        cases=[(0,lines,'pass'),(1,lines,'inconclusive'),(0,lines[:-1],'inconclusive')]
+        for i in range(len(keys)):
+            cases.extend([(0,lines[:i]+lines[i+1:],'inconclusive'),(0,lines+[lines[i]],'inconclusive')])
+        with TemporaryDirectory() as tmp, patch('justice_ai.preflight'), patch('justice_ai.sp.run'), \
+                patch('justice_ai.codex',return_value=dict(outcome='pass',summary='stub')):
+            root=Path(tmp)/'suite'
+            root.mkdir()
+            digest=fingerprint(root)
+            for code,log,expected in cases:
+                with self.subTest(code=code,log=log), patch('justice_ai.run',return_value=(code,'\n'.join(log))):
+                    rows=[]
+                    verdict,_,_=evaluate(root,digest,94,lambda:True,findings=rows)
+                    self.assertEqual(verdict,expected)
+                    self.assertEqual([row['key'] for row in rows],keys+['assessment'])
+                    self.assertEqual(rows[-1]['status'],expected)
+                    for row,line in zip(rows[:-1],lines):
+                        self.assertEqual(row['status'],'pass' if log.count(line)==1 else 'inconclusive')
+
     def test_staged_suite_reports_both_groups(self):
         with TemporaryDirectory() as tmp:
             target=Path(tmp)/"review"

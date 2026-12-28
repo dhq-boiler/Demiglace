@@ -134,6 +134,33 @@ try:
             call(token,path,dict(answer,issue=extra,requestId=job['requestId'],findings=forged),400)
             update('cancel',1)
             print('PASS partial checklist, failed and inconclusive, previous results preserved')
+            if '--pmo' in sys.argv:
+                from unittest.mock import patch
+                from justice_stage import stage
+                from justice_ai import SUITES
+                for number in range(4,95):
+                    ticket=call(owner,base+'/issues',dict(fields=dict(title=f'Synthetic {number}')))
+                assert ticket['number']==94
+                item=base+'/issues/'+ticket['id']
+                for i,action in enumerate(['start','review'],1):
+                    call(owner,item+'/transition',dict(action=action,revision=i))
+                reviews=item+'/rechecks'
+                criteria=update('request',0)['request']['criteria']
+                assert [c['key'] for c in criteria]==SUITES[94][1]+['assessment']
+                installed=Path(tmp)/'installed'
+                config=dict(versions={ticket['id']:[94,3]},sha256=stage(installed))
+                with patch('justice_ai.codex',return_value=dict(outcome='pass',summary='合成評価')) as model:
+                    outcome=once(post,installed/'suite',config)
+                result=call(owner,reviews)['request']['response']
+                if outcome!='pass':
+                    for log in (installed/'evidence').glob('*.log'):
+                        print(log.read_text(encoding='utf-8',errors='replace')[-1500:])
+                assert outcome==result['outcome']=='pass',result['report']
+                model.assert_called_once()
+                assert [f['key'] for f in result['findings']]==[c['key'] for c in criteria]
+                assert all(f['status']=='pass' for f in result['findings'])
+                assert call(owner,item)['item']['state']=='review'
+                print('PASS staged PMO checklist: five Docker checks, simulated assessment, stored response and no closure')
 finally:
     override=None
     compose('down','-v','--rmi','local')
