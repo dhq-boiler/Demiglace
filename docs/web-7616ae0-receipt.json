@@ -1,0 +1,33 @@
+{
+  "upload": [
+    "Loaded image: demiglace-web:main-7616ae0",
+    "PASS sha256 archive b1f9ecc75d80d581a66a85e1f14431b4aca526afbb81252fd2641127d180670b",
+    "PASS image settings and 9 layers",
+    "PASS 296 app files bb44b7283b553e07c5a230d3bd2ad33f17a77aab7fa2be6bdd0c7c217b269f17"
+  ],
+  "after": [
+    "PASS 296 app files bb44b7283b553e07c5a230d3bd2ad33f17a77aab7fa2be6bdd0c7c217b269f17",
+    "silverhamu 437e45b243fb demiglace-silverhamu:self-01 2026-12-27T18:36:07.089314476Z",
+    "web 4db3d143a559 demiglace-web:main-7616ae0 2026-12-28T20:50:12.739541439Z",
+    "worker fdda95fbdad5 demiglace-web:justice-fix-20261227 2026-12-27T18:36:08.230013984Z",
+    "PASS Worker and SilverHamu unchanged",
+    "PASS removed transient archive, retained compose.before"
+  ],
+  "reconcile": [
+    "PASS access without certificate 400, without key 401",
+    "PASS project A count=133 docs=0 charter=4 agents=3",
+    "PASS #124 no dispatch, inspection=unknown, release and purchase denied, procedures, effort, drills",
+    "PASS project B count=3 docs=2 charter=1 agents=5",
+    "PASS existing document and explanation route",
+    "PASS #1 no dispatch, inspection=unknown, release and purchase denied, procedures, effort, drills",
+    "PASS both project fingerprints, issues, document bodies, agent permissions, member, charter and automation revisions",
+    "PASS 15 assets and 5 deep links through production TLS"
+  ],
+  "commit": "7616ae0ba136404571e075339e0f2e9718930ccc",
+  "passed": 147,
+  "regression": "d0efd422148e75c3479611654db6d45ba923ac855441a36cdc88ce4b4eeecb99",
+  "rollback": "44f96033812f6fddc8b1776f6d8801a9b368eaf31b46bc2f09dd879264c78d24",
+  "config": "cd64d645bfbfcbc8efbc741275677c749c53a0bc817123e47802c86897f08471",
+  "accepted": 11,
+  "verifiedChecks": 44
+}

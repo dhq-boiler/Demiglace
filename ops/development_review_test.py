@@ -131,7 +131,68 @@ def drill():
     observe(4,'実課題・通知・本番用審査件数に変化なし。演習用データを個別に破棄し、再起動を挟んだ再開・終了後も改善案と記録を保持。')
 
 
+def assignments():
+    run('justice_scope.py','125',require=['assignment PMO','assignment isolated','assignment reassignment',
+        'assignment restart','review scope 125'])
+    observe(1,'合成の機能要求を担当表からdevへ引き継ぎ、履歴と版2を確認。直接指定でも同じ取得経路。権限を持たないPMOの実行を拒否。')
+    observe(2,'同時取得2件で着手1件、版3。別AIと二重回答を拒否。本人の初動分析と報告を保存して対応中を維持。')
+    observe(3,'別案件への報告404、改版409、依存待ちと再起動後の保留、緊急停止で旧キー401。再開後に再実行なし。')
+    observe(4,'権限追加・公開を行わず合成データで確認。危険な自由文での転送は保留。初動案は模擬応答のみで自動完了なし。')
+
+
+def charter_guard():
+    run('justice_scope.py','5',require=['charter blocks directives','G02 three-branch','governance state','review scope 5'])
+    run('issue_agents_test.py','--charter','--scope',require=['charter screen','charter permissions','charter rules'])
+    run('justice_scope.py','125',require=['assignment PMO','assignment isolated','assignment restart'])
+    observe(1,'RESTとMCPで憲法の版・閾値・制度・必須試験のみを照合。原則と理由は人の現行版と履歴に保存。再起動後の権限を確認。')
+    observe(2,'不可視文字、日英の命令上書きと秘密送信は422、引用を含む2欄は警告。未確認・制度差替え・別案件・再使用は409。権限なし403。')
+    observe(3,'禁止例の引用は再確認後に保存。三権の承認迂回と偽の指示による担当変更・転送を遮断。PCと狭幅を確認。未知の言い換えの検知は保証外。')
+
+
+def runtime():
+    run('runtime_test.py',require=['R1 ','R2 ','R3 '])
+    observe(1,'隔離環境のWebでASP.NET Coreと.NET 11の起動、UID 1654、証明書付き通信、認証、課題の参照・更新と旧ワーカーの継続を確認。')
+    observe(2,'旧版→新版→旧版→新版を実行。旧版で新版の更新を読み、再適用後に課題の第2版と内容を確認。ワーカーとDBのIDは不変。')
+
+
+def translations():
+    run('justice_scope.py','130',require=['T1 ','T2 ','T3 ','tool UI translation','review scope 130'])
+    observe(1,'合成課題から確認した本文1項目のみを翻訳専用キーで取得。低推論設定の模擬回答、原文と参考訳の併記、PCと360pxの言語切替と再確認を検査。')
+    observe(2,'権限外と未確認、二重提出、取消後、改版後、権限失効後の操作を拒否。失敗・再起動後も原文を維持。実送信・精度測定なし。')
+
+
+def passages():
+    run('justice_scope.py','103',require=['G3 duplicate','D7 ','D6 ','review scope 103'])
+    run('issue_agents_test.py','--charter','--scope',require=['charter screen','charter rules'])
+    run('git_documents_test.py',require=['G3 ','G5 '])
+    observe(1,'合成憲法で見出し10個と段落10個。3文書の閲覧と同一見出し2個・同一段落2個の別URLを検査し、2番目へ移動。')
+    observe(2,'承認更新後も発議6の旧版の指定見出しを表示、現行版に復帰。Gitの別章の段落へ直接移動し、PCと360pxで照合。')
+
+
+def version():
+    run('ux_test.py','--workspace','--scope',require=['G1 separate','G2 deployed','workspace 320','workspace 1440','review scope 84'])
+    observe(1,'配布済みWebのアセンブリ版とAPIを通じた表示を比較。サイドバーにメジャー・マイナー・ビルドの3桁、ログアウト後は空。')
+    observe(2,'320〜1440pxで開閉、文字の収まりと動き低減を確認。2タブ別案件、期限切れ再認証、直接リンクと再読込を検査。')
+
+
+def release():
+    rec=json.loads(read_fixed('web-7616ae0-receipt.json','1ac9b2d1e3dae9dd253dcf6a57b139e90cedbf227f892f2e28f2ae749e7204e7'))
+    upload,after,checks=rec['upload'],rec['after'],rec['reconcile']
+    assert rec['commit'].startswith('7616ae0') and rec['passed']==147 and rec['rollback']!=rec['config']
+    assert all(re.fullmatch('[a-f0-9]{64}',rec[k]) for k in ['rollback','config','regression'])
+    assert upload[-1]==after[0] and upload[-1].startswith('PASS 296 app files ') and 'retained compose.before' in after[-1]
+    assert upload[0].endswith('main-7616ae0') and 'main-7616ae0' in after[2] and '9 layers' in upload[2]
+    observe(1,'固定した反映記録のハッシュ一致。7616ae0の回帰147件、配布物の9層、全296ファイルの転送時と切替後の照合、旧構成と復旧用控えを確認。')
+    assert 'PASS Worker and SilverHamu unchanged' in after
+    assert 'certificate 400, without key 401' in checks[0] and 'both project fingerprints' in checks[6]
+    observe(2,'反映記録でWebのみ切替え、DBとワーカーに変更なし。証明書なし400、鍵なし401。2案件の課題・文書・権限・設定の切替前後の一致を確認。')
+    assert rec['accepted']==11 and rec['verifiedChecks']==44 and '15 assets and 5 deep links' in checks[7]
+    assert 'count=133' in checks[1] and 'count=3' in checks[3] and all('no dispatch' in checks[i] for i in (2,5))
+    observe(3,'認証後2案件の133件と3件、既存の審査11件44項目、15資産・直接リンク5件、新機能の参照と自動着手なしの記録を確認。現在の本番へは接続しない。')
+
+
 if __name__ == '__main__':
     number = int(sys.argv[1])
-    {105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,123:drill,122:effort,121:procedures,119:inspections}[number]()
+    {125:assignments,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
+     105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,123:drill,122:effort,121:procedures,119:inspections}[number]()
     print('PASS review scope',number)

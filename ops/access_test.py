@@ -66,7 +66,9 @@ def exercise(compose, port, tls, review=None, *, archive=None):
     from procedure_test import exercise_procedure
     check_procedure=exercise_procedure(call,key,owner,port)
     from assignment_test import exercise_assignments
-    exercise_assignments(call,owner,port,tls)
+    check_assignment=exercise_assignments(call,owner,port,tls)
+    from translation_test import exercise_translation
+    check_translation=exercise_translation(call,key,owner,port,tls)
     audit_project="/"+call(owner,"","POST",{"name":"監査"})["id"]
     exercise_journal(call,owner,key("reviewer"),audit_project,a)
     check_movies=exercise_movies(call,owner,key("movieguest"))
@@ -142,6 +144,8 @@ def exercise(compose, port, tls, review=None, *, archive=None):
     print("PASS six roles, invitations, audit, revocation, key rotation and attachment Range", flush=True)
 
     def persisted():
+        check_assignment()
+        check_translation()
         check_documents()
         check_drill()
         check_effort()
@@ -182,7 +186,7 @@ def exercise_review(number,compose,port,tls,key,call,archive=None):
         after.append(exercise_translation(call,key,owner,port,tls))
     if number==125:
         from assignment_test import exercise_assignments
-        exercise_assignments(call,owner,port,tls)
+        after.append(exercise_assignments(call,owner,port,tls))
     if number==102:
         from self_thread_test import exercise_project
         exercise_project(compose,key,call,owner)
