@@ -392,6 +392,11 @@ def exercise():
         submissions.append("sent")
         assert api(path,send)["state"]=="submitted"
         raise TimeoutError("lost response after commit")
+    if os.getenv("DG_MONITOR_RELAY")=="1":
+        from rehearsal_alerts_test import outage
+        outage(config,submit,available,name,root,path,ledger,last["heldYen"])
+        assert submissions==["interrupted","sent"]
+        return
     restore=os.getenv("DG_MONITOR_BLOCKED_RESTORE")=="1"
     blocked_gap=restore or os.getenv("DG_MONITOR_BLOCKED_GAP")=="1"
     if blocked_gap or os.getenv("DG_MONITOR_SILENT")=="1":
@@ -613,6 +618,12 @@ if __name__=="__main__":
     if not __debug__:
         raise RuntimeError("Assertions required")
     os.environ["DEMIGLACE_PORT"]="0"
+    if os.getenv("DG_MONITOR_RELAY")=="1":
+        # The monitor must reach the original pinned endpoint after the database restarts.
+        import socket
+        with socket.socket() as sock:
+            sock.bind(("127.0.0.1",0))
+            os.environ["DEMIGLACE_PORT"]=str(sock.getsockname()[1])
     try:
         stack.compose(stack.source,"up","--build","--wait","--wait-timeout","90")
         try:
