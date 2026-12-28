@@ -4,6 +4,8 @@
 
 [自己開発版 G02 の担当・委任・失効と操作手順](governance.md)
 
+[着手前の要件確認](../requirement-inspection.md) ｜ [委任範囲と停止条件](delegation-policy.md) ｜ [担当変更からの自動着手](assignment-dispatch.md) ｜ [Gitの検証手順](../git-procedures.md) ｜ [作業実績](../effort.md) ｜ [障害対応の演習](incident-drills.md)
+
 [G01 要件審議・投票・改正](legislation.md) ｜ [G03 作業委託と中断](work-orders.md) ｜ [G04・G05 司法の試験と判定](judiciary.md) ｜ [G06・G07 原本の追跡と改善依頼](improvement.md) ｜ [G08 判断待ちと要件充足率](dashboard.md) ｜ [G03・G04・G06 開発分担と証跡の追跡](governance-flow.md)
 
 [クラウド Windows の再利用範囲・作成・照会・回収契約](cloud.md)
