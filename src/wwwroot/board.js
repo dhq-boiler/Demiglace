@@ -87,7 +87,7 @@ el('transition').onsubmit=event=>{
     return '#'+next.number+'　'+flowCaption(x.state,action)+'を記録しました。現在は「'+states[next.state]+'」です。'
   })
 }
-function resolutionLabel(x){return x.resolution==='verified'?'証跡比較で承認':x.resolution==='complete'?'手動確認':actions[x.resolution]}
+function resolutionLabel(x){return x.resolution==='accepted'?'PMO受入れ':x.resolution==='verified'?'証跡比較で承認':x.resolution==='complete'?'手動確認':actions[x.resolution]}
 function statusLabel(x){
   return states[x.state]+(x.resolution&&x.resolution!=='closed'?' ・ '+resolutionLabel(x):'')
 }
@@ -143,7 +143,7 @@ async function refreshRechecks(sequence){
     const {request:r,state,total,eligible,entries,revision}=data
     box.hidden=false
     clearTimeout(reviewTimer)
-    const labels={none:'未依頼',pending:data.automatic?'自動チェック待ち':'回答待ち',running:'独立したAIが検証中',expired:'時間切れ・再依頼可能',answered:'回答あり',outdated:'旧版・資料変更あり',cancelled:'取消済み'}
+    const labels={none:'未依頼',pending:data.automatic?'自動チェック待ち':'回答待ち',running:'独立したAIが検証中',expired:'時間切れ・再依頼可能',answered:'回答あり',outdated:'旧版・条件変更あり',cancelled:'取消済み',accepted:'PMO受入れ完了'}
     const controls=node('div','','line')
     box.replaceChildren(node('strong','要件適合チェック　'+labels[state]),controls)
     const add=(text,fn,style='')=>{
@@ -159,7 +159,7 @@ async function refreshRechecks(sequence){
       moveFocus(box)
       return action==='request'?'チェック依頼を登録しました。検証担当からの回答をお待ちください。':'依頼を取り消しました。'
     }
-    if(!eligible||!data.canRequest){
+    if((!eligible||!data.canRequest)&&state!=='accepted'){
       const hint=data.stopped?'緊急停止中のため要件適合チェックの受付を停止しています。':
         data.governed?'この課題は割り当て済みの司法担当が検証します。':
         !data.canRequest?'チェックの依頼には課題の編集権限が必要です。':
@@ -177,6 +177,13 @@ async function refreshRechecks(sequence){
     }
     if(r){
       box.append(node('p','第'+r.sequence+'回 ／ 課題版 '+r.revision+' ／ '+r.name+' が依頼　'+new Date(r.requested).toLocaleString('ja-JP')))
+      if(r.acceptance){
+        const result={accepted:'全項目の充足と検証ログを確認して完了',fail:'未達の項目があります',inconclusive:'証拠が不足しているか、検証対象が一致しません',
+          dependency:'先行課題が未完了です',improvement:'未解決の改善依頼があります',workflow_review:'状態遷移の確認が必要です'}
+        const note=r.result?result[r.result.state]||'完了条件を確認できません':state==='pending'||state==='running'?
+          '司法AIが検証し、PMOが証拠と完了条件を確認します。':'この依頼では自動完了しません。'
+        box.append(node('strong','通常課題の受入れ ／ '+note),node('p','憲法 第'+r.acceptance.charter+'版 ／ 状態遷移図 第'+r.acceptance.flow+'版'))
+      }
       const a=r.response
       if(a){
         const outcome={pass:'テスト範囲で充足',fail:'未達',inconclusive:'証拠不足'}
@@ -197,6 +204,12 @@ async function refreshRechecks(sequence){
               try{
                 const next=await api(path)
                 if(!controls.isConnected||busy)return
+                if(next.state==='accepted'&&current.revision!==next.revision&&!dirty&&!el('note').value&&!el('file').value){
+                  const id=current.id
+                  await loadRefs()
+                  if(current?.id===id&&controls.isConnected&&!dirty&&!el('note').value&&!el('file').value)await openReport(id,true,false)
+                  return
+                }
                 if(next.state!==state||next.total!==total||next.online!==data.online){
                   const focused=box.contains(document.activeElement)
                   render(next)
@@ -221,10 +234,10 @@ async function refreshRechecks(sequence){
           return '担当者への引き渡し用に、本文と認証情報を含まない依頼票を保存しました。'
         })
         if(data.canCancel && (writable || boardRoles.includes('manage')))add('依頼を取り消す',()=>change('cancel'))
-      }else if(writable && data.canRequest)add(total?'要件適合チェックを再依頼':'要件適合チェックを依頼',()=>change('request'),'primary')
+      }else if(writable && data.canRequest)add(r?.acceptance?'参考チェックを依頼':total?'要件適合チェックを再依頼':'要件適合チェックを依頼',()=>change('request'),'primary')
     }
     if(data.automatic&&!data.stopped)box.append(node('p',data.online?'検証AI 接続中。依頼順にこのPCでテストとCodexの検証を実行し、結果を自動登録します。':'検証AIの接続待ち。実行PCのログオン後に自動で処理します。'))
-    box.append(node('p','要件ごとに証拠を照合する参考チェックです。正式な合格判定や課題の完了は行いません。'))
+    if(!r?.acceptance)box.append(node('p','要件ごとに証拠を照合する参考チェックです。正式な合格判定や課題の完了は行いません。'))
   }
   render(await api(path+(sequence?'?sequence='+sequence:'')))
 }

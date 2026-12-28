@@ -85,6 +85,8 @@ static partial class AccessApi
         group.MapGet("/{id:guid}/dashboard",(HttpContext c,Guid id)=>Results.Ok(Db(c).Dashboard(id,Actor(c))));
         group.MapGet("/{id:guid}/pmo/completions",(HttpContext c,Guid id,int? page)=>
             Results.Ok(Db(c).PreviewCompletions(id,Actor(c),page??0)));
+        group.MapPost("/{id:guid}/pmo/intake",(HttpContext c,Guid id,AcceptanceRelease input)=>
+            Results.Ok(Db(c).RegisterAcceptance(id,Actor(c),input)));
         group.MapGet("/{id:guid}/wordmark/requests/{number}",(HttpContext c,Guid id,string number)=>
             Results.Ok(Db(c).ReadChoice(id,Actor(c),number)));
         group.MapPost("/{id:guid}/wordmark/requests",(HttpContext c,Guid id,WordmarkRequest input)=>

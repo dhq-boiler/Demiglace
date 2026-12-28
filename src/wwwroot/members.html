@@ -734,6 +734,8 @@
 <label><input id="separateAuthor" type="checkbox"> 提案者を議決対象から除く</label>
 <label><input id="pmoAutoComplete" type="checkbox"> PMOによる自動完了を許可する</label>
 <p>制定・改正後の正式な合格判定と改善依頼の解決時に、標準の完了経路で未解決事項がない課題を完了にします。参考チェックは対象外です。</p>
+<label><input id="pmoAcceptance" type="checkbox" aria-describedby="acceptanceHelp"> 通常課題の受入れをPMOに任せる</label>
+<p id="acceptanceHelp">配布時に登録した課題版だけが対象です。PMOが司法AIにチェックを依頼し、全項目の充足と証拠を確認して完了にします。過去の回答は使いません。三権の割当てや議案のある課題は対象外です。</p>
 <small>有権者が必要人数に満たない場合は提案できません。既存の議決は維持されます。</small></fieldset>
 <fieldset id="mandatoryTests"><legend>独立検証の必須テスト</legend><div id="testOptions"></div>
 <small>追加には環境管理権限が必要です。一度必須にすると解除できず、進行中のテスト計画も再確認が必要です。</small></fieldset>

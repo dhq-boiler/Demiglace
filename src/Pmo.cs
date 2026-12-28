@@ -89,6 +89,12 @@ sealed partial class Store
         if(!current.Eligible)return current.Reason;
         if(control.ChangedAt is {} resumed && current.Finding is Guid finding &&
            FindDecision(p.Id,item.Id,finding).At<=resumed)return "automation_recheck";
+        return CompletionBarriers(p,item,flow,out blockedBy);
+    }
+
+    string CompletionBarriers(Project p,Issue item,IssueFlow flow,out Guid? blockedBy)
+    {
+        blockedBy=null;
         if(flow.Nodes.Any(n=>n.Approver!=null) ||
            Load<TimelineVersion>($"versions/{p.Id}/{item.Id}/{item.Revision}")?.FlowRevision!=flow.Revision ||
            !flow.Edges.Contains(new FlowEdge("review","done")))

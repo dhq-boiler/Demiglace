@@ -108,6 +108,7 @@ sealed partial class Store
         var next = old with { State=state, Resolution=state == "done" ? (compared?"verified":change.Action) : flow.End(state)?"closed":null,
             Reason=flow.End(state) || change.Action == "return" ? reason : null, Revision=old.Revision+1 };
         var saved=PersistIssue(p, actor, old, next, change.Action, reason);
+        if(saved.State=="review" && old.State!="review")StartRegisteredAcceptance(p,saved);
         if(old.Resolution==null && saved.Resolution!=null)ResumePmo(p,id);
         return saved;
     }

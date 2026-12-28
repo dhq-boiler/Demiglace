@@ -93,6 +93,21 @@ def match_candidate(root, config, job, active):
         return proof
 
 
+def verified_log(root,number,request,artifact,report):
+    proof=report.rsplit('検証ログ SHA-256 ',1)[-1]
+    if not number or len(proof)!=64 or any(c not in '0123456789abcdef' for c in proof):
+        return None
+    try:
+        log=(root.parent/'evidence'/(proof+'.log')).read_bytes()
+        header=f'review={number} suite={artifact} request={request}'.encode('ascii')
+        if (log and log.splitlines()[0]==header and hashlib.sha256(log).hexdigest()==proof
+                and fingerprint(root)==artifact):
+            return proof
+    except OSError:
+        pass
+    return None
+
+
 def finish(post,root,config,job,persist,recover):
     ticket={k:str(uuid.UUID(job[k])) for k in ['issue','requestId']}
     evidence=root.parent/'evidence'
@@ -120,7 +135,9 @@ def finish(post,root,config,job,persist,recover):
     if 'result' in job:
         outcome,artifact,report=job['result']
     else:
-        if recover:
+        if job.get('acceptanceArtifact') and (not number or job['acceptanceArtifact']!=config['sha256']):
+            outcome,artifact,report='inconclusive',config['sha256'],'PMOが指定した課題版または検証一式と一致しません。'
+        elif recover:
             partial=evidence/(ticket['requestId']+'.partial')
             data=partial.read_bytes() if partial.exists() else b''
             proof=save_proof(evidence,data+b'\ninterrupted: runner restarted\n')
@@ -147,6 +164,14 @@ def finish(post,root,config,job,persist,recover):
                           evidence='対応する専用テストが未登録' if k.startswith('unmapped') else '対象版の検査未完了または審査計画の不一致')
                           for k in keys]
         persist(dict(job,verifiedCombination=combined,result=[outcome,artifact,report],findings=findings))
+    proof=None
+    if job.get('acceptanceArtifact') and outcome=='pass':
+        if artifact==job['acceptanceArtifact']==config['sha256']:
+            proof=verified_log(root,number,ticket['requestId'],artifact,report)
+        if proof is None:
+            outcome='inconclusive'
+            report='PMOによる受入れに必要な検証ログまたは成果物を再確認できません。'
+            findings=[dict(key=c['key'],status=outcome,evidence=report) for c in job['criteria']]
     if not active():
         pending.unlink(missing_ok=True)
         return 'cancelled'
@@ -154,6 +179,8 @@ def finish(post,root,config,job,persist,recover):
     for attempt in range(3):
         try:
             payload=dict(ticket,action='answer',outcome=outcome,artifact=artifact,report=report,findings=findings or None)
+            if proof:
+                payload['evidence']=proof
             if combined:
                 payload['combined']=combined
             receipt=post(payload)

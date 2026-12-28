@@ -24,9 +24,9 @@ def compose(*args):
     return sp.check_output(['docker','compose','-p',name,*files,*args],env=env,text=True,cwd=root).strip()
 
 
-def call(key,path,body=None,status=200):
+def call(key,path,body=None,status=200,method=None):
     req=Request(url+path, json.dumps(body).encode() if body is not None else None,
-                {'Authorization':'Bearer '+key,'Content-Type':'application/json'})
+                {'Authorization':'Bearer '+key,'Content-Type':'application/json'},method=method)
     try:
         res=urlopen(req,context=tls,timeout=15)
     except HTTPError as e:
@@ -268,6 +268,9 @@ try:
             call(token,path,dict(answer,issue=extra,requestId=job['requestId'],findings=forged),400)
             update('cancel',1)
             print('PASS partial checklist, failed and inconclusive, previous results preserved')
+            if '--acceptance' in sys.argv:
+                from pmo_acceptance_test import exercise_acceptance
+                exercise_acceptance(call,base,compose,post,owner,issue,extra,port,Path(tmp))
             if '--stop' in sys.argv:
                 update('request',1)
                 live=post(claim)

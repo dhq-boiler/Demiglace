@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 
-record RunnerCommand(string Action,Guid RequestId,Guid Issue,string? Outcome,string? Artifact,string? Report,ReviewFinding[]? Findings=null,CombinedAnswer? Combined=null);
+record RunnerCommand(string Action,Guid RequestId,Guid Issue,string? Outcome,string? Artifact,string? Report,ReviewFinding[]? Findings=null,CombinedAnswer? Combined=null,string? Evidence=null);
 record ReviewJob(Guid Issue,Guid Request);
 record ReviewLease(Guid Client,DateTimeOffset Until,bool Multiple=false,string? CombinationId=null,bool Single=false);
 record RunnerHeartbeat(DateTimeOffset At);
@@ -88,7 +88,8 @@ sealed partial class Store
                 var lease=new ReviewLease(Guid.NewGuid(),now.AddMinutes(20),multiple,combination?.Id,single);
                 Save($"{key}/{request.Sequence}",request with { Lease=lease });
                 Log(project,actor,"recheck.claim",issue,$"{job.Request} {lease.Client}");
-                return new {available=true,issue,requestId=job.Request,item.Number,item.Revision,request.Criteria,lease.Until,request.Entries,single,multiple,combination};
+                return new {available=true,issue,requestId=job.Request,item.Number,item.Revision,request.Criteria,lease.Until,request.Entries,single,multiple,combination,
+                    acceptanceArtifact=request.Acceptance?.Artifact};
             }
             var claimed=request.Lease??throw new Denied(409);
             var changed=multiple!=claimed.Multiple || single!=claimed.Single || combination?.Id!=claimed.CombinationId;
@@ -111,6 +112,7 @@ sealed partial class Store
             }
             var receipt=RecordOpinion(project,item,request,actor,"demiglace-justice",claimed.Client,
                 "gpt-6.2-sol",cmd.Outcome,cmd.Artifact,cmd.Report,cmd.Findings,proof,multiple?cmd.Combined:null);
+            if(request.Acceptance!=null)EvaluateAcceptance(p,item,RequestAt(key,request.Sequence),cmd.Evidence);
             Save(root+"/cursor",new IssueCount(cursor+1));
             return receipt;
         }

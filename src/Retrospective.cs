@@ -6,7 +6,8 @@ record ReviewVersion(Issue item, Guid Id);
 record ReviewResponse(Guid Reviewer, string Account, Guid Client, string Model, string Outcome,
     string Artifact, string Report, string Digest, DateTimeOffset At, ReviewFinding[]? Findings=null,PullPin? Pull=null,CombinedReport? Combination=null);
 record ReviewRequest(Guid Id, int Sequence, int Revision, int Entries, Guid Requester, string Name,
-    DateTimeOffset Requested, Guid? CancelledBy=null, ReviewResponse? Response=null,ReviewLease? Lease=null,ReviewCriterion[]? Criteria=null,DateTimeOffset? CancelledAt=null,int ControlRevision=0);
+    DateTimeOffset Requested, Guid? CancelledBy=null, ReviewResponse? Response=null,ReviewLease? Lease=null,ReviewCriterion[]? Criteria=null,DateTimeOffset? CancelledAt=null,int ControlRevision=0,
+    AcceptancePlan? Acceptance=null,AcceptanceResult? Result=null);
 
 sealed partial class Store
 {
@@ -16,8 +17,10 @@ sealed partial class Store
 
     string ReviewState(Guid project,Issue item,int entries,ReviewRequest r) =>
         r.CancelledBy!=null ? "cancelled" :
+        r.Result?.CompletedRevision==item.Revision && item.State=="done" && item.Resolution=="accepted" ? "accepted" :
         item.Revision!=r.Revision || item.State!="review" || entries!=r.Entries ? "outdated" :
         r.Response!=null ? "answered" : r.ControlRevision!=Control(project).Revision ? "cancelled" :
+        r.Acceptance!=null && !AcceptanceCurrent(project,item,r) ? "outdated" :
         r.Lease==null ? "pending" :
         r.Lease.Until>DateTimeOffset.UtcNow ? "running" : "expired";
 
@@ -88,6 +91,7 @@ sealed partial class Store
         if(n==0) throw new Denied(404);
         var request=RequestAt(root,n);
         var item=GetIssue(project,issue);
+        if(request.Acceptance!=null)throw new Denied(403);
         if(ReviewState(project,item,Count($"entries/{project}/{issue}"),request)!="pending" ||
             requestId!=null && requestId!=request.Id) throw new Denied(409);
         if(request.Requester==user.Id || item.Reporter==user.Id || WasPullWorker(project,issue,user.Id)) throw new Denied(403);

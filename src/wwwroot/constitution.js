@@ -19,7 +19,8 @@ function paintCharter(data){
   view.replaceChildren(node('h3','基本方針・禁止事項・品質基準'),node('p',d.principles||'原則文書はまだありません。'),
     node('h3','要件の議決条件'),node('p','定足数 '+d.quorum+'人以上 ／ 必要賛成 '+d.requiredYes+'票以上'+(d.separateAuthor?' ／ 提案者は投票不可':'')),
     node('h3','独立検証の必須テスト'),node('p',tests(d.policy)),
-    node('h3','PMOによる自動完了'),node('p',d.autoComplete?'有効（正式合格・未解決事項なし・標準の完了経路）':'無効'))
+    node('h3','PMOによる自動完了'),node('p',d.autoComplete?'有効（正式合格・未解決事項なし・標準の完了経路）':'無効'),
+    node('h3','通常課題の受入れ'),node('p',d.pmoAcceptance?'PMOが依頼し、司法AIの全項目合格と証拠を確認して完了':'無効'))
   if(data.policy.revision!==d.policy.revision)view.append(node('p','現在の必須テスト　'+tests(data.policy)))
 }
 async function charterRequest(version,body){
@@ -62,6 +63,7 @@ el('changeCharter').onclick=()=>{
   el('minYes').value=d.requiredYes
   el('separateAuthor').checked=d.separateAuthor
   el('pmoAutoComplete').checked=d.autoComplete
+  el('pmoAcceptance').checked=d.pmoAcceptance
   el('charterReason').value=''
   el('testOptions').replaceChildren()
   for(const [id,title] of Object.entries(testNames)){
@@ -83,5 +85,5 @@ el('charterEdit').onsubmit=e=>{
   if(!principles||!reason){el('charterMessage').textContent='文書と理由を入力してください。';return}
   charterRequest(null,{revision:charterData.latest,principles,reason,quorum:Number(el('minQuorum').value),
     requiredYes:Number(el('minYes').value),separateAuthor:el('separateAuthor').checked,
-    autoComplete:el('pmoAutoComplete').checked,policyRevision:charterData.policy.revision,mandatory})
+    autoComplete:el('pmoAutoComplete').checked,pmoAcceptance:el('pmoAcceptance').checked,policyRevision:charterData.policy.revision,mandatory})
 }

@@ -23,7 +23,7 @@ sealed partial class Store
                 new("REST and MCP scopes","RESTとMCPで委任範囲、別案件の分離、証拠の重複防止と失効を確認する"),
                 new("G02 three-branch","実装・監督・司法の兼任と別名による操作を拒否し、監査に残す"),
                 new("G02 expired peer","期限切れと再割当後の旧委任を拒否する"),
-                new("A17 alternate clients","別クライアントからの試験計画と証拠の操作を拒否する"),
+                new("A17 alternate clients","別クライアントからのテスト計画と証拠の操作を拒否する"),
                 new("PMO reference pass","参考チェックの合格だけでは課題を完了しない"),
                 new("PMO rechecks all dependencies","再起動後も依存先、再開、要件改版を完了前に再確認する"),
                 new("emergency stop excludes PMO","緊急停止中の自動完了を防ぎ、停止と再開を独立監査できる"),

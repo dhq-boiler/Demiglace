@@ -24,7 +24,7 @@ SUITES = {
          ['emergency stop across restart','emergency stop invalidates the lease','queued review stays cancelled',
           'local review and child exited','emergency stop removes the running work container',
           'emergency stop interrupts an active order','emergency stop excludes PMO','replay pending across resume']),
-    98: ('本人用端末の追加・個別解除とロールバック。隔離環境の合成証明書のみ。実機のWindows鍵・ブラウザー・既存TLS接続の遮断は対象外',
+    98: ('本人用端末の追加・個別解除とロールバック。隔離環境の合成証明書のみ。実機のWindows鍵・ブラウザ・既存TLS接続の遮断は対象外',
          ['device before enrollment','device after enrollment','device after removal','generation 2','isolated encrypted recovery']),
     88: ('Gitによる分担・引継ぎ、PR単独と組合せの検証、統合待ちと履歴の照合。ローカルGitと模擬GitHubのみ。実際の外部接続・統合・公開は対象外',
          ['#88 Chrome PR changes', '#88 file pagination', '#88 linked PR status',
@@ -193,7 +193,7 @@ def evaluate(root, expected, number, active, request_id=None, findings=None):
     evidence=root.parent/'evidence'
     evidence.mkdir(exist_ok=True)
     partial=evidence/(str(uuid.UUID(request_id) if request_id else uuid.uuid4())+'.partial')
-    partial.write_text(f'review={number} suite={expected}\n',encoding='ascii')
+    partial.write_text(f'review={number} suite={expected} request={partial.stem}\n',encoding='ascii')
     try:
         return evaluate_scope(root,expected,number,active,partial,findings)
     except Exception as exc:

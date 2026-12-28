@@ -1,6 +1,6 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
-const {port,key,issue}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+const {port,key,issue,acceptance}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
 ;(async()=>{
   const browser=await chromium.launch({channel:'chrome'})
   try{
@@ -12,6 +12,22 @@ const {port,key,issue}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
     await page.waitForSelector('#home:not([inert]) #issues')
     await page.click('#results [data-issue="'+issue+'"] .issueLink')
     const panel=page.locator('#rechecks')
+    if(acceptance){
+      await panel.getByText('要件適合チェック　PMO受入れ完了').waitFor()
+      assert.match(await panel.innerText(),/全項目の充足と検証ログ/)
+      assert.match(await panel.innerText(),/demiglace-pmo/)
+      assert.equal(await panel.locator('.pass').count(),2)
+      assert.equal(await panel.getByText('要件適合チェックを依頼').count(),0)
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      await page.emulateMedia({reducedMotion:'no-preference'})
+      await page.setViewportSize({width:1360,height:900})
+      await page.click('#issueNav a[data-target="comments"]')
+      await page.waitForSelector('#entries [data-kind=complete]')
+      assert.match(await page.innerText('#entries [data-kind=complete]'),/PMO 受入れ完了/)
+      assert.match(await page.locator('#entries [data-kind=recheck]').last().innerText(),/demiglace-pmo/)
+      console.log('PASS PMO mobile receipt, desktop timeline and reduced motion')
+      return
+    }
     await panel.getByRole('button',{name:'要件適合チェックを再依頼'}).click()
     await panel.getByText('要件適合チェック　自動チェック待ち').waitFor()
     assert((await panel.innerText()).includes('0 / 2 充足'))
