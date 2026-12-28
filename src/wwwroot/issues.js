@@ -2,6 +2,8 @@
 let dirty = false
 let issueAgents=[]
 let current, refs=[], candidates=[], writable=false
+let issueTagRevision=0, loadedReport=''
+const reportValues=()=>JSON.stringify([...new FormData(el('report'))])
 const fields = el('report').elements
 const issueRoot = () => '/'+selected+'/issues'
 el('report').oninput = ()=>{dirty = true}
@@ -77,7 +79,7 @@ function showEntries(entries){
   if(page==='comments')loadTimeline()
 }
 let timelineGeneration=0,timelineTimer
-const eventLabels={authorize:'承認',step:'状態を変更',created:'課題を登録',edit:'課題を編集',progress:'進捗を更新',governance:'担当を分掌',
+const eventLabels={authorize:'承認',step:'状態を変更',created:'課題を登録',edit:'課題を編集',tags:'タグを変更',progress:'進捗を更新',governance:'担当を分掌',
   pullObserved:'PRの状態を照合',pullOrder:'PRの統合順を変更',pullClaim:'PRを担当',pullStop:'PRの作業を停止',pullPaths:'PRの変更予定を更新',
   comment:'コメント',attachment:'添付',recheck:'要件適合チェックを依頼',rechecked:'要件適合チェックの結果',cancelled:'要件適合チェックを取消',
   published:'再現手順を公開',manual:'手動試行を記録',resolved:'改善を解決',finding:'正式な司法判定',
@@ -227,6 +229,7 @@ async function openReport(id,keepActivity=false,scroll=true){
   }
   if(detail && current?.id===id && current.revision!==detail.item.revision)clearPreview()
   current = detail?.item
+  issueTagRevision=detail?.tagRevision||0
   resetWork(!!current && boardRoles.includes('manage'))
   const locked=approvalLocked(current?.state)
   el('fields').disabled=!writable||locked
@@ -239,7 +242,8 @@ async function openReport(id,keepActivity=false,scroll=true){
   el('reportTop').hidden = el('report').hidden = false
   el('activity').hidden = !id
   el('issueHeading').textContent = id ? '#'+current.number+'　'+f.title : '課題を登録'
-  el('issueInfo').textContent = id ? '報告者 '+current.reporterName+' ／ '+new Date(current.created).toLocaleString('ja-JP')+' ／ 更新版 '+current.revision :
+  el('issueInfo').textContent = id ? '報告者 '+current.reporterName+' ／ '+new Date(current.created).toLocaleString('ja-JP')+' ／ 更新版 '+current.revision+
+    (issueTagRevision?' ／ タグ更新 '+issueTagRevision+'回':'') :
     '件名だけで保存できます。コメントと添付は保存後に追加できます。'
   const assignee = fields.namedItem('assignee')
   el('issueAgents').hidden=!writable||locked
@@ -260,6 +264,7 @@ async function openReport(id,keepActivity=false,scroll=true){
     showEntries(detail.entries)
   }
   mountMarkdown(detail?.entries||[])
+  loadedReport=reportValues()
   drawGit(detail?.gitHub)
   showWorkflow(current)
   await refreshRechecks()
@@ -275,7 +280,8 @@ el('loadIssues').onclick = ()=>run(async()=>{
   await loadInbox()
   if(!refs.length) return 'まだ課題がありません。'
   if(current){
-    if(refs.find(x=>x.id===current.id)?.revision!==current.revision){
+    const ref=refs.find(x=>x.id===current.id)
+    if(ref?.revision!==current.revision || (ref?.tagRevision||0)!==issueTagRevision){
       if(dirty) return '編集中の課題に新しい版があります。入力を控えてから詳細を開き直してください。'
       await openReport(current.id,true)
     }
@@ -284,21 +290,12 @@ el('loadIssues').onclick = ()=>run(async()=>{
 el('newIssue').onclick = ()=>run(async()=>{if(discardDraft()){await loadRefs();await openReport()}})
 form('report',async()=>{
   const images=await markdownImages()
-  const f = Object.fromEntries(new FormData(el('report')))
-  f.agentName=''
-  if(f.assignee.startsWith('ai:'))[,f.assignee,f.agentName]=f.assignee.split(':')
-  f.tags=checkedTags()
-  for(const name of ['due','assignee','parent']) f[name] ||= null
-  for(const name of ['estimateHours','remainingHours']) f[name]=f[name]===''?null:Number(f[name])
-  f.dependencies = f.dependencies.trim() ? f.dependencies.trim().split(/[,、，\s]+/).map(number=>{
-    const ref = refs.find(r=>String(r.number)===number)
-    if(!ref) throw new Error('依存先の課題番号が見つかりません。課題一覧を更新してください。')
-    return ref.id
-  }) : []
-  if(new Set(f.dependencies).size!==f.dependencies.length) throw new Error('依存先の番号が重複しています。')
-  const saved = await api(issueRoot()+(current?'/'+current.id:''),current?'PUT':'POST',
-    {revision:current?.revision||0,fields:f,replaceHours:true,images})
-  current=saved
+  const tags=checkedTags()
+  const tagsOnly=current && !images.length && reportValues()===loadedReport
+  const originalTagRevision=issueTagRevision
+  const saved=tagsOnly ? await api(issueRoot()+'/'+current.id+'/tags','PUT',
+    {revision:current.revision,tagRevision:issueTagRevision,catalogRevision:tagRevision,tags}) :
+    await saveReport(images,tags)
   await loadRefs()
   const back=timelineEdit===saved.id
   timelineEdit=null
@@ -309,8 +306,25 @@ form('report',async()=>{
     moveFocus(el('entries').lastElementChild)
   }
   await loadInbox()
-  return '課題 #'+saved.number+' を保存しました。'
+  if(tagsOnly && originalTagRevision===saved.tagRevision)return '課題 #'+saved.number+' に変更はありません。'
+  return '課題 #'+saved.number+(tagsOnly?' のタグを保存しました。課題版は変わりません。':' を保存しました。')
 })
+async function saveReport(images,tags){
+  const f = Object.fromEntries(new FormData(el('report')))
+  f.agentName=''
+  if(f.assignee.startsWith('ai:'))[,f.assignee,f.agentName]=f.assignee.split(':')
+  f.tags=tags
+  for(const name of ['due','assignee','parent']) f[name] ||= null
+  for(const name of ['estimateHours','remainingHours']) f[name]=f[name]===''?null:Number(f[name])
+  f.dependencies = f.dependencies.trim() ? f.dependencies.trim().split(/[,、，\s]+/).map(number=>{
+    const ref = refs.find(r=>String(r.number)===number)
+    if(!ref) throw new Error('依存先の課題番号が見つかりません。課題一覧を更新してください。')
+    return ref.id
+  }) : []
+  if(new Set(f.dependencies).size!==f.dependencies.length) throw new Error('依存先の番号が重複しています。')
+  return api(issueRoot()+(current?'/'+current.id:''),current?'PUT':'POST',
+    {revision:current?.revision||0,tagRevision:issueTagRevision,fields:f,replaceHours:true,images})
+}
 async function append(path,body){
   const base = issueRoot()+'/'+current.id
   await api(base+path,'POST',body)

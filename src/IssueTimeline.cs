@@ -28,6 +28,10 @@ sealed partial class Store
         var visiblePulls=AppendPullHistory(project,detail.GitHub,grant,rows);
         string? Name(Guid id)=>p.Members.GetValueOrDefault(id)?.Caption();
         IssueFields? previous=null;
+        int tagIndex=1;
+        IssueTagChange? ReadTags() => tagIndex > detail.TagRevision ? null :
+            Load<IssueTagChange>(TagHistory(project,issue,tagIndex)) ?? throw new Denied(409);
+        var tags=ReadTags();
         for(int n=1;n<=detail.Item.Revision;n++)
         {
             var version=Load<TimelineVersion>($"versions/{project}/{issue}/{n}");
@@ -47,6 +51,13 @@ sealed partial class Store
             rows.Add(new(version.At,kind,version.Id==Guid.Empty && kind=="complete"?"PMO":Name(version.Id),text,Changes:
                 previous!=null && version.action=="edit" ? ChangesBetween(previous,fields) : null));
             previous=fields;
+            while (tags?.Revision == n)
+            {
+                rows.Add(new(tags.At,"tags",Name(tags.Actor),tags.Text));
+                previous=fields with {Tags=tags.Tags};
+                tagIndex++;
+                tags=ReadTags();
+            }
         }
         // Detail already enforces attachment visibility and expiry. Journal rows can reveal hidden files.
         foreach(var e in detail.Entries)

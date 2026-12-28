@@ -1,10 +1,68 @@
+using System.Text.Json.Serialization;
+
 record ProjectTag(Guid Id, string Label, string Color);
 record TagCatalog(int Revision, ProjectTag[] Items);
 record TagEdit(int Revision, Guid? Id = null, string? Label = null, string? Color = null, bool Remove = false);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+record IssueTagEdit([property: JsonRequired] int Revision, [property: JsonRequired] int TagRevision,
+    [property: JsonRequired] int CatalogRevision, Guid[] Tags);
+record IssueTagChange(int Revision, DateTimeOffset At, Guid Actor, Guid[] Tags, string Text);
 
 sealed partial class Store
 {
     TagCatalog TagsFor(Guid project) => Load<TagCatalog>($"tags/{project}") ?? new(0, []);
+
+    static void ValidateTags(TagCatalog catalog, Guid[] tags)
+    {
+        if (tags == null || tags.Distinct().Count() != tags.Length) throw new Denied(400);
+        if (tags.Except(catalog.Items.Select(t => t.Id)).Any()) throw new Denied(422);
+    }
+
+    static string TagHistory(Guid project, Guid issue, int n) => $"issue-tags/{project}/{issue}/{n}";
+
+    IssueRef TagReference(Guid project, Issue item) => TagReference(item,
+        Load<List<IssueRef>>($"refs/{project}/{(item.Number-1)/PageSize}") ?? throw new Denied(409));
+
+    IssueRef TagReference(Issue item, List<IssueRef> refs)
+    {
+        var row = refs.ElementAtOrDefault((item.Number-1)%PageSize);
+        if (row == null || row.Id != item.Id) throw new Denied(409);
+        if (row.Revision == 0) return Summary(item);
+        return row.Revision == item.Revision ? row : throw new Denied(409);
+    }
+
+    public object SetIssueTags(Guid project, Guid issue, Human actor, IssueTagEdit edit)
+    {
+        Require(project, actor.Id, "write");
+        var item = GetIssue(project, issue);
+        if (Governance(project, issue) != null || LockedForApproval(project, item)) throw new Denied(403);
+        var key = $"refs/{project}/{(item.Number-1)/PageSize}";
+        var refs = Load<List<IssueRef>>(key) ?? throw new Denied(409);
+        var row = TagReference(item, refs);
+        var catalog = TagsFor(project);
+        if (edit.Revision != item.Revision || edit.TagRevision != row.TagRevision ||
+            edit.CatalogRevision != catalog.Revision) throw new Denied(409);
+        ValidateTags(catalog, edit.Tags);
+        var previous = row.Tags ?? [];
+        if (!previous.ToHashSet().SetEquals(edit.Tags))
+        {
+            // Keep the issue and review snapshots immutable. Only the list carries the live classification.
+            var next = checked(row.TagRevision + 1);
+            var tags = catalog.Items.Where(t => edit.Tags.Contains(t.Id)).Select(t => t.Id).ToArray();
+            var labels = catalog.Items.ToDictionary(t => t.Id, t => t.Label);
+            var added = tags.Except(previous).Select(id => "追加「" + labels[id] + "」");
+            var removed = previous.Except(tags).Select(id => "解除「" + labels[id] + "」");
+            var text = string.Join("、", added.Concat(removed));
+            row = row with { Tags = tags, TagRevision = next };
+            refs[(item.Number-1)%PageSize] = row;
+            Save(key, refs);
+            Save(TagHistory(project, issue, next), new IssueTagChange(item.Revision, DateTimeOffset.UtcNow,
+                actor.Id, tags, text));
+            Log(project, actor.Id, "issue.tags", issue,
+                $"v{item.Revision} tags={next} catalog={catalog.Revision} [{string.Join(',', tags)}]");
+        }
+        return new { item.Id, item.Number, item.Revision, row.TagRevision, row.Tags };
+    }
 
     public TagCatalog ManagedTags(Guid project, Human actor)
     {

@@ -175,10 +175,26 @@ def exercise_acceptance(call, base, compose, post, owner, issue, extra, port, fo
     assert api(blocked)['item']['state']=='review'
     registered=ticket([])
     job=claim()
+    catalog=api('tags',dict(revision=0,label='quality',color='#447711'))
+    tag=catalog['items'][0]['id']
+    assignment=dict(revision=3,tagRevision=0,catalogRevision=catalog['revision'],tags=[tag])
+    running=api(registered+'/rechecks')
+    assert running['state']=='running'
+    api(registered+'/tags',assignment,method='PUT')
+    also=api(registered+'/rechecks')
+    assert also['state']=='running' and also['request']==running['request'] and also['entries']==running['entries']
     respond(job)
     check=api(registered)['item']
     assert check['state']=='done' and check['resolution']=='accepted' and check['fields']['remainingHours']==0
     assert api(registered+'/rechecks')['state']=='accepted' and not claim()['available']
+    assert check['fields']['tags']==[tag] and check['revision']==4
+    accepted=api(registered+'/rechecks')
+    api(registered+'/tags',dict(assignment,tags=[],revision=4,tagRevision=1),method='PUT')
+    updated=api(registered)
+    assert updated['tagRevision']==2 and updated['item']==dict(check,fields=dict(check['fields'],tags=[]))
+    after=api(registered+'/rechecks')
+    assert after['state']=='accepted' and after['request']==accepted['request'] and not claim()['available']
+    print('CHECK changing tags during and after independent acceptance preserves evidence, issue version and PMO decision',flush=True)
     print('PASS a pre-registered review triggers once, dependencies hold, successful release sets zero hours',flush=True)
 
     def start(**fields):
