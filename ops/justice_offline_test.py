@@ -66,8 +66,9 @@ class OfflineReview(unittest.TestCase):
             self.check_unique(number,keys)
             end=f'PASS review scope {number}'
             evidence=['PASS '+key+': verified' for key in keys]
-            with TemporaryDirectory() as tmp, patch('justice_ai.preflight'), patch('justice_ai.sp.run'), \
+            with TemporaryDirectory() as tmp, patch('justice_ai.preflight'), patch('justice_ai.sp.run') as docker, \
                     patch('justice_ai.codex',return_value=dict(outcome='pass',summary='stub')) as model:
+                docker.return_value.stdout=b''
                 root=Path(tmp)/'suite'
                 root.mkdir()
                 for extra,expected in [(['PASS private fixture','PASS review scope 67'],'pass'),
