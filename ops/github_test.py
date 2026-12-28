@@ -152,6 +152,13 @@ def exercise(compose,port,folder):
         if n==9:assert [f["path"] for f in observed["files"]]==[f"file{i}" for i in range(101)]
         if n==12:assert observed["files"][0]==dict(path="src/新.cs",previous="src/旧.cs",status="renamed")
     assert next(x for x in call(queue)["rows"] if x["link"]["reference"]=="15")["observation"] is None
+    progress=git+"/"+ident+"/progress"
+    call(progress,expect=403,token=reader)
+    snapshot=call(progress)
+    assert snapshot==next(g for g in call(queue)["progress"] if g["issue"]==ident)
+    assert snapshot["state"]=="partial" and snapshot["merged"]==1 and snapshot["remaining"]>0 and snapshot["unconfirmed"]>0
+    assert sum(snapshot[k] for k in ("merged","remaining","unconfirmed"))==len(snapshot["items"])
+    assert next(x for x in snapshot["items"] if x["reference"]=="8")["state"]=="withdrawn"
     print("PASS #88 file pagination, empty, oversize, incomplete, failure, duplicates, stripped patch and concurrent head change")
     links=call(detail)["gitHub"]["links"]
     assert call(detail)["item"]==item["item"] and counts()["posts"]==0
@@ -272,9 +279,13 @@ def exercise(compose,port,folder):
     assert "単独候補　demo/test PR #4" in review_text(judge) and "e"*40 in review_text(owner)
     assert "単独候補" not in review_text(reader)
     configure_path=folder/"config"/(p[1:]+".json")
+    assert call(progress,token=judge)==call(progress)
     original=configure_path.read_bytes()
     try:
         configure_path.write_text(json.dumps(dict(repositories=[])))
+        hidden=call(progress)
+        assert hidden["state"]=="unconfirmed" and hidden["unconfirmed"]==len(hidden["items"])
+        assert all(x["state"]=="restricted" and not x["checkedAt"] and not x["mergedCommit"] for x in hidden["items"])
         assert not history(detail,owner)
         assert "単独候補" not in review_text(owner)
     finally:
@@ -345,6 +356,25 @@ def exercise(compose,port,folder):
     former=call(p+"/clients",dict(name="former",minutes=30,scopes=["govern"],model="demo-v1",issue=ident),token=judge)["token"]
     call("/api/integration/rechecks/get",dict(issue=ident),403,former)
     print("PASS #88 owner-only stop and former worker cannot review after role change")
+    fixture=call(p+"/issues",dict(fields=dict(title="Partial fixture")))
+    path=git+"/"+fixture["id"]
+    def status():return call(path+"/progress")
+    assert status()["state"]=="empty"
+    for n in (7,25):call(git,dict(query(n),issue=fixture["id"]))
+    assert status()["state"]=="unconfirmed" and status()["merged"]==1
+    call(path+"/pull",query(25))
+    assert status()["state"]=="partial"
+    call(path+"/plan",edit(25,"claim"),method="PUT")
+    call(path+"/pull",query(25))
+    merged=status()
+    assert merged["state"]=="merged" and merged["remaining"]==0 and any(x["stopPending"] for x in merged["items"])
+    call(path+"/plan",edit(25,"stop",clean=True),method="PUT")
+    assert not any(x["stopPending"] for x in status()["items"])
+    call(path+"/pull",query(25),502)
+    failed=status()
+    assert failed["state"]=="unconfirmed" and failed["merged"]==failed["unconfirmed"]==1
+    assert call(p+"/issues/"+fixture["id"])["item"]==fixture and counts()["posts"]==2
+    print("PASS #88 partial integration, shared observation, stop pending, restricted and failed refresh without issue changes")
     if os.name=="nt":
         exercise_runner(call,compose,folder)
     print("PASS A11",ident,"zero automatic posts, one approved, one ambiguous without retry")

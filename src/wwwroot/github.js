@@ -1,6 +1,54 @@
 'use strict'
 let gitSettings
 let queueGeneration=0
+function openPullIssue(r){
+  return button('#'+r.number+' '+r.title,()=>run(async()=>{
+    if(!discardDraft())return
+    await openReport(r.issue)
+    el('gitPanel').open=true
+    el('gitCount').focus()
+  }))
+}
+function pullProgressPanel(group,inQueue){
+  const panel=node('details','','pullProgress')
+  panel.dataset.issue=group.number
+  panel.dataset.state=group.state
+  const state={partial:'一部統合',pending:'未統合',merged:'全PR統合済み',unconfirmed:'要照合',empty:'関連PRなし'}
+  const label={open:'未統合',draft:'下書き',withdrawn:'取り下げ（未統合）',merged:'統合済み',unknown:'未確認',restricted:'許可対象外'}
+  const stops=group.items.filter(x=>x.stopPending).length
+  const summary=node('summary','')
+  summary.append(node('strong',(inQueue?'#'+group.number+'　':'')+state[group.state]),
+    node('span','統合済み '+group.merged+'/'+group.items.length+' ／ 未統合 '+group.remaining+
+      ' ／ 未確認 '+group.unconfirmed+(stops?' ／ 担当停止待ち '+stops:'')))
+  panel.append(summary)
+  if(inQueue)panel.append(openPullIssue(group))
+  const list=node('ul','')
+  const rank=x=>x.stopPending?0:({withdrawn:1,unknown:2,restricted:3,draft:4,open:5,merged:6})[x.state]
+  for(const x of [...group.items].sort((a,b)=>rank(a)-rank(b)||a.repository.localeCompare(b.repository)||Number(a.reference)-Number(b.reference))){
+    const item=node('li','')
+    item.append(node('strong',x.repository+' PR #'+x.reference),node('span',label[x.state]+(x.stopPending?'・担当停止待ち':'')))
+    if(x.checkedAt)item.append(node('small',localDate(x.checkedAt)+' 時点'))
+    if(x.mergedCommit)item.append(node('code',x.mergedCommit))
+    list.append(item)
+  }
+  panel.append(list,node('small','最終照合時点の記録です。PRの統合と課題の完了・公開は別に管理します。'))
+  return panel
+}
+let progressGeneration=0
+async function loadIssuePullProgress(){
+  const generation=++progressGeneration
+  const host=el('gitProgress'),opened=host.querySelector('details')?.open
+  host.textContent='統合状況を確認中…'
+  try{
+    const group=await api(gitPath()+'/'+current.id+'/progress')
+    if(generation!==progressGeneration)return
+    const panel=pullProgressPanel(group,false)
+    panel.open=!!opened
+    host.replaceChildren(panel)
+  }catch{
+    if(generation===progressGeneration)host.textContent='統合状況を取得できません。課題を開き直してください。'
+  }
+}
 function resetPullQueue(){
   queueGeneration++
   el('pullQueue').open=false
@@ -8,7 +56,7 @@ function resetPullQueue(){
   el('pullTotal').textContent=''
 }
 async function loadPullQueue(){
-  const generation=++queueGeneration,path=gitPath(),rows=[]
+  const generation=++queueGeneration,path=gitPath(),rows=[],progress=[]
   let settings
   const total=el('pullTotal'),box=el('pullRows')
   total.textContent='照合記録を取得中…'
@@ -19,13 +67,21 @@ async function loadPullQueue(){
       if(generation!==queueGeneration)return
       settings??=batch
       rows.push(...batch.rows)
+      progress.push(...batch.progress)
       if(!batch.more)break
     }
     const labels={merged:'統合済み・担当の停止待ち',unknown:'未確認',restricted:'許可対象外',draft:'下書き',withdrawn:'未統合で終了',
       noTree:'候補ツリー未確認',noProof:'このPRの検証記録なし',stale:'課題更新・再検証が必要',
       changed:'候補変更・再検証が必要',notPassed:'候補一致・未合格',matched:'候補一致・参考チェック合格'}
     const pending=rows.filter(r=>r.reason!=='merged'||r.plan?.assigned&&!r.plan.assigned.stopped)
-    total.textContent=pending.length+' 件の関連付け ／ 統合済み '+(rows.length-pending.length)+' 件を除外'
+    total.textContent='作業一覧 '+pending.length+' 件 ／ 統合済み '+(rows.length-pending.length)+' 件を除外（担当停止待ちは表示）'
+    const multiple=progress.filter(g=>g.items.length>1)
+    if(multiple.length){
+      box.append(node('h3','課題別の統合状況'))
+      const priority={partial:0,unconfirmed:1,pending:2,merged:3}
+      multiple.sort((a,b)=>priority[a.state]-priority[b.state]||a.number-b.number)
+      for(const group of multiple)box.append(pullProgressPanel(group,true))
+    }
     const group=r=>r.link.repository+' → '+(r.observation?.target.branch||'統合先未確認')
     const rank=r=>r.plan?.retargeted?Infinity:r.plan?.rank??Infinity
     pending.sort((a,b)=>group(a).localeCompare(group(b))||rank(a)-rank(b)||Number(a.link.reference)-Number(b.link.reference)||a.number-b.number)
@@ -52,12 +108,7 @@ async function loadPullQueue(){
         box.append(node('h3',last))
       }
       const card=node('div','','pullResult')
-      const open=button('#'+r.number+' '+r.title,()=>run(async()=>{
-        if(!discardDraft())return
-        await openReport(r.issue)
-        el('gitPanel').open=true
-        el('gitCount').focus()
-      }))
+      const open=openPullIssue(r)
       card.append(node('strong','PR #'+r.link.reference+'　'+(labels[r.reason]||'未確認')),node('div',
         p?p.head.branch+' ／ '+localDate(p.checkedAt)+' 時点':'照合記録は利用できません。'),open)
       if(p)addSubmittedFiles(card,p,r,submitted)
@@ -294,6 +345,8 @@ async function initGit(){
 }
 function drawGit(data){
   const panel=el('gitPanel'),box=el('gitLinks'),delivery=el('gitDelivery')
+  progressGeneration++
+  el('gitProgress').replaceChildren()
   box.replaceChildren()
   delivery.replaceChildren()
   el('gitRef').value=''
@@ -304,6 +357,7 @@ function drawGit(data){
   panel.hidden=!data
   if(panel.hidden)return
   const pulls=data.links.filter(link=>link.kind==='pull').length
+  if(pulls&&(writable||boardRoles.includes('approve')))loadIssuePullProgress()
   el('gitCount').textContent='コード変更 ／ PR '+pulls+' 件 ・ 関連リンク計 '+data.links.length+' 件'
   if(!data.links.length)box.append(node('p',edit?'下の欄から PR やコミットを関連付けられます。':
     writable?'関連リンクはありません。GitHub の接続設定と許可リポジトリを確認してください。':'関連リンクはありません。'))
@@ -351,7 +405,7 @@ function drawGit(data){
 }
 function pullControls(box,line,link){
   const path=gitPath()+'/'+current.id+'/pull'
-  const result=node('div','未確認。照合時に GitHub から取得します。','pullResult')
+  const result=node('div','「PRを照合」で GitHub から最新の状態を取得します。','pullResult')
   result.setAttribute('role','status')
   let previous
   const check=button('PRを照合',async()=>{
@@ -382,6 +436,7 @@ function pullControls(box,line,link){
     }finally{
       check.disabled=false
       check.textContent='再照合'
+      if(check.isConnected)loadIssuePullProgress()
     }
   })
   check.type='button'

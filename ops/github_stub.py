@@ -12,6 +12,7 @@ class Handler(BaseHTTPRequestHandler):
     attempts = 0
     gets = 0
     polls = 0
+    merge_polls = 0
     changed = False
     waiting = Event()
     release = Event()
@@ -75,6 +76,10 @@ class Handler(BaseHTTPRequestHandler):
                       mergeable=True,merge_commit_sha=("f" if number==13 or Handler.polls%3==2 else "c")*40,body="PRIVATE PR DETAILS",
                       base=dict(repo=dict(full_name="demo/test"),ref="main",sha="a"*40),
                       head=dict(repo=dict(full_name="demo/test"),ref="feature/demo" if number in (4,13) else f"feature/{number}",sha=("d" if Handler.polls%3==2 else "b")*40))
+            if number==25:
+                Handler.merge_polls+=1
+                if Handler.merge_polls==3:return self.reply(503,{})
+                if Handler.merge_polls>=2:data.update(state="closed",merged=True,merge_commit_sha="c"*40)
             if number in (7,8,9,12,13,15,16,17,18):
                 data["changed_files"]={7:0,8:3001,9:101,12:2,18:2}.get(number,1)
             if number==15 and Handler.changed:data["head"]["sha"]="d"*40

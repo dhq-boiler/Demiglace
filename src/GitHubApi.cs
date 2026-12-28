@@ -16,6 +16,8 @@ static partial class AccessApi
             Results.Ok(Db(c).EditPullPlan(id,Actor(c),issue,edit)));
         routes.MapGet("/queue",(HttpContext c,Guid id,int? page)=>
             Results.Ok(Db(c).PullQueue(id,Actor(c).Id,page??0)));
+        routes.MapGet("/{issue:guid}/progress",(HttpContext c,Guid id,Guid issue)=>
+            Results.Ok(Db(c).IssuePullProgress(id,Actor(c).Id,issue)));
         routes.MapPost("/",(HttpContext c,Guid id,GitHubInput input)=>Db(c).BeginGit(id,Actor(c),input));
         routes.MapPost("/{issue:guid}/pull",(HttpContext c,Guid id,Guid issue,PullQuery input)=>
             Db(c).BeginPull(id,Actor(c),issue,input.Url));

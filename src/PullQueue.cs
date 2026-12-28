@@ -1,6 +1,15 @@
 record PullPoll(Guid Id,PullObservation? Observation);
 record PullProof(string PullUrl,string BaseSha,string HeadSha,string Tree);
 record PullPin(string Url,string Id,PullTip Target,PullTip Head,string Tree);
+record PullStatus(string Repository,string Reference,string State,DateTimeOffset? CheckedAt,string? MergedCommit,bool StopPending);
+record PullProgress(Guid Issue,int Number,string Title,PullStatus[] Items)
+{
+    public int Merged=>Items.Count(x=>x.State=="merged");
+    public int Unconfirmed=>Items.Count(x=>x.State is "unknown" or "restricted");
+    public int Remaining=>Items.Length-Merged-Unconfirmed;
+    public string State=>Items.Length==0?"empty":Merged==Items.Length?"merged":
+        Merged>0 && Remaining>0?"partial":Unconfirmed>0?"unconfirmed":"pending";
+}
 
 sealed partial class Store
 {
@@ -30,6 +39,29 @@ sealed partial class Store
         return review.Response.Outcome=="pass"?"matched":"notPassed";
     }
 
+    (PullStatus Status,PullPoll? Poll) PullStatusAt(Guid project,GitHubLink link,GitHubSettings settings,
+        Dictionary<string,PullPlan> plans)
+    {
+        var enabled=settings.Repositories.Contains(link.Repository,StringComparer.OrdinalIgnoreCase);
+        var poll=enabled?Load<PullPoll>(PollKey(project,link)):null;
+        var p=poll?.Observation;
+        var stopping=p?.State=="merged" && plans.GetValueOrDefault(link.Url)?.Assignment is {Stopped:false};
+        return (new(link.Repository,link.Reference,enabled?p?.State??"unknown":"restricted",
+            p?.CheckedAt,p?.MergedCommit,stopping),poll);
+    }
+
+    public PullProgress IssuePullProgress(Guid project,Guid actor,Guid issue)
+    {
+        var grant=Require(project,actor,"read").Members[actor];
+        if(!grant.Allows("write") && !grant.Allows("approve"))throw new Denied(403);
+        var item=GetIssue(project,issue);
+        var settings=GitHubSettings.Read(project);
+        var plans=PullPlans(project);
+        var items=GitData(project,issue).Links.Where(l=>l.Kind=="pull")
+            .Select(l=>PullStatusAt(project,l,settings,plans).Status).ToArray();
+        return new(issue,item.Number,item.Fields.Title,items);
+    }
+
     public object PullQueue(Guid project,Guid actor,int page)
     {
         var members=Require(project,actor,"read");
@@ -40,6 +72,7 @@ sealed partial class Store
         var count=Count($"count/{project}");
         if(page<0 || page>count/PageSize)throw new Denied(400);
         var rows=new List<object>();
+        var progress=new List<PullProgress>();
         foreach(var row in Load<List<IssueRef>>($"refs/{project}/{page}")??[])
         {
             var links=GitData(project,row.Id).Links.Where(l=>l.Kind=="pull").ToArray();
@@ -56,10 +89,12 @@ sealed partial class Store
                     order=combined.Basis.Parts.Select(x=>x.Pin.Url.Split('/')[^1]).ToArray(),
                     state=!current || WasPullWorker(project,item.Id,review.Response.Reviewer)?"stale":
                         group==null?"unknown":group.Id==combined.Basis.Id?"matched":"changed"};
+            var statuses=new List<PullStatus>();
             foreach(var link in links)
             {
-                var enabled=settings.Repositories.Contains(link.Repository,StringComparer.OrdinalIgnoreCase);
-                var poll=enabled?Load<PullPoll>(PollKey(project,link)):null;
+                var (status,poll)=PullStatusAt(project,link,settings,plans);
+                statuses.Add(status);
+                var enabled=status.State!="restricted";
                 var p=poll?.Observation;
                 var plan=enabled?PlanView(project,members,actor,plans,settings,link,p):null;
                 var proof=enabled && review?.Response?.Pull?.Url==link.Url?review.Response:null;
@@ -68,8 +103,9 @@ sealed partial class Store
                         (proof==null || plans.GetValueOrDefault(link.Url)?.Contributors?.Contains(proof.Reviewer)!=true)):"restricted",
                     evidence=proof==null?null:new {proof.Pull,proof.Digest,proof.Outcome,sequence=latest}});
             }
+            progress.Add(new(item.Id,item.Number,item.Fields.Title,statuses.ToArray()));
         }
-        return new {rows,canOrder=grant.Allows("manage") && grant.Allows("write"),
+        return new {rows,progress,canOrder=grant.Allows("manage") && grant.Allows("write"),
             builders=page==0 && grant.Allows("write")?Builders(project,actor):[],more=(page+1L)*PageSize<count};
     }
 }
