@@ -57,7 +57,7 @@ def run():
         reply = windows(r"[Console]::ReadLine() | & .\Start-Demiglace.exe --pair-only",code)
         device = next(line for line in reply.splitlines() if line.startswith(b"Paired "))
         print(device.decode("ascii"),flush=True)
-        print(windows(r"& .\Demiglace\WindowsKit\python\python.exe -B -X utf8 .\Demiglace\WindowsKit\runner\kit_start.py check").decode("ascii"),flush=True)
+        print(windows(r"& .\Demiglace\WindowsKit\Run.exe --check").decode("ascii"),flush=True)
         print("READY",flush=True)
         if not select.select([sys.stdin],[],[],100)[0]:
             raise TimeoutError("Controller timeout")

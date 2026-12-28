@@ -1,5 +1,6 @@
 """Pair the portable runner once, or wait for a single Windows Kit batch."""
 import json
+from hashlib import sha256
 import os
 import subprocess
 from threading import Event
@@ -42,20 +43,43 @@ def check_tools():
     print("PASS bundled Python, Pillow, .NET and H264",flush=True)
 
 
+def registration(identity, server, certificate):
+    try:
+        state = json.loads(win.protect(identity.read_bytes(), True))
+        UUID(state["device"])
+        if not state["key"]:
+            raise ValueError()
+    except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+        raise KitPreflightError("端末の登録情報を確認できません。登録したユーザーと導入先を確認してください。") from error
+    if state.get("server") != server or state.get("certificate") != certificate:
+        raise KitPreflightError("登録時の接続先または証明書と一致しません。管理者に確認してください。")
+    return state
+
+
 def main():
-    server = (ROOT/"server.txt").read_text(encoding="ascii").strip()
-    client = Runner(server,str(ROOT/"server.pem"))
     identity = ROOT/"device.bin"
+    try:
+        server = (ROOT/"server.txt").read_bytes().decode("ascii")
+        certificate = sha256((ROOT/"server.pem").read_bytes()).hexdigest()
+    except (OSError, UnicodeError) as error:
+        raise KitPreflightError("接続先または証明書を確認できません。") from error
     if sys.argv[1:] == ["pair"]:
         if identity.exists():
             raise FileExistsError("Already paired")
+        client = Runner(server,str(ROOT/"server.pem"))
         code = sys.stdin.readline(80).strip()
         state = client.enroll("Windows Kit",code)
+        state["certificate"] = certificate
         with identity.open("xb") as output:
             output.write(win.protect(json.dumps(state).encode()))
         print("Paired",UUID(state["device"]),flush=True)
-    elif sys.argv[1:] == ["check"]:
-        state = json.loads(win.protect(identity.read_bytes(),True))
+        return
+    state = registration(identity, server, certificate)
+    if sys.argv[1:] == ["verify"]:
+        print("PASS Windows Kit verification", flush=True)
+        return
+    client = Runner(server,str(ROOT/"server.pem"))
+    if sys.argv[1:] == ["check"]:
         recover()
         response = client.send("probe",client.sign(state,"fixture",[]))
         if response["mode"] not in ("idle","preflight"):
@@ -63,12 +87,13 @@ def main():
         print("PASS portable device signed probe",flush=True)
         check_tools()
     elif sys.argv[1:] in ([],["once"]):
-        state = json.loads(win.protect(identity.read_bytes(),True))
         problem = win.desktop_problem()
         if problem:
             recover()
             print(problem+"再生依頼は取得していません。操作できる状態で Run.exe を開いてください。",flush=True)
             raise SystemExit(20)
+        if not sys.argv[1:]:
+            print("再生依頼を最大10分間待ちます。",flush=True)
         run_kit(client,state,0 if sys.argv[1:] else 600)
     else:
         raise ValueError("Unknown action")

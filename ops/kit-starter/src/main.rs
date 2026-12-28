@@ -1,3 +1,4 @@
+mod installed;
 use sha2::{Digest, Sha256};
 use std::env;
 use std::fs::{self, File};
@@ -189,7 +190,10 @@ fn install(source: &Path, target: &Path) -> Result<()> {
     fs::copy(cert, stage.join("server.pem"))?;
     fs::write(stage.join("server.txt"), server)?;
     fs::copy(env::current_exe()?, stage.join("Run.exe"))?;
-    send(runner(&stage).arg("pair"), &format!("{code}\n"))?;
+    {
+        let _verified = installed::verify(&stage, false)?;
+        send(runner(&stage).arg("pair"), &format!("{code}\n"))?;
+    }
     fs::rename(stage, target)?;
     work.close()?;
     println!(
@@ -231,15 +235,37 @@ fn start() -> Result<()> {
     let source = exe.parent().unwrap();
     let target = PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA required")?)
         .join("Demiglace/WindowsKit");
-    if source != target {
+    let mode = env::args().nth(1);
+    let installed = source == target;
+    match (installed, mode.as_deref()) {
+        (_, None)
+        | (false, Some("--pair-only"))
+        | (true, Some("--verify-only" | "--check" | "--once")) => (),
+        _ => return Err("起動オプションと導入先を確認してください。".into()),
+    }
+    if !installed {
         install(source, &target)?;
-        if env::args().nth(1).as_deref() == Some("--pair-only") {
+        if mode.is_some() {
             return Ok(());
         }
     }
+    let _verified = installed::verify(&target, true)?;
     contain_playback()?;
-    println!("再生依頼を最大10分間待ちます。");
-    let result = runner(&target).status()?;
+    let mut command = runner(&target);
+    match mode.as_deref() {
+        Some("--verify-only") => {
+            command.arg("verify");
+        }
+        Some("--check") => {
+            command.arg("check");
+        }
+        Some("--once") => {
+            command.arg("once");
+        }
+        None => (),
+        _ => return Err("起動オプションを確認してください。".into()),
+    }
+    let result = command.status()?;
     if result.code() == Some(20) {
         if io::stdin().is_terminal() {
             eprintln!("Enter で閉じます。");

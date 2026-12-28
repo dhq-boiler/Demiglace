@@ -1,13 +1,49 @@
 """Start with an empty installation root and only OS directories in PATH."""
+from hashlib import sha256
+from io import BytesIO
 import os
 from pathlib import Path
 import subprocess
 import ssl
+import unittest
 from uuid import UUID
 
 from zipfile import ZipFile
 from urllib.parse import urlsplit
-from windows_kit_portable import DIST
+from windows_kit_portable import DIST, inventory
+
+
+class DistributionInventory(unittest.TestCase):
+    def build(self, names):
+        archive = BytesIO()
+        with ZipFile(archive, "w") as written:
+            for name in names:
+                written.writestr(name, name.encode("ascii"))
+        with ZipFile(archive) as opened:
+            return inventory(opened)
+
+    def test_digests_paths_and_sizes_match_extracted_bytes_regardless_of_order(self):
+        names = ["runner/kit_start.py", "python/Lib/a.py", "artifacts/sample.zip"]
+        lines = [f"{sha256(n.encode('ascii')).hexdigest()} {len(n)} {n}\n" for n in names]
+        self.assertEqual(self.build(names), "".join(sorted(lines)))
+        self.assertEqual(self.build(names), self.build(reversed(names)))
+
+    def test_empty_case_collisions_non_package_and_ambiguous_paths_are_rejected(self):
+        for names in ([], ["ops/run.py","ops/Run.py"], ["device.bin"], ["ops/../runner/run.py"],
+                      ["python/./tool"], ["ops/a./file"], ["runner//entry"]):
+            with self.subTest(names=names), self.assertRaises(ValueError):
+                self.build(names)
+
+    def test_raw_noncanonical_separator_cannot_be_hidden_by_zipfile_normalization(self):
+        archive = BytesIO()
+        with ZipFile(archive, "w") as written:
+            written.writestr("ops/check.py", b"sample")
+        # On Windows writestr itself replaces backslashes before it creates the ZIP.
+        raw = archive.getvalue().replace(b"ops/check.py", br"ops\check.py")
+        with ZipFile(BytesIO(raw)) as opened:
+            self.assertEqual(opened.infolist()[0].orig_filename, r"ops\check.py")
+            with self.assertRaises(ValueError):
+                inventory(opened)
 
 
 def signed_release(key, starter, archive_digest):
@@ -30,6 +66,65 @@ def synthetic_release(folder, source, starter):
     trust.write_bytes(key.public_key().public_bytes(serialization.Encoding.DER,
                                                     serialization.PublicFormat.SubjectPublicKeyInfo))
     return release,trust
+
+
+def exercise_installed_files(target, env, folder):
+    import _winapi
+    from contextlib import contextmanager
+
+    def verify(*args, reason=None):
+        result = subprocess.run([target/"Run.exe", *args], stdin=subprocess.DEVNULL, cwd=folder,
+            env=env, timeout=20, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        assert b"Traceback" not in result.stdout and str(folder).encode() not in result.stdout
+        assert "再生依頼を最大".encode() not in result.stdout
+        if reason:
+            assert result.returncode and reason.encode() in result.stdout, result.stdout
+        else:
+            assert not result.returncode and b"PASS Windows Kit verification" in result.stdout, result.stdout
+
+    @contextmanager
+    def removed(path):
+        saved = folder/"removed"
+        path.rename(saved)
+        try:
+            yield
+        finally:
+            saved.rename(path)
+
+    @contextmanager
+    def changed(path):
+        original = path.read_bytes()
+        try:
+            path.write_bytes(original[:-1]+bytes([original[-1]^1]))
+            yield
+        finally:
+            path.write_bytes(original)
+
+    verify("--verify-only")
+    for name in ("runner/kit_start.py", "python/python.exe", "device.bin"):
+        with removed(target/name):
+            verify(reason="不足")
+    for name in ("ops/windows_kit_capture.py", "python/python311._pth", "python/python.exe"):
+        with changed(target/name):
+            verify(reason="一致しません")
+    extra = target/"ops/extra.txt"
+    extra.touch(exist_ok=False)
+    try:
+        verify("--check", reason="配布対象外")
+    finally:
+        extra.unlink()
+    with removed(target/"runner"):
+        _winapi.CreateJunction(str(folder/"removed"),str(target/"runner"))
+        try:
+            verify("--verify-only",reason="リンク")
+        finally:
+            (target/"runner").rmdir()
+    print("PASS installed launcher checks missing files, same-size changes, extras and junction before Python",flush=True)
+    for name, reason in [("server.txt","接続先"),("server.pem","接続先"),("device.bin","登録情報")]:
+        with changed(target/name):
+            verify("--verify-only",reason=reason)
+    verify("--verify-only")
+    print("PASS registered origin, certificate and protected identity checked offline; intact profile reusable",flush=True)
 
 
 def install(server, cert, api, project, folder):
@@ -154,6 +249,8 @@ def install(server, cert, api, project, folder):
     saved = (target/"device.bin").read_bytes()
     assert run(active).returncode and (target/"device.bin").read_bytes()==saved
     print("PASS installed, paired and retained device on duplicate install",flush=True)
+    exercise_installed_files(target, env, folder)
+    assert (target/"device.bin").read_bytes()==saved
 
     crash = """from windows_kit_workspace import workspace
 import time
@@ -169,7 +266,7 @@ with workspace() as (root, lock):
         child.kill()
         child.wait(timeout=10)
     assert (trials/abandoned/"capture.mp4").read_bytes()==b"synthetic"
-    subprocess.run([target/"python/python.exe","-B","-X","utf8",target/"runner/kit_start.py","check"],
+    subprocess.run([target/"Run.exe","--check"],
                    cwd=folder,env=env,check=True,timeout=150)
     assert not list(trials.iterdir())
     print("PASS portable recovery after interrupted trial",flush=True)
@@ -206,7 +303,7 @@ with workspace() as (root, lock):
                     if proc.poll() is None:
                         proc.kill()
         if resume:
-            subprocess.run([target/"python/python.exe","-B","-X","utf8",target/"runner/kit_start.py","once"],
+            subprocess.run([target/"Run.exe","--once"],
                            cwd=folder,env=env,check=True,timeout=90)
             assert not pending.exists() and not list(trials.iterdir())
             return

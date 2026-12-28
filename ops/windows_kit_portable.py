@@ -1,6 +1,7 @@
 """Build a local synthetic Windows distribution, without machine state or registration secrets."""
 import subprocess
 import os
+import re
 from hashlib import file_digest, sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -10,6 +11,25 @@ from windows_kit_receive import DIGEST, EXPANDED, REPLAY_BYTES, SIZE
 
 BASE = Path(__file__).resolve().parents[1]
 DIST = Path(os.environ.get("DG_KIT_DISTRIBUTION", BASE/"artifacts/distribution")).resolve()/"windows-kit.zip"
+
+
+def inventory(archive):
+    names = set()
+    lines = []
+    for item in archive.infolist():
+        name = item.filename
+        if (name != item.orig_filename
+                or not re.fullmatch(r"(?:python|ops|runner|artifacts)(?:/[\w.+-]+)+", name, re.ASCII)
+                or any(part.endswith(".") for part in name.split("/")) or name.lower() in names):
+            raise ValueError("Unexpected path in Windows Kit")
+        names.add(name.lower())
+        with archive.open(item) as stream:
+            digest = file_digest(stream,"sha256").hexdigest()
+        lines.append(f"{digest} {item.file_size} {name}\n")
+    if not lines:
+        raise ValueError("Empty Windows Kit")
+    return "".join(sorted(lines))
+
 
 def build():
     source = BASE/"artifacts"/f"windows-kit-{DIGEST[:12]}.zip"
@@ -48,17 +68,22 @@ def build():
                 out.write(BASE/name,name)
             out.write(source,"artifacts/"+source.name,compress_type=ZIP_STORED)
         staged.replace(DIST)
-    with DIST.open("rb") as stream:
+    with DIST.open("rb") as stream, TemporaryDirectory(dir=DIST.parent) as temp:
+        manifest = Path(temp)/"kit.files"
+        with ZipFile(stream) as archive:
+            expanded = sum(item.file_size for item in archive.infolist())
+            manifest.write_text(inventory(archive), encoding="ascii", newline="\n")
+        stream.seek(0)
         digest = file_digest(stream,"sha256").hexdigest()
-    with ZipFile(DIST) as archive:
-        expanded = sum(item.file_size for item in archive.infolist())
-    output = BASE/"artifacts/kit-starter-build"
-    subprocess.run(["cargo","build","--release","--locked","--manifest-path",BASE/"ops/kit-starter/Cargo.toml"],
-                   check=True,env=dict(os.environ,CARGO_TARGET_DIR=str(output),
-                                       KIT_DIGEST=digest,KIT_SIZE=str(DIST.stat().st_size),KIT_EXPANDED=str(expanded),
-                                       KIT_REPLAY=str(REPLAY_BYTES)))
-    starter = (output/"release/Start-Demiglace.exe").read_bytes()
-    (DIST.parent/"Start-Demiglace.exe").write_bytes(starter)
+        output = BASE/"artifacts/kit-starter-build"
+        settings = dict(os.environ,CARGO_TARGET_DIR=str(output),KIT_MANIFEST=str(manifest),
+                        KIT_DIGEST=digest,KIT_SIZE=str(os.fstat(stream.fileno()).st_size),
+                        KIT_EXPANDED=str(expanded),KIT_REPLAY=str(REPLAY_BYTES))
+        for action in ("test","build"):
+            subprocess.run(["cargo",action,"--release","--locked","--manifest-path",BASE/"ops/kit-starter/Cargo.toml"],
+                           check=True,env=settings)
+        starter = (output/"release/Start-Demiglace.exe").read_bytes()
+        (DIST.parent/"Start-Demiglace.exe").write_bytes(starter)
     print("Starter SHA256",sha256(starter).hexdigest())
     print("Archive SHA256",digest)
     print("Built unsigned",DIST.stat().st_size,flush=True)
