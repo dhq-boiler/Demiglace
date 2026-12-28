@@ -22,6 +22,7 @@ try {
     } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $config
     @'
 $dgFolder = $PSScriptRoot
+$dgProject = '54b779ea-27e8-411b-bd8a-d13e743e1b62'
 function Get-SelfIssues { [pscustomobject]$scriptIssue }
 function Invoke-SelfProject($path,$body) {
     switch ($path) {
@@ -29,6 +30,7 @@ function Invoke-SelfProject($path,$body) {
         'automation' { @{revision=0;stopped=$false} }
         'issue-flow' { @{revision=0} }
         "issues/$id/rechecks" { $review }
+        "issues/$id" { @{item=@{fields=@{body=$bodyText}}} }
         'pmo/intake' { $submissions.Add($body) }
         default { throw 'unexpected route' }
     }
@@ -79,6 +81,24 @@ function Invoke-SelfProject($path,$body) {
     if ($submissions.Count -ne 2 -or $submissions[1].targets[0].sequence -ne 0 -or
         $submissions[1].targets[0].revision -ne 3) { throw 'First registration blocked' }
     'PASS self-pmo preview, future version, self-assignment, explicit single retry and stale registration'
+    $product = [guid]::NewGuid()
+    $folder = Join-Path $work "justice/projects/$product"
+    New-Item -ItemType Directory -Path "$folder/suite" | Out-Null
+    '["画面","結果"]' | Set-Content -LiteralPath "$folder/suite/checks.json"
+    $hash = python -B -I -c "import sys,pathlib; sys.path.insert(0,sys.argv[1]); from justice_ai import fingerprint; print(fingerprint(pathlib.Path(sys.argv[2])))" $work.FullName "$folder/suite"
+    @{project="$product";sequence=1;sha256=$hash;versions=@{$id=@(93,3)}} |
+        ConvertTo-Json -Depth 5 | Set-Content -LiteralPath "$folder/suite.json"
+    $bodyText = "- [ ] 画面`n- [ ] 結果"
+    & $script -ProductProject $product -Number 93 | Set-Content -LiteralPath $file
+    Assert-Denied { & $script -Register $file } '変更あり'
+    $bodyText = "- [ ] 結果`n- [ ] 画面"
+    Assert-Denied { & $script -ProductProject $product -Register $file } '検証項目'
+    $bodyText = "- [ ] 画面`n- [ ] 結果"
+    & $script -ProductProject $product -Register $file
+    $review.total++
+    Assert-Denied { & $script -ProductProject $product -Register $file } '依頼回数'
+    if ($submissions.Count -ne 3) { throw 'Unexpected product intake' }
+    'PASS G2/G4 product profile, sequence and exact ordered checklist'
 } finally {
     if ($work.FullName -eq ($fixture.FullName + '.pmo') -and $work.Parent.FullName -eq $fixture.DirectoryName) {
         Remove-Item -LiteralPath $work.FullName -Recurse -Force

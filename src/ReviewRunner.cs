@@ -1,5 +1,49 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+sealed class ReviewBinding
+{
+    public required Guid Project {get;init;}
+    public required Guid Actor {get;init;}
+    public required string Digest {get;init;}
+    [JsonIgnore] public bool SelfDevelopment {get;init;}
+
+    public static IReadOnlyDictionary<Guid,ReviewBinding> Read()
+    {
+        var result=new Dictionary<Guid,ReviewBinding>();
+        var actors=new HashSet<Guid>();
+        var keys=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        void Add(ReviewBinding? b)
+        {
+            if(b==null || b.Project==Guid.Empty || b.Actor==Guid.Empty ||
+               b.Digest is not {Length:64} || !b.Digest.All(char.IsAsciiHexDigit) ||
+               !actors.Add(b.Actor) || !keys.Add(b.Digest) || !result.TryAdd(b.Project,b))
+                throw new InvalidOperationException("Invalid or duplicate review runner binding");
+        }
+        var project=Environment.GetEnvironmentVariable("DG_JUDGE_PROJECT");
+        var actor=Environment.GetEnvironmentVariable("DG_JUDGE_ACTOR");
+        var digest=Environment.GetEnvironmentVariable("DG_JUDGE_DIGEST");
+        if(project!=null || actor!=null || digest!=null)
+        {
+            if(!Guid.TryParseExact(project,"D",out var p) || !Guid.TryParse(actor,out var a))
+                throw new InvalidOperationException("Incomplete review runner binding");
+            Add(new(){Project=p,Actor=a,Digest=digest??"",SelfDevelopment=true});
+        }
+        if(Environment.GetEnvironmentVariable("DG_JUDGE_PROJECTS") is {} json)
+        {
+            var options=new JsonSerializerOptions {
+                PropertyNamingPolicy=JsonNamingPolicy.CamelCase, AllowDuplicateProperties=false,
+                UnmappedMemberHandling=JsonUnmappedMemberHandling.Disallow
+            };
+            var bindings=JsonSerializer.Deserialize<ReviewBinding[]>(json,options)
+                ?? throw new InvalidOperationException("Expected review runner bindings");
+            foreach(var b in bindings)Add(b);
+        }
+        return result;
+    }
+}
 
 record RunnerCommand(string Action,Guid RequestId,Guid Issue,string? Outcome,string? Artifact,string? Report,ReviewFinding[]? Findings=null,CombinedAnswer? Combined=null,string? Evidence=null);
 record ReviewJob(Guid Issue,Guid Request);
@@ -14,22 +58,20 @@ static partial class AccessApi
         var header=c.Request.Headers.Authorization.ToString();
         if(c.Request.Headers.ContainsKey("Origin") || !header.StartsWith("Bearer dj1.",StringComparison.Ordinal)
            || header.Length!=75 || !Guid.TryParse(c.Request.RouteValues["id"]?.ToString(),out var id)
-           || !Store.AutomaticReview(id,out _)) throw new Denied(401);
-        var digest=Environment.GetEnvironmentVariable("DG_JUDGE_DIGEST")!;
-        if(!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(digest),
+           || !Store.ReviewBindings.TryGetValue(id,out var binding)) throw new Denied(401);
+        if(!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(binding.Digest),
            SHA256.HashData(Encoding.ASCII.GetBytes(header[7..])))) throw new Denied(401);
     }
 }
 
 sealed partial class Store
 {
+    internal static readonly IReadOnlyDictionary<Guid,ReviewBinding> ReviewBindings=ReviewBinding.Read();
+
     public static bool AutomaticReview(Guid project,out Guid actor)
     {
-        actor=Guid.Empty;
-        var digest=Environment.GetEnvironmentVariable("DG_JUDGE_DIGEST");
-        return project!=Guid.Empty && project.ToString()==Environment.GetEnvironmentVariable("DG_JUDGE_PROJECT")
-            && digest is {Length:64} && digest.All(char.IsAsciiHexDigit)
-            && Guid.TryParse(Environment.GetEnvironmentVariable("DG_JUDGE_ACTOR"),out actor) && actor!=Guid.Empty;
+        actor=ReviewBindings.TryGetValue(project,out var binding) ? binding.Actor : Guid.Empty;
+        return actor!=Guid.Empty;
     }
 
     static string RunnerRoot(Guid project)=>$"review-runner/{project}";
@@ -88,7 +130,7 @@ sealed partial class Store
                 var lease=new ReviewLease(Guid.NewGuid(),now.AddMinutes(20),multiple,combination?.Id,single);
                 Save($"{key}/{request.Sequence}",request with { Lease=lease });
                 Log(project,actor,"recheck.claim",issue,$"{job.Request} {lease.Client}");
-                return new {available=true,issue,requestId=job.Request,item.Number,item.Revision,request.Criteria,lease.Until,request.Entries,single,multiple,combination,
+                return new {available=true,project,issue,requestId=job.Request,request.Sequence,item.Number,item.Revision,request.Criteria,lease.Until,request.Entries,single,multiple,combination,
                     acceptanceArtifact=request.Acceptance?.Artifact};
             }
             var claimed=request.Lease??throw new Denied(409);

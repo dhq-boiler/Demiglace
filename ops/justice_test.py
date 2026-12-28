@@ -182,8 +182,14 @@ try:
     token='dj1.'+secrets.token_hex(32)
     with tempfile.TemporaryDirectory() as tmp:
         override=Path(tmp)/'runner.json'
-        override.write_text(json.dumps({'services':{'web':{'environment':dict(DG_JUDGE_PROJECT=project,
-            DG_JUDGE_DIGEST=hashlib.sha256(token.encode()).hexdigest(),DG_JUDGE_ACTOR=str(uuid.uuid4()))}}}))
+        bindings=dict(DG_JUDGE_PROJECT=project,DG_JUDGE_DIGEST=hashlib.sha256(token.encode()).hexdigest(),
+                      DG_JUDGE_ACTOR=str(uuid.uuid4()))
+        if '--projects' in sys.argv:
+            product=call(owner,'',{'name':'Product'})['id']
+            key='dj1.'+secrets.token_hex(32)
+            binding=dict(project=product,actor=str(uuid.uuid4()),digest=hashlib.sha256(key.encode()).hexdigest())
+            bindings['DG_JUDGE_PROJECTS']=json.dumps([binding])
+        override.write_text(json.dumps({'services':{'web':{'environment':bindings}}}))
         compose('up','-d','--no-deps','--no-build','--wait','web')
         def post(body):return call(token,path,body)
         claim=dict(action='claim')
@@ -269,6 +275,9 @@ try:
             call(token,path,dict(answer,issue=extra,requestId=job['requestId'],findings=forged),400)
             update('cancel',1)
             print('PASS partial checklist, failed and inconclusive, previous results preserved')
+            if '--projects' in sys.argv:
+                from project_justice_test import exercise_projects
+                exercise_projects(call,owner,base,token,product,key,Path(tmp),compose,binding)
             if '--acceptance' in sys.argv:
                 from pmo_acceptance_test import exercise_acceptance
                 exercise_acceptance(call,base,compose,post,owner,issue,extra,port,Path(tmp),first_issue)

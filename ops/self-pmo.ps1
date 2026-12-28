@@ -1,11 +1,18 @@
 #requires -Version 7.5
 [CmdletBinding(DefaultParameterSetName='Preview')]
 param(
+    [guid]$ProductProject,
     [Parameter(Mandatory,ParameterSetName='Preview')][int[]]$Number,
     [Parameter(ParameterSetName='Preview')][Nullable[guid]]$RetryRequest,
     [Parameter(Mandatory,ParameterSetName='Register')][string]$Register
 )
 . "$PSScriptRoot/self-api.ps1"
+$live = Join-Path $dgFolder 'justice'
+if ($PSBoundParameters.ContainsKey('ProductProject')) {
+    if ($ProductProject -eq [guid]::Empty -or $ProductProject -eq $dgProject) { throw '製品プロジェクトを指定' }
+    $dgProject = "$ProductProject"
+    $live = Join-Path $live "projects/$dgProject"
+}
 if ($PSCmdlet.ParameterSetName -eq 'Register') {
     $expected = Get-Content -LiteralPath $Register -Raw | ConvertFrom-Json -AsHashtable
     $Number = @($expected.targets | ForEach-Object { $_.number })
@@ -20,8 +27,8 @@ $charter = Invoke-SelfProject 'constitution'
 $control = Invoke-SelfProject 'automation'
 $flow = Invoke-SelfProject 'issue-flow'
 if (!$charter.document.pmoAcceptance -or $control.stopped) { throw '通常課題の受入れが無効または緊急停止中' }
-$live = Join-Path $dgFolder 'justice'
 $config = Get-Content -LiteralPath "$live/suite.json" -Raw | ConvertFrom-Json -AsHashtable
+if ($ProductProject -and ($config.project -cne $dgProject -or $Number.Count -ne 1)) { throw '配布済みの製品と対象1件を確認' }
 $hash = python -B -I -c "import sys,pathlib; sys.path.insert(0,sys.argv[1]); from justice_ai import fingerprint; print(fingerprint(pathlib.Path(sys.argv[2])))" $PSScriptRoot "$live/suite"
 if ($LASTEXITCODE -or $hash -cne $config.sha256) { throw '配布済みの検証一式と不一致' }
 $targets = foreach ($n in $Number) {
@@ -35,6 +42,15 @@ $targets = foreach ($n in $Number) {
     $pin = $config.versions[$i.id]
     if (!$pin -or $pin[0] -ne $n -or $pin[1] -ne $revision) { throw "配布済みの課題版と不一致 #$n" }
     $r = Invoke-SelfProject "issues/$($i.id)/rechecks"
+    if ($ProductProject) {
+        if ($r.total+1 -ne $config.sequence) { throw '許可された依頼回数と不一致' }
+        $detail = Invoke-SelfProject "issues/$($i.id)"
+        $checks = @(Get-Content -LiteralPath "$live/suite/checks.json" -Raw | ConvertFrom-Json)
+        $actual = @($detail.item.fields.body -split '\n' | ForEach-Object {
+            if ($_.Trim() -match '^- \[[x ]\] (.+)$') { $Matches[1].Trim() }
+        })
+        if (!$checks.Count -or ($checks -join "`n") -cne ($actual -join "`n")) { throw '検証項目と不一致' }
+    }
     if (!$r.online -or !$r.automatic -or $r.governed -or $r.stopped -or $r.revision -ne $i.revision -or
         $r.state -in 'running','pending') { throw "依頼不可 #$n" }
     $repeat = $r.total -gt 0 -and $r.request.revision -eq $revision -and $null -ne $r.request.acceptance

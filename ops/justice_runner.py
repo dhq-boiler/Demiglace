@@ -1,5 +1,6 @@
 """Single-user Windows review worker. The model receives only fixed acceptance labels and test facts."""
 from pathlib import Path
+from datetime import datetime, timezone
 import json
 import os
 import subprocess as sp
@@ -22,8 +23,9 @@ class ReviewCancelled(Exception):
     """The server no longer accepts this lease. Transport errors must retain the receipt."""
 
 
-def call(payload):
+def call(payload,project=None):
     p=sp.run(['pwsh.exe','-NoProfile','-NonInteractive','-File',str(HOME/'justice_request.ps1'),
+              *(['-Project',project] if project else []),
               *(['-Dedicated'] if DEDICATED else [])],
              input=json.dumps(payload).encode(),env=child_env(),capture_output=True,timeout=30,creationflags=sp.CREATE_NO_WINDOW)
     if p.returncode==9:
@@ -93,14 +95,15 @@ def match_candidate(root, config, job, active):
         return proof
 
 
-def verified_log(root,number,request,artifact,report):
+def verified_log(root,number,request,artifact,report,binding=None):
     proof=report.rsplit('検証ログ SHA-256 ',1)[-1]
     if not number or len(proof)!=64 or any(c not in '0123456789abcdef' for c in proof):
         return None
     try:
         log=(root.parent/'evidence'/(proof+'.log')).read_bytes()
         header=f'review={number} suite={artifact} request={request}'.encode('ascii')
-        if (log and log.splitlines()[0]==header and hashlib.sha256(log).hexdigest()==proof
+        if (log and log.splitlines()[0]==header and (not binding or log.splitlines()[1:2]==[binding.encode('ascii')])
+                and hashlib.sha256(log).hexdigest()==proof
                 and fingerprint(root)==artifact):
             return proof
     except OSError:
@@ -108,14 +111,24 @@ def verified_log(root,number,request,artifact,report):
     return None
 
 
+def lease_open(until,now):
+    return datetime.fromisoformat(until)>now
+
+
 def finish(post,root,config,job,persist,recover):
     ticket={k:str(uuid.UUID(job[k])) for k in ['issue','requestId']}
+    product=config.get('project')
+    binding=None
+    if product:
+        if job.get('project')!=product:
+            raise ValueError('Wrong project in claim or pending receipt')
+        binding=f"project={product} issue={ticket['issue']} revision={job['revision']}"
     evidence=root.parent/'evidence'
     pending=evidence/'pending.json'
     cancelled=False
     def active():
         nonlocal cancelled
-        if cancelled:
+        if cancelled or (product and not lease_open(job['until'],datetime.now(timezone.utc))):
             return False
         for delay in (0,2,5):
             try:
@@ -142,6 +155,9 @@ def finish(post,root,config,job,persist,recover):
             data=partial.read_bytes() if partial.exists() else b''
             proof=save_proof(evidence,data+b'\ninterrupted: runner restarted\n')
             outcome,artifact,report='inconclusive',config['sha256'],'常駐処理が中断されました。検証ログ SHA-256 '+proof
+        elif product:
+            from postwp_media import evaluate_product
+            outcome,artifact,report=evaluate_product(root,config,job,binding,active,findings)
         else:
             linked=job.get('multiple') or job.get('single')
             if linked and number:
@@ -167,7 +183,7 @@ def finish(post,root,config,job,persist,recover):
     proof=None
     if job.get('acceptanceArtifact') and outcome=='pass':
         if artifact==job['acceptanceArtifact']==config['sha256']:
-            proof=verified_log(root,number,ticket['requestId'],artifact,report)
+            proof=verified_log(root,number,ticket['requestId'],artifact,report,binding)
         if proof is None:
             outcome='inconclusive'
             report='PMOによる受入れに必要な検証ログまたは成果物を再確認できません。'
@@ -196,16 +212,18 @@ def finish(post,root,config,job,persist,recover):
     return receipt.get("outcome",outcome)
 
 
-def serve():
+def serve(project=None):
     if DEDICATED:
         sp.run(['pwsh.exe','-NoProfile','-NonInteractive','-File',str(HOME/'justice_identity.ps1')],
                env=child_env(),check=True,timeout=20,creationflags=sp.CREATE_NO_WINDOW)
     with (HOME/'worker.lock').open('a+b') as lock:
         msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
         config=json.loads((HOME/'suite.json').read_text(encoding='utf8'))
+        if config.get('project')!=project:
+            raise ValueError('Suite project mismatch')
         while True:
             try:
-                state=once(call,ROOT,config)
+                state=once(lambda payload:call(payload,project),ROOT,config)
             except Exception as error:
                 state=type(error).__name__
             with (HOME/'status.json').open('w') as f:
@@ -214,5 +232,15 @@ def serve():
 
 
 if __name__=='__main__':
-    serve()
+    import argparse
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--dedicated',action='store_true')
+    parser.add_argument('--project',type=uuid.UUID)
+    args=parser.parse_args()
+    if args.project:
+        HOME=HOME/'projects'/str(args.project)
+        ROOT=HOME/'suite'
+    if Path(__file__).resolve().parent!=HOME.resolve():
+        raise ValueError('Start the installed project worker')
+    serve(str(args.project) if args.project else None)
 

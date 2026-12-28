@@ -2,6 +2,32 @@
 
 [要件 G04・G05、受入 A19](../requirements.md) ｜ [G02 役割分離](governance.md) ｜ [G03 提出](work-orders.md) ｜ [自己開発 #8](../self-development.md) ｜ Kudaki `gov-check`
 
+## 複数プロジェクトの通常課題を検証する（#117）
+
+自己開発の `DG_JUDGE_PROJECT`、`DG_JUDGE_ACTOR`、`DG_JUDGE_DIGEST` は従来どおり3点で指定する。追加のプロジェクトは Web の `DG_JUDGE_PROJECTS` に JSON 配列で指定する。各要素は `project`（プロジェクトUUID）、`actor`（メンバーに含めない司法担当UUID）、`digest`（専用の dj1. キーの SHA-256 を16進64文字で表した値）。既存の設定を含め、同じプロジェクト、担当、鍵を複数回指定すると起動時に拒否する。鍵の原文を配布物・環境変数・課題に含めない。
+
+自己開発だけが課題番号で専用試験を選ぶ。製品の通常課題には「- [ ] 」で始まる検証項目を重複なく本文に並べる。申請にはプロジェクト憲法の「通常課題の受入れ」、権限なしの `demiglace-pmo`、独立した司法担当が必要。本人による承認や三権の正式判定は代行しない。PMOは全項目と総合評価の合格、証拠、対象版、依存先などを照合して受け入れる。Gitや本番サイトに変更は加えない。
+
+### PostWPの画像回帰を使った初回の配布
+
+1. 1件の課題を用意する。本文の検証項目は `ops/postwp_media.py` の `CHECKS` と同じ順序・表記にする。担当は実装担当とし、受入れを取りまとめるPMOには割り当てない。課題UUID、番号、レビュー待ちの版（対応中なら次版）を照合する。
+2. Windows で下記の順に実行する。配布先は新規フォルダーに限定する。検証一式は PostWP の固定コミット `62e9e4c` の Git アーカイブ、Playwright とその本体、検証項目、モバイル用の開閉待ちを含むテスト。実行時には空のDBと合成データを使う。製品ファイル・既存の資格情報・作業中の差分は変更しない。SilverHamu 0.2.1 のイメージ、Docker Desktop、Edge、Node.js、PowerShell 7.5 以降が必要。
+
+```powershell
+$folder = Join-Path $env:LOCALAPPDATA "Demiglace/justice/projects/$project"
+python -B -X utf8 ops/postwp_media.py $folder $repo $modules $project $issue $number $revision
+# Web に設定したダイジェストに対応する製品専用キーを実行ユーザーの DPAPI で保護し、配布先の runner.dpapi に置く。
+./ops/justice_start.ps1 -Project $project
+./ops/self-pmo.ps1 -ProductProject $project -Number $number | Set-Content -LiteralPath $plan
+# 配布先と配布物を照合してから、許可された1件の初回依頼だけ登録する。
+./ops/self-pmo.ps1 -ProductProject $project -Register $plan
+```
+
+3. 製品ごとに別プロセス、起動ショートカット、鍵、ロック、状態、未送信の回答、証拠フォルダーを使用する。同じWindowsアカウント内での分離であり、OSのユーザー分離は[専用アカウントへの移行準備](#専用アカウントへの移行準備96)を参照。製品側で専用IDを指定しない起動や別の配布先を拒否する。停止時は対象のプロジェクトだけを緊急停止し、受付・実行中の依頼と未送信の回答を確認する。
+4. 「再現と検証」で対象版、依頼回数、7項目と独立評価、PMOの結果を確認する。ログ原本は配布先の `evidence/<SHA-256>.log`。先頭2行に検証一式、依頼ID、プロジェクト、課題、版がある。モデルに渡すのは固定の試験範囲と成功記録のみ。受信した本文やテストログ全体は渡さない。中断・送信失敗時も同じ依頼で再評価しない。`.used` は消さない。新規課題・別版の自動判定には、別途検証範囲の定義、許可と配布が必要。
+
+隔離試験は `python -B -X utf8 ops/project_justice_test.py`、`./ops/self-pmo-test.ps1`、`python -B -X utf8 ops/justice_test.py --projects`。最後の試験は環境変数 `POSTWP_SOURCE` にリポジトリのパス、`POSTWP_MODULES` に playwright と playwright-core を含む node_modules のパスを指定する。実際の画像回帰を実行し、モデル応答のみ模擬する。
+
 ## 使い方
 
 対象課題に割り当てた司法AIの `govern` キーで `POST /api/integration/judiciary` または MCP `judiciary` を使う。どちらも `issue`（課題UUID）と `action` に次の項目を加える。行政のキー・未割当の別名・他課題は拒否する。

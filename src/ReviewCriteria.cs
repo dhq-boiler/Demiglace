@@ -9,10 +9,15 @@ sealed partial class Store
             .Where(x=>x.StartsWith("- [ ] ") || x.StartsWith("- [x] ",StringComparison.OrdinalIgnoreCase))
             .Select(x=>x[6..].Trim()).Where(x=>x.Length>0).ToArray();
         if(lines.Length>64) throw new Denied(400);
-        if(!AutomaticReview(project,out _))
+        if(!ReviewBindings.TryGetValue(project,out var binding))
             return lines.Length==0 ? [new("issue",issue.Fields.Expected is {Length:>0} e ? e : issue.Fields.Title)]
                 : lines.Select((x,i)=>new ReviewCriterion($"item-{i+1}",x)).ToArray();
-        return AutomatedPlan(issue.Number,lines);
+        if(binding.SelfDevelopment)return AutomatedPlan(issue.Number,lines);
+        // Project-local numbers can refer to completely different test suites.
+        if(lines.Length==0 || lines.Distinct(StringComparer.Ordinal).Count()!=lines.Length)
+            return [new("unmapped","重複のない検証項目を課題に登録してください")];
+        return [..lines.Select((label,i)=>new ReviewCriterion($"item-{i+1}",label)),
+                new("assessment","独立したAIによる証拠の評価")];
     }
 
     static ReviewCriterion[] AutomatedPlan(int number,string[] lines)
@@ -315,7 +320,7 @@ sealed partial class Store
     static ReviewCriterion[]? LegacyObservations(Guid project,Issue item,ReviewRequest? request)
     {
         if(request is not {Criteria:null,Lease:not null,Response:{Account:"demiglace-justice"} response} ||
-            !AutomaticReview(project,out _)) return null;
+            !ReviewBindings.TryGetValue(project,out var binding) || !binding.SelfDevelopment) return null;
         var tests=AutomatedPlan(item.Number,[])[..^1];
         if(tests.Length==0 || tests[0].Key is "unmapped" or "offline") return null;
         var line=response.Report.Split('\n').ElementAtOrDefault(1);

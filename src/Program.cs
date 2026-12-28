@@ -52,6 +52,7 @@ if (args.Length > 0)
     }
 }
 
+_ = Store.ReviewBindings;
 using var certificate = Vault.Initialize();
 using (var store = new Store())
 {
