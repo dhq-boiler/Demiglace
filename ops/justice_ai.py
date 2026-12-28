@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import uuid
+from justice_env import child_env
 
 MODEL = 'gpt-6.2-sol'
 SUITES = {
@@ -99,7 +100,7 @@ def run(args, cwd, seconds, env, data=None, active=lambda: True, capture=None):
                         raise TimeoutError()
         finally:
             if proc.poll() is None:
-                sp.run(['taskkill.exe','/T','/F','/PID',str(proc.pid)],capture_output=True)
+                sp.run(['taskkill.exe','/T','/F','/PID',str(proc.pid)],env=child_env(),capture_output=True)
         output.seek(0)
         return proc.returncode, output.read().decode('utf-8','replace')
 
@@ -112,8 +113,7 @@ def codex(scope, facts, active):
     prompt=('独立した要件適合チェック。与えた合成データによるテストの観測結果だけを評価し、IPAの基本情報技術者試験シラバスの用語（回帰テスト、受入れテストなど）を用い、日本語で根拠と限界を300字以内で報告。'
             'ツールを使わず、実運用・本番の合格を主張しない。検査未完了、証明不足ならinconclusive。'
             '観測した要件違反だけfail。全必須条件を確認できた範囲のみpass。対象と証拠\n'+scope+'\n'+facts)
-    env={k:v for k,v in os.environ.items() if k.upper() in
-         ('SYSTEMROOT','WINDIR','PATH','PATHEXT','TEMP','TMP','USERPROFILE','APPDATA','LOCALAPPDATA','HOMEDRIVE','HOMEPATH','COMSPEC')}
+    env=child_env()
     with tempfile.TemporaryDirectory() as folder:
         d=Path(folder)
         (d/'format.json').write_text(json.dumps(schema))
@@ -249,9 +249,7 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
         tests=['ops/justice_test.py','--ui','--scope']
     args=[str(python),'-u','-B','-X','utf8']+(
         ['-m','unittest','discover','-s','experiments/governance','-v'] if offline else tests)
-    env=dict(os.environ,DG_WORK_UI='1',PYTHONDONTWRITEBYTECODE='1')
-    for name in ('COMPOSE_FILE','COMPOSE_PROJECT_NAME','PYTHONPATH','PYTHONHOME'):
-        env.pop(name,None)
+    env=dict(child_env(),DG_WORK_UI='1',PYTHONDONTWRITEBYTECODE='1',PYTHONNOUSERSITE='1')
     env['DOCKER_CONTEXT']='desktop-linux'
     # A killed test process cannot clean up its own isolated Compose project.
     env['DG_TEST_UUID']=uuid.uuid4().hex

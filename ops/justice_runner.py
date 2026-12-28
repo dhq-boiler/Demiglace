@@ -8,16 +8,20 @@ import uuid
 import msvcrt
 import hashlib
 import tempfile
+import sys
 
 from justice_ai import evaluate, fingerprint, save_proof
+from justice_env import child_env
 
 HOME=Path(os.environ['LOCALAPPDATA'])/'Demiglace'/'justice'
 ROOT=HOME/'suite'
+DEDICATED='--dedicated' in sys.argv or (HOME/'worker.sid').exists()
 
 
 def call(payload):
-    p=sp.run(['pwsh.exe','-NoProfile','-NonInteractive','-File',str(HOME/'justice_request.ps1')],
-             input=json.dumps(payload).encode(),capture_output=True,timeout=30,creationflags=sp.CREATE_NO_WINDOW)
+    p=sp.run(['pwsh.exe','-NoProfile','-NonInteractive','-File',str(HOME/'justice_request.ps1'),
+              *(['-Dedicated'] if DEDICATED else [])],
+             input=json.dumps(payload).encode(),env=child_env(),capture_output=True,timeout=30,creationflags=sp.CREATE_NO_WINDOW)
     if p.returncode==9:
         raise InterruptedError()
     if p.returncode:
@@ -154,6 +158,9 @@ def finish(post,root,config,job,persist,recover):
 
 
 def serve():
+    if DEDICATED:
+        sp.run(['pwsh.exe','-NoProfile','-NonInteractive','-File',str(HOME/'justice_identity.ps1')],
+               env=child_env(),check=True,timeout=20,creationflags=sp.CREATE_NO_WINDOW)
     with (HOME/'worker.lock').open('a+b') as lock:
         msvcrt.locking(lock.fileno(),msvcrt.LK_NBLCK,1)
         config=json.loads((HOME/'suite.json').read_text(encoding='utf8'))

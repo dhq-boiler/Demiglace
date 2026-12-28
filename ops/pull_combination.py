@@ -7,10 +7,11 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from justice_env import child_env
 
 
 def git(root, *args, data=b""):
-    env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+    env = child_env()
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="",
                GIT_AUTHOR_NAME="Demiglace", GIT_AUTHOR_EMAIL="trial@example.invalid",
                GIT_COMMITTER_NAME="Demiglace", GIT_COMMITTER_EMAIL="trial@example.invalid")
