@@ -1,7 +1,7 @@
 'use strict'
 let chosenDuty='',dutyRoles=[]
-const dutyHome={read:'issues',write:'issues',run:'issues',approve:'issues',environment:'devices',manage:'admin',audit:'journal',legislate:'chamber'}
-const dutyTitles={read:'課題閲覧',write:'課題登録',run:'再現実行',approve:'検証',environment:'環境管理',manage:'メンバー管理',audit:'システム監査',legislate:'要件審議'}
+const dutyHome={pm:'specDoc',po:'specDoc',read:'issues',write:'issues',run:'issues',approve:'issues',environment:'devices',manage:'admin',audit:'journal',legislate:'chamber'}
+const dutyTitles={pm:'プロジェクトマネージャー（PM）',po:'プロダクトオーナー（PO）',read:'課題閲覧',write:'課題登録',run:'再現実行',approve:'検証',environment:'環境管理',manage:'メンバー管理',audit:'システム監査',legislate:'要件審議'}
 function issueDesk(roles){
   const jobs=roles.filter(r=>['write','run','approve'].includes(r))
   if(jobs.length===1){
@@ -13,9 +13,14 @@ function issueDesk(roles){
 }
 function dutyAccess(roles){
   const has=r=>roles.includes(r),views={projectHub:systemAdmin?'全体の一覧・新規作成':'参加先の切り替え・招待の承諾'}
+  if(roles.length)for(const id of Object.keys(documentPages)){
+    const approver=['pm','po'].filter(has).map(r=>r.toUpperCase()).join('・')
+    views[id]=has('audit')?'閲覧のみ ・ 現行版と発議履歴':'閲覧・発議'+(approver?' ／ '+approver+' として承認・却下':'')
+  }
   if(roles.length)views.charter=has('manage')?'憲法の制定・改正、状態遷移図の編集':
     canViewFlow(roles)?'閲覧のみ ・ 憲法の履歴と状態遷移図':'閲覧のみ ・ 憲法と改正履歴'
   if(has('manage')||has('legislate'))views.decisions=[has('manage')&&'改善依頼の確認',has('legislate')&&'議決・異議の審議'].filter(Boolean).join('、')
+  if(has('pm')||has('po'))views.decisions=[views.decisions,'文書の改訂案を確認'].filter(Boolean).join('、')
   if(has('legislate'))views.chamber='要件の提案・改正、指定された議案への投票'
   if(has('audit'))views.journal='権限変更・操作履歴の閲覧と出力'
   if(roles.some(r=>['read','write','run','approve'].includes(r))){
@@ -53,7 +58,7 @@ function dutyAccess(roles){
   return views
 }
 function operationGuide(id,roles,action){
-  if(roles.length<2||!action||action.startsWith('閲覧のみ')||id==='projectHub')return action
+  if(documentPages[id]||roles.length<2||!action||action.startsWith('閲覧のみ')||id==='projectHub')return action
   if(id==='trialBudget')return 'メンバー管理＋再現実行 ｜ '+action
   if(id==='clients')return '連携キーの発行・失効 ｜ 課題閲覧'+
     (roles.includes('run')?' ／ 再現実行で再生':'')+(roles.includes('write')?' ／ 課題登録で証跡登録':'')
@@ -82,6 +87,8 @@ function viewList(box,roles){
 function clearDuty(){
   resetReader()
   resetCharterPage()
+  resetDocuments()
+  resetDocumentTask()
   el('projectRole').textContent=''
   chosenDuty=''
   dutyRoles=[]

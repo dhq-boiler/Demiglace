@@ -119,7 +119,7 @@ function createMarkdown(comment=false,reader=null){
   }
   async function openMarkdownFrame(s,preview){
     const frame=document.createElement('iframe')
-    frame.title=reader?'コメント本文':label+'の Markdown エディタ'
+    frame.title=reader?(reader.title||'コメント本文'):label+'の Markdown エディタ'
     const host=reader?.host||control('mdHost')
     host.replaceChildren(frame)
     const active=()=>mdSession===s&&host.firstChild===frame

@@ -11,7 +11,7 @@ record Grant(string Name, string[] Roles, string[] Sensitive, DateTimeOffset? Un
     public bool Allows(string action) => !Pending && Current && action switch
     {
         "read" => Roles.Any(r => r is "read" or "write" or "run" or "approve"),
-        "write" or "run" or "approve" or "environment" or "manage" or "audit" or "legislate" => Roles.Contains(action),
+        "write" or "run" or "approve" or "environment" or "manage" or "audit" or "legislate" or "pm" or "po" => Roles.Contains(action),
         _ => false
     };
     public bool CanRead(string kind) => Allows("read") && (kind == "normal" || Sensitive.Contains(kind));
@@ -138,6 +138,7 @@ sealed partial class Store
         var previous=p.Members.GetValueOrDefault(target);
         if((previous?.Allows("legislate")==true)!=(next?.Allows("legislate")==true))
             ResetElector(p.Id,target);
+        UpdateDocumentTerms(p.Id,target,previous,next);
         var index = Index(target);
         if (next is null)
         {
@@ -182,8 +183,8 @@ sealed partial class Store
             Record(p, actor, target.Id, "revoke", null);
             return;
         }
-        if (target.Digest.Length == 0 || change.Roles is not {Length: >0 and <=7} ||
-            change.Sensitive is not {Length: <=3} || change.Roles.Except([..Roles,"audit","legislate"]).Any() ||
+        if (target.Digest.Length == 0 || change.Roles is not {Length: >0 and <=9} ||
+            change.Sensitive is not {Length: <=3} || change.Roles.Except([..Roles,"audit","legislate","pm","po"]).Any() ||
             (change.Roles.Contains("audit") && (change.Roles.Length!=1 || change.Sensitive.Length!=0)) ||
             change.Sensitive.Except(Kinds).Any() || change.Until <= DateTimeOffset.UtcNow)
             throw new Denied(400);

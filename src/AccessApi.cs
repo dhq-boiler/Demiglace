@@ -80,6 +80,7 @@ static partial class AccessApi
         group.MapDelete("/session",(HttpContext c)=>BrowserSession.End(c));
         MapDelegation(group);
         MapLegislation(group);
+        MapDocuments(group);
         MapJournal(group);
         MapDevices(group);
         group.MapGet("/{id:guid}/dashboard",(HttpContext c,Guid id)=>Results.Ok(Db(c).Dashboard(id,Actor(c))));

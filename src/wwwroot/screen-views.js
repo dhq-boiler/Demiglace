@@ -68,6 +68,7 @@ function renderView(view,data){
 }
 async function openReader(id,n=0){
   const generation=++readerGeneration
+  if(id==='decisions')showDocumentTask()
   readerView=id
   readerPage=n
   el('viewHeading').textContent=railItems.find(([key])=>key===id)[1]
@@ -77,6 +78,11 @@ async function openReader(id,n=0){
   el('viewContent').textContent='読み込み中…'
   el('viewPage').textContent=''
   el('viewBack').hidden=el('viewMore').hidden=true
+  if(id==='decisions'&&documentOnly()){
+    el('viewHint').textContent='文書の改訂案を確認できます。'
+    el('viewContent').replaceChildren()
+    return
+  }
   try{
     const data=await api('/'+selected+'/views/'+id+'?page='+n)
     if(generation!==readerGeneration)return

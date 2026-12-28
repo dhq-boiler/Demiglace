@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/workspace.css">
 <link rel="stylesheet" href="/cloud.css">
 <link rel="stylesheet" href="/duties.css">
+<link rel="stylesheet" href="/documents.css">
 <link rel="icon" type="image/png" sizes="128x128" href="/demiglace-128.png">
 <main>
 <div id="playUpdates" class="srOnly" role="status" aria-atomic="true"></div>
@@ -61,6 +62,9 @@
 <p id="viewHint"></p><div id="viewContent" aria-live="polite"></div>
 <div class="line"><button id="viewBack">前の40件</button><span id="viewPage"></span><button id="viewMore">次の40件</button></div>
 </section>
+<section id="specDoc" class="projectDocument offPage" aria-label="要件定義書"></section>
+<section id="basicDoc" class="projectDocument offPage" aria-label="基本設計書"></section>
+<section id="detailDoc" class="projectDocument offPage" aria-label="詳細設計書"></section>
 <section id="charter" aria-labelledby="charterHeading" class="offPage">
 <div class="line"><h2 id="charterHeading" tabindex="-1">プロジェクト憲章</h2><button id="reloadCharter" type="button">再読み込み</button></div>
 <p id="charterStatus" role="status"></p>
@@ -468,7 +472,7 @@
 <label>有効時間（分）<input id="clientMinutes" type="number" required min="1" max="1440" value="60"></label>
 </div>
 <small>連携名は小文字の英字で始め、英小文字・数字・ハイフン・下線で32文字以内。有効時間は最大1日です。</small>
-<label>利用目的<select id="clientMode"><option value="project">外部連携 ／ 課題・手順・実行の閲覧</option><option value="observe">調査用 AI ／ 1実行の観測のみ</option><option value="govern" disabled>統治担当 ／ 1課題のみ</option></select></label>
+<label>利用目的<select id="clientMode"><option value="project">外部連携 ／ 課題・手順・実行の閲覧</option><option value="observe">調査用 AI ／ 1実行の観測のみ</option><option value="impact" disabled>文書の影響分析専用</option><option value="govern" disabled>統治担当 ／ 1課題のみ</option></select></label>
 <fieldset id="clientGovern" hidden disabled><legend>統治担当</legend>
 <label>課題 ID<input id="clientIssue" required></label><label>モデル名<input id="clientModel" required maxlength="80"></label></fieldset>
 <fieldset id="clientAccess">
@@ -629,6 +633,7 @@
 </div>
 <small>小文字の英字で始まる英小文字・数字・ハイフン・下線で32文字以内。</small>
 <fieldset id="agentPermissions"><legend>許可する操作</legend></fieldset>
+<small>影響分析はプロジェクトに1つの専用AIだけに許可できます。依頼中の3文書と案の取得、分析結果の提出に限ります。</small>
 <label>統治上の担当（課題ごとに別途割り当て）<select id="agentDuty"></select></label>
 <p>未選択なら担当名のみ。登録後の変更・解除でこのAI専用のキーは失効します。責任者の所属や権限が変わると、AIの許可をリセットします。</p>
 <div class="line"><button id="saveAgent">登録する</button><button id="cancelAgent" type="button" hidden>編集をやめる</button></div>
@@ -657,6 +662,7 @@
 <label>基本ロール<select id="profile"><option value="">個別に設定</option><option value="manager">プロジェクト管理者</option><option value="participant">プロジェクト参加者</option><option value="auditor">プロジェクト監査人</option></select></label>
 <small>選択すると基本の権限に戻ります。必要な担当だけ追加してください。監査人は単独です。</small>
 <fieldset id="roles"><legend>担当と操作権限</legend></fieldset>
+<small>文書の改訂には PM と PO の承認が必要です。兼任する場合も各役割で個別に承認してください。プロジェクト管理者にも自動では付与されません。</small>
 <div id="rolePreview" role="status" aria-atomic="true"></div>
 <small>登録・実行・検証には閲覧が含まれます。管理だけでは添付を読めません。</small>
 <fieldset id="sensitive"><legend>機密添付の閲覧を追加で許可</legend></fieldset>
@@ -740,6 +746,15 @@
 <ol id="projectEvents"></ol>
 <button id="olderProjectEvents" hidden>以前の履歴を表示</button>
 </dialog>
+<dialog id="docDialog" aria-labelledby="docDialogHeading">
+<form id="docForm">
+<div class="line"><h2 id="docDialogHeading"></h2><button type="button" id="closeDoc">閉じる</button></div>
+<p id="docGuidance"></p>
+<div id="docInputs"></div>
+<p id="docError" role="alert"></p>
+<div class="line"><button id="sendDoc" class="primary"></button><button type="button" id="cancelDoc">キャンセル</button></div>
+</form>
+</dialog>
 <dialog id="constitution" aria-labelledby="charterTitle">
 <div class="line"><h2 id="charterTitle">プロジェクト憲法</h2><button type="button" id="closeCharter">閉じる</button></div>
 <p>プロジェクト全体の原則です。要件審議では、ここで決めた最低条件を下げられません。</p>
@@ -794,6 +809,7 @@
 <script src="/cloud.js"></script>
 <script src="/billing.js"></script>
 <script src="/trial-budget.js"></script>
+<script src="/documents.js"></script>
 <script src="/duties.js"></script>
 <script src="/screen-views.js"></script>
 <script src="/project-logo.js"></script>

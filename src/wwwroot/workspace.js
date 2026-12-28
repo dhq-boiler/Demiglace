@@ -1,6 +1,9 @@
 'use strict'
 const railItems = [
   ['projectHub','プロジェクト','M3 6h7l2 2h9v12H3zM3 11h18'],
+  ['specDoc','要件定義書','M6 3h12v18H6zM9 8h6M9 12h3M9 16l2 2 4-4'],
+  ['basicDoc','基本設計書','M3 4h18v16H3zM3 9h18M10 9v11'],
+  ['detailDoc','詳細設計書','M5 3h14v18H5zM10 9l-3 3 3 3M14 9l3 3-3 3'],
   ['charter','プロジェクト憲章','M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'],
   ['decisions','意思決定','M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z'],
   ['chamber','要件審議','M5 3h14v18H5zM9 8h6M9 12h6M9 16h3'],
@@ -90,7 +93,7 @@ function allowedPages(){
   const access=dutyAccess(dutyRoles)
   return railItems.filter(([id])=>access[id] && !el('home').hidden && (usesReader(id)||!el(id).closest('[hidden]')))
 }
-const routes={issues:'issues',charter:'charter',decisions:'judges',chamber:'requirements',journal:'audit',tagManager:'tags',
+const routes={specDoc:'requirements-spec',basicDoc:'basic-design',detailDoc:'detailed-design',issues:'issues',charter:'charter',decisions:'judges',chamber:'requirements',journal:'audit',tagManager:'tags',
   inbox:'notifications',clients:'clients',devices:'devices',cloud:'cloud',trialBudget:'budget',protection:'protection',admin:'members'}
 const issueSections={reportTop:'',playback:'/playback',activity:'/recipes',comments:'/timeline'}
 let choiceDetail=null
@@ -153,14 +156,18 @@ function showPage(id,mode='push',focus=false,invite=false){
   if(changed && id==='tagManager')resetTagReturn()
   if(changed && ['clients','devices','inbox'].includes(page))el(page).open=false
   if(changed && page==='playback')el('playback').querySelectorAll('video').forEach(v=>v.pause())
+  if(changed&&documentPages[page])resetDocuments()
   page=id
   describeDuty(id)
+  if(documentPages[id]&&(changed||focus||!el(id).childElementCount))openDocuments(id)
   if(id==='charter'&&(changed||focus||!charterLoaded))loadCharterPage()
   if(id==='trialBudget' && !busy && (changed || !el('trialSummary').childElementCount))enterTrialBudget()
   if(id==='cloud' && changed && !busy && !el('quoteOutput').hidden && el('quoteOutput').dataset.quote)
     queueMicrotask(()=>openQuote(el('quoteOutput').dataset.quote))
   const detail=issuePages.includes(id)
   const inspect=usesReader(id)
+  if(id!=='decisions')resetDocumentTask()
+  else if(!inspect&&(changed||focus))showDocumentTask()
   const managing=id==='admin'&&!inspect&&dutyRoles.includes('manage')
   if(managing&&(focus||changed||mode==='push')){
     showMemberGroup(false)
@@ -227,6 +234,10 @@ function showPage(id,mode='push',focus=false,invite=false){
 }
 async function restorePage(){
   const {id,key,number,project}=route()
+  if(!leaveDocumentDialog()){
+    history.replaceState(null,'',projectPath(page))
+    return
+  }
   if(project&&project!==selected){
     if(!discardDraft()||!leaveBill()||!leaveDecision()){
       history.replaceState(null,'',projectPath(page,choiceDetail?.sequence))

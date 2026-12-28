@@ -1,5 +1,8 @@
 'use strict'
-const auditNames={'github.fetch':'GitHub 取得開始','github.post':'コメント送信開始','github.delivery':'コメント送信結果','github.refresh':'GitHub 再取得','github.import':'GitHub 取込','github.failed':'GitHub 取得失敗','github.link':'GitHub 関連付け','regression.pin':'回帰テスト用に固定','regression.prepare':'回帰テスト版の作成','regression.result':'回帰テスト結果の判定','regression.notify':'再発候補の通知','compare.approve':'証跡比較で承認','compare.return':'証跡比較で差し戻し','client.issue':'連携キー発行','client.revoke':'連携キー失効','access.denied':'権限不足で拒否','audit.export':'監査記録を出力','issue.create':'課題作成','issue.edit':'課題更新',
+const auditNames={
+  'document.propose':'文書の改訂を発議','document.replace':'文書案の差し替え','document.analyze':'文書の影響分析',
+  'document.approve':'文書案を承認','document.reject':'文書案を却下','document.withdraw':'文書案を取り下げ',
+  'github.fetch':'GitHub 取得開始','github.post':'コメント送信開始','github.delivery':'コメント送信結果','github.refresh':'GitHub 再取得','github.import':'GitHub 取込','github.failed':'GitHub 取得失敗','github.link':'GitHub 関連付け','regression.pin':'回帰テスト用に固定','regression.prepare':'回帰テスト版の作成','regression.result':'回帰テスト結果の判定','regression.notify':'再発候補の通知','compare.approve':'証跡比較で承認','compare.return':'証跡比較で差し戻し','client.issue':'連携キー発行','client.revoke':'連携キー失効','access.denied':'権限不足で拒否','audit.export':'監査記録を出力','issue.create':'課題作成','issue.edit':'課題更新',
   'agent.permissions':'AIの権限設定','agent.retire':'AI登録解除','agent.reset':'AIの権限リセット',
   'automation.stop':'AIと外部連携を緊急停止','automation.resume':'AIと外部連携の受付を再開',
   'pmo.wait':'PMOが依存先の解決を待機','pmo.complete':'PMOによる自動完了','constitution.amend':'プロジェクト憲法の制定・改正',

@@ -15,7 +15,7 @@ sealed partial class Store
 
     static string[] AgentPermissions(Grant grant)
     {
-        var permissions=new List<string>{"read","observe"};
+        var permissions=new List<string>{"read","observe","impact"};
         if(grant.Allows("run"))permissions.Add("run");
         if(grant.Allows("write"))permissions.AddRange(["evidence","builder","supervisor"]);
         if(grant.Allows("approve"))permissions.Add("judge");
@@ -58,6 +58,8 @@ sealed partial class Store
                 throw new Denied(403);
             var allowed=AgentPermissions(grant);
             if(edit.Permissions.Except(allowed).Any())throw new Denied(403);
+            if(edit.Permissions.Contains("impact") && edit.Permissions.Length!=1)throw new Denied(400);
+            if(edit.Permissions.Contains("impact") && rules.Any(r=>r.Permissions.Contains("impact")))throw new Denied(409);
             if(edit.Permissions.Distinct().Count()!=edit.Permissions.Length ||
                edit.Permissions.Any(x=>x is "run" or "evidence") && !edit.Permissions.Contains("read") ||
                edit.Permissions.Count(x=>x is "builder" or "supervisor" or "judge")>1)throw new Denied(400);

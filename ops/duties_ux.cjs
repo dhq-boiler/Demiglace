@@ -49,6 +49,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
     await p.waitForSelector('#login:not([inert])')
     assert.equal(await p.textContent('#grantedViews'),'')
   }
+  const documents=['specDoc','basicDoc','detailDoc']
   const links=()=>p.locator('#railNav a').evaluateAll(list=>list.map(a=>a.dataset.page).sort())
   const shot=async role=>{
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),role)
@@ -76,7 +77,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
       await api(key,root+'/clients','POST',{name:'test',minutes:30,scopes:['read']},403)
     }
     await login(key,['audit','run','legislate'].includes(role)?375:1320)
-    assert.deepEqual(await links(),['projectHub','charter',...pages].sort(),role)
+    assert.deepEqual(await links(),['projectHub','charter',...documents,...pages].sort(),role)
     assert(await p.isHidden('#dutyPicker'))
     assert.equal(await p.evaluate(()=>document.querySelector('#railNav [aria-current]').dataset.page),pages[0])
     await shot(role)
@@ -128,7 +129,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
       await p.evaluate(()=>location.hash='devices')
       await p.waitForFunction(()=>!location.hash&&location.pathname.endsWith('/audit'))
       assert(!await p.isVisible('#admin'))
-      assert.equal(await p.locator('#railNav .readBadge').count(),9)
+      assert.equal(await p.locator('#railNav .readBadge').count(),12)
     }
     await exit()
   }
@@ -136,7 +137,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   await api(owner,root+'/members/worker_manager','PUT',{revision:revision++,roles:['manage','read'],sensitive:[]})
   await api(manager,root+'/accept?revision='+revision++,'POST')
   await login(manager,1360)
-  assert.deepEqual(await links(),['projectHub','charter',...screens.manage].sort())
+  assert.deepEqual(await links(),['projectHub','charter',...documents,...screens.manage].sort())
   assert(await p.isHidden('#newIssue'))
   assert(await p.isHidden('#create'))
   await p.click('#railNav a[data-page="admin"]')
@@ -184,7 +185,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   assert(await p.isHidden('#workflow button'))
   assert(await p.isHidden('#rechecks button.primary'))
   await select('approve')
-  assert.deepEqual(await links(),['projectHub','charter',...board].sort())
+  assert.deepEqual(await links(),['projectHub','charter',...documents,...board].sort())
   assert(await p.locator('.ticket .issueLink').count()>0)
   assert.equal(await p.locator('.ticket button:not(.issueLink)').count(),0)
   await shot('focused')

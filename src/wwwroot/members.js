@@ -1,6 +1,6 @@
 'use strict'
 const el = id => document.getElementById(id)
-const labels = {read:'閲覧',write:'登録',run:'実行',approve:'検証',environment:'環境管理',manage:'メンバー管理',legislate:'要件審議',audit:'システム監査人（単独）'}
+const labels = {pm:'プロジェクトマネージャー（PM）',po:'プロダクトオーナー（PO）',read:'閲覧',write:'登録',run:'実行',approve:'検証',environment:'環境管理',manage:'メンバー管理',legislate:'要件審議',audit:'システム監査人（単独）'}
 const kinds = {log:'ログ',video:'録画',file:'ファイル'}
 for (const [id, options] of [['roles',labels],['sensitive',kinds]]) {
   for (const [value,text] of Object.entries(options)) {
@@ -78,6 +78,8 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     if(path.endsWith('/logo')&&response.status===409)throw Error('別の人がロゴを変更しました。設定を開き直してください。')
     if(path.endsWith('/name')&&response.status===409)throw Error('別の人が名前を変更しました。入力を控えてから開き直してください。')
     if(path.endsWith('/name')&&response.status===400)throw Error('現在と異なる名前を1〜80文字で入力してください。')
+    if(path.includes('/documents')&&[400,409].includes(response.status))
+      throw Error(response.status===409?'発議・分析・承認の状況が変わりました。入力を控えてから、最新の内容を確認してください。':'理由と変更する本文を確認してください。現行版と同じ本文は発議できません。')
     if(path.endsWith('/constitution')&&response.status===409)throw Error('憲法かテスト条件が更新されました。入力を控えて開き直してください。')
     if(path.includes('/requirements')&&response.status===422)throw Error('プロジェクト憲法の定足数、必要賛成数と提案者の投票条件を確認してください。')
     if(path.endsWith('/issue-flow'))throw Error(({400:'開始から全状態に到達し、確認待ちへ進めるようにつないでください。承認段階は別々の承認者で、確認待ち直前の一本道にします。',

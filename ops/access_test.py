@@ -23,7 +23,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 
-def exercise(compose, port, tls, review=None, *, archive=None):
+def project_api(compose, port, tls):
     def key(name, action="create", failure=False):
         return compose("exec", "-T", "web", "dotnet", "Demiglace.dll", "user",
                        "create-admin" if name=="owner" and action=="create" else action, name, failure=failure)
@@ -46,12 +46,19 @@ def exercise(compose, port, tls, review=None, *, archive=None):
             if data:
                 return json.loads(data) if response.headers.get_content_type() == "application/json" else data
 
+    return key,call
+
+
+def exercise(compose, port, tls, review=None, *, archive=None):
+    key,call=project_api(compose,port,tls)
     if review is not None:
         return exercise_review(review,compose,port,tls,key,call,archive)
     owner, guest = key("owner"), key("guest")
     call(None, expect=401)
     call(guest + "x", expect=401)
     a, b = ["/" + call(owner, "", "POST", {"name": name})["id"] for name in ["開発", "B"]]
+    from documents_test import exercise_documents
+    check_documents=exercise_documents(call,key,owner,port,tls)
     audit_project="/"+call(owner,"","POST",{"name":"監査"})["id"]
     exercise_journal(call,owner,key("reviewer"),audit_project,a)
     check_movies=exercise_movies(call,owner,key("movieguest"))
@@ -127,6 +134,7 @@ def exercise(compose, port, tls, review=None, *, archive=None):
     print("PASS six roles, invitations, audit, revocation, key rotation and attachment Range", flush=True)
 
     def persisted():
+        check_documents()
         check_findings()
         check_trace()
         check_legislation()

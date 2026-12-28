@@ -18,7 +18,7 @@ sealed class IntegrationApi(SemaphoreSlim slots)
                     .Where(x=>client.Scopes.Contains(x.Value.Scope))
                     .Select(x=>new Tool {Name=x.Key,Description=x.Value.Description,
                         InputSchema=JsonSerializer.SerializeToElement(x.Value.Schema(),Json),
-                        Annotations=new ToolAnnotations {ReadOnlyHint=x.Value.Scope is "read" or "observe",
+                        Annotations=new ToolAnnotations {ReadOnlyHint=x.Value.Scope is "read" or "observe" || x.Key=="get_document_impact",
                             DestructiveHint=x.Key=="cancel_replay",OpenWorldHint=false}}).ToList()});
             })
             .WithCallToolHandler(async (request,ct)=>{
@@ -120,6 +120,8 @@ sealed class IntegrationApi(SemaphoreSlim slots)
         app.MapMcp("/mcp");
         var api=app.MapGroup("/api/integration");
         Task<IResult> Get(HttpContext c,string name,object args)=>Rest(c,name,JsonSerializer.SerializeToElement(args,Json));
+        api.MapGet("/document-impact",(Func<HttpContext,Task<IResult>>)(c=>Get(c,"get_document_impact",new {})));
+        api.MapPost("/document-impact",(HttpContext c,JsonElement body)=>Rest(c,"answer_document_impact",body));
         api.MapGet("/issues",(HttpContext c,int? page)=>Get(c,"list_issues",new {page=page??0}));
         api.MapGet("/issues/{issue:guid}",(HttpContext c,Guid issue)=>Get(c,"get_issue",new {issue}));
         api.MapGet("/issues/{issue:guid}/recipes/{version:int}",(HttpContext c,Guid issue,int version)=>

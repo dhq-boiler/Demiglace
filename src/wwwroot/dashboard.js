@@ -202,6 +202,7 @@ el('moreDecisions').onclick=()=>{
   moveFocus(el('decisionRows').children[index].querySelector('h3'))
 }
 el('decisionRefresh').onclick=()=>run(async()=>{
+  showDocumentTask()
   await refreshDashboard()
   if(dashboard)return '判断待ちを更新しました。'
 })

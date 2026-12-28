@@ -25,7 +25,7 @@ sealed partial class Store
         if(Control(project).Stopped)throw new Denied(409);
         if(!ValidName(input.Name??"") || input.Minutes is <1 or >1440 ||
             input.Scopes is not {Length:>0 and <=3} ||
-            input.Scopes.Except(["read","run","evidence","observe","govern"]).Any() ||
+            input.Scopes.Except(["read","run","evidence","observe","govern","impact"]).Any() ||
             input.Scopes.Distinct().Count()!=input.Scopes.Length) throw new Denied(400);
         bool govern=input.Scopes.Contains("govern");
         var rule=Agents(project).Policies?.Find(r=>r.Agent==new IssueAgent(actor.Id,input.Name!));
@@ -43,6 +43,11 @@ sealed partial class Store
                 throw new Denied(400);
             if(!grant.Allows("write") && !grant.Allows("approve")) throw new Denied(403);
             GetIssue(project,issue);
+        }
+        else if(input.Scopes.Contains("impact"))
+        {
+            if(rule==null || input.AgentName==null)throw new Denied(403);
+            if(input.Scopes.Length!=1 || input.Batch!=null || input.Run!=null)throw new Denied(400);
         }
         else if(input.Scopes.Contains("observe"))
         {
