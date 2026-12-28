@@ -152,6 +152,7 @@ function createMarkdown(comment=false,reader=null){
           const fragment=win.postwpPreviewFragment
           win.postwpPreviewFragment=html=>{
             const content=fragment(html)
+            if(reader?.scope)passageLinks(doc,content,reader.scope,active)
             const images=Array.from(content.querySelectorAll('img[data-issue-image]'))
             queueMicrotask(()=>{
               if(!active())return

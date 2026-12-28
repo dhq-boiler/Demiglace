@@ -8,9 +8,10 @@ const documentHints={
 }
 const impactLabels={affected:'影響あり',none:'影響なし',uncertain:'要確認'}
 const docDialog=el('docDialog')
-let documentLoad=0,documentReader,documentBusy=false,documentDirty=false
+let documentLoad=0,documentReader,linkedReader,documentBusy=false,documentDirty=false
 function resetDocuments(){
   documentLoad++
+  linkedReader?.clearMarkdown()
   gitBooks.clear()
   documentReader?.clearMarkdown()
   documentReader=null
@@ -101,11 +102,39 @@ async function openDocuments(id,number){
     const data=await api(docPath()+(number?'?number='+number:''))
     if(generation!==documentLoad||project!==selected||page!==id)return
     renderDocuments(data)
+    const ref=passageTarget(id),kind=documentPages[id]
+    if(!ref||number!=null)return
+    const version=data.current.find(x=>x.kind===kind)
+    if(ref.version===version.source&&ref.version>0){
+      if(!version.chapters&&ref.chapter!==0)status.textContent='指定された章が見つかりません。'
+      return
+    }
+    const prior=ref.version&&ref.version<=data.latest?await api(docPath()+'?number='+ref.version):null
+    if(generation!==documentLoad||project!==selected||page!==id)return
+    const c=prior?.change,edit=c?.changes.find(x=>x.kind===kind)
+    if(c?.status!=='approved'||!edit||!edit.chapters&&ref.chapter!==0){
+      status.textContent='指定された承認版が見つかりません。現行版を表示しています。'
+      return
+    }
+    const old=node('article','','docSheet')
+    old.append(node('h3','リンク先の旧版 ／ 発議 '+c.number),documentButton('現行版へ戻る',()=>{
+      history.replaceState(null,'',projectPath(id))
+      return openDocuments(id)
+    }))
+    status.after(old)
+    if(edit.chapters)gitBooks.reader(old,edit.chapters,documentTitles[kind]+'の旧版',c.number)
+    else{
+      const view=node('div','','docBody')
+      old.append(view)
+      linkedReader=createMarkdown(true,{host:view,text:edit.body,title:documentTitles[kind]+'の旧版',scope:passageScope(id,c.number)})
+      linkedReader.mountMarkdown([])
+    }
   }catch(error){
     if(generation===documentLoad)status.textContent='取得できません。権限や接続を確認し、再読み込みしてください。'
   }
 }
 function renderDocuments(data,message=''){
+  linkedReader?.clearMarkdown()
   gitBooks.clear()
   documentReader?.clearMarkdown()
   const host=el(page),kind=documentPages[page],c=data.change
@@ -126,11 +155,11 @@ function renderDocuments(data,message=''){
   current.append(head)
   if(data.git?.current)current.append(gitBooks.pin(data.git.current,true))
   attachExplanation(current,data.current,null,'現行版の要求対応表',Math.max(...data.current.map(v=>v.source)))
-  if(active.chapters)gitBooks.reader(current,active.chapters,documentTitles[kind]+'の現行版')
+  if(active.chapters)gitBooks.reader(current,active.chapters,documentTitles[kind]+'の現行版',active.source)
   else if(active.revision){
     const view=node('div','','docBody')
     current.append(view)
-    documentReader=createMarkdown(true,{host:view,text:active.body,title:documentTitles[kind]+'の現行版'})
+    documentReader=createMarkdown(true,{host:view,text:active.body,title:documentTitles[kind]+'の現行版',scope:passageScope(page,active.source)})
     documentReader.mountMarkdown([])
     const raw=node('details')
     raw.append(node('summary','原文を見る'),node('pre',active.body))

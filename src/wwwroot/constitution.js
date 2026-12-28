@@ -6,13 +6,13 @@ let charterData,amendmentOrigin=null,charterBusy=false
 const canViewFlow=roles=>roles.some(r=>['manage','read','write','run','approve','audit'].includes(r))
 const mandatoryTests=policy=>policy.mandatory.map(k=>testNames[k]).join('・')
 let charterGeneration=0,charterLoaded=false,principlesReader,revisionReader
-function renderPrinciples(host,text,title){
+function renderPrinciples(host,text,title,revision){
   host.replaceChildren()
   if(!text){
     host.textContent='標準の議決条件と必須テストを適用しています。'
     return
   }
-  const view=createMarkdown(true,{host,text,title,fullText:true})
+  const view=createMarkdown(true,{host,text,title,fullText:true,scope:passageScope('charter',revision)})
   view.mountMarkdown([])
   return view
 }
@@ -30,7 +30,7 @@ function showCharterRules({document:d,policy,canEdit}){
   el('editCurrentCharter').hidden=!canEdit||!dutyRoles.includes('manage')
   el('editCurrentCharter').textContent=d.revision?'改正する':'制定する'
   principlesReader?.clearMarkdown()
-  principlesReader=renderPrinciples(el('currentPrinciples'),d.principles,'プロジェクト憲法の現行版')
+  principlesReader=renderPrinciples(el('currentPrinciples'),d.principles,'プロジェクト憲法の現行版',d.revision)
   const terms=el('charterTerms')
   terms.replaceChildren()
   for(const [label,value] of [
@@ -73,7 +73,12 @@ async function loadCharterPage(){
   const [rules,flow]=await Promise.allSettled(requests)
   if(generation!==charterGeneration||project!==selected||page!=='charter')return
   const errors=[]
-  if(rules.status==='fulfilled')showCharterRules(rules.value)
+  if(rules.status==='fulfilled'){
+    showCharterRules(rules.value)
+    const ref=passageTarget('charter')
+    if(ref&&(ref.chapter!==0||!ref.version||ref.version>rules.value.latest))errors.push('指定版')
+    else if(ref&&ref.version!==rules.value.latest)openConstitution(ref.version)
+  }
   else errors.push('プロジェクト憲法')
   if(flow?.status==='fulfilled')showCharterFlow(flow.value)
   else if(flow)errors.push('状態遷移図')
@@ -101,7 +106,7 @@ function paintCharter(data){
     node('h3','独立検証の必須テスト'),node('p',mandatoryTests(d.policy)),
     node('h3','PMOによる自動完了'),node('p',d.autoComplete?'有効（正式合格・未解決事項なし・標準の完了経路）':'無効'),
     node('h3','通常課題の受入れ'),node('p',d.pmoAcceptance?'PMOが依頼し、司法AIの全項目合格と証拠を確認して完了':'無効'))
-  revisionReader=renderPrinciples(principles,d.principles,'プロジェクト憲法 第'+d.revision+'版')
+  revisionReader=renderPrinciples(principles,d.principles,'プロジェクト憲法 第'+d.revision+'版',d.revision)
   if(data.policy.revision!==d.policy.revision)view.append(node('p','現在の必須テスト　'+mandatoryTests(data.policy)))
 }
 async function charterRequest(version,body,edit=false){

@@ -11,6 +11,8 @@ const {port,key,reader,project,paging}=JSON.parse(require('node:fs').readFileSyn
    const view=p.frameLocator('#currentPrinciples iframe').locator('#markdownPreview')
    await view.getByText('見直しの結果を次の計画に反映する。',{exact:false}).first().waitFor()
    assert.equal(await view.locator('h2').count(),10)
+   assert.equal(await view.locator('h2 .dgLink').count(),10)
+   assert.equal(await view.locator('p .dgLink').count(),10)
    assert.equal(await view.locator('strong').first().innerText(),'回帰試験')
    assert.equal(await view.locator('li').count(),2)
    assert.doesNotMatch(await view.innerText(),/## 第1条|\*\*回帰試験/)

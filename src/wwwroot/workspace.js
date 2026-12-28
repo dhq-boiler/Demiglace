@@ -222,7 +222,8 @@ function showPage(id,mode='push',focus=false,invite=false){
   const label=inviting?'メンバーを招待':id==='overview'?'プロジェクトダッシュボード':detail?section[id]+' | '+el('issueHeading').textContent:
     id==='issues'?issueDesk(dutyRoles).title:railItems.find(([key])=>key===id)[1]
   document.title=(selected&&id!=='projectHub'?el('heading').textContent+' ｜ ':'')+label+' | Demiglace'
-  const path=projectPath(id,choiceDetail?.sequence)+(inviting?'/invite':'')
+  const fragment=mode==='replace'&&(documentPages[id]||id==='charter')&&route().project===selected&&passageTarget(id)?location.hash:''
+  const path=projectPath(id,choiceDetail?.sequence)+(inviting?'/invite':'')+fragment
   if(!deferredRoute&&location.pathname+location.search+location.hash!==path)history[mode+'State'](null,'',path)
   closeMenu()
   if(changed||focus)window.scrollTo(0,0)
@@ -275,7 +276,7 @@ async function restorePage(){
   if(page==='trialBudget')await loadTrials()
 }
 window.addEventListener('popstate',()=>{
-  if(el('home').hidden||location.hash)return
+  if(el('home').hidden||location.hash&&!passageTarget(route().id))return
   if(busy)deferredRoute=true
   else run(restorePage)
 })

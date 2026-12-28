@@ -45,6 +45,19 @@ const root='https://127.0.0.1:'+port,base=root+'/projects/'+project
     const endpoint=root+'/api/integration/document-impact'
     const author=await screen(member,'/requirements-spec')
     await author.waitForSelector('#specDoc .docBody iframe')
+    const docView=p=>p.frameLocator('#specDoc .docBody iframe').first().locator('#markdownPreview')
+    await author.evaluate(()=>Object.defineProperty(navigator,'clipboard',{value:{writeText:s=>window.saved=s}}))
+    const saved=[]
+    for(const block of ['h1','h2','p1','p2']){
+      const tag=block[0]==='h'?'h2':'p'
+      await docView(author).locator(tag+' .dgLink').nth(Number(block[1])-1).click()
+      const url=await author.evaluate(()=>window.saved)
+      assert.equal(url,base+'/requirements-spec#ref-6-0-'+block)
+      saved.push(url)
+    }
+    await author.goto(saved[3])
+    await docView(author).locator('p:focus').waitFor()
+    assert(await docView(author).locator('p').nth(1).evaluate(p=>p.matches(':focus')))
     const nav=author.locator('#railNav a')
     assert.deepEqual((await nav.evaluateAll(list=>list.map(a=>a.dataset.page))).slice(1,6),
       ['specDoc','basicDoc','detailDoc','charter','decisions'])
@@ -53,6 +66,7 @@ const root='https://127.0.0.1:'+port,base=root+'/projects/'+project
     await author.reload()
     await author.waitForSelector('#basicDoc .docBody iframe')
     await author.goBack()
+    assert.equal(author.url(),saved[3])
     await author.waitForSelector('#specDoc .docBody iframe')
     await click(author,'修正を発議')
     await author.fill('#docInputs>label textarea','処理上限の見直し')
@@ -225,6 +239,13 @@ const root='https://127.0.0.1:'+port,base=root+'/projects/'+project
     await reader.close()
     console.log('PASS E6 scoped issuance, confirmed excerpts, cited lines, question before answer and read-only mobile')
     assert.deepEqual(errors,[])
+    await author.goto(saved[1])
+    await author.getByText('リンク先の旧版 ／ 発議 6').waitFor()
+    await docView(author).locator('h2:focus').waitFor()
+    await click(author,'現行版へ戻る')
+    await docView(author).getByText(/30件/).first().waitFor()
+    assert(!author.url().includes('#ref-'))
+    console.log('PASS G3 duplicate headings and paragraphs, exact links, pinned revision after approval')
     console.log('PASS D7 document navigation, dedicated agent, multi-document proposal, PM and PO at 1280/360, history and audit')
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

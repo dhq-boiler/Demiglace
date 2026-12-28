@@ -38,7 +38,7 @@ const gitBooks=(()=>{
       box.append(documentButton(current?'Git から発議':'Git の参照先を設定',()=>compose(data,false),'primary'))
     return box
   }
-  function reader(parent,chapters,title){
+  function reader(parent,chapters,title,source){
     const box=node('div','','gitReader'),toc=node('nav','','gitToc'),area=node('div','','gitPage')
     toc.setAttribute('aria-label',title+'の目次')
     toc.append(node('strong','目次　'+chapters.length+'章'))
@@ -53,7 +53,7 @@ const gitBooks=(()=>{
       const file=node('div',chapter.path,'gitFile')
       file.setAttribute('role','status')
       area.replaceChildren(file,view,raw)
-      reader=createMarkdown(true,{host:view,text:chapter.body,title:title+'　'+chapter.path})
+      reader=createMarkdown(true,{host:view,text:chapter.body,title:title+'　'+chapter.path,scope:passageScope(page,source,index+1)})
       readers.add(reader)
       reader.mountMarkdown([])
     }
@@ -68,7 +68,10 @@ const gitBooks=(()=>{
     })
     box.append(toc,area)
     parent.append(box)
-    choose(Math.max(0,chapters.findIndex(ch=>/(^|\/)README\.md$/i.test(ch.path))))
+    const ref=passageTarget(page)
+    const which=ref?.version===source&&source?ref.chapter-1:null
+    if(which!=null&&!chapters[which])box.prepend(node('p','指定された章が見つかりません。','docAlert'))
+    choose(chapters[which]?which:Math.max(0,chapters.findIndex(ch=>/(^|\/)README\.md$/i.test(ch.path))))
   }
   function diff(parent,title,before,after){
     const row=node('details','','gitDiff')

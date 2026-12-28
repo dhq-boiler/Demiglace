@@ -155,7 +155,7 @@ def exercise_documents(call,key,owner,port,tls):
     print("PASS #103 revision: 要確認の承認409。理由付き却下・本人取り下げは現行版不変。差し替え後の分析と承認0件、旧案の承認409。")
     print("PASS D4 two explicit roles on one account, rejection, withdrawal and fresh analysis on revision")
 
-    sixth=submit(5)
+    sixth=submit(5,body="## 規則\n上限を20件に変更\n\n## 規則\n上限を20件に変更")
     report(sixth)
     def concurrent(_):
         try:
