@@ -9,7 +9,8 @@ record IssueFields(string Title, string Type = "bug", string Priority = "normal"
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid[]? Tags = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AgentName = null);
 record IssueImage(Guid Id,byte[] Data);
-record IssueEdit(IssueFields Fields, int Revision = 0, bool ReplaceHours = false,IssueImage[]? Images=null);
+record IssueEdit(IssueFields Fields, int Revision = 0, bool ReplaceHours = false,IssueImage[]? Images=null,
+    int TagRevision = 0);
 record IssueProgress(int Revision, decimal? RemainingHours, string Text);
 record Issue(Guid Id, int Number, Guid Reporter, string ReporterName, DateTimeOffset Created,
     int Revision, IssueFields Fields, string State = "open", string? Resolution = null, string? Reason = null);
@@ -19,7 +20,8 @@ record IssueRef(Guid Id, int Number, string Title, int Revision, string State, s
     decimal? EstimateHours = null, decimal? RemainingHours = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid[]? Tags = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AgentName = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AgentActive = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AgentActive = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int TagRevision = 0);
 record IssueCount(int Value);
 record NoteInput(string Text,bool Markdown=false,IssueImage[]? Images=null);
 record FileInput(string Name, string Kind, byte[] Data, string? Category=null);
@@ -81,8 +83,10 @@ sealed partial class Store
                     Unavailable=m.DeleteReason ?? (m.Expired ? "保存期限満了" : null) });
             }
         }
+        var summary = TagReference(project, item);
+        item = item with { Fields = item.Fields with { Tags = summary.Tags } };
         return new IssueDetail(item, entries, item.Fields.Assignee is Guid a
-            ? p.Members.GetValueOrDefault(a)?.Caption() : null, GitData(project,issue));
+            ? p.Members.GetValueOrDefault(a)?.Caption() : null, GitData(project,issue), summary.TagRevision);
     }
 
     void CheckLinks(Guid project, Guid issue, IssueFields fields, bool parent)
@@ -133,11 +137,11 @@ sealed partial class Store
             InvalidHours(f.EstimateHours) || InvalidHours(f.RemainingHours) ||
             f.Dependencies is {Length: >100} ||
             f.Dependencies?.Distinct().Count() != f.Dependencies?.Length) throw new Denied(400);
-        if (f.Tags == null) f = f with { Tags = old?.Fields.Tags };
-        else if (f.Tags.Length > 0)
+        if (f.Tags != null)
         {
-            if (f.Tags.Distinct().Count() != f.Tags.Length) throw new Denied(400);
-            if (f.Tags.Except(TagsFor(project).Items.Select(t => t.Id)).Any()) throw new Denied(422);
+            if ((old == null ? 0 : TagReference(project, old).TagRevision) != input.TagRevision)
+                throw new Denied(409);
+            ValidateTags(TagsFor(project), f.Tags);
         }
         // Older clients omit both fields when editing the rest of the issue.
         if(old!=null && !input.ReplaceHours)

@@ -19,6 +19,8 @@ static partial class AccessApi
             Results.Ok(Db(c).RegisterAgent(id,Actor(c),input)));
         routes.MapGet("/{issue:guid}/timeline",(HttpContext c,Guid id,Guid issue)=>
             Results.Ok(Db(c).Timeline(id,Actor(c).Id,issue)));
+        routes.MapPut("/{issue:guid}/tags", (HttpContext c, Guid id, Guid issue, IssueTagEdit input) =>
+            Results.Ok(Db(c).SetIssueTags(id, issue, Actor(c), input)));
         MapRecipes(routes);
         MapTrace(group);
         MapWork(routes);

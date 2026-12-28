@@ -19,7 +19,15 @@ sealed partial class Store
             Save($"count/{project}", new IssueCount(item.Number));
             refs.Add(Summary(item));
         }
-        else refs[(item.Number-1)%PageSize] = Summary(item);
+        else
+        {
+            var index = (item.Number-1)%PageSize;
+            var previous = TagReference(old, refs);
+            // A transition or a legacy editor must not restore the tags frozen in the old review.
+            if (action != "edit" || item.Fields.Tags == null)
+                item = item with { Fields = item.Fields with { Tags = previous.Tags } };
+            refs[index] = Summary(item) with { TagRevision = previous.TagRevision };
+        }
         Save(key, refs);
         Save($"issues/{project}/{item.Id}", item);
         IndexNode(project,IssueRefOf(item.Id),item.Revision.ToString(),item.Fields.Title);

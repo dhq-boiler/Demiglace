@@ -57,7 +57,7 @@ function chooseTags(ids){
     box.append(manage)
   }
   el('tagArea').hidden=false
-  el('tagHeading').textContent=writable?'タグ（複数選択可）':'タグ'
+  el('tagHeading').textContent=!writable?'タグ':current?'タグ（タグだけの変更では課題版を維持）':'タグ（複数選択可）'
 }
 function displayTags(catalog){
   const filter=el('tagFilter').value

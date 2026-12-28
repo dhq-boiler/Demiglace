@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 
-record IssueDetail(Issue Item, List<Entry> Entries, string? AssigneeName, GitHubData GitHub);
+record IssueDetail(Issue Item, List<Entry> Entries, string? AssigneeName, GitHubData GitHub, int TagRevision);
 
 static partial class AccessApi
 {
@@ -14,7 +14,7 @@ static partial class AccessApi
         return format switch
         {
             "json" => Results.File(JsonSerializer.SerializeToUtf8Bytes(new {
-                schema = "demiglace.issue.v1", project, detail.Item, detail.AssigneeName, detail.Entries, github=detail.GitHub.Links,
+                schema = "demiglace.issue.v1", project, detail.Item, detail.TagRevision, detail.AssigneeName, detail.Entries, github=detail.GitHub.Links,
                 publishedRecipes=Enumerable.Range(1,Db(c).GetRecipes(project,issue,Actor(c).Id).Latest)
                     .Select(v=>Db(c).RecipeAt(project,issue,Actor(c).Id,v)).ToArray()
             }, JsonSerializerOptions.Web), "application/json", name+".json"),

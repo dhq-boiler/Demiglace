@@ -1,6 +1,6 @@
 #requires -Version 7.5
 param(
-    [ValidateSet('List','Show','Start','Note','Progress','Review','New','Preview')]
+    [ValidateSet('List','Show','Start','Note','Progress','Review','New','Preview','Triage','Tag')]
     [string]$Action='List',
     [int]$Number,
     [string]$Text,
@@ -8,10 +8,25 @@ param(
     [string]$Milestone,
     [int[]]$DependsOn=@(),
     [ValidateRange(0,100000)][Nullable[decimal]]$RemainingHours,
-    [ValidateRange(0,100000)][Nullable[decimal]]$EstimateHours
+    [ValidateRange(0,100000)][Nullable[decimal]]$EstimateHours,
+    [string[]]$Tags=@()
 )
 . "$PSScriptRoot/self-api.ps1"
 $all = @(Get-SelfIssues)
+if ($Action -eq 'Triage') {
+    $all | Where-Object { !$_.PSObject.Properties['tags'] -or !$_.tags } |
+        Sort-Object number | Select-Object number,state,type,title
+    return
+}
+if ($Action -in 'New','Tag') {
+    $catalog=Invoke-SelfProject 'tags'
+    $ids=@(foreach ($label in $Tags) {
+        $match=@($catalog.items | Where-Object label -eq $label)
+        if ($match.Count -ne 1) { throw "未登録または一意でないタグ $label" }
+        $match[0].id
+    })
+    if (@($ids | Sort-Object -Unique).Count -ne $ids.Count) { throw 'タグが重複' }
+}
 if ($Action -eq 'Preview') {
     $preview = @(
         for ($page=0; ; $page++) {
@@ -42,7 +57,7 @@ if ($Action -eq 'New') {
         if (!$byNumber.ContainsKey($n)) {throw "先行課題が不明 #$n"}
         $byNumber[$n].id
     })
-    $item = Invoke-SelfProject issues @{fields=@{type='task';title=$Title.Trim();body=$Text.Trim();milestone=$Milestone.Trim();dependencies=$links;estimateHours=$EstimateHours;remainingHours=$RemainingHours}}
+    $item = Invoke-SelfProject issues @{fields=@{type='task';title=$Title.Trim();body=$Text.Trim();milestone=$Milestone.Trim();dependencies=$links;estimateHours=$EstimateHours;remainingHours=$RemainingHours;tags=$ids}}
     $item | Select-Object number,state,id
     return
 }
@@ -69,6 +84,19 @@ $route = "issues/$($ref.id)"
 $detail = Invoke-SelfProject $route
 switch ($Action) {
     'Show' { $detail | ConvertTo-Json -Depth 15 }
+    'Tag' {
+        if (!$ids.Count) {throw '追加するタグを指定'}
+        $current=$detail.item
+        if ($current.revision -ne $ref.revision) {throw '課題版が変わったため再取得が必要'}
+        $before=@(if ($current.fields.PSObject.Properties['tags']) { $current.fields.tags })
+        $next=@($before)+@($ids | Where-Object {$_ -notin $before})
+        if ($next.Count -eq $before.Count) {return}
+        $saved=Invoke-SelfProject "$route/tags" @{revision=$current.revision;tagRevision=$detail.tagRevision;catalogRevision=$catalog.revision;tags=$next} 'Put'
+        $after=Invoke-SelfProject $route
+        if ($after.item.revision -ne $current.revision -or $after.tagRevision -ne ($detail.tagRevision+1) -or
+            $saved.tagRevision -ne $after.tagRevision -or (Compare-Object $next $after.item.fields.tags)) {throw 'タグ反映の再照合に失敗'}
+        "Tagged #$Number"
+    }
     {$_ -in 'Start','Review'} {
         $item=Invoke-SelfProject "$route/transition" @{revision=$detail.item.revision;action=$Action.ToLowerInvariant()}
         $item | Select-Object number,state,revision

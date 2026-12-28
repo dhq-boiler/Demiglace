@@ -29,6 +29,13 @@ def exercise_tags(call,key,owner,port):
     api(issues,"POST",dict(fields=dict(title="duplicate",tags=[a["id"]]*2)),400)
     row = api(issues,"POST",item)
     path = issues+"/"+row["id"]
+    update = dict(revision=1,tagRevision=0,catalogRevision=1,tags=[])
+    api(path+"/tags","PUT",update,403,user=reader)
+    api(path+"/tags","PUT",dict(update,fields=dict(title="changed")),400)
+    api(path+"/tags","PUT",dict(update,tags=[a["id"]]*2),400)
+    api(path+"/tags","PUT",dict(update,catalogRevision=0),409)
+    api(path+"/tags","PUT",dict(update,revision=2),409)
+    assert api(path+"/tags","PUT",dict(update,tags=[a["id"]]))["tagRevision"]==0
     api(tags,"POST",dict(revision=1,id=a["id"],remove=True),422)
     updated = api(path,"PUT",dict(revision=1,fields=dict(title="legacy")))
     assert updated["fields"]["tags"]==[a["id"]]
@@ -60,6 +67,25 @@ def exercise_tags(call,key,owner,port):
     assert other_ui["label"]==ui["label"]=="UI" and other_ui["id"]!=ui["id"]
     assert other_ui["color"]=="#aabbcc" and ui["color"]=="#168574"
     assert api(tags)==current
+    update=dict(revision=4,tagRevision=0,catalogRevision=current["revision"],tags=[])
+    api(path+"/tags","PUT",dict(update,tags=[other_ui["id"]]),422)
+    api(other+"/issues/"+row["id"]+"/tags","PUT",update,404)
+    assert api(path+"/tags","PUT",update,user=reader)["tagRevision"]==1
+    api(path+"/tags","PUT",dict(update,tags=[ui["id"]]),409)
+    api(path,"PUT",dict(revision=4,**item),409)
+    assert api(path)["item"]==dict(assigned,fields=dict(assigned["fields"],tags=[]))
+    assert api(path+"/rechecks")["entries"]==0
+    assert api(path+"/tags","PUT",dict(update,tagRevision=1,tags=[ui["id"]]))["tagRevision"]==2
+    assert api(path)["item"]==assigned
+    api(path+"/tags","PUT",update,409)
+    assert api(path+"/tags","PUT",dict(update,tagRevision=2))["tagRevision"]==3
+    assert api(path,"PUT",dict(revision=4,fields=dict(title="legacy 2")))["fields"]["tags"]==[]
+    log=api(path+"/timeline")["items"]
+    changes=[e for e in log if e["kind"]=="tags"]
+    assert len(changes)==3 and changes[0]["actor"]=="reader" and "解除「UI」" in changes[0]["text"]
+    assert [c["field"] for c in log[-1]["changes"]]==["title"]
+    assert api(path)["tagRevision"]==3
+    print("CHECK tag-only writes preserve the issue, reject stale changes and keep a separate history",flush=True)
     print("PASS separate catalogs: same UI label in two projects kept independent colors #168574 and #aabbcc, foreign tag assignment 422",flush=True)
     removed=api(other+"/tags","POST",dict(revision=1,id=api(other+"/issues")["tags"]["items"][0]["id"],remove=True))
     assert not removed["items"]
@@ -67,6 +93,7 @@ def exercise_tags(call,key,owner,port):
     assert len(before["items"][-1]["tags"])==2
     def persisted():
         assert api(issues)==before
+        assert api(path)["tagRevision"]==3 and api(path+"/timeline")["items"]==log
         assert api(tags)==current
         print("PASS project isolation, deletion and restart",flush=True)
     return persisted
