@@ -20,24 +20,24 @@ internal static class Ec2Probe
         new("Expires",plan.Deadline.ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture))
     ];
 
-    public static RunInstancesRequest Draft(Plan plan, string subnet, string securityGroup, string rootDevice)
+    public static RunInstancesRequest Draft(LaunchInput input, LaunchScan? scan, DateTimeOffset now)
     {
-        if (plan.Key.Scope.Provider != Provider.Aws || plan.Key.Scope.AccountRef != TrialPolicy.TrialAlias ||
-            plan.Purchase != Demiglace.Cloud.Purchase.OnDemand || plan.Key.Id == Guid.Empty ||
-            string.IsNullOrWhiteSpace(rootDevice) || string.IsNullOrWhiteSpace(subnet) || string.IsNullOrWhiteSpace(securityGroup))
-            throw new ArgumentException("Unexpected trial scope");
+        LaunchCheck.Validate(input,scan,now);
+        var plan = input.Request.Plan;
+        var target = input.Target;
 
         return new RunInstancesRequest
         {
             ImageId = plan.ImageId, InstanceType = InstanceType.FindValue(plan.Sku),
             MinCount = 1, MaxCount = 1, ClientToken = plan.Key.Id.ToString("N"),
-            BlockDeviceMappings = [new() { DeviceName=rootDevice, Ebs=new() {
+            BlockDeviceMappings = [new() { DeviceName=LaunchCheck.RootDevice, Ebs=new() {
                 DeleteOnTermination=true, Encrypted=true, VolumeType=VolumeType.Gp3,
-                VolumeSize=50, Iops=3000, Throughput=125 } }],
+                VolumeSize=LaunchCheck.DiskGiB, Iops=3000, Throughput=125 } }],
             CreditSpecification = plan.Sku.Split('.')[0] is "t3" or "t3a"
                 ? new() { CpuCredits="standard" } : null,
             MetadataOptions = new() { HttpTokens = HttpTokensState.Required },
-            NetworkInterfaces = [new() { DeviceIndex=0, SubnetId=subnet, Groups=[securityGroup],
+            Placement = new() { AvailabilityZone=plan.Key.Scope.Zone, Tenancy="default" },
+            NetworkInterfaces = [new() { DeviceIndex=0, SubnetId=target.Subnet, Groups=[target.SecurityGroup],
                 AssociatePublicIpAddress=false, DeleteOnTermination=true }],
             TagSpecifications = new[] { ResourceType.Instance, ResourceType.Volume, ResourceType.NetworkInterface }
                 .Select(type => new TagSpecification { ResourceType=type, Tags=Tags(plan) }).ToList()

@@ -1,5 +1,16 @@
 # AWS Windows 実証の準備
 
+## 2026-12-28 起動要求を作る前の照合（#58）
+
+[事前照合](../../experiments/aws-poc/LaunchCheck.cs) と [起動要求案](../../experiments/aws-poc/Ec2Probe.cs) は SDK の型を使ったオフライン検証用。実行は `dotnet run --project experiments/aws-poc -c Release --no-restore`。[合成試験](../../experiments/aws-poc/LaunchChecks.cs) と既存の回収試験を合わせて144項目通過。AWS クライアントは生成せず、照会も起動も送信しない。
+
+1. 照会要求案の作成時と起動要求案の作成時に [試験条件](../../experiments/cloud-contract/TrialPolicy.cs) を適用する。承認対象、作成試行、通常従量の見積、予算、未回収資源を確認する。ゲストが停止しても回収期限まで計算資源を使うと仮定し、残り秒数を切り上げて VM 費用を再計算する。入力されたディスク・通信などの見積額と合わせて予約額を超えたら保留する。実際の請求上限は保証しない。
+2. AMI、機種、[提供ゾーン](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeInstanceTypeOfferings.html)、サブネット、セキュリティグループの照会要求を個別の ID・機種・場所に限定する。応答は同じアカウント・試行・接続先に属し、各照会が成功し、続きがなく各1件の場合に限る。今回は承認・見積取得以降に開始し、開始から30秒以内の照会に限定した。
+3. [AMI の属性](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_Image.html) は Amazon 公開の Windows Server 2022 English Full Base、x86_64、HVM、ENA、[Windows の課金区分](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/billing-info-fields.html) `RunInstances:0002` に限定した。ルート EBS 1枚、スナップショットあり、容量1～50 GiB、追加マッピングなしの場合に、見積と同じ50 GiBの暗号化 gp3 を指定する。期限までに非推奨となる AMI も除外する。
+4. 料金調査対象の4地域・6機種について、[機種の仕様](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_InstanceTypeInfo.html) と [ブートモード](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ami-boot.html)、通常従量の利用可否を確認する。サブネットは対象ゾーンで利用可能な IPv4 があり、IPv6 の自動付与なし、グループは同じ所有者・VPC に限る。起動要求案にゾーンと既定のテナンシーを明記する。
+
+実接続時には信頼できる収集側でアカウント・リージョン・照会時刻と応答を結び付け、最新の承認・台帳と単価の出典を照合する必要がある。[現在の照会権限案](aws-iam/preflight-policy.json) は東京の機種・提供場所のみ。AMI、サブネット、グループの照会権限は追加していない。実際の AMI との適合、容量の確保、通信経路・送信先の制約、Spot 履歴の別集計、実機回収は未確認。#56 の回収条件を含め実証の判断は保留。
+
 ### 2026-12-28 合成セッションZIPの回収（#50）
 
 模擬S3を使う環境で `python -B -X utf8 ops/aws_transfer_test.py --session-s3-fixture` を実行。ビルド済みのFixtureとFFmpegのテストパターンを使用し、実画面の録画やAWSへの接続は行わない。試行ID・ハッシュ・DPI違いを拒否し、同じZIPの二重送信後、録画登録と条件付き削除の各応答直前に制御プロセスを強制終了。再開後に録画イベント1件、模擬バケット内0件、Web再作成後の再生・Range・権限拒否を確認した。実機でのS4U登録と実クラウドの回収は未判定。
@@ -75,7 +86,7 @@ python -X utf8 ops/aws_total_test.py
 
 [試行ごとの権限と30分回収の設計](aws-recovery.md) を参照。起動と独立監視を分離し、既存の照会権限を維持する。AWSへの適用や実際の削除は行っていない。
 
-## オフライン試験
+## 当初のオフライン試験（起動前照合の追加前）
 
 [EC2用の要求と照会変換](../../experiments/aws-poc/Ec2Probe.cs) は AWSSDK.EC2 3.7.556.5 の型だけを利用し、AWSクライアントを生成しない。起動要求の下書きは試行IDをClientTokenに指定し、台数1、パブリックIP自動付与なし、IMDSv2必須。VM・EBS・NICに案件・実行・作成試行・期限のタグを設定する。実行可能なネットワーク構成や許可検査は未実装。
 

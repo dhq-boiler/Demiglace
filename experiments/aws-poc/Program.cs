@@ -52,10 +52,10 @@ if (args.Length == 1) { FixtureCheck.Verify(args[0]); return; }
 
 var now = DateTimeOffset.UnixEpoch;
 var key = new Attempt(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),
-    new(Provider.Aws,TrialPolicy.TrialAlias,"mock-region","mock-zone"));
-var plan = new Plan(key,"mock.size",Demiglace.Cloud.Purchase.OnDemand,"ami-test","recipe","app","pdb","policy",
+    new(Provider.Aws,TrialPolicy.TrialAlias,"ap-northeast-1","ap-northeast-1a"));
+var plan = new Plan(key,"t3.medium",Demiglace.Cloud.Purchase.OnDemand,"ami-0123456789abcdef0","recipe","app","pdb","policy",
     "quote",now.AddMinutes(10),now.AddMinutes(30));
-var request = Ec2Probe.Draft(plan,"subnet-test","sg-test","/dev/sda1");
+var request = LaunchChecks.Draft(plan,now);
 var count = 0;
 void Check(bool ok,string name)
 {
@@ -74,9 +74,7 @@ Check(!request.NetworkInterfaces.Single().AssociatePublicIpAddress &&
 var rootDisk = request.BlockDeviceMappings.Single().Ebs;
 Check(rootDisk.DeleteOnTermination && rootDisk.Encrypted && rootDisk.VolumeType==VolumeType.Gp3 &&
     rootDisk.VolumeSize==50 && rootDisk.Iops==3000 && rootDisk.Throughput==125,"fixed trial disk");
-foreach (var sku in new[] { "t3.medium", "t3a.medium" })
-    Check(Ec2Probe.Draft(plan with { Sku=sku },"subnet-test","sg-test","/dev/sda1").CreditSpecification.CpuCredits=="standard",sku);
-Check(Ec2Probe.Draft(plan with { Sku="m6i.large" },"subnet-test","sg-test","/dev/sda1").CreditSpecification==null,"no credits");
+LaunchChecks.Run(plan,now,Check);
 
 var sent = new State(Dispatched:true,Authorized:true);
 var empty = new Inventory(new(),new(),new(),new(),new(),true,false);
