@@ -49,12 +49,23 @@ def monitored_rehearsal(config, submit, check_capacity):
                 raise RuntimeError("Monitor not ready")
             # Never retry a submission whose response might have been lost.
             try:
-                submit()
-                state = "submitted"
-            except (OSError, http.client.HTTPException):
-                state = "unknown"
-            yield exchange, state
-            if child.wait(timeout=5)!=0:
+                try:
+                    submit()
+                    state = "submitted"
+                except (OSError, http.client.HTTPException):
+                    state = "unknown"
+                yield exchange, state
+            finally:
+                # Killing the observer here would discard its incomplete-inventory alert.
+                try:
+                    child.stdin.close()
+                except OSError:
+                    pass
+                try:
+                    child.wait(timeout=14)
+                except subprocess.TimeoutExpired:
+                    pass
+            if child.returncode!=0:
                 raise RuntimeError("Monitor did not confirm closure")
         finally:
             if child.poll() is None:

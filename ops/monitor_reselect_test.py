@@ -272,6 +272,28 @@ def exercise():
         submissions.append("sent")
         assert api(path,send)["state"]=="submitted"
         raise TimeoutError("lost response after commit")
+    if os.getenv("DG_MONITOR_ABORT")=="1":
+        try:
+            with monitored_rehearsal(config,submit,available) as (scan,state):
+                assert state=="unknown"
+                assert scan(dict(scope,remaining=[],complete=True,creationSettled=True))=="observing"
+                raise InterruptedError("inventory producer stopped")
+        except InterruptedError as error:
+            assert str(error)=="inventory producer stopped"
+        assert submissions==["interrupted","sent"]
+        assert api(path)["state"]=="blocked", "input interrupt lost its alert"
+        assert api(ledger)["busy"]
+        def latest_break():
+            return api(ledger+"/history",actor=auditor)["items"][0]["lastInterruption"]
+        warning=latest_break()
+        assert warning["reason"]=="invalid-input" and warning["remaining"]==["Unknown"]
+        stack.compose(name,"restart","web")
+        stack.compose(name,"up","--wait","--no-recreate","web")
+        api(path,send,409)
+        assert api(path)["state"]=="blocked" and api(ledger)["busy"] and latest_break()==warning
+        screen(auditor=auditor,trial=api(path),warning="照会結果が不完全")
+        print("PASS input interruption after lost submission reply blocks once, survives restart and prevents resend")
+        return
     with monitored_rehearsal(config,submit,available) as (scan, state):
         assert state=="unknown"
         api(route,probe,409,token)
