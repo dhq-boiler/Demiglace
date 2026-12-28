@@ -45,6 +45,40 @@ try:
     other=compose('exec','-T','web','dotnet','Demiglace.dll','user','create','other')
     call(owner,base+'/members/other',dict(roles=['read'],revision=1,sensitive=[]),204,'PUT')
     call(other,base+'/accept?revision=2',{},204)
+    if '--display' in sys.argv:
+        path=base+'/members/other'
+        edit=dict(roles=['read'],revision=3,sensitive=[],displayName='表示')
+        call(other,path,edit,403,'PUT')
+        for value in ['a'*65,'a\nb']:
+            call(owner,path,dict(edit,displayName=value),400,'PUT')
+        grant=call(owner,base+'/members')['members']
+        uid=next(k for k,v in grant.items() if v['name']=='other')
+        issued=call(other,base+'/clients',dict(name='existing',scopes=['read'],minutes=5))
+        item=call(owner,base+'/issues',dict(fields=dict(title='Assigned',assignee=uid)))
+        second='/'+call(owner,'',dict(name='Separate'))['id']
+        call(owner,second+'/members/other',dict(roles=['read'],revision=1,sensitive=[]),204,'PUT')
+        call(other,second+'/accept?revision=2',{},204)
+        sp.run(['node','ops/display_name_ux.cjs'],input=json.dumps(dict(port=port,key=owner,project=project)).encode(),
+               env=dict(env,NODE_PATH=str(root/'artifacts/ui/node_modules')),check=True,timeout=60)
+        call(owner,path,edit,409,'PUT')
+        after=call(owner,base+'/members')['members']
+        assert after[uid]==dict(grant[uid],displayName='テスト <img>')
+        assert not call(owner,second+'/members')['members'][uid].get('displayName')
+        assert call(other,base+'/issues')['items'][0]['assigneeName']=='テスト <img>（@other）'
+        row=call(owner,base+'/timeline/members')['events'][0]
+        assert row['action']=='display-name' and row['target']=='other' and row['grant']==after[uid]
+        req=Request(url.removesuffix('/projects')+'/integration/issues',headers={'Authorization':'Bearer '+issued['token']})
+        with urlopen(req,context=tls,timeout=10) as response: assert response.status==200
+        print('PASS display identity: same user, rights, client token, history, project isolation, stale and invalid denied')
+        compose('up','-d','--force-recreate','--no-deps','--no-build','--wait','web')
+        assert call(owner,base+'/members')['members']==after
+        call(owner,path,dict(roles=['write'],revision=4,sensitive=[]),204,'PUT')
+        assert call(owner,base+'/members')['members'][uid]['displayName']=='テスト <img>'
+        call(owner,path,dict(edit,revision=5,roles=['write'],displayName=''),204,'PUT')
+        assert call(other,base+'/issues')['items'][0]['assigneeName']=='other'
+        print('PASS display persistence: restart, legacy role update and clear')
+        print('PASS review scope 92')
+        sys.exit(0)
     if '--member-history' in sys.argv:
         path=base+'/timeline/members'
         call(other,path,status=403)

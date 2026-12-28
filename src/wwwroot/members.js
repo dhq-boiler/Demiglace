@@ -243,7 +243,12 @@ function roles(g){
     (g.sensitive.length ? ' ／ 機密許可 '+g.sensitive.map(v=>kinds[v]).join('・') : '') +
     (g.until ? ' ／ '+new Date(g.until).toLocaleString('ja-JP')+'まで' : '')
 }
+let memberBeingEdited
 function edit(g,invite=false){
+  memberBeingEdited=g
+  el('inviteLogin').hidden=!!g
+  el('memberIdentity').hidden=!g
+  el('memberLogin').textContent=g?.name||''
   el('memberDirectory').hidden=!!g||invite
   el('memberForm').hidden=!g&&!invite
   el('agentPanel').append(el('agentPolicy'))
@@ -254,7 +259,9 @@ function edit(g,invite=false){
   el('edit').reset()
   el('name').readOnly = !!g
   el('name').value = g?.name || ''
-  el('mode').textContent = g ? '役割と期限を変更' : 'メンバーを招待'
+  el('memberDisplay').value=g?.displayName||''
+  el('memberDisplay').placeholder=g?.name||''
+  el('mode').textContent = g ? '表示名・役割・期限を変更' : 'メンバーを招待'
   el('save').textContent = g ? '変更を保存' : '招待する'
   el('cancel').hidden = !g
   if(!g){previewRoles();return}
@@ -265,7 +272,8 @@ function edit(g,invite=false){
     const d = new Date(g.until)
     el('until').value = new Date(+d-d.getTimezoneOffset()*60000).toISOString().slice(0,19)
   }
-  el('roles').querySelector('input').focus()
+  el('until').dataset.initial=el('until').value
+  el('memberDisplay').focus()
 }
 async function refresh(id=selected,duty=id===selected?chosenDuty:''){
   if(!discardDraft()||!leaveBill()||!leaveDecision()) return false
@@ -366,7 +374,7 @@ async function refreshProject(id,duty,strict=false){
   revision = project.revision
   members = Object.values(project.members)
   for (const g of members){
-    row('members',g.name+' ／ '+profileName(g.roles)+' ／ '+(!g.current?'期限切れ ／ ':g.pending?'招待中 ／ ':'')+roles(g),
+    row('members',(g.displayName?g.displayName+'（@'+g.name+'）':g.name)+' ／ '+profileName(g.roles)+' ／ '+(!g.current?'期限切れ ／ ':g.pending?'招待中 ／ ':'')+roles(g),
       button('編集',()=>edit(g)),button('失効',()=> {
         if(confirm(g.name+' の参加または招待を失効させますか？')) run(async()=>{
           await api('/'+selected+'/members/'+g.name+'?revision='+revision,'DELETE')
@@ -395,14 +403,18 @@ form('create',async()=>{
   return '作成者に6つの役割を付与しました。機密添付の閲覧には追加の許可が必要です。'
 })
 form('edit',async()=>{
-  if (!el('name').readOnly && members.some(g=>g.name===el('name').value))
+  if (!memberBeingEdited && members.some(g=>g.name===el('name').value))
     throw new Error('登録済みのメンバーです。一覧の「編集」から変更してください。')
   const checked = id=>Array.from(el(id).querySelectorAll(':checked'),box=>box.value)
   const until = el('until').value
   const grant = {revision, roles:checked('roles'),sensitive:checked('sensitive'),until:until?new Date(until).toISOString():null}
   if(grant.roles.includes("audit")&&(grant.roles.length!==1||grant.sensitive.length))throw Error("監査人は他の役割・機密閲覧許可と併用できません。")
   if(!grant.roles.length) throw new Error('役割を1つ以上選択してください。')
-  await api('/'+selected+'/members/'+encodeURIComponent(el('name').value),'PUT',grant)
+  if(memberBeingEdited){
+    grant.displayName=el('memberDisplay').value.trim()
+    if(memberBeingEdited.until&&el('until').value===el('until').dataset.initial)grant.until=memberBeingEdited.until
+  }
+  await api('/'+selected+'/members/'+encodeURIComponent(memberBeingEdited?.name??el('name').value),'PUT',grant)
   await refresh()
   return '保存しました。招待中のユーザーは本人の参加操作が必要です。'
 })

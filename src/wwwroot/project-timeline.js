@@ -55,15 +55,17 @@ async function loadProjectHistory({edit=false,save=false,older=false}={}){
       item.tabIndex=-1
       first??=item
       if(members){
-        const actions={create:'管理者として参加',invite:'招待',accept:'参加を承諾',change:'権限・期限を変更',revoke:'参加・招待を失効'}
-        const describe=g=>g?(g.pending?'招待中 ／ ':'')+roles(g)+(g.until?'':' ／ 無期限'):'未所属'
+        const actions={'display-name':'表示名を変更',create:'管理者として参加',invite:'招待',accept:'参加を承諾',change:'権限・期限を変更',revoke:'参加・招待を失効'}
+        const describe=g=>g?(g.displayName||g.name)+' ／ '+(g.pending?'招待中 ／ ':'')+roles(g)+(g.until?'':' ／ 無期限'):'未所属'
         item.append(node('small',new Date(event.at).toLocaleString('ja-JP')+' ／ 操作者 '+event.actor),
           node('strong',event.target+' ／ '+actions[event.action]),
           node('div','変更前　'+describe(event.previous)),node('div','変更後　'+describe(event.grant)))
-      }else item.append(node('small',new Date(event.at).toLocaleString('ja-JP')+' ／ '+event.actor),
-        node('strong',event.previous===null?'プロジェクトを作成':'プロジェクト名を変更'))
-      if(event.previous!==null)item.append(node('div','変更前　'+event.previous))
-      item.append(node('div',(event.previous===null?'':'変更後　')+event.name))
+      }else{
+        item.append(node('small',new Date(event.at).toLocaleString('ja-JP')+' ／ '+event.actor),
+          node('strong',event.previous===null?'プロジェクトを作成':'プロジェクト名を変更'))
+        if(event.previous!==null)item.append(node('div','変更前　'+event.previous))
+        item.append(node('div',(event.previous===null?'':'変更後　')+event.name))
+      }
       events.append(item)
       olderNames=event.revision
     }

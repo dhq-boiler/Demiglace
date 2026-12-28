@@ -4,8 +4,9 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 
 record Human(Guid Id, string Name, string Digest);
-record Grant(string Name, string[] Roles, string[] Sensitive, DateTimeOffset? Until, bool Pending)
+record Grant(string Name, string[] Roles, string[] Sensitive, DateTimeOffset? Until, bool Pending, string? DisplayName=null)
 {
+    public string Caption()=>DisplayName is null?Name:$"{DisplayName}（@{Name}）";
     public bool Current => Until is null || Until > DateTimeOffset.UtcNow;
     public bool Allows(string action) => !Pending && Current && action switch
     {
@@ -16,7 +17,7 @@ record Grant(string Name, string[] Roles, string[] Sensitive, DateTimeOffset? Un
     public bool CanRead(string kind) => Allows("read") && (kind == "normal" || Sensitive.Contains(kind));
 }
 record Project(Guid Id, string Name, int Revision, Dictionary<Guid,Grant> Members,int LogoRevision=0,bool HasLogo=false);
-record Change(int Revision, string[] Roles, string[] Sensitive, DateTimeOffset? Until);
+record Change(int Revision, string[] Roles, string[] Sensitive, DateTimeOffset? Until,string? DisplayName=null);
 record Audit(DateTimeOffset At, Guid Actor, Guid Target, string Action, Grant? Grant, Grant? Previous=null, string? ActorName=null);
 record Attachment(string Kind, string Digest, long Bytes=0, DateTimeOffset? Expires=null,
     DateTimeOffset? ProtectUntil=null, string? DeleteReason=null, Guid? DeletedBy=null,
@@ -149,7 +150,7 @@ sealed partial class Store
             index.Add(p.Id);
         }
         if (!HasManager(p)) throw new Denied(409);
-        if(p.Revision>0)
+        if(p.Revision>0 && action!="display-name")
         {
             InvalidateClients(p.Id,target,actor);
             ResetAgentPermissions(p.Id,target,actor);
@@ -186,9 +187,23 @@ sealed partial class Store
             (change.Roles.Contains("audit") && (change.Roles.Length!=1 || change.Sensitive.Length!=0)) ||
             change.Sensitive.Except(Kinds).Any() || change.Until <= DateTimeOffset.UtcNow)
             throw new Denied(400);
+        var display=old?.DisplayName;
+        if(change.DisplayName is string raw)
+        {
+            if(raw.Length>64||raw.Any(c=>char.IsControl(c)||c is >= '\u202a' and <= '\u202e' or >= '\u2066' and <= '\u2069'))
+                throw new Denied(400);
+            display=string.IsNullOrWhiteSpace(raw)?null:raw.Trim();
+        }
         var pending = old is null || old.Pending || !old.Current;
         var grant = new Grant(name, change.Roles.Distinct().ToArray(), change.Sensitive.Distinct().ToArray(),
-            change.Until?.ToUniversalTime(), pending);
+            change.Until?.ToUniversalTime(), pending,display);
+        if(old!=null && change.DisplayName!=null && old.Pending==pending && old.Until==grant.Until &&
+            old.Roles.ToHashSet().SetEquals(grant.Roles) && old.Sensitive.ToHashSet().SetEquals(grant.Sensitive))
+        {
+            if(old.DisplayName==display)return;
+            Record(p,actor,target.Id,"display-name",old with {DisplayName=display});
+            return;
+        }
         Record(p, actor, target.Id, pending ? "invite" : "change", grant);
     }
 

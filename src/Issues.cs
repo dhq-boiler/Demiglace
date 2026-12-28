@@ -36,7 +36,7 @@ sealed partial class Store
     IEnumerable<object> Candidates(Project p) =>
         p.Members.Where(m => m.Value.Allows("read") &&
             Load<Human>("user/" + m.Value.Name)?.Digest.Length > 0)
-            .Select(m => new { id = m.Key, m.Value.Name });
+            .Select(m => new { id = m.Key, Name=m.Value.Caption() });
 
     public object IssueList(Guid project, Guid actor, int page, int pages)
     {
@@ -52,11 +52,11 @@ sealed partial class Store
         var active=registered.Select(a=>a.Owner).Distinct().Where(id=>CanOwnAgent(p,id)).ToHashSet();
         var agents=page==0 && p.Members[actor].Allows("write") ?
             registered.Where(a=>active.Contains(a.Owner))
-            .Select(a=>new {a.Owner,a.Name,account=p.Members[a.Owner].Name,mine=a.Owner==actor && directory.Policies?.Any(r=>r.Agent==a)!=true}).ToArray() : null;
+            .Select(a=>new {a.Owner,a.Name,account=p.Members[a.Owner].Caption(),mine=a.Owner==actor && directory.Policies?.Any(r=>r.Agent==a)!=true}).ToArray() : null;
         var summaries = items.Select(x=>x.Revision == 0 ? Summary(GetIssue(project,x.Id)) : x)
             .Select(x=> x with { AgentActive=x.AgentName==null ? null :
                 x.Assignee is Guid principal && active.Contains(principal) && registered.Contains(new(principal,x.AgentName)),
-                AssigneeName=x.Assignee is Guid a ? p.Members.GetValueOrDefault(a)?.Name : null })
+                AssigneeName=x.Assignee is Guid a ? p.Members.GetValueOrDefault(a)?.Caption() : null })
             .ToArray();
         return new { items = summaries, agents, viewer=actor,flow=page==0?Flow(project):null, more = count > (long)end*PageSize,
             tags = page == 0 ? TagsFor(project) : null,
@@ -82,7 +82,7 @@ sealed partial class Store
             }
         }
         return new IssueDetail(item, entries, item.Fields.Assignee is Guid a
-            ? p.Members.GetValueOrDefault(a)?.Name : null, GitData(project,issue));
+            ? p.Members.GetValueOrDefault(a)?.Caption() : null, GitData(project,issue));
     }
 
     void CheckLinks(Guid project, Guid issue, IssueFields fields, bool parent)

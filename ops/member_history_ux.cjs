@@ -22,6 +22,7 @@ const {port,key,reader,auditor,project}=JSON.parse(require('node:fs').readFileSy
    await p.click('#olderProjectEvents')
    await p.waitForSelector('#olderProjectEvents',{state:'hidden'})
    assert.match(await p.innerText('#projectEvents'),/other.*参加を承諾/)
+   assert.doesNotMatch(await p.innerText('#projectEvents'),/undefined|\[object Object\]/)
    await p.click('#nameHistory')
    await p.waitForSelector('#projectEvents strong:has-text("プロジェクトを作成")')
    assert.equal(await p.locator('#projectEvents li').count(),1)

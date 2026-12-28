@@ -612,7 +612,12 @@
 <p id="inviteAgentHelp" hidden>責任者を指定してAIを登録します。本人の承諾待ちはありません。実行には責任者が「連携キー」で専用キーを発行してください。</p>
 <form id="edit">
 <p id="inviteHelp">登録済みのユーザーを招待します。本人が承諾すると、選んだ権限が有効になります。</p>
-<label>登録済みのユーザー名<input id="name" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="例  alice"></label>
+<label id="inviteLogin">登録済みのユーザー名<input id="name" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="例  alice"></label>
+<div id="memberIdentity" hidden>
+<p>ログイン名　<strong id="memberLogin"></strong></p>
+<label>このプロジェクトでの表示名<input id="memberDisplay" maxlength="64" autocomplete="off" aria-describedby="displayHelp"></label>
+<small id="displayHelp">64文字以内。空欄に戻すとログイン名で表示します。他のプロジェクトでの名前は変わりません。</small>
+</div>
 <label>基本ロール<select id="profile"><option value="">個別に設定</option><option value="manager">プロジェクト管理者</option><option value="participant">プロジェクト参加者</option><option value="auditor">プロジェクト監査人</option></select></label>
 <small>選択すると基本の権限に戻ります。必要な担当だけ追加してください。監査人は単独です。</small>
 <fieldset id="roles"><legend>担当と操作権限</legend></fieldset>

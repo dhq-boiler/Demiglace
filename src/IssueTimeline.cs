@@ -25,7 +25,7 @@ sealed partial class Store
         var grant=p.Members[actor];
         var detail=Detail(project,actor,issue);
         var rows=new List<TimelineEvent>();
-        string? Name(Guid id)=>p.Members.GetValueOrDefault(id)?.Name;
+        string? Name(Guid id)=>p.Members.GetValueOrDefault(id)?.Caption();
         IssueFields? previous=null;
         for(int n=1;n<=detail.Item.Revision;n++)
         {
@@ -49,7 +49,7 @@ sealed partial class Store
         }
         // Detail already enforces attachment visibility and expiry. Journal rows can reveal hidden files.
         foreach(var e in detail.Entries)
-            rows.Add(new(e.At,e.Kind==null?"comment":"attachment",e.Name,e.Text,e));
+            rows.Add(new(e.At,e.Kind==null?"comment":"attachment",Name(e.Author)??e.Name,e.Text,e));
         var recipes=RecipeKey(project,issue);
         var latest=Load<RecipeBook>(recipes)?.Latest??0;
         for(int v=1;v<=latest;v++)
