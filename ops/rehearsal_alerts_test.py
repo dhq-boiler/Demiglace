@@ -1,4 +1,5 @@
 """A recovery warning survives losing both Web and SilverHamu during a local rehearsal."""
+import json
 from pathlib import Path
 import secrets
 from tempfile import TemporaryDirectory
@@ -9,8 +10,8 @@ from uuid import uuid4
 
 from aws_watch_test import webhook
 import dispatch_restore_test as stack
-from rehearsal_alerts import (SCOPE, alert_relay, arm, check_silence, deliver, identity,
-                              initialize, transaction, warn)
+from rehearsal_alerts import (SCOPE, alert_relay, arm, check_deadline, check_silence, deliver,
+                              identity, initialize, load_schedule, transaction, warn)
 from rehearsal_monitor import monitored_rehearsal
 
 
@@ -20,6 +21,13 @@ def wait_for(condition, seconds=15):
         if time.monotonic() > deadline:
             raise AssertionError("Expected notice was not delivered")
         time.sleep(.1)
+
+
+def wait_for_schedule(config):
+    def recorded():
+        with transaction(config["outbox"]) as db:
+            return db.execute("SELECT 1 FROM schedule").fetchone()
+    wait_for(recorded)
 
 
 def outage(config, submit, capacity, project, root, path, ledger, held):
@@ -38,6 +46,7 @@ def outage(config, submit, capacity, project, root, path, ledger, held):
                         return db.execute("SELECT admin,hook FROM alarm WHERE reason='cleanup-failed'").fetchone()
                 with monitored_rehearsal(routed, submit, capacity) as (scan, state):
                     assert state == "unknown" and scan(empty) == "observing"
+                    wait_for_schedule(routed)
                     stack.compose(project, "stop")
                     assert not stack.compose(project, "ps", "--status", "running", "-q")
                     assert scan(dict(empty, remaining=["Disk"])) == "blocked"
@@ -80,13 +89,63 @@ class Delivery(unittest.TestCase):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name) / "alarms.db"
-        self.admin = dict(attempt=str(uuid4()), run=str(uuid4()), region="test", provider="gcp",
+        self.admin = dict(attempt=str(uuid4()), run=str(uuid4()), refresh=str(uuid4()), region="test", provider="gcp",
                           port=10001, pin="1"*64, token=secrets.token_hex(32))
         self.hook = dict(port=10002, pin="2"*64, token=secrets.token_hex(32))
         self.binding = identity(self.admin, self.hook)
         initialize(self.path, self.binding)
         self.body = dict(reason="cleanup-failed", at="2026-12-28T10:00:00+00:00",
                          remaining=["Disk"], elapsedSeconds=5)
+
+    def test_restarted_relay_uses_only_accepted_deadline_despite_recent_progress(self):
+        times = dict(submittedAt="1970-01-01T00:01:40+00:00", deadline="1970-01-01T00:02:14+00:00")
+        with patch("rehearsal_alerts.pinned_post", return_value=times) as post:
+            load_schedule(self.admin, self.path)
+            post.assert_not_called()
+            arm(self.path)
+            self.assertTrue(load_schedule(self.admin, self.path))
+            initialize(self.path, self.binding)
+            self.assertTrue(load_schedule(self.admin, self.path))
+            post.assert_called_once_with(self.admin, "/api/projects/recovery-deadline",
+                                         {k:self.admin[k] for k in (*SCOPE, "refresh")})
+        with transaction(self.path) as db:
+            db.execute("UPDATE trial SET last=133")
+            check_deadline(db, 133.999)
+            self.assertIsNone(db.execute("SELECT 1 FROM alarm").fetchone())
+            check_deadline(db, 134.001)
+            db.execute("UPDATE alarm SET admin=1,hook=1")
+            check_deadline(db, 201)
+            record, = db.execute("SELECT initial,latest,admin,hook FROM alarm").fetchall()
+            self.assertEqual(record[0], record[1])
+            self.assertEqual(record[2:], (1, 1))
+            alarm = json.loads(record[0])
+            self.assertEqual((alarm["reason"], alarm["elapsedSeconds"]), ("deadline", 34))
+
+    def test_missing_schedule_warns_once_without_guessing_or_releasing(self):
+        with patch("rehearsal_alerts.time.time", return_value=100):
+            arm(self.path)
+        start = "1970-01-01T00:01:40+00:00"
+        for end in (None, start, "1970-01-01T00:31:41Z", "1970-01-01T00:02:14"):
+            with patch("rehearsal_alerts.pinned_post", return_value=dict(submittedAt=start, deadline=end)):
+                self.assertFalse(load_schedule(self.admin, self.path))
+        with transaction(self.path) as db:
+            check_deadline(db, 114.99)
+            self.assertIsNone(db.execute("SELECT 1 FROM alarm").fetchone())
+            check_deadline(db, 115)
+            check_deadline(db, 200)
+            self.assertEqual(db.execute("SELECT reason FROM alarm").fetchall(), [("deadline-unavailable",)])
+            self.assertEqual(db.execute("SELECT closed FROM trial").fetchone(), (0,))
+            self.assertIsNone(db.execute("SELECT 1 FROM schedule").fetchone())
+
+    def test_closed_before_deadline_does_not_warn_on_restart(self):
+        arm(self.path)
+        with transaction(self.path) as db:
+            db.execute("INSERT INTO schedule VALUES (1,100,134)")
+            db.execute("UPDATE trial SET closed=1")
+        initialize(self.path, self.binding)
+        with transaction(self.path) as db:
+            check_deadline(db, 201)
+            self.assertIsNone(db.execute("SELECT 1 FROM alarm").fetchone())
 
     def test_reopening_keeps_channel_receipts_and_rejects_a_different_trial(self):
         arm(self.path)

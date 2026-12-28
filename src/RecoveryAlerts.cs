@@ -60,6 +60,7 @@ sealed partial class Store
         var label=alert.Reason switch
         {
             "deadline"=>"回収期限を超過",
+            "deadline-unavailable" when target.RehearsalQuote!=null=>"送信後の回収期限を確認できません",
             "monitor-unreachable"=>"回収監視からの定期報告が途絶",
             "monitor-stopped"=>"回収監視の停止を検知",
             "inventory-stale"=>"残存資源の照会が60秒以上途絶",
@@ -87,7 +88,17 @@ sealed partial class Store
                 ApplyMonitor(target,alert);
             return;
         }
-        if(target.RehearsalQuote!=null)ApplyMonitor(target,alert);
+        if(target.RehearsalQuote!=null)
+        {
+            // A late closure can reach Web before the first timer sweep after a restart.
+            if(alert.Reason=="closed" && Load<TrialReservation>(AttemptKey(target.Attempt)) is
+                {SubmittedAt:{} start,State:"submitted" or "unknown" or "blocked"} trial)
+            {
+                var now=DateTimeOffset.UtcNow;
+                if(trial.Deadline<=now)RecordMonitorWarning(target,"deadline",start,now);
+            }
+            ApplyMonitor(target,alert);
+        }
         Save(key,alert);
         var location=target.Provider=="aws"?target.Region:$"{target.Provider} ／ {target.Region}";
         PushNotice(project,target.Recipient,new Notice(item.Id,item.Number,item.Revision,"recovery",

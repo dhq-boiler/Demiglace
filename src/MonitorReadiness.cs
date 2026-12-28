@@ -159,6 +159,6 @@ sealed partial class Store
             ReadinessReason(sample,upperSeconds)!="ready")throw new Denied(409);
         RequireConfirmed(trial,refresh,probe);
         if(Stopwatch.GetElapsedTime(probe.Tick)>=ProbeWindow)throw new Denied(409);
-        if(probe.WatchSilence) Save(WatchKey(trial.Attempt),new MonitorWatch(DateTimeOffset.UtcNow));
+        if(probe.WatchSilence) Save(WatchKey(trial.Attempt),new MonitorWatch(DateTimeOffset.UtcNow,WaitingForFirst:true));
     }
 }

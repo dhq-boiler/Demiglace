@@ -17,7 +17,8 @@ from uuid import UUID
 
 
 RESOURCE_KINDS = frozenset(("Vm", "Disk", "NetworkInterface", "Address", "Snapshot", "Unknown"))
-WARNINGS = frozenset(("cleanup-failed", "invalid-input", "inventory-stale", "monitor-unreachable", "monitor-stopped"))
+WARNINGS = frozenset(("cleanup-failed", "invalid-input", "inventory-stale", "monitor-unreachable",
+                      "monitor-stopped", "deadline", "deadline-unavailable"))
 SCOPE = ("attempt", "run", "region", "provider")
 
 
@@ -42,6 +43,8 @@ def pinned_post(dest, path, data, key=None, *, challenge=False):
         response = connection.getresponse()
         if key and 200 <= response.status < 300:
             return
+        if response.status == 200 and path == "/api/projects/recovery-deadline":
+            return json.load(response)
         if response.status == 200 and path == "/api/projects/recovery-ready":
             reply = json.load(response)
             return reply if challenge else reply["reason"]
@@ -81,6 +84,8 @@ def initialize(path, binding):
         db.execute("CREATE TABLE IF NOT EXISTS trial(binding TEXT PRIMARY KEY, started REAL, last REAL, closed INTEGER DEFAULT 0)")
         db.execute("""CREATE TABLE IF NOT EXISTS alarm(
                    reason TEXT PRIMARY KEY, initial TEXT, latest TEXT, admin INTEGER DEFAULT 0, hook INTEGER DEFAULT 0)""")
+        db.execute("""CREATE TABLE IF NOT EXISTS schedule(
+                   id INTEGER PRIMARY KEY CHECK(id=1), submitted REAL NOT NULL, deadline REAL NOT NULL)""")
         if not db.execute("SELECT 1 FROM trial").fetchone():
             db.execute("INSERT INTO trial(binding) VALUES(?)", (binding,))
         elif db.execute("SELECT binding FROM trial").fetchall() != [(binding,)]:
@@ -123,6 +128,51 @@ def warn(path, body):
         db.execute("UPDATE trial SET last=?", (time.time(),))
 
 
+def needs_schedule(db):
+    return db.execute("""SELECT 1 FROM trial WHERE started IS NOT NULL AND closed=0
+                         AND NOT EXISTS (SELECT 1 FROM schedule)""").fetchone() is not None
+
+
+def load_schedule(config, path):
+    # The initial quote and the local start time can both differ from the accepted dispatch.
+    with transaction(path) as db:
+        if not needs_schedule(db):
+            return True
+    try:
+        reply = pinned_post(config, "/api/projects/recovery-deadline",
+                            {k:config[k] for k in (*SCOPE, "refresh")})
+        start, end = (datetime.fromisoformat(reply[k]) for k in ("submittedAt", "deadline"))
+        if start.tzinfo is None or end.tzinfo is None or not 0 < (end-start).total_seconds() <= 1800:
+            return False
+        submitted, deadline = start.timestamp(), end.timestamp()
+    except (KeyError, TypeError, OSError, OverflowError, http.client.HTTPException, ValueError):
+        return False
+    with transaction(path) as db:
+        db.execute("""INSERT OR IGNORE INTO schedule SELECT 1,?,? FROM trial
+                      WHERE started IS NOT NULL AND closed=0""", (submitted, deadline))
+    return True
+
+
+def check_deadline(db, now):
+    active = db.execute("""SELECT started,submitted,deadline FROM trial LEFT JOIN schedule ON id=1
+                           WHERE started IS NOT NULL AND closed=0""").fetchone()
+    if not active:
+        return
+    started, submitted, deadline = active
+    if deadline is None:
+        if now-started < 15:
+            return
+        reason = "deadline-unavailable"
+        submitted = started
+    else:
+        if now <= deadline:
+            return
+        reason = "deadline"
+    if not db.execute("SELECT 1 FROM alarm WHERE reason=?", (reason,)).fetchone():
+        enqueue(db, dict(reason=reason, at=datetime.fromtimestamp(now, timezone.utc).isoformat(),
+                         remaining=["Unknown"], elapsedSeconds=max(0, int(now-submitted))))
+
+
 def check_silence(db, disconnected=False):
     started, last, closed = db.execute("SELECT started,last,closed FROM trial").fetchone()
     if closed or started is None:
@@ -143,6 +193,7 @@ def forward(path, post, route, body):
     until = time.monotonic() + 5
     while True:
         with transaction(path) as db:
+            check_deadline(db, time.time())
             if not db.execute("SELECT 1 FROM alarm WHERE admin=0").fetchone():
                 break
         if time.monotonic() >= until:
@@ -184,7 +235,7 @@ def deliver(config, path, hook, channel):
 def serve(config, path, hook):
     binding = identity(config, hook)
     # A separate exclusive handle survives neither a crash nor a killed process.
-    with closing(sqlite3.connect(path + ".lock", timeout=0)) as lock, ThreadPoolExecutor(2) as pool:
+    with closing(sqlite3.connect(path + ".lock", timeout=0)) as lock, ThreadPoolExecutor(3) as pool:
         lock.execute("BEGIN EXCLUSIVE")
         initialize(path, binding)
         print("ready", flush=True)
@@ -198,16 +249,22 @@ def serve(config, path, hook):
 
         threading.Thread(target=listen, daemon=True).start()
         pending = {}
-        retry = {"admin": 0, "hook": 0}
+        retry = {"admin": 0, "hook": 0, "schedule": 0}
         while True:
             with transaction(path) as db:
+                check_deadline(db, time.time())
                 check_silence(db)
+                need_schedule = needs_schedule(db)
             for channel in retry:
                 if channel in pending and pending[channel].done():
                     if not pending.pop(channel).result():
                         retry[channel] = time.monotonic() + 2
                 if channel not in pending and time.monotonic() >= retry[channel]:
-                    pending[channel] = pool.submit(deliver, config, path, hook, channel)
+                    if channel == "schedule":
+                        if need_schedule:
+                            pending[channel] = pool.submit(load_schedule, config, path)
+                    else:
+                        pending[channel] = pool.submit(deliver, config, path, hook, channel)
             if stop.is_set():
                 for task in pending.values():
                     task.result()
