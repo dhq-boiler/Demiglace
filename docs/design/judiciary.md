@@ -72,6 +72,14 @@ DG-001 は [必須試験一覧](../../experiments/governance/required-tests.txt)
 
 次に `python -I -B -X utf8 ops/justice_candidate_check.py <候補フォルダー> <追加対象JSON>` で候補内のランナーを検査する。依頼・回答先とモデルを模擬し、試験本体を実行する。切替時は待機中かつ未送信回答なしを確認し、旧版の suite、suite.json、justice_ai.py、justice_runner.py、justice_request.ps1、pull_combination.py、justice_env.py、justice_identity.ps1 の有無を記録して既存分を退避する。この8項目を候補から移し、認証、過去の証拠、起動設定を維持する。新しい PID の待機応答を確認してから依頼する。起動失敗時は未処理の依頼がないことを確認して旧版の構成に戻す。
 
+### 配布前に行う認証・緊急停止の検査（#96・#97）
+
+Windowsのリポジトリ直下で `python -B -u -X utf8 ops/justice_security_check.py` を実行する。Docker Desktop の desktop-linux、Chrome、Node.js とローカルのテスト依存関係を使用する。`--full` を付けると画面・再起動・破損検知を含む全体テストも同じ配布候補で実行する。
+
+一時領域に本番の認証情報を含まない配布候補を作る。合成の認証設定、実行中の司法処理の取消、再生端末の応答途絶と回収を順に試す。各試験後に常駐用と検証用の6ファイルを元のコードと照合し、検証用フォルダー全体のダイジェストが変わった場合も中止する。隔離試験で `DG_TEST_UUID` を設定したときは見積画面の画像をメモリ上で取得する。通常の画像保存が必要な場合は同変数を設定せずに個別の画面試験を行う。
+
+この検査はチェックアウトしたコードを基準にする。信頼できる版を使い、実運用に持ち込む候補も別途 `justice_candidate_check.py` で確認する。検査だけではWindowsアカウントの分離や実際の端末での終了を保証しない。
+
 ### 専用アカウントへの移行準備（#96）
 
 本番の本人用常駐版では試験・モデル・Git・PowerShell・後処理に引き継ぐ環境変数を [許可リスト](../../ops/justice_env.py) に限定している。試験には起動ごとに新しい識別子を渡し、Dockerの接続先は desktop-linux とする。同一ユーザーのファイルや証明書は環境変数の制限だけでは分離されない。以下の証明書検査強化は未配布の候補に含まれる。

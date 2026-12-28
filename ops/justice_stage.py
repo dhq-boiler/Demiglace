@@ -17,7 +17,7 @@ def stage(target):
         shutil.copytree(root/name,suite/name,ignore=shutil.ignore_patterns('__pycache__','obj','*.user','.vs',
             *(['bin'] if name=='src' else [])))
     for name in ('Dockerfile','compose.yaml','.dockerignore','vendor/silverhamu.tar.gz','vendor/SilverHamu.LICENSE',
-                 'ops/justice_env.py','ops/justice_identity.ps1',
+                 'ops/justice_env.py','ops/justice_identity.ps1','ops/justice_request.ps1',
                  'ops/usage.rs','ops/verify.py','ops/work_ux.cjs','ops/workspace_ux.cjs','ops/dashboard_ux.cjs',
                  'ops/justice_runner.py','ops/justice_ai.py','ops/pull_combination.py','ops/justice_ux.cjs','ops/wordmark_ux.cjs','ops/issue_agents_ux.cjs','ops/member_history_ux.cjs','ops/display_name_ux.cjs','ops/invite_ux.cjs','ops/constitution_ux.cjs','ops/project_name_ux.cjs','ops/notice_ux.cjs','ops/shortcut_ux.cjs','ops/issue_flow_ux.cjs','ops/markdown_ux.cjs',
                  'ops/tags_ux.cjs','ops/cloud_quote_ux.cjs','ops/hours_review.cjs','ops/self-hours.ps1','ops/hours_fixture.ps1',
