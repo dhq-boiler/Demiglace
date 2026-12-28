@@ -38,6 +38,7 @@ def exercise_documents(call,key,owner,port,tls):
     assert not call(audit,url)["canPropose"]
     empty=call(member,url)["current"]
     assert len(empty)==3 and not any(r["body"] for r in empty)
+    print("PASS #103 roles: 3文書を確認。未認証401、未参加・別案件404、監査とPMの兼任400。管理者の承認役割は0件。")
     print("PASS D1 document access, audit separation, membership, PM and PO opt-in")
 
     initial=[dict(kind=k,body="## "+k+"\n合成試験の上限は10件。") for k in KINDS]
@@ -55,6 +56,7 @@ def exercise_documents(call,key,owner,port,tls):
     current=call(member,url,"POST",dict(proposal,latest=1,replace=first["id"]))
     assert current["current"]==empty and call(member,url+"?number=1")["change"]["status"]=="superseded"
     change=current["change"]
+    print("PASS #103 proposal: 参加者が本文48000・理由500文字で発議。48001・501文字は400。差し替え後も現行版は不変。")
     def vote(who,role,change,action="approve",status=200,**more):
         return call(who,url+"/decisions","POST",dict(requestId=change["id"],role=role,action=action,**more),status)
     vote(member,"pm",change,status=403)
@@ -63,6 +65,7 @@ def exercise_documents(call,key,owner,port,tls):
     vote(pm,"pm",change,status=409)
     vote(audit,"pm",change,status=403)
     vote(po,"po",first,status=409)
+    print("PASS #103 waiting: 分析前のPM承認409、管理者の未付与役割・PMによるPO操作・監査人の承認は403。")
     print("PASS D2 proposal text boundaries, pending separation, replacement and pre-analysis block")
 
     roster=project+"/issue-agents"
@@ -99,6 +102,7 @@ def exercise_documents(call,key,owner,port,tls):
     job=external()
     assert job==json.loads(rpc("tools/call",name="get_document_impact",arguments={})["content"][0]["text"])
     assert job["requestId"]==change["id"] and job["changes"]==initial and "docs_member" not in str(job)
+    print("PASS #103 analyst: 2人目と権限混在を拒否。MCPは分析の2ツール限定。RESTとMCPの依頼が一致し、課題参照と承認は不可。")
     items=[dict(kind=k,impact="affected",evidence="合成根拠 "+k,recommendation="上限を照合") for k in KINDS]
     def synthetic(args,**opts):
         assert "合成試験" in opts["input"].decode() and bot not in str(opts)
@@ -112,6 +116,7 @@ def exercise_documents(call,key,owner,port,tls):
     assert not rpc("tools/call",name="answer_document_impact",arguments=answer).get("isError")
     external(body=answer,expect=409)
     assert not external()["pending"]
+    print("PASS #103 report: 模擬回答で欠落、重複文書、根拠空欄、余剰項目、範囲外は400。旧依頼と再提出409。3文書の正しい回答を受理。")
     print("PASS D3 dedicated AI REST and MCP, incomplete, stale, duplicate and excessive rights refused")
 
     one=vote(both,"pm",change)
@@ -121,6 +126,9 @@ def exercise_documents(call,key,owner,port,tls):
     assert [x["revision"] for x in approved["current"]]==[1,1,1]
     assert [a["name"] for a in approved["change"]["approvals"]]==["docs_both"]*2
     vote(both,"po",change,status=409)
+    assert [a["role"] for a in approved["change"]["approvals"]]==["pm","po"]
+    assert [v["body"] for v in approved["current"]]==[v["body"] for v in initial]
+    print("PASS #103 approval: 同一人のPM承認のみでは現行版は不変。PM再承認409。PO承認で3文書が同じ案の第1版に一致。")
     old=approved["current"]
     call(member,url,"POST",dict(proposal,latest=2),400)
     def submit(n,replace=None,body="## 規則\n上限を20件に変更"):
@@ -141,6 +149,7 @@ def exercise_documents(call,key,owner,port,tls):
     vote(po,"po",fourth,status=409)
     vote(pm,None,fifth,"withdraw",403)
     assert vote(member,None,fifth,"withdraw")["current"]==old
+    print("PASS #103 revision: 要確認の承認409。理由付き却下・本人取り下げは現行版不変。差し替え後の分析と承認0件、旧案の承認409。")
     print("PASS D4 two explicit roles on one account, rejection, withdrawal and fresh analysis on revision")
 
     sixth=submit(5)
@@ -170,17 +179,21 @@ def exercise_documents(call,key,owner,port,tls):
     assert proposal["reason"] not in str(journal) and bot not in str(journal) and "合成根拠" not in str(journal)
     assert {r["entry"]["action"] for r in journal["rows"]} >= {
         "document.propose","document.reject","document.approve","document.analyze","document.withdraw","document.replace"}
+    assert "要件の上限は20件" not in str(journal)
+    print("PASS #103 revocation: 同時承認200と409。役割再付与で旧承認は無効、専用権限失効後401。監査に操作記録あり、本文・理由・キー・分析根拠なし。")
     print("PASS D5 concurrency, lost authority and agent revocation, unchanged versions, audit secrecy")
     if os.environ.get("DG_WORK_UI")=="1":
         env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve()))
         sp.run(["node","ops/documents_ux.cjs"],input=json.dumps(dict(port=port,project=project[1:],member=member,
             both=both,audit=audit,owner=owner,analyst=analyst)),text=True,env=env,check=True)
         assert [x["revision"] for x in call(owner,url)["current"]]==[3,2,2]
+        print("PASS #103 screens: 3文書と意思決定の導線、合成の影響分析待ち、上限20件から30件の変更、1280pxでPMと360pxでPO承認、版3・2・2を確認。")
     saved=call(owner,url)["current"]
     def persisted():
         assert call(owner,url)["current"]==saved
         assert call(both,url+"?number=2")["change"]==approved["change"]
         assert call(owner,url+"?number=3")["change"]["closureReason"]=="詳細不足"
+        print("PASS #103 persistence: 再起動後の現行3文書と承認済みの第2案が再起動前と一致。第3案の却下理由も保持。")
         print("PASS D6 documents, accepted and rejected proposals persist after restart")
     return persisted
 

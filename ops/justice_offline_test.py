@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
-from justice_ai import SUITES, evaluate, fingerprint, offline_results
+from justice_ai import PROJECT_REVIEWS, SUITES, evaluate, fingerprint, offline_results
 from justice_stage import stage
 
 
@@ -56,10 +56,13 @@ class OfflineReview(unittest.TestCase):
             self.assertEqual((len(keys),len(set(keys))),(count,count))
             self.check_unique(number,keys)
 
-    def test_project_reviews_disclose_only_the_nine_scoped_observations_and_final_marker(self):
-        for number in (100,101):
+    def test_project_reviews_disclose_only_scoped_observations_and_final_marker(self):
+        expected_counts={100:9,101:9,102:9,103:10,104:8}
+        self.assertEqual(set(PROJECT_REVIEWS),set(expected_counts))
+        for number,count in expected_counts.items():
             keys=SUITES[number][1]
-            self.assertEqual((len(keys),len(set(keys))),(9,9))
+            self.assertTrue(all(k.startswith(f'#{number} ') for k in keys))
+            self.assertEqual((len(keys),len(set(keys))),(count,count))
             self.check_unique(number,keys)
             end=f'PASS review scope {number}'
             evidence=['PASS '+key+': verified' for key in keys]
@@ -122,13 +125,13 @@ class OfflineReview(unittest.TestCase):
             self.assertFalse(folder.exists())
 
     def check_unique(self,number,keys):
-        suffix=': verified' if number in (100,101) else ' verified'
+        suffix=': verified' if number in PROJECT_REVIEWS else ' verified'
         lines=['PASS '+key+suffix for key in keys]+[f'PASS review scope {number}']
         cases=[(0,lines,'pass'),(1,lines,'inconclusive'),(0,lines[:-1],'inconclusive')]
-        if number in (100,101):
+        if number in PROJECT_REVIEWS:
             for suffix in (':  ',': '+'x'*196,' extra: verified',' verified'):
                 cases.append((0,['PASS '+keys[0]+suffix]+lines[1:],'inconclusive'))
-        if 95<=number<=101:
+        if 95<=number<=99 or number in PROJECT_REVIEWS:
             cases.extend([(0,lines+[lines[-1]],'inconclusive'),(0,lines[-1:]+lines[:-1],'inconclusive')])
         for i in range(len(keys)):
             cases.extend([(0,lines[:i]+lines[i+1:],'inconclusive'),(0,lines[:i+1]+lines[i:],'inconclusive')])

@@ -12,7 +12,19 @@ import uuid
 from justice_env import child_env
 
 MODEL = 'gpt-6.2-sol'
+PROJECT_REVIEWS = (100,101,102,103,104)
 SUITES = {
+    102: ('作業スレッドの任意連携。合成の通常・子スレッドと実際の追跡API、画面、再起動。実T3への接続・アプリへの貼り付けは対象外',
+         ['#102 input','#102 registration','#102 privacy','#102 directions',
+          '#102 unlink','#102 restart','#102 integrity','#102 optional',
+          '#102 limit']),
+    103: ('要件定義書、基本設計書、詳細設計書の一括改訂。専用AIの入出力は合成回答を使い、実モデルの判断精度と実文書送信は対象外',
+         ['#103 roles','#103 proposal','#103 waiting','#103 analyst',
+          '#103 report','#103 approval','#103 revision','#103 revocation',
+          '#103 persistence','#103 screens']),
+    104: ('プロジェクト憲章の現行憲法全文と改正履歴。合成12版で管理者と閲覧者の画面、通信断、再起動、適用版を検証。本番の改正は対象外',
+         ['#104 full','#104 source','#104 timeline','#104 navigation',
+          '#104 permissions','#104 versions','#104 retry','#104 ballot']),
     100: ('課題のタグ単独変更と独立受入れの保全。合成課題と模擬回答が対象。本番の分類結果と配備の再認定は対象外',
          ['#100 tag rights','#100 tag isolation','#100 tag editor',
           '#100 tag concurrency','#100 tag coverage','#100 tag history',
@@ -305,7 +317,7 @@ def cleanup_review(root,env,number):
                 override=Path(env['DG_PULL_FIXTURE'])/'mock.yaml'
                 if override.is_file():
                     cleanup.extend(['-f','compose.yaml','-f',str(override)])
-            docker(*cleanup,'down','-v','--rmi','local',check=number in (4,88,95,97,98,99,100,101))
+            docker(*cleanup,'down','-v','--rmi','local',check=number in (4,88,95,97,98,99,*PROJECT_REVIEWS))
 
 
 def evaluate_scope(root, expected, number, active, partial, findings=None):
@@ -403,7 +415,7 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
     else:
         hits=[m for m in markers if any(line.startswith('PASS '+m) for line in passes)]
         complete=bool(markers) and code==0 and hits==markers and f'PASS review scope {number}' in passes
-        if 66<=number<=101:
+        if 66<=number<=99 or number in PROJECT_REVIEWS:
             complete=complete and all(sum(line.startswith('PASS '+m) for line in passes)==1 for m in markers)
         if number==88:
             complete=complete and passes.count('PASS review scope 88')==1
@@ -412,11 +424,11 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
             complete=complete and passes.count('PASS review scope 93')==1 and passes[-1]=='PASS review scope 93'
             complete=complete and all(any(line.startswith('PASS '+m+': ') for line in passes) for m in markers)
             facts,detail=terminology_observations(passes,markers)
-        elif 95<=number<=101:
+        elif 95<=number<=99 or number in PROJECT_REVIEWS:
             end=f'PASS review scope {number}'
             complete=complete and passes.count(end)==1 and passes[-1]==end
             endings=passes.count(end)
-            if number in (100,101):
+            if number in PROJECT_REVIEWS:
                 # Nested suites also report unrelated successes. Only exact, scoped observations may reach the model.
                 observations=[line for line in passes if line.startswith('PASS #')]
                 passes=[line for line in observations if line[5:].partition(': ')[0] in markers

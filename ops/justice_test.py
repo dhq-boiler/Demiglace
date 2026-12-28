@@ -309,7 +309,7 @@ try:
                     update('request',3)
                 assert post(claim)['requestId']!=live['requestId']
                 print('PASS emergency stop invalidates the lease, rejects late results and permits fresh requests')
-            if {'--security-review','--project-review'}.intersection(sys.argv):
+            if {'--security-review','--project-review','--document-review'}.intersection(sys.argv):
                 def ticket_path(ident):
                     return base+'/issues/'+ident
                 def read_review(ident,action):
@@ -320,7 +320,8 @@ try:
                 exercise_staged_reviews(Path(tmp),
                     lambda n:call(owner,base+'/issues',dict(fields=dict(title=f'Synthetic {n}'))),
                     lambda ident,a,v:call(owner,ticket_path(ident)+'/transition',dict(action=a,revision=v)),
-                    read_review,post,range(95,99) if '--security-review' in sys.argv else (100,101))
+                    read_review,post,range(95,99) if '--security-review' in sys.argv else
+                    (102,103,104) if '--document-review' in sys.argv else (100,101))
             if {'--pmo','--pull-review','--acceptance-review'}.intersection(sys.argv):
                 target=99 if '--acceptance-review' in sys.argv else 88 if '--pull-review' in sys.argv else 94
                 from unittest.mock import patch

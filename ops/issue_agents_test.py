@@ -284,7 +284,9 @@ try:
         assert not recent['items'][0]['textChanged'] and recent['before']==3
         older=call(other,history+'?before=3')
         assert [row['revision'] for row in older['items']]==[2,1] and not older.get('before')
-        print('PASS #104 charter history: membership, cursor, previous settings, restart and 12 entries in two pages')
+        if os.environ.get('DG_PROJECT_REVIEW')=='104':
+            print('PASS #104 permissions: 未制定では0件、未所属404、履歴の取得位置0・負数・最新超過400。')
+            print('PASS #104 versions: 再起動後の第2版から第3版への定足数2→3人を確認。12版を10件と2件に分けて連続取得。')
         sp.run(['node','ops/constitution_ux.cjs'],input=json.dumps(dict(port=port,key=owner,project=project,paging=True)).encode(),
                env=dict(env,NODE_PATH=str(root/'artifacts/ui/node_modules')),check=True,timeout=45)
         if '--terms' in sys.argv:

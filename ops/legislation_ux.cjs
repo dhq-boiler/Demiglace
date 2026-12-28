@@ -104,6 +104,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   assert.equal(await v.textContent('#decisionCoverage'),'')
   assert.deepEqual(errors,[])
   if(process.env.DG_PROJECT_REVIEW==='101')console.log('PASS #101 charter ballot: 合成の2人で投票し承認。改正提案後の議案から適用した憲法第1版の本文と議案の旧版を確認')
+  if(process.env.DG_PROJECT_REVIEW==='104')console.log('PASS #104 ballot: 要件の改版後も議案の適用版から憲法第1版の本文をHTML表示し、議案の旧版を確認。')
   console.log('PASS G08 decision inbox, keyboard vote, refresh, supersession, zero versus unmeasured and logout')
   console.log('PASS proposal, two voters, amendment, history, 360px, standard and reduced motion')
  } finally {await b.close()}

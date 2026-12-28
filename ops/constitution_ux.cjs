@@ -112,7 +112,7 @@ const {port,key,reader,project,paging}=JSON.parse(require('node:fs').readFileSyn
      await revision(p).filter({hasText:'合成データ'}).waitFor()
      await p.click('#backToAmendments')
      assert(await list.last().locator('button').evaluate(b=>b===document.activeElement))
-     console.log('PASS #104 history retry: 10 entries preserved, 12 unique revisions, first revision and keyboard focus restored')
+     if(process.env.DG_PROJECT_REVIEW==='104')console.log('PASS #104 retry: 追加取得を遮断しても10件を保持。再取得後12件を順に確認し、初版から戻ると同じボタンにフォーカス。')
      return
    }
    const p=await load(key,1360)
@@ -187,9 +187,14 @@ const {port,key,reader,project,paging}=JSON.parse(require('node:fs').readFileSyn
    assert.match(await r.innerText('#charterRead'),/自動完了\s*有効/)
    assert.match(await r.innerText('#charterRead'),/通常課題の受入れ\s*PMOが依頼/)
    await revision(r).filter({hasText:'合成データ'}).waitFor()
-   console.log('PASS #104 full charter HTML, 10 headings and last article, source preservation, amendment timeline and history navigation at 1360/375')
+   if(process.env.DG_PROJECT_REVIEW==='104'){
+     console.log('PASS #104 full: 1360・375pxで見出し10件と強調、箇条書き2項目、第10条の末尾までHTML表示。本文の高さ制限なし。')
+     console.log('PASS #104 source: 管理者が制定・改正し、編集欄の原文が一致。閲覧者は改正操作なし。')
+     console.log('PASS #104 timeline: 改正履歴で第2版・第1版の順、日時2件、改正者、理由、本文変更、PMOの有効から無効への変更を確認。')
+   }
    console.log('PASS IPA history: 375px。合成入力「変更には回帰試験を添える」の原文保持、必須テストと履歴を確認')
    assert.equal(await r.textContent('#currentCharterVersion'),'第2版')
+   if(process.env.DG_PROJECT_REVIEW==='104')console.log('PASS #104 navigation: 旧版の本文と当時の条件を読み、一覧で選んだ版に戻れる。現行表示は第2版を維持。')
    await r.click('#newerCharter')
    await r.waitForSelector('#charterVersion:text("現行")')
    if(!process.env.DG_TEST_UUID)await r.screenshot({path:'artifacts/83-charter.png'})

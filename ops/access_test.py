@@ -157,6 +157,12 @@ def exercise(compose, port, tls, review=None, *, archive=None):
 def exercise_review(number,compose,port,tls,key,call,archive=None):
     owner=key("owner")
     after=[]
+    if number==102:
+        from self_thread_test import exercise_project
+        exercise_project(compose,key,call,owner)
+    if number==103:
+        from documents_test import exercise_documents
+        after.append(exercise_documents(call,key,owner,port,tls))
     if number==67:
         from tags_test import exercise_tags
         after.append(exercise_tags(call,key,owner,port))

@@ -1,4 +1,5 @@
 """Run the real self-development command against a disposable Docker project, without owner credentials."""
+import base64
 import hashlib
 import json
 import os
@@ -6,9 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 from tempfile import TemporaryDirectory
-from uuid import uuid4
-
-from aws_transfer_test import setup_project
+from uuid import UUID,uuid4
 
 
 FIXTURE = r"""
@@ -19,6 +18,17 @@ function Invoke-SelfProject($Route,$Data=$null) {
     [Console]::ReadLine() | ConvertFrom-Json
 }
 """
+
+
+def exercise_project(compose,key,call,owner):
+    project="/"+call(owner,"","POST",{"name":"作業スレッド"})["id"]
+    reader=key("reader")
+    call(owner,project+"/members/reader","PUT",dict(roles=["read"],sensitive=[],revision=1),204)
+    call(reader,project+"/accept?revision=2","POST",expect=204)
+    def api(path,method="GET",body=None,expect=200,user=owner):
+        return call(user,path,method,body,expect)
+    with TemporaryDirectory() as scratch:
+        exercise(Path(scratch),api,project,reader,compose)
 
 
 def exercise(folder, api, project, reader, compose):
@@ -49,6 +59,8 @@ def exercise(folder, api, project, reader, compose):
         if reason is not None:
             options["Reason"] = reason
         command = """$ErrorActionPreference='Stop'
+        [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
+        [Console]::InputEncoding=[Text.UTF8Encoding]::new($false)
         $params=$env:PARAMS | ConvertFrom-Json -AsHashtable
         $rows=@(./self-thread.ps1 @params)
         [Console]::WriteLine((@{rows=$rows} | ConvertTo-Json -Depth 5 -Compress))"""
@@ -87,7 +99,7 @@ def exercise(folder, api, project, reader, compose):
     run("Link", 1, child_uri, failure="一致しません")
     run("Link", 999, uri, failure="未登録")
     assert not writes and run("Issues", link=uri) == []
-    print("PASS unknown, invalid, wrong-thread and absent references do not write")
+    print("PASS #102 input: 初回の参照不足、不正URI、別スレッド、未登録課題を拒否し、書き込み0件。")
     first, = run("Link", 1, uri)
     assert first["threadUri"] == uri and first["issueUrl"].endswith(f"{project}/issues/1")
     assert [r for r,_ in writes] == ["trace/documents", "trace/links"]
@@ -98,14 +110,20 @@ def exercise(folder, api, project, reader, compose):
     api(project+"/trace/links", "POST", edge, 409)
     assert run("Link", 1) == run("Threads", 1) == run("Issues") == [first]
     assert len(writes) == 2
-    print("PASS registration, digest, idempotent link, read-only and duplicate rejection")
+    print("PASS #102 registration: 参照のSHA-256一致。閲覧者403、重複409。再登録後も参照1件、関連1件。")
+    token=base64.urlsafe_b64encode(UUID(env).bytes+UUID(parent).bytes).rstrip(b"=").decode()
+    ref="t3-v2."+token
+    assert pin==dict(issue=ledger["id"],kind="minutes",reference=ref,digest=pin["digest"])
+    assert edge=={"from":dict(type="minutes_snapshot",id=ref+"."+pin["digest"]),
+                  "to":dict(type="issue",id=subject["id"]),"relation":"documents"}
+    print("PASS #102 privacy: 登録データ全体が台帳ID、種別、UUID由来の参照と照合値、関連の両端と種類に一致。会話・認証情報なし。")
     other, = run("Link", 2)
     delegated, = run("Link", 1, child_uri, current=child)
     assert delegated["threadUri"] == child_uri and len(writes) == 5
     assert run("Issues") == [other, first]
     assert run("Issues", current=child) == [delegated]
     assert run("Threads", 1) == [delegated, first]
-    print("PASS multiple issues and delegated thread URI round-trip")
+    print("PASS #102 directions: 通常スレッドから2課題、子から1課題。対象課題から両スレッドへ逆引きし、元のURIと一致。")
     run("Unlink", 1, reason=" ", failure="解除理由")
     assert len(writes) == 5
     assert run("Unlink", 1, reason="誤登録") == []
@@ -117,11 +135,11 @@ def exercise(folder, api, project, reader, compose):
     assert run("Issues") == [other] and run("Threads",1) == [delegated]
     again, = run("Link", 1)
     assert again["linkId"] != first["linkId"]
-    print("PASS reasoned removal preserves other links and original audit record")
+    print("PASS #102 unlink: 理由なしは拒否。解除後も他の関連と旧記録の理由を保持し、再登録は別ID。")
     compose("up","-d","--no-deps","--force-recreate","--wait","web")
     assert run("Threads",1) == [again, delegated] and run("Issues") == [again, other]
     assert before == (api(path), api(path+"/rechecks"), api(project+"/issues/"+ledger["id"]))
-    print("PASS restart preserves links and leaves issue revision, comments and review state intact")
+    print("PASS #102 restart: Web再起動後も双方向の照合に成功。課題版、コメント、審査履歴、参照台帳の課題は不変。")
     alternate = f"t3-thread://v2/{uuid4()}/{parent}"
     second, = run("Link", 2, alternate)
     assert run("Issues", link=alternate) == [second]
@@ -132,7 +150,7 @@ def exercise(folder, api, project, reader, compose):
     invalid = api(project+"/trace/documents", "POST", dict(pin, digest="0"*64))
     api(project+"/trace/links", "POST", dict(edge, **{"from":invalid}))
     run("Threads",1, failure="記録が一致しません")
-    print("PASS ambiguous environments and malformed URI digests fail closed")
+    print("PASS #102 integrity: 別環境で同じスレッドIDは環境指定なしの参照と解除を拒否。照合値の不一致も拒否。")
     first_level = api(project+"/trace/issue/"+subject["id"]+"?direction=in&depth=1")
     assert first_level["truncated"] and not first_level["directTruncated"]
     assert "minutes" not in api(path)
@@ -151,7 +169,7 @@ def exercise(folder, api, project, reader, compose):
                        env=dict(os.environ,NODE_PATH=str(root/"artifacts/ui/node_modules")),
                        check=True,timeout=75)
         assert before == (api(path), api(path+"/rechecks"), api(project+"/issues/"+ledger["id"]))
-        print("PASS browser navigation leaves the tracked issue and checks untouched")
+        print("PASS #102 optional: 1280・360pxで連携なしの欄は非表示。関連課題へ移動でき、読込障害でもタイムラインを表示。操作後の課題と審査は不変。")
 
     for i in range(200):
         api(project+"/trace/documents", "POST", dict(pin, reference=f"minutes-{i}"))
@@ -160,12 +178,13 @@ def exercise(folder, api, project, reader, compose):
     write_count = len(writes)
     run("Link", 1, uri, failure="追跡結果の上限")
     assert len(writes) == write_count
-    print("PASS partial direct results cannot be mistaken for missing registrations")
+    print("PASS #102 limit: 200件で途切れた直接参照を検知し、書き込みを増やさず停止。")
 
 
 if __name__ == "__main__":
     if not __debug__:
         raise RuntimeError("Assertions required")
+    from aws_transfer_test import setup_project
     name = "dgthread"+uuid4().hex
 
     def compose(*args):
