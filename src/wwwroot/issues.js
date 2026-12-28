@@ -29,6 +29,7 @@ function clearIssues(){
   el('rechecks').hidden=true
   resetWork()
   resetGit()
+  window.resetWorkThreads?.()
   clearRecipe()
   initProtection()
   clearBoard()
@@ -220,7 +221,7 @@ el('registerIssueAgent').onclick=()=>run(async()=>{
   return 'AIを登録しました。課題を保存すると担当が反映されます。'
 })
 async function openReport(id,keepActivity=false,scroll=true){
-  const detail = id ? await api(issueRoot()+'/'+id) : null
+  const detail = id ? await api(issueRoot()+'/'+id+'?withMinutes=true') : null
   if(!id || current?.id!==id){
     resetTimelineActions()
     clearRecipe()
@@ -228,6 +229,7 @@ async function openReport(id,keepActivity=false,scroll=true){
   }
   if(detail && current?.id===id && current.revision!==detail.item.revision)clearPreview()
   current = detail?.item
+  window.resetWorkThreads?.(detail?.minutes)
   issueTagRevision=detail?.tagRevision||0
   resetWork(!!current && boardRoles.includes('manage'))
   const locked=approvalLocked(current?.state)

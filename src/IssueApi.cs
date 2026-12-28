@@ -47,8 +47,8 @@ static partial class AccessApi
         });
         routes.MapPost("/", (HttpContext c, Guid id, IssueEdit input) =>
             Results.Ok(Db(c).SaveIssue(id, Actor(c), null, input)));
-        routes.MapGet("/{issue:guid}", (HttpContext c, Guid id, Guid issue) =>
-            Results.Ok(Db(c).Detail(id, Actor(c).Id, issue)));
+        routes.MapGet("/{issue:guid}", (HttpContext c, Guid id, Guid issue, bool? withMinutes) =>
+            Results.Ok(Db(c).Detail(id, Actor(c).Id, issue, withMinutes == true)));
         routes.MapGet("/{issue:guid}/export/{format}", (HttpContext c, Guid id, Guid issue, string format, int? revision) =>
             Export(c, id, issue, format, revision));
         routes.MapPut("/{issue:guid}", (HttpContext c, Guid id, Guid issue, IssueEdit input) =>

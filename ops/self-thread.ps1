@@ -59,12 +59,15 @@ if ($Number) {
     if (!$issue) { throw "未登録 #$Number" }
 }
 
+function Assert-ThreadGraph($Graph) {
+    # Older Web versions only signal truncation for the entire graph.
+    $partial = if ($Graph.PSObject.Properties['directTruncated']) { $Graph.directTruncated }
+        else { $Graph.truncated -and ($Graph.nodes.Count -ge 200 -or $Graph.links.Count -ge 800) }
+    if ($partial) { throw '追跡結果の上限を確認してください。' }
+}
 function Get-ThreadEdges([string]$Type,[string]$Id,[string]$Direction) {
     $graph = Invoke-SelfProject "trace/$Type/${Id}?direction=$Direction&depth=1"
-    # Depth one can also be truncated by grandchildren.
-    if ($graph.truncated -and ($graph.nodes.Count -ge 200 -or $graph.links.Count -ge 800)) {
-        throw '追跡結果の上限を確認してください。'
-    }
+    Assert-ThreadGraph $graph
     foreach ($edge in $graph.links) {
         if ($edge.relation -ceq 'documents' -and $edge.from.type -ceq 'minutes_snapshot' -and
             $edge.from.id.StartsWith('t3-v2.',[StringComparison]::Ordinal) -and $edge.to.type -ceq 'issue' -and
@@ -88,7 +91,7 @@ if ($Action -eq 'Threads') {
 }
 
 $catalog = Invoke-SelfProject "trace/issue/$($ledger.id)?direction=out&depth=1"
-if ($catalog.truncated -and $catalog.nodes.Count -ge 200) { throw '参照台帳の検索結果が不完全です。' }
+Assert-ThreadGraph $catalog
 $pins = @($catalog.links | Where-Object {
     $_.relation -ceq 'references' -and $_.from.type -ceq 'issue' -and $_.from.id -ceq $ledger.id -and
     $_.to.type -ceq 'minutes_snapshot' -and $_.to.id.StartsWith('t3-v2.',[StringComparison]::Ordinal)

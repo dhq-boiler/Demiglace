@@ -183,7 +183,8 @@ function showPage(id,mode='push',focus=false,invite=false){
   hide(el('issueTools'),!list && id!=='inbox')
   hide(el('inbox'),id!=='inbox')
   hide(el('reportTop'),!detail)
-  for(const key of ['quickSave','gitPanel','workPanel','report'])hide(el(key),id!=='reportTop')
+  for(const key of ['quickSave','workThreads','gitPanel','workPanel','report'])hide(el(key),id!=='reportTop')
+  if(id!=='reportTop')el('workThreads').open=false
   hide(el('playback'),id!=='playback')
   el('playEmpty').hidden=id!=='playback'||!el('playback').hidden
   el('emptyPlayHint').textContent=writable?'再現手順を作成し、確定するとここで再生・検証できます。':'編集担当者が手順を確定すると、ここで結果を確認できます。'

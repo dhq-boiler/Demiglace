@@ -30,6 +30,8 @@ def exercise(folder, api, project, reader, compose):
         api(path+"/transition", "POST", dict(revision=revision, action=action))
     for i in range(2, 103):
         ledger = api(project+"/issues", "POST", dict(fields=dict(title=f"issue {i}")))
+        if i == 3:
+            general = ledger["id"]
     assert ledger["number"] == 102
     before = api(path), api(path+"/rechecks"), api(project+"/issues/"+ledger["id"])
     env, parent = str(uuid4()), str(uuid4())
@@ -109,6 +111,7 @@ def exercise(folder, api, project, reader, compose):
     assert run("Unlink", 1, reason="誤登録") == []
     assert run("Unlink", 1, reason="重複操作") == []
     assert len(writes) == 6
+    assert api(path+"?withMinutes=true")["minutes"]["ids"] == [writes[4][1]["from"]["id"]]
     original = api(project+"/trace/links/"+first["linkId"])
     assert original["removed"] and original["reason"] == "誤登録"
     assert run("Issues") == [other] and run("Threads",1) == [delegated]
@@ -130,6 +133,34 @@ def exercise(folder, api, project, reader, compose):
     api(project+"/trace/links", "POST", dict(edge, **{"from":invalid}))
     run("Threads",1, failure="記録が一致しません")
     print("PASS ambiguous environments and malformed URI digests fail closed")
+    first_level = api(project+"/trace/issue/"+subject["id"]+"?direction=in&depth=1")
+    assert first_level["truncated"] and not first_level["directTruncated"]
+    assert "minutes" not in api(path)
+    assert api(path+"?withMinutes=true",user=reader)["minutes"] == dict(
+        ids=[invalid["id"],pin["reference"]+"."+pin["digest"],writes[4][1]["from"]["id"]],partial=False)
+    ordinary = api(project+"/trace/documents","POST",dict(pin, reference="weekly-review"))
+    api(project+"/trace/links","POST",dict(edge,**{"from":ordinary,"to":{"type":"issue","id":general}}))
+    assert api(project+"/issues/"+general+"?withMinutes=true")["minutes"]["ids"] == [ordinary["id"]]
+    assert "minutes" not in api(project+"/issues/"+ledger["id"]+"?withMinutes=true")
+    print("PASS optional minute references exclude removed links and preserve unrelated documents")
+    if os.environ.get("DG_WORK_UI") == "1":
+        root = Path(__file__).resolve().parents[1]
+        subprocess.run(["node","ops/self_thread_ux.cjs"], cwd=root,
+                       input=json.dumps(dict(base="https://"+compose("port","silverhamu","8443"),
+                                             project=project,reader=reader,uri=uri,child=child_uri)).encode(),
+                       env=dict(os.environ,NODE_PATH=str(root/"artifacts/ui/node_modules")),
+                       check=True,timeout=75)
+        assert before == (api(path), api(path+"/rechecks"), api(project+"/issues/"+ledger["id"]))
+        print("PASS browser navigation leaves the tracked issue and checks untouched")
+
+    for i in range(200):
+        api(project+"/trace/documents", "POST", dict(pin, reference=f"minutes-{i}"))
+    catalog = api(project+"/trace/issue/"+ledger["id"]+"?direction=out&depth=1")
+    assert catalog["truncated"] and catalog["directTruncated"] and len(catalog["nodes"]) == 200
+    write_count = len(writes)
+    run("Link", 1, uri, failure="追跡結果の上限")
+    assert len(writes) == write_count
+    print("PASS partial direct results cannot be mistaken for missing registrations")
 
 
 if __name__ == "__main__":

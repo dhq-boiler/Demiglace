@@ -6,6 +6,7 @@ record TraceNode(TraceRef Ref,string? Version=null,string? Label=null,Guid? File
 record TraceEdge(Guid Id,TraceRef From,TraceRef To,string Relation,bool Manual,Guid? Actor,DateTimeOffset Created,
     string? Reason=null,DateTimeOffset? Removed=null,Guid? RemovedBy=null);
 record LinkInput(TraceRef From,TraceRef To,string Relation);
+record LinkedMinutes(List<string> Ids, bool Partial);
 record UnlinkInput(string Reason);
 
 sealed partial class Store
@@ -120,6 +121,39 @@ sealed partial class Store
         return State("available");
     }
 
+    const int ScanLimit=800;
+    TraceEdge? EdgeAt(Guid p,string path,int index)
+    {
+        var key=Load<GuidRef>($"{path}/{index}");
+        if(key==null)return null;
+        var edge=Load<TraceEdge>($"trace/link/{p}/{key.Id}");
+        return edge?.Id==key.Id ? edge : null;
+    }
+
+    // Issue details should not traverse unrelated evidence or require a specific collaboration tool.
+    LinkedMinutes? ReadLinkedMinutes(Guid project,Guid issue)
+    {
+        var target=IssueRefOf(issue);
+        var path=$"trace/in/{project}/issue/{issue}";
+        var count=Count(path);
+        var partial=count>ScanLimit;
+        var ids=new List<string>();
+        for(int n=count;n>Math.Max(0,count-ScanLimit);n--)
+        {
+            var link=EdgeAt(project,path,n);
+            if(link==null || link.To!=target){partial=true;continue;}
+            if(link is not {Removed:null,Relation:"documents",From.Type:"minutes_snapshot"})continue;
+            if(Load<TraceNode>(TracePath(project,link.From)) is not { } pin || pin.Ref!=link.From ||
+               pin.File!=null || pin.Repository!=null || pin.Label+"."+pin.Version!=link.From.Id)
+            {
+                partial=true;
+                continue;
+            }
+            ids.Add(link.From.Id);
+        }
+        return ids.Count==0 && !partial ? null : new(ids,partial);
+    }
+
     public object TraceGraph(Guid p,Guid actor,TraceRef start,string direction,int depth,bool delegated=false)
     {
         var grant=Find(p,actor).Members[actor];
@@ -135,7 +169,7 @@ sealed partial class Store
         }
         Add(start,0);
         int scanned=0;
-        bool truncated=false;
+        bool truncated=false, directTruncated=false;
         while(!truncated && queue.TryDequeue(out var step))
         {
             foreach(var dir in direction=="both"?new[]{"out","in"}:new[]{direction})
@@ -143,9 +177,9 @@ sealed partial class Store
                 var path=$"trace/{dir}/{p}/{step.Node.Type}/{step.Node.Id}";
                 for(int n=Count(path);n>0;n--)
                 {
-                    if(++scanned>800){truncated=true;break;}
-                    var id=Load<GuidRef>($"{path}/{n}")?.Id??throw new Denied(409);
-                    var edge=Load<TraceEdge>($"trace/link/{p}/{id}")??throw new Denied(409);
+                    if(++scanned>ScanLimit){truncated=true;break;}
+                    var edge=EdgeAt(p,path,n)??throw new Denied(409);
+                    var id=edge.Id;
                     if(edge.Removed!=null || links.ContainsKey(id))continue;
                     var next=dir=="out"?edge.To:edge.From;
                     if(step.Level==depth && !nodes.ContainsKey(next)){truncated=true;break;}
@@ -158,8 +192,10 @@ sealed partial class Store
                 }
                 if(truncated)break;
             }
+            // Indirect neighbors can exceed the depth limit even when the direct list is complete.
+            if(step.Level==0)directTruncated=truncated;
         }
-        return new {nodes=nodes.Values.ToArray(),links=links.Values.ToArray(),truncated};
+        return new {nodes=nodes.Values.ToArray(),links=links.Values.ToArray(),truncated,directTruncated};
     }
 
     void TraceAudit(Guid p,TraceRef source)

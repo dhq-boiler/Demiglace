@@ -479,3 +479,16 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 #pendingReplays{padding:.8rem;border:1px solid #b65332;border-radius:.5rem;background:#fff3eb;color:#712c18;overflow-wrap:anywhere}
 #pendingReplays ul{padding-inline-start:1.2rem;margin:.5rem 0}
 @media(prefers-reduced-motion:reduce){#automationPanel{transition:none}}
+#workThreads>summary{width:fit-content;padding:.3rem 0}
+#threadList p{margin:.35rem 0;color:var(--muted);font-size:.9rem}
+.threadRow{border:1px solid var(--line);border-radius:.65rem;padding:.75rem 1rem;background:#f6fbf9;margin-top:.55rem}
+.threadRow .line{justify-content:space-between;gap:.5rem}
+.threadRow .threadSource{font-size:.8rem;font-weight:700;background:#deeee8;color:#15584d;border-radius:.4rem;padding:.18rem .52rem}
+.threadRow strong{margin-right:auto;font-size:.94rem;font-variant-numeric:tabular-nums}
+.threadRow small:not(:empty){display:block;color:#15584d;padding-top:.45rem}
+.threadRow textarea{display:block;width:100%;font-size:.88rem;min-height:5rem}
+.threadRow details{margin:.5rem 0 0}
+.threadRow summary{font-size:.9rem;padding:.3rem 0}
+.threadRow .issueLink{display:block;padding:.5rem .6rem;background:white;color:#0b6254;text-align:left;overflow-wrap:anywhere;width:100%;margin-top:.4rem}
+.threadRow .issueLink:hover{text-decoration:underline}
+@media(prefers-reduced-motion:no-preference){.threadRow,.threadRow details[open]>div,.threadRow small:not(:empty){animation:reveal .16s ease-out}}

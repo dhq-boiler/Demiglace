@@ -208,6 +208,10 @@
 <a href="#query">← 一覧</a><a href="#issueInfo">詳細</a><a href="#playVersion">再現と検証</a>
 <a href="#recipeSummary">再現手順</a><a href="#comments">タイムライン</a>
 </nav>
+<details id="workThreads" hidden>
+<summary>作業スレッド</summary>
+<div id="threadList"></div>
+</details>
 <details id="gitPanel" hidden>
 <summary id="gitCount">コード変更</summary>
 <div id="gitProgress" role="status"></div>
@@ -768,6 +772,7 @@
 <script src="/work.js"></script>
 <script src="/issue-markdown.js"></script>
 <script src="/issues.js"></script>
+<script src="/work-threads.js"></script>
 <script src="/timeline.js"></script>
 <script src="/github.js"></script>
 <script src="/board.js"></script>

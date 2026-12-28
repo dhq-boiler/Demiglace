@@ -1,7 +1,10 @@
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
-record IssueDetail(Issue Item, List<Entry> Entries, string? AssigneeName, GitHubData GitHub, int TagRevision);
+record IssueDetail(Issue Item, List<Entry> Entries, string? AssigneeName, GitHubData GitHub, int TagRevision,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    LinkedMinutes? Minutes = null);
 
 static partial class AccessApi
 {

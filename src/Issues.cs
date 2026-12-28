@@ -65,7 +65,7 @@ sealed partial class Store
             candidates = p.Members[actor].Allows("write") && page == 0 ? Candidates(p).ToArray() : [] };
     }
 
-    public IssueDetail Detail(Guid project, Guid actor, Guid issue)
+    public IssueDetail Detail(Guid project, Guid actor, Guid issue, bool withMinutes = false)
     {
         var p = Require(project, actor, "read");
         var item = GetIssue(project, issue);
@@ -86,7 +86,8 @@ sealed partial class Store
         var summary = TagReference(project, item);
         item = item with { Fields = item.Fields with { Tags = summary.Tags } };
         return new IssueDetail(item, entries, item.Fields.Assignee is Guid a
-            ? p.Members.GetValueOrDefault(a)?.Caption() : null, GitData(project,issue), summary.TagRevision);
+            ? p.Members.GetValueOrDefault(a)?.Caption() : null, GitData(project,issue), summary.TagRevision,
+            withMinutes ? ReadLinkedMinutes(project,issue) : null);
     }
 
     void CheckLinks(Guid project, Guid issue, IssueFields fields, bool parent)
