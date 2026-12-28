@@ -38,6 +38,44 @@ def call(key,path,body=None,status=200):
         return json.load(res) if status==200 else None
 
 
+def cancel_pull_review(installed,config,post,update):
+    from unittest.mock import patch
+    import justice_ai
+
+    active_run={}
+    run=justice_ai.run
+    def observe(args,cwd,seconds,env,**kwargs):
+        active_run.update(folder=Path(env['DG_PULL_FIXTURE']),project='dgtest'+env['DG_TEST_UUID'])
+        return run(args,cwd,seconds,env,**kwargs)
+
+    def resources(*args):
+        return sp.check_output(['docker','--context','desktop-linux',*args,'-q','--filter',
+                                'label=com.docker.compose.project='+active_run['project']],timeout=10)
+
+    actions=[]
+    def dispatch(msg):
+        actions.append(msg['action'])
+        if msg['action']=='check' and active_run and not active_run.get('cancelled'):
+            services=sp.check_output(['docker','--context','desktop-linux','ps','--filter',
+                'label=com.docker.compose.project='+active_run['project'],'--format',
+                '{{.Label "com.docker.compose.service"}}'],timeout=10,text=True)
+            if 'stub' in services.splitlines():
+                assert (active_run['folder']/'mock.yaml').is_file()
+                assert update('cancel',2)['state']=='cancelled'
+                active_run['cancelled']=True
+        return post(msg)
+
+    update('request',1)
+    with patch.object(justice_ai,'run',observe), patch.object(justice_ai,'codex') as model:
+        assert once(dispatch,installed/'suite',config)=='cancelled'
+        model.assert_not_called()
+    assert active_run['cancelled'] and 'answer' not in actions
+    assert not (installed/'evidence/pending.json').exists()
+    assert not active_run['folder'].exists()
+    assert not resources('ps','-a') and not resources('volume','ls') and not resources('network','ls')
+    print('PASS #88 cancelled live stub, no model or answer, removed Git/TLS fixtures and Compose resources')
+
+
 def stop_local_tree(folder,issue,post,stop):
     import _winapi as win
     import time
@@ -218,21 +256,22 @@ try:
                     update('request',3)
                 assert post(claim)['requestId']!=live['requestId']
                 print('PASS emergency stop invalidates the lease, rejects late results and permits fresh requests')
-            if '--pmo' in sys.argv:
+            if '--pmo' in sys.argv or '--pull-review' in sys.argv:
+                target=88 if '--pull-review' in sys.argv else 94
                 from unittest.mock import patch
                 from justice_stage import stage
                 from justice_ai import SUITES
-                for number in range(4,95):
+                for number in range(4,target+1):
                     ticket=call(owner,base+'/issues',dict(fields=dict(title=f'Synthetic {number}')))
-                assert ticket['number']==94
+                assert ticket['number']==target
                 item=base+'/issues/'+ticket['id']
                 for i,action in enumerate(['start','review'],1):
                     call(owner,item+'/transition',dict(action=action,revision=i))
                 reviews=item+'/rechecks'
                 criteria=update('request',0)['request']['criteria']
-                assert [c['key'] for c in criteria]==SUITES[94][1]+['assessment']
+                assert [c['key'] for c in criteria]==SUITES[target][1]+['assessment']
                 installed=Path(tmp)/'installed'
-                config=dict(versions={ticket['id']:[94,3]},sha256=stage(installed))
+                config=dict(versions={ticket['id']:[target,3]},sha256=stage(installed))
                 with patch('justice_ai.codex',return_value=dict(outcome='pass',summary='合成評価')) as model:
                     outcome=once(post,installed/'suite',config)
                 result=call(owner,reviews)['request']['response']
@@ -244,7 +283,10 @@ try:
                 assert [f['key'] for f in result['findings']]==[c['key'] for c in criteria]
                 assert all(f['status']=='pass' for f in result['findings'])
                 assert call(owner,item)['item']['state']=='review'
-                print('PASS staged PMO checklist: five Docker checks, simulated assessment, stored response and no closure')
+                print('PASS staged checklist',target,len(criteria)-1,'checks, simulated assessment, stored response and no closure')
+                if target==88:
+                    cancel_pull_review(installed,config,post,update)
+                    assert call(owner,reviews+'?sequence=1')['request']['response']==result
 finally:
     override=None
     compose('down','-v','--rmi','local')

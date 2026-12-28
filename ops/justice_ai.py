@@ -13,6 +13,16 @@ from justice_env import child_env
 
 MODEL = 'gpt-6.2-sol'
 SUITES = {
+    88: ('Gitによる分担・引継ぎ、PR単独と組合せの検証、統合待ちと履歴の照合。ローカルGitと模擬GitHubのみ。実際の外部接続・統合・公開は対象外',
+         ['#88 Chrome PR changes', '#88 file pagination', '#88 linked PR status',
+          '#88 planned paths', '#88 real Git three-PR candidate', '#88 timeline handover',
+          '#88 exclusive branch', '#88 submitted paths', '#88 mobile planned overlap',
+          '#88 narrow approval queue', '#88 timeline order rationale', '#88 issue detail shows',
+          '#88 combined merge proof', '#88 real three-merge chain', '#88 original review order',
+          '#88 narrow merge mismatch', '#88 merged tree compared', '#88 late merged response',
+          '#88 queue, verified trees', '#88 simultaneous path updates', '#88 owner-only stop',
+          '#88 partial integration', '#88 approved Git tree', '#88 automatic result held',
+          '#88 single PR automatic', '#88 wrong single tree']),
     94: ('PMOの完了候補、憲法による許可と自動完了、依存先、監査。隔離した合成課題のみ。実課題の変更と公開は対象外',
          ['PMO preview','PMO reference','PMO opt-in','PMO rechecks','PMO audit']),
     1: ('DG-001 オフラインの兼任拒否と4区分、入力境界。人間の議決と公開は対象外', []),
@@ -132,7 +142,7 @@ def codex(scope, facts, active):
 
 def preflight(env,number,partial,active):
     checks=[['version','--format','{{.Server.Os}}']]
-    if number in (4,7,11,66):
+    if number in (4,7,11,66,88):
         checks.append(['image','inspect','python:3.12-slim-bookworm','--format','{{.Os}}'])
     if number==4:
         checks.append(['image','inspect','nginx:stable-alpine','--format','{{.Os}}'])
@@ -203,6 +213,8 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
         tests=['ops/wordmark_test.py' if number==69 else 'ops/issue_agents_test.py','--scope']
     if number==76:
         tests=['ops/issue_flow_test.py','--scope']
+    if number==88:
+        tests=['ops/github_test.py','--scope']
     if number==89:
         tests=['ops/markdown_test.py','--scope','--comments']
     if number==87:
@@ -253,14 +265,24 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
     env['DOCKER_CONTEXT']='desktop-linux'
     # A killed test process cannot clean up its own isolated Compose project.
     env['DG_TEST_UUID']=uuid.uuid4().hex
+    workspace=tempfile.TemporaryDirectory() if number==88 else None
+    if workspace:
+        env['DG_PULL_FIXTURE']=workspace.name
     try:
         if not offline:
             preflight(env,number,partial,active)
         code,log=run(args,root,850,env,active=active,capture=partial)
     finally:
-        if not offline:
-            sp.run(['docker','compose','-p','dgtest'+env['DG_TEST_UUID'],'down','-v','--rmi','local'],
-                   cwd=root,env=env,capture_output=True,timeout=80,creationflags=sp.CREATE_NO_WINDOW)
+        try:
+            if not offline:
+                cleanup=['docker','compose','-p','dgtest'+env['DG_TEST_UUID']]
+                if workspace and (Path(workspace.name)/'mock.yaml').is_file():
+                    cleanup.extend(['-f','compose.yaml','-f',str(Path(workspace.name)/'mock.yaml')])
+                sp.run([*cleanup,'down','-v','--rmi','local'],cwd=root,env=env,capture_output=True,
+                       timeout=80,creationflags=sp.CREATE_NO_WINDOW,check=bool(workspace))
+        finally:
+            if workspace:
+                workspace.cleanup()
     if not active():
         raise InterruptedError()
     passes=[line for line in log.splitlines() if line.startswith('PASS ')]
@@ -271,7 +293,7 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
         complete=bool(markers) and code==0 and hits==markers and f'PASS review scope {number}' in passes
         facts=f'Docker統合テスト PASS {len(passes)}行。確認項目 '+', '.join(hits)
         detail='\n'.join(line[:195] for line in passes if any(line.startswith('PASS '+m) for m in hits))
-        if number in (66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93,94):
+        if number in (66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94):
             complete=complete and all(sum(line.startswith('PASS '+m) for line in passes)==1 for m in markers)
             detail+='\n'+f'PASS review scope {number}' if complete else '\n検査の欠落・重複または異常終了'
     complete=complete and fingerprint(root)==digest

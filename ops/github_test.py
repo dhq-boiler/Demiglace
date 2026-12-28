@@ -1,9 +1,11 @@
 """Run from the repository root with Docker Compose, Python and OpenSSL."""
 import json
+from contextlib import nullcontext
 from pull_combination_test import exercise_combination, exercise_runner, fixture
 import os
 from pathlib import Path
 import socket
+import sys
 import ssl
 import subprocess
 import tempfile
@@ -418,14 +420,18 @@ def exercise(compose,port,folder):
 if __name__=="__main__":
     if not __debug__:
         raise RuntimeError("Assertions required")
-    with tempfile.TemporaryDirectory() as tmp:
+    # A cancelled child cannot remove its own Git and TLS fixtures.
+    scoped="--scope" in sys.argv
+    with (nullcontext(os.environ["DG_PULL_FIXTURE"]) if scoped else tempfile.TemporaryDirectory()) as tmp:
         folder=Path(tmp)
+        if scoped and any(folder.iterdir()):
+            raise RuntimeError("Expected an empty review workspace")
         setup(folder)
         fixture(folder)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1",0))
             port=sock.getsockname()[1]
-        project="dggh"+uuid.uuid4().hex
+        project="dgtest"+uuid.UUID(os.environ["DG_TEST_UUID"]).hex if scoped else "dggh"+uuid.uuid4().hex
         print("A11",project)
         def compose(*args):
             return subprocess.check_output(["docker","compose","-p",project,"-f","compose.yaml","-f",str(folder/"mock.yaml"),*args],
@@ -435,3 +441,5 @@ if __name__=="__main__":
             exercise(compose,port,folder)
         finally:
             compose("down","-v","--rmi","local")
+    if scoped:
+        print("PASS review scope 88")

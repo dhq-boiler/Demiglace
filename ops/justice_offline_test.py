@@ -4,14 +4,43 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
-from justice_ai import evaluate, fingerprint, offline_results
+from justice_ai import SUITES, evaluate, fingerprint, offline_results
 from justice_stage import stage
 
 
 class OfflineReview(unittest.TestCase):
     def test_pmo_requires_unique_evidence_even_when_model_passes(self):
         keys=['PMO preview','PMO reference','PMO opt-in','PMO rechecks','PMO audit']
-        lines=['PASS '+key+' verified' for key in keys]+['PASS review scope 94']
+        self.check_unique(94,keys)
+
+    def test_pull_review_requires_every_check_once_even_when_model_passes(self):
+        keys=SUITES[88][1]
+        self.assertEqual(len(keys),26)
+        self.assertEqual(len(set(keys)),26)
+        self.check_unique(88,keys)
+
+    def test_interrupted_pull_review_releases_the_same_compose_project_and_fixture(self):
+        observed=[]
+        def interrupt(args,root,seconds,env,**kwargs):
+            folder=Path(env['DG_PULL_FIXTURE'])
+            (folder/'mock.yaml').write_text('services: {}')
+            observed.append((folder,env['DG_TEST_UUID']))
+            raise InterruptedError()
+        with TemporaryDirectory() as tmp, patch('justice_ai.preflight'), patch('justice_ai.run',interrupt), \
+                patch('justice_ai.sp.run') as cleanup, patch('justice_ai.codex') as model:
+            root=Path(tmp)/'suite'
+            root.mkdir()
+            result=evaluate(root,fingerprint(root),88,lambda:True)
+            self.assertEqual(result[0],'inconclusive')
+            model.assert_not_called()
+            folder,project=observed[0]
+            cleanup.assert_called_once()
+            self.assertEqual(cleanup.call_args.args[0],['docker','compose','-p','dgtest'+project,
+                             '-f','compose.yaml','-f',str(folder/'mock.yaml'),'down','-v','--rmi','local'])
+            self.assertFalse(folder.exists())
+
+    def check_unique(self,number,keys):
+        lines=['PASS '+key+' verified' for key in keys]+[f'PASS review scope {number}']
         cases=[(0,lines,'pass'),(1,lines,'inconclusive'),(0,lines[:-1],'inconclusive')]
         for i in range(len(keys)):
             cases.extend([(0,lines[:i]+lines[i+1:],'inconclusive'),(0,lines+[lines[i]],'inconclusive')])
@@ -23,7 +52,7 @@ class OfflineReview(unittest.TestCase):
             for code,log,expected in cases:
                 with self.subTest(code=code,log=log), patch('justice_ai.run',return_value=(code,'\n'.join(log))):
                     rows=[]
-                    verdict,_,_=evaluate(root,digest,94,lambda:True,findings=rows)
+                    verdict,_,_=evaluate(root,digest,number,lambda:True,findings=rows)
                     self.assertEqual(verdict,expected)
                     self.assertEqual([row['key'] for row in rows],keys+['assessment'])
                     self.assertEqual(rows[-1]['status'],expected)
