@@ -193,6 +193,7 @@ try:
         assert not post(claim)['available']
         for number in [1,2]:
             issue=call(owner,base+'/issues',dict(fields=dict(title='synthetic')))['id']
+            if number==1:first_issue=issue
         item=base+'/issues/'+issue
         for i,a in enumerate(['start','review'],1):call(owner,item+'/transition',dict(action=a,revision=i))
         reviews=item+'/rechecks'
@@ -270,7 +271,7 @@ try:
             print('PASS partial checklist, failed and inconclusive, previous results preserved')
             if '--acceptance' in sys.argv:
                 from pmo_acceptance_test import exercise_acceptance
-                exercise_acceptance(call,base,compose,post,owner,issue,extra,port,Path(tmp))
+                exercise_acceptance(call,base,compose,post,owner,issue,extra,port,Path(tmp),first_issue)
             if '--stop' in sys.argv:
                 update('request',1)
                 live=post(claim)

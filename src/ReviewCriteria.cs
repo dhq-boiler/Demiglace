@@ -31,6 +31,8 @@ sealed partial class Store
                 new("replay from another request","別の依頼・課題や変更されたログを受け付けない"),
                 new("independent offline tests","独立した検証結果を元にPMOの完了と監査履歴を照合する"),
                 new("PMO mobile receipt","狭い画面の受入れ結果とPCの完了履歴を確認する"),
+                new("PMO dependency chain","再起動と先行課題の再開後も待機先を更新し、新たなAI依頼なしで後続課題を一度ずつ完了する"),
+                new("PMO stale waits","待機中の追記・憲法改正・緊急停止・新しい依頼・担当設定やメンバーの変更で自動完了を見送る"),
                 new("PMO candidate pins","レビュー待ちの現行版または明示した対応中の次版だけを配布対象にする")],
             1 or 2 or 3 => [new("offline","DG-001 独立テスト26件と入力検証の回帰テスト4件")],
             95 => [

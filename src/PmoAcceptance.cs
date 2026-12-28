@@ -2,12 +2,14 @@ record AcceptanceTarget(Guid Issue,int Number,int Revision,int Entries,int Seque
 record AcceptanceRelease(int CharterRevision,int FlowRevision,int ControlRevision,string Artifact,AcceptanceTarget[] Targets);
 record AcceptancePlan(Guid Owner,Guid Judge,string Artifact,int Charter,int Policy,int Flow,int Control,
     int Directory,int Membership,AcceptanceTarget Target);
-record AcceptanceResult(string State,string? Evidence,int? CompletedRevision=null);
+record AcceptanceResult(string State,string? Evidence,int? CompletedRevision=null,Guid? WaitingFor=null);
+record AcceptanceWait(Guid Request,int Sequence,string Report,string Evidence);
 
 sealed partial class Store
 {
     const string PmoAgent="demiglace-pmo";
     static string AcceptanceKey(Guid project,Guid issue,int revision)=>$"pmo/intake/{project}/{issue}/{revision}";
+    static string AcceptanceWaitKey(Guid project,Guid dependency)=>$"pmo/acceptance-wait/{project}/{dependency}";
     static bool IsSha256(string? value)=>value is {Length:64} && value.All(char.IsAsciiHexDigitLower);
 
     // Only agents with no delegated tools can be the label for this internal coordinator.
@@ -101,27 +103,82 @@ sealed partial class Store
         Log(p.Id,null,"pmo.request",item.Id,$"{request.Id} v{item.Revision} entries={entries} charter={plan.Charter} artifact={plan.Artifact}");
     }
 
+    bool CurrentAnswer(Guid project,Issue item,ReviewRequest request) =>
+        item.Resolution==null && request.Acceptance is {} plan && request.Response is {} answer &&
+        Count(ReviewRoot(project,item.Id))==request.Sequence && answer.Reviewer==plan.Judge &&
+        request.Lease?.Client==answer.Client && request.ControlRevision==plan.Control &&
+        ReviewState(project,item,Count($"entries/{project}/{item.Id}"),request)=="answered" &&
+        AcceptanceCurrent(project,item,request);
+
+    bool CurrentWait(Guid project,Issue item,ReviewRequest request,Guid dependency,AcceptanceWait wait) =>
+        request.Id==wait.Request && request.Sequence==wait.Sequence &&
+        request.Result is {State:"dependency",CompletedRevision:null} held &&
+        held.WaitingFor==dependency && held.Evidence==wait.Evidence &&
+        request.Response is {Outcome:"pass",Pull:null,Combination:null} answer &&
+        answer.Digest==wait.Report && item.Fields.Dependencies?.Contains(dependency)==true &&
+        CurrentAnswer(project,item,request) &&
+        OpinionDigest(request,answer.Findings,answer.Outcome,answer.Artifact,answer.Report)==wait.Report;
+
+    int? AcceptanceDependency(Guid project,Issue item,ReviewRequest? request)
+    {
+        if(request?.Result?.WaitingFor is not Guid dependency)return null;
+        var waiting=Load<Dictionary<Guid,AcceptanceWait>>(AcceptanceWaitKey(project,dependency));
+        return waiting?.GetValueOrDefault(item.Id) is {} wait && CurrentWait(project,item,request,dependency,wait)
+            ? GetIssue(project,dependency).Number : null;
+    }
+
+    void ResumeAcceptances(Project p,Guid dependency,Queue<Guid> resolved)
+    {
+        var key=AcceptanceWaitKey(p.Id,dependency);
+        if(Load<Dictionary<Guid,AcceptanceWait>>(key) is not {Count:>0} waiting)return;
+        Save(key,new Dictionary<Guid,AcceptanceWait>());
+        foreach(var (issue,wait) in waiting)
+        {
+            var item=GetIssue(p.Id,issue);
+            var request=RequestAt(ReviewRoot(p.Id,issue),wait.Sequence);
+            if(!CurrentWait(p.Id,item,request,dependency,wait))
+            {
+                Log(p.Id,null,"pmo.outdated",issue,$"request={wait.Request} dependency={dependency}");
+                continue;
+            }
+            if(AssessAcceptance(p,item,request,wait.Evidence,dependency))resolved.Enqueue(issue);
+        }
+    }
+
     void EvaluateAcceptance(Project p,Issue item,ReviewRequest request,string? evidence)
+    {
+        if(!CurrentAnswer(p.Id,item,request))throw new Denied(409);
+        if(AssessAcceptance(p,item,request,evidence,null))ResumePmo(p,item.Id);
+    }
+
+    bool AssessAcceptance(Project p,Issue item,ReviewRequest request,string? evidence,Guid? trigger)
     {
         var plan=request.Acceptance!;
         var answer=request.Response!;
         var key=ReviewRoot(p.Id,item.Id);
-        if(Count(key)!=request.Sequence || answer.Reviewer!=plan.Judge || request.Lease?.Client!=answer.Client ||
-           ReviewState(p.Id,item,Count($"entries/{p.Id}/{item.Id}"),request)!="answered" ||
-           !AcceptanceCurrent(p.Id,item,request))throw new Denied(409);
         bool proof=IsSha256(evidence) && answer.Report.EndsWith("検証ログ SHA-256 "+evidence,StringComparison.Ordinal);
+        Guid? blockedBy=null;
         string state=answer.Outcome!="pass"?answer.Outcome:
             answer.Artifact!=plan.Artifact || !proof || answer.Findings is not {Length:>0} rows ||
-            rows.Any(x=>x.Status!="pass")?"inconclusive":CompletionBarriers(p,item,Flow(p.Id),out _);
+            rows.Any(x=>x.Status!="pass")?"inconclusive":CompletionBarriers(p,item,Flow(p.Id),out blockedBy);
         int? revision=state=="ready"?checked(item.Revision+1):null;
-        var result=new AcceptanceResult(revision==null?state:"accepted",proof?evidence:null,revision);
+        var result=new AcceptanceResult(revision==null?state:"accepted",proof?evidence:null,revision,blockedBy);
         Save($"{key}/{request.Sequence}",request with {Result=result});
-        Log(p.Id,null,"pmo.assess",item.Id,$"{request.Id} {result.State} v{item.Revision} report={answer.Digest} proof={result.Evidence}");
-        if(revision is not int next)return;
+        var source=trigger is Guid id?$" dependency={id}":"";
+        Log(p.Id,null,"pmo.assess",item.Id,$"{request.Id} {result.State} v{item.Revision} report={answer.Digest} proof={result.Evidence}{source}");
+        if(blockedBy is Guid dependency)
+        {
+            var waitKey=AcceptanceWaitKey(p.Id,dependency);
+            var waiting=Load<Dictionary<Guid,AcceptanceWait>>(waitKey)??new();
+            waiting[item.Id]=new(request.Id,request.Sequence,answer.Digest,evidence!);
+            Save(waitKey,waiting);
+            Log(p.Id,null,"pmo.wait",item.Id,$"request={request.Id} dependency={dependency}");
+        }
+        if(revision is not int next)return false;
         var reason=$"PMO 受入れ完了 ／ 課題 第{item.Revision}版 ／ 要件適合チェック 第{request.Sequence}回 全{answer.Findings!.Length}項目充足 ／ 憲法 第{plan.Charter}版";
         Log(p.Id,null,"pmo.accept",item.Id,$"v{next} request={request.Id} charter={plan.Charter} flow={plan.Flow} artifact={answer.Artifact} report={answer.Digest}");
         PersistIssue(p,null,item,item with {Revision=next,State="done",Resolution="accepted",Reason=reason,
             Fields=item.Fields with {RemainingHours=0}},"complete",reason);
-        ResumePmo(p,item.Id);
+        return true;
     }
 }

@@ -1,6 +1,6 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
-const {port,key,issue,acceptance}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+const {port,key,issue,acceptance,waiting}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
 ;(async()=>{
   const browser=await chromium.launch({channel:'chrome'})
   try{
@@ -10,8 +10,36 @@ const {port,key,issue,acceptance}=JSON.parse(require('node:fs').readFileSync(0,'
     await page.fill('#key',key)
     await page.press('#key','Enter')
     await page.waitForSelector('#home:not([inert]) #issues')
+    if(waiting)await page.clock.install()
     await page.click('#results [data-issue="'+issue+'"] .issueLink')
     const panel=page.locator('#rechecks')
+    if(waiting){
+      await panel.getByText(/先行課題 #3 の解決待ち/).waitFor()
+      const hint=panel.getByRole('status').filter({hasText:'再依頼は不要です'})
+      assert.equal(await hint.evaluate(e=>getComputedStyle(e).animationName),'none')
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      assert(await panel.evaluate(e=>e.firstChild.textContent.includes('先行課題 #3')&&e.lastChild.classList.contains('line')))
+      if(!process.env.DG_TEST_UUID){
+        await page.setViewportSize({width:390,height:1200})
+        await panel.evaluate(e=>e.scrollIntoView({block:'center',behavior:'instant'}))
+        await panel.screenshot({path:'artifacts/99-dependency-390.png',animations:'disabled'})
+      }
+      let warned=false
+      page.once('dialog',async d=>{warned=d.message().includes('自動完了は止まります');await d.dismiss()})
+      await panel.getByText('参考チェックを依頼').click()
+      assert(warned)
+      await page.emulateMedia({reducedMotion:'no-preference'})
+      await page.setViewportSize({width:1360,height:900})
+      const url='https://127.0.0.1:'+port+'/api/projects'+waiting.base+'/issues/'+waiting.extra+'/transition'
+      const result=await page.request.post(url,{headers:{Authorization:'Bearer '+key},data:{revision:3,action:'unneeded',reason:'合成の解決'}})
+      assert.equal(result.status(),200)
+      await page.clock.fastForward(11000)
+      await panel.getByText(/先行課題 #1 の解決待ち/).waitFor()
+      assert.equal(await hint.evaluate(e=>getComputedStyle(e).animationName),'reveal')
+      assert.equal(await panel.getByText(/先行課題 #3 の解決待ち/).count(),0)
+      if(!process.env.DG_TEST_UUID)await panel.screenshot({path:'artifacts/99-dependency-1360.png',animations:'disabled'})
+      return
+    }
     if(acceptance){
       await panel.getByText('要件適合チェック　PMO受入れ完了').waitFor()
       assert.match(await panel.innerText(),/全項目の充足と検証ログ/)

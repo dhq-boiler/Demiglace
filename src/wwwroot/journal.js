@@ -3,6 +3,7 @@ const auditNames={'github.fetch':'GitHub 取得開始','github.post':'コメン�
   'agent.permissions':'AIの権限設定','agent.retire':'AI登録解除','agent.reset':'AIの権限リセット',
   'automation.stop':'AIと外部連携を緊急停止','automation.resume':'AIと外部連携の受付を再開',
   'pmo.wait':'PMOが依存先の解決を待機','pmo.complete':'PMOによる自動完了','constitution.amend':'プロジェクト憲法の制定・改正',
+  'pmo.outdated':'待機中に受入れ条件が変わりPMOの完了を見送り',
   'pmo.enroll':'通常課題の受入れ対象を登録','pmo.request':'PMOが要件適合チェックを依頼','pmo.assess':'PMOが結果と証拠を照合','pmo.accept':'PMOが通常課題を完了',
   'issue.authorize':'段階承認','workflow.save':'状態遷移図を保存','member.invite':'招待','member.accept':'参加','member.change':'権限変更','member.revoke':'所属解除',
   'recipe.draft':'手順案保存','recipe.publish':'手順確定','recipe.manual':'手動判定','queue.submit':'再生予約','queue.cancel':'取消要求',

@@ -17,7 +17,7 @@ SUITES = {
          ['missing, duplicate, swapped','PMO excludes answered','scoped authentication','partial checklist',
           'opt-in, old answers','failure, inconclusive','comments, charter amendment','a pre-registered review',
           'PMO self-assignment','replay from another request','independent offline tests','PMO mobile receipt',
-          'PMO candidate pins']),
+          'PMO dependency chain','PMO stale waits','PMO candidate pins']),
     95: ('AIの委任・独立判定・実行環境・監査復元。隔離した合成案件と模擬機密のみ。本番への攻撃、外部保管・実請求の検証は対象外',
          ['REST and MCP scopes','G02 three-branch','G02 expired peer','A17 alternate clients',
           'PMO reference pass','PMO rechecks all dependencies','emergency stop excludes PMO',

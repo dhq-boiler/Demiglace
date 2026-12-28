@@ -66,7 +66,7 @@ def exercise_terminology_retry(call, base, owner, post, ident, suite, config):
     print('PASS #93 held 3/4 preserved, seven observations match verified log, simulated reassessment 4/4 accepted once',flush=True)
 
 
-def exercise_acceptance(call, base, compose, post, owner, issue, extra, port, folder):
+def exercise_acceptance(call, base, compose, post, owner, issue, extra, port, folder, first_issue):
     from justice_runner import once, fingerprint
 
     def api(route, data=None, status=200, method=None, user=owner):
@@ -163,9 +163,15 @@ def exercise_acceptance(call, base, compose, post, owner, issue, extra, port, fo
         assert not claim()['available']
         api('issues/'+ident+'/transition',dict(action='review',revision=2))
         return 'issues/'+ident
-    blocked=ticket([issue])
+    def transition(ident,action):
+        path='issues/'+ident
+        revision=api(path)['item']['revision']
+        api(path+'/transition',dict(action=action,revision=revision,reason='合成試験'))
+    transition(first_issue,'unneeded')
+    blocked=ticket([first_issue,issue,extra])
     respond(claim())
-    assert api(blocked+'/rechecks')['request']['result']['state']=='dependency'
+    held=api(blocked+'/rechecks')
+    assert held['request']['result']['state']=='dependency' and held['waitingFor']==2
     assert api(blocked)['item']['state']=='review'
     registered=ticket([])
     job=claim()
@@ -193,6 +199,15 @@ def exercise_acceptance(call, base, compose, post, owner, issue, extra, port, fo
         assert api(path+'/rechecks')['total']==0 and not claim()['available']
     print('PASS PMO self-assignment refused, edited issue or new comment prevents a reserved request',flush=True)
 
+    blocked_id=api(blocked)['item']['id']
+    downstream=ticket([blocked_id])
+    respond(claim())
+    assert api(downstream+'/rechecks')['waitingFor']==4
+    changed=ticket([issue])
+    respond(claim())
+    assert api(changed+'/rechecks')['waitingFor']==2
+    api(changed+'/comments',dict(text='New evidence after the answer'))
+    assert not api(changed+'/rechecks').get('waitingFor')
     enroll(issue)
     config=dict(versions={issue:[2,3]},sha256=digest)
     with patch('justice_ai.codex',return_value={'outcome':'pass','summary':'合成評価'}) as model:
@@ -204,7 +219,8 @@ def exercise_acceptance(call, base, compose, post, owner, issue, extra, port, fo
     assert latest['state']=='accepted' and saved['result']['completedRevision']==4
     assert api(root+'/rechecks?sequence=4')['request']==before['request']
     assert api(root)['item']['resolution']=='accepted' and not claim()['available']
-    assert api(blocked)['item']['state']=='review'
+    assert api(blocked+'/rechecks')['waitingFor']==3
+    assert api(changed)['item']['state']=='review' and api(changed+'/rechecks')['state']=='outdated'
     from justice_runner import verified_log
     answer=saved['response']
     proof=saved['result']['evidence']
@@ -225,3 +241,63 @@ def exercise_acceptance(call, base, compose, post, owner, issue, extra, port, fo
     print('PASS independent offline tests, proof digest, simulated AI, old history, PMO receipt and audit chain',flush=True)
     subprocess.run(['node','ops/justice_ux.cjs'],input=json.dumps(dict(port=port,key=owner,issue=issue,acceptance=True)).encode(),
                    env=dict(os.environ,NODE_PATH=str(Path('artifacts/ui/node_modules').resolve())),check=True,timeout=55)
+
+    compose('restart','web')
+    compose('up','--wait','--no-recreate','web')
+    transition(first_issue,'reopen')
+    assert api(blocked+'/rechecks')['waitingFor']==3
+    subprocess.run(['node','ops/justice_ux.cjs'],
+                   input=json.dumps(dict(port=port,key=owner,issue=blocked_id,waiting=dict(base=base,extra=extra))).encode(),
+                   env=dict(os.environ,NODE_PATH=str(Path('artifacts/ui/node_modules').resolve())),check=True,timeout=55)
+    assert api(blocked+'/rechecks')['waitingFor']==1
+    for path in (blocked,downstream):
+        assert api(path)['item']['state']=='review' and api(path)['item']['fields']['remainingHours']==4
+    transition(first_issue,'unneeded')
+    for path in (blocked,downstream):
+        state=api(path+'/rechecks')
+        accepted=api(path)['item']
+        assert state['total']==1 and state['state']=='accepted' and not state.get('waitingFor')
+        assert accepted['revision']==4 and accepted['state']=='done' and accepted['resolution']=='accepted'
+        assert accepted['fields']['remainingHours']==0
+    last=api(blocked+'/rechecks')['request']
+    assert last['response']==held['request']['response'] and last['id']==held['request']['id']
+    assert last['result']['evidence']==held['request']['result']['evidence']
+    assert not claim()['available']
+    events=[r['entry'] for r in reversed(api('journal/export',{},user=audit)['rows'])]
+    waits=[x['outcome'] for x in events if x['target']==blocked_id and x['action']=='pmo.wait']
+    assert waits==[f"request={last['id']} dependency={dep}" for dep in (issue,extra,first_issue)],waits
+    for path in (blocked,downstream):
+        actions=[x['action'] for x in events if x['target']==path.split('/')[-1]]
+        assert actions.count('pmo.accept')==actions.count('pmo.request')==actions.count('recheck.answer')==1
+    assert any(x['target']==changed.split('/')[-1] and x['action']=='pmo.outdated' for x in events)
+    print('PASS PMO dependency chain after restart: #2 then #3 then reopened #1, two completions, one answer per ticket, same evidence and no retry',flush=True)
+
+    for drift in ('charter','stop','reference','directory','membership'):
+        transition(first_issue,'reopen')
+        if drift=='charter':
+            invalid=ticket([first_issue])
+        else:
+            enroll(invalid.split('/')[-1])
+        respond(claim())
+        previous=api(invalid+'/rechecks')
+        assert previous['waitingFor']==1
+        if drift=='charter':
+            amend()
+        elif drift=='stop':
+            for action in ('stop','resume'):
+                api('automation',dict(action=action,revision=api('automation')['revision']))
+        elif drift=='reference':
+            api(invalid+'/rechecks',dict(action='request',revision=3,entries=0,sequence=previous['total']))
+            respond(claim())
+        elif drift=='directory':
+            api('issue-agents',dict(revision=api('issue-agents')['revision'],owner=agent,
+                                    name='another-agent',permissions=[]),method='PUT')
+        else:
+            api('members/auditor?revision='+str(api('members')['revision']),status=204,method='DELETE')
+        assert not api(invalid+'/rechecks').get('waitingFor')
+        transition(first_issue,'unneeded')
+        assert api(invalid)['item']['state']=='review' and api(invalid)['item']['fields']['remainingHours']==4
+        assert api(invalid+'/rechecks?sequence='+str(previous['total']))['request']==previous['request']
+        assert not claim()['available']
+    assert api(blocked)['item']['revision']==4 and api(downstream)['item']['revision']==4
+    print('PASS PMO stale waits: comment, charter, stop/resume, newer reference, agent directory and membership changes each prevent completion',flush=True)

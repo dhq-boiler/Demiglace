@@ -10,26 +10,39 @@ sealed partial class Store
 
     void ResumePmo(Project p,Guid dependency)
     {
-        var key=WaitingKey(p.Id,dependency);
-        var waiting=Load<Dictionary<Guid,Guid>>(key);
-        if(waiting is not {Count:>0})return;
-        Save(key,new Dictionary<Guid,Guid>());
-        foreach(var (issue,finding) in waiting)
-            TryPmoCompletion(p,issue,finding,dependency);
+        // Dependency chains have no fixed depth. Keep the call stack independent of the project size.
+        Queue<Guid> resolved=new();
+        resolved.Enqueue(dependency);
+        while(resolved.TryDequeue(out var current))
+        {
+            var key=WaitingKey(p.Id,current);
+            if(Load<Dictionary<Guid,Guid>>(key) is {Count:>0} waiting)
+            {
+                Save(key,new Dictionary<Guid,Guid>());
+                foreach(var (issue,finding) in waiting)
+                    if(TryFormalCompletion(p,issue,finding,current))resolved.Enqueue(issue);
+            }
+            ResumeAcceptances(p,current,resolved);
+        }
     }
 
-    void TryPmoCompletion(Project p,Guid issue,Guid? expected=null,Guid? trigger=null)
+    void TryPmoCompletion(Project p,Guid issue)
+    {
+        if(TryFormalCompletion(p,issue,null,null))ResumePmo(p,issue);
+    }
+
+    bool TryFormalCompletion(Project p,Guid issue,Guid? expected,Guid? trigger)
     {
         var charter=Charter(p.Id);
-        if(!charter.AutoComplete)return;
+        if(!charter.AutoComplete)return false;
         var item=GetIssue(p.Id,issue);
-        if(item.State!="review" || item.Resolution!=null)return;
+        if(item.State!="review" || item.Resolution!=null)return false;
         var flow=Flow(p.Id);
         var result=CurrentFinding(p,item);
         if(!result.Eligible || result.Finding is not Guid finding ||
-           expected!=null && expected!=finding)return;
+           expected!=null && expected!=finding)return false;
         var verdict=FindDecision(p.Id,issue,finding);
-        if(charter.At is not {} since || verdict.At<since)return;
+        if(charter.At is not {} since || verdict.At<since)return false;
         var gate=CompletionReason(p,item,result,flow,out var blockedBy);
         if(blockedBy is Guid dependency)
         {
@@ -39,9 +52,9 @@ sealed partial class Store
             waiting[issue]=finding;
             Save(key,waiting);
             Log(p.Id,null,"pmo.wait",issue,$"finding={finding} dependency={dependency}");
-            return;
+            return false;
         }
-        if(gate!="ready")return;
+        if(gate!="ready")return false;
         int revision=checked(item.Revision+1);
         var reason=$"PMO 自動完了 ／ 憲法 第{charter.Revision}版 ／ 合格判定 {finding}";
         Save(PmoKey(p.Id,issue),new PmoReceipt(revision,finding,charter.Revision,flow.Revision));
@@ -49,6 +62,7 @@ sealed partial class Store
         Log(p.Id,null,"pmo.complete",issue,$"v{revision} finding={finding} charter={charter.Revision} flow={flow.Revision}{source}");
         PersistIssue(p,null,item,item with {Revision=revision,State="done",Resolution="verified",
             Reason=reason,Fields=item.Fields with {RemainingHours=0}},"complete",reason);
+        return true;
     }
 
     public object PreviewCompletions(Guid project,Human actor,int page)
