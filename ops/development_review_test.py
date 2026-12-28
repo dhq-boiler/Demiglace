@@ -169,6 +169,15 @@ def passages():
     observe(2,'承認更新後も発議6の旧版の指定見出しを表示、現行版に復帰。Gitの別章の段落へ直接移動し、PCと360pxで照合。')
 
 
+def tab_projects():
+    run('ux_test.py','--workspace','--scope',require=[
+        'G1 separate projects in two tabs, expiration, explicit route, logout and reload',
+        'session reload, logout, key rotation','review scope 84'])
+    observe(1,'Chromeの同じプロファイルで2案件を別タブに開き、同じ一覧URLに移動後も各タブのパスとタイトルがそれぞれの案件と一致。')
+    observe(2,'両タブで個別にセッションを失効させ、同じ利用者で再ログイン後に元のパスへ復帰。別案件への直接URLでは指定先のタイトルに切り替わった。')
+    observe(3,'片方でログアウトするとタブの選択記録が消え、他方は再読み込み後も選択を保持。認証キー交換後はセッションが消えログイン画面を表示。')
+
+
 def version():
     run('ux_test.py','--workspace','--scope',require=['G1 separate','G2 deployed','workspace 320','workspace 1440','review scope 84'])
     observe(1,'配布済みWebのアセンブリ版とAPIを通じた表示を比較。サイドバーにメジャー・マイナー・ビルドの3桁、ログアウト後は空。')
@@ -232,7 +241,7 @@ def release():
 
 if __name__ == '__main__':
     number = int(sys.argv[1])
-    {125:assignments,126:participation,127:publication,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
+    {124:tab_projects,125:assignments,126:participation,127:publication,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
      134:handoff,135:handoff,136:reload_focus,
      105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,123:drill,122:effort,121:procedures,119:inspections}[number]()
     print('PASS review scope',number)
