@@ -80,22 +80,36 @@ def recovery(port,tls):
         print('PASS isolated encrypted recovery, 4 issues and 3 attachments, certificate rotation, cleanup')
 
 
-try:
-    if number==7:
-        sp.run([sys.executable,'-B','-X','utf8','ops/work_sandbox_test.py'],env=env,check=True)
-        print('PASS G03 sandbox isolation and cleanup',flush=True)
-    compose('up','--build','--wait','--wait-timeout','90')
-    port=int(compose('port','silverhamu','8443').rsplit(':',1)[1])
-    tls=ssl.create_default_context(cadata=compose('exec','-T','web','cat','/vault/server.pem'))
-    if number==4:
-        recovery(port,tls)
-    else:
-        checks=exercise(compose,port,tls,number)
-        if checks:
-            compose('down')
-            compose('up','--no-build','--wait','--wait-timeout','90')
-            for verify in checks:verify()
-finally:
-    compose('down','-v','--rmi','local')
-print('PASS review scope',number)
+def run(archive):
+    try:
+        if number==7:
+            sp.run([sys.executable,'-B','-X','utf8','ops/work_sandbox_test.py'],env=env,check=True)
+            print('PASS G03 sandbox isolation and cleanup',flush=True)
+        compose('up','--build','--wait','--wait-timeout','90')
+        port=int(compose('port','silverhamu','8443').rsplit(':',1)[1])
+        tls=ssl.create_default_context(cadata=compose('exec','-T','web','cat','/vault/server.pem'))
+        if number==4:
+            recovery(port,tls)
+        else:
+            checks=exercise(compose,port,tls,number,archive=archive.save if archive else None)
+            if checks:
+                compose('down')
+                compose('up','--no-build','--wait','--wait-timeout','90')
+                for verify in checks:verify()
+    finally:
+        compose('down','-v','--rmi','local')
 
+
+if sys.argv[2:]==['--archive-check'] and number==8:
+    from audit_archive_test import AuditArchive
+    archive=AuditArchive()
+    try:
+        run(archive)
+        archive.verify(project)
+    finally:
+        archive.close()
+elif len(sys.argv)==2:
+    run(None)
+else:
+    raise ValueError('Unexpected scope arguments')
+print('PASS review scope',number)

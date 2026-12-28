@@ -23,7 +23,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 
-def exercise(compose, port, tls, review=None):
+def exercise(compose, port, tls, review=None, *, archive=None):
     def key(name, action="create", failure=False):
         return compose("exec", "-T", "web", "dotnet", "Demiglace.dll", "user",
                        "create-admin" if name=="owner" and action=="create" else action, name, failure=failure)
@@ -47,7 +47,7 @@ def exercise(compose, port, tls, review=None):
                 return json.loads(data) if response.headers.get_content_type() == "application/json" else data
 
     if review is not None:
-        return exercise_review(review,compose,port,tls,key,call)
+        return exercise_review(review,compose,port,tls,key,call,archive)
     owner, guest = key("owner"), key("guest")
     call(None, expect=401)
     call(guest + "x", expect=401)
@@ -146,7 +146,7 @@ def exercise(compose, port, tls, review=None):
     return persisted
 
 
-def exercise_review(number,compose,port,tls,key,call):
+def exercise_review(number,compose,port,tls,key,call,archive=None):
     owner=key("owner")
     after=[]
     if number==67:
@@ -166,7 +166,9 @@ def exercise_review(number,compose,port,tls,key,call):
         # This fixture builds the signed submission, court checks and appeal used by G04-G08.
         after.append(race(call,key,owner,port,tls,compose,fixture_only=number!=11))
     if number in (8,9,11,94):
-        exercise_judiciary(call,key,owner,port,tls,compose)
+        snapshot = exercise_judiciary(call,key,owner,port,tls,compose)
+        if archive:
+            archive(*snapshot)
     if number in (10,11):
         exercise_dashboard(call,key,owner,port,tls)
     if number in (9,11):

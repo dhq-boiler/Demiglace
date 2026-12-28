@@ -501,3 +501,4 @@ def exercise_judiciary(call, key, owner, port, tls, compose):
             continue
         raise AssertionError('Invalid audit evidence accepted')
     print('PASS offline reconstruction of',len(restored),'decisions, four statuses, revocation and stop history')
+    return raw, restored
