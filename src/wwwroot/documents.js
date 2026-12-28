@@ -2,7 +2,7 @@
 const documentPages={specDoc:'requirements',basicDoc:'basic',detailDoc:'detailed'}
 const documentTitles={requirements:'要件定義書',basic:'基本設計書',detailed:'詳細設計書'}
 const documentHints={
-  requirements:'目的、利用者の要求、制約、受入条件を記録します。',
+  requirements:'目的、利用者の要求、制約、受入れ基準を記録します。',
   basic:'画面、機能、データの構成と外部インタフェースを記録します。',
   detailed:'処理手順、データ項目、例外処理、テスト条件を記録します。'
 }
