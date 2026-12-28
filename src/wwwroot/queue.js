@@ -7,6 +7,9 @@ const queueLabels={investigating:'AI調査中',waiting:'端末での実行待ち
   collecting:'回収',cleanup:'後処理',finished:'終了',running:'実行中',unknown:'未確認',restoreFailed:'初期化失敗',
   pending:'未完了',missing:'欠落',collected:'回収済み',released:'解放済み',...verdictNames}
 let shownBatch,batchNumber
+function traceLocation(trace){
+  return (trace.symbolDigest?'Original/Draft.cs ':'Program.cs ')+trace.line+' 行'
+}
 function diagnosis(agent,r){
   const panel=node('section','')
   panel.className='diagnosis'
@@ -61,7 +64,7 @@ function showQueue({batch,total=batch?.number,number=batch?.number,movies=[],wai
       ' ／ '+queueLabels[r.verdict]+' ／ 回収 '+queueLabels[r.collection]+' ／ 後処理 '+queueLabels[r.cleanup]),
       node('small','実行 '+r.id+(r.deviceId?' ／ 端末 '+r.deviceId:'')))
     if(r.trace){
-      const fact=node('p','手順1 ／ 保存時に System.InvalidOperationException ／ Program.cs '+r.trace.line+' 行 ／ title は空文字')
+      const fact=node('p','手順1 ／ 保存時に System.InvalidOperationException ／ '+traceLocation(r.trace)+' ／ title は空文字')
       fact.id='trace-'+r.id
       fact.tabIndex=-1
       box.append(fact,node('pre',r.trace.frames.join('\n')))

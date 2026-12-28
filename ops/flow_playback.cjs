@@ -23,7 +23,9 @@ const key=fs.readFileSync(0,'utf8').trim()
    await p.goto(server+'/members.html#issues')
    await p.fill('#key',key)
    await click('#login button')
-   await click('#results .ticket:first-child .issueLink')
+   if(mode==='guest-trace')await p.locator('#results .issueLink').filter({hasText:'録画 Original'}).click()
+   else await click('#results .ticket:first-child .issueLink')
+   await idle()
    await click('#issueNav a[data-target="playVersion"]')
    if(mode==='enqueue'){
      await p.selectOption('#playMode','ai')
@@ -35,8 +37,16 @@ const key=fs.readFileSync(0,'utf8').trim()
      console.log('PASS AI double click submitted once')
      return
    }
-   for(const [v,count] of (mode==='session-vault'?[[1,1]]:[[1,1],[2,1],[3,2]])){
+   const vault=mode==='session-vault'||mode==='guest-trace'
+   for(const [v,count] of (vault?[[1,1]]:[[1,1],[2,1],[3,2]])){
      await version(v)
+     if(mode==='guest-trace'){
+       const info=await p.innerText('#batchInfo')
+       assert.match(info,/Original\/Draft.cs 4 行/)
+       assert.match(info,/Original\.Draft\.Save/)
+       assert.doesNotMatch(info,/Program.cs|\\Users\\|\/tmp\//)
+       console.log('PASS original save frame and mapped document after Web restart')
+     }
      assert.equal(await p.locator('#batchInfo .movie').count(),count)
      for(let i=0;i<count;i++){
        const panel=p.locator('#batchInfo .movie').nth(i)
@@ -53,7 +63,7 @@ const key=fs.readFileSync(0,'utf8').trim()
        console.log('seek',v,i,t)
      }
    }
-   if(mode==='session-vault'){
+   if(vault){
      await p.waitForFunction(()=>document.querySelector('#batchInfo video')?.readyState>=2)
      assert.deepEqual(writes,[server+'/api/projects/session'])
      assert.deepEqual(errors,[])

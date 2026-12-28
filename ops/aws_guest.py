@@ -21,6 +21,7 @@ class Binding:
     cutoff: datetime
     client_sha256: str
     root: Path
+    guest_variant: str | None = None
 
 
 def record(folder, timeout):
@@ -70,6 +71,11 @@ def record(folder, timeout):
 def relay(binding, cert, key, ca, *, recorder=None):
     if not binding.attempt.int or binding.cutoff.tzinfo is None:
         raise ValueError("Missing trial binding")
+    if binding.guest_variant is not None:
+        import guest_fixture
+        guest_fixture.prefix(binding.attempt,binding.guest_variant)
+        if recorder is None:
+            raise ValueError("Guest recorder required")
     attempt = str(binding.attempt)
     path = binding.root/attempt
     tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -113,7 +119,15 @@ def relay(binding, cert, key, ca, *, recorder=None):
                 return self.send_error(403)
             if self.path != f"/attempts/{attempt}/replay":
                 return self.send_error(404)
-            if self.headers.get_all("Content-Length") != ["0"] or "Transfer-Encoding" in self.headers:
+            if datetime.now(timezone.utc)>=binding.cutoff:
+                return self.send_error(410)
+            payload = None
+            if binding.guest_variant is not None:
+                try:
+                    payload = guest_fixture.receive(binding.attempt,binding.guest_variant,self.headers,self.rfile)
+                except (OSError,ValueError):
+                    return self.send_error(400)
+            elif self.headers.get_all("Content-Length") != ["0"] or "Transfer-Encoding" in self.headers:
                 return self.send_error(400)
             remaining = (binding.cutoff-datetime.now(timezone.utc)).total_seconds()
             if remaining < 20:
@@ -127,7 +141,10 @@ def relay(binding, cert, key, ca, *, recorder=None):
                 with tempfile.TemporaryDirectory(dir=path) as tmp:
                     staging = Path(tmp)/"staging"
                     staging.mkdir()
-                    (recorder or record)(staging, 15)
+                    if payload is None:
+                        (recorder or record)(staging, 15)
+                    else:
+                        recorder(staging, 15, payload=payload)
                     if datetime.now(timezone.utc)>=binding.cutoff:
                         return self.send_error(410)
                     os.rename(staging, path/"evidence")

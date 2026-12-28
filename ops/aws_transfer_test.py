@@ -46,9 +46,15 @@ def setup_project(compose,folder):
     return url, cert, web, api, project, reader, owner
 
 
-def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restart=False,session_dpi=None):
+def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restart=False,session_dpi=None,
+             guest_package=None,headless=False):
     url, cert, web, api, project, reader, owner = setup_project(compose, folder)
-    digests = {name:hashlib.sha256((SUBJECT/name).read_bytes()).hexdigest() for name in FILES}
+    if guest_package:
+        import guest_fixture
+        package = guest_fixture.load(guest_package)
+        digests = guest_fixture.FILES.copy()
+    else:
+        digests = {name:hashlib.sha256((SUBJECT/name).read_bytes()).hexdigest() for name in FILES}
     receipts = []
 
     session=session_fixture or inbox is not None
@@ -61,6 +67,9 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
         env.update(buildHash=digests["Fixture.dll"],fixtureHash=hashlib.sha256(variant.encode()).hexdigest(),
                    configuration="Release",window="Demiglace  /  Replay",machine="local guest simulation",
                    tools=".NET 10 DesktopHelper WGC",dpi=ctypes.windll.user32.GetDpiForSystem())
+        if guest_package:
+            env["fixtureHash"] = guest_fixture.ARTIFACT
+            env["machine"] = "synthetic video and agent, real .NET Save" if headless else "local guest diagnostics"
         if session:
             recipe["timeoutSeconds"]=600
             if session_dpi is not None:
@@ -75,6 +84,10 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
         attempt = UUID(int=0)
 
         def send(action,n=0,expect=200,**kw):
+            if action=="diagnosed" and guest_package and variant=="Original" and expect==200:
+                trace = kw["trace"]
+                for wrong in (None,dict(trace,line=5),dict(trace,symbolDigest="0"*64)):
+                    send(action,n,400,**dict(kw,trace=wrong))
             body = dict(lease=lease,run=str(attempt),action=action,sequence=n,**kw)
             lines = compose("exec","-T","web","dotnet","Demiglace.dll","dispatch",
                             stdin=json.dumps(body)).splitlines()
@@ -170,15 +183,21 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
             client.verify = str(root/"ca")
             client.cert = (str(root/"controller"),str(root/"controller.key"))
             binding = Binding(attempt,datetime.now(timezone.utc)+timedelta(minutes=2),
-                              controller.fingerprint(hashes.SHA256()).hex(),root)
+                              controller.fingerprint(hashes.SHA256()).hex(),root,variant if guest_package else None)
             errors = []
             receipts_s3 = []
             if store:
                 from aws_s3 import Evidence
                 transfer = Evidence(*store,attempt)
-            def capture(folder,timeout):
+            def capture(folder,timeout,*,payload=None):
                 try:
-                    record(folder,timeout,attempt=attempt,variant=variant,agent=True)
+                    if headless:
+                        from guest_fixture_test import headless as save_sample
+                        save_sample(folder,attempt,variant,payload)
+                    elif guest_package:
+                        record(folder,timeout,attempt=attempt,variant=variant,agent=True,payload=payload)
+                    else:
+                        record(folder,timeout,attempt=attempt,variant=variant,agent=True)
                     if store:
                         receipts_s3.append(transfer.stage(folder,variant,digests))
                         for name in ("capture.mp4","steps.json"):
@@ -190,7 +209,20 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
                 endpoint = replay.rsplit("/attempts/",1)[0]
                 evidence = replay.removesuffix("replay")+"evidence/"
                 assert client.get(evidence+"capture.mp4",timeout=5).status_code==404
-                response = client.post(replay,timeout=20,allow_redirects=False)
+                if guest_package:
+                    body = guest_fixture.envelope(attempt,variant,*package)
+                    def submit(data):
+                        return client.post(replay,data=data,headers={"Content-Type":guest_fixture.MIME},
+                                           timeout=20,allow_redirects=False)
+                    for bad in (b"",uuid4().bytes+body[16:],body[:-1],body[:-1]+bytes([body[-1]^1]),
+                                guest_fixture.envelope(attempt,"Exit" if variant!="Exit" else "Fixed",*package)):
+                        assert submit(bad).status_code==400
+                        assert not (root/str(attempt)).exists()
+                    response = submit(body)
+                    assert submit(body).status_code==409
+                    print("PASS mTLS pinned binary and PDB, trial and variant binding, no duplicate launch",variant,flush=True)
+                else:
+                    response = client.post(replay,timeout=20,allow_redirects=False)
                 if errors:
                     raise errors[0]
                 assert response.status_code==204,response.status_code
@@ -265,10 +297,17 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
         verdict = dict(Original="reproduced",Fixed="notReproduced",Exit="inconclusive")[variant]
         assert result["run"]["verdict"]==verdict and result["run"]["cleanup"]=="released"
         assert result["state"]==("failed" if variant=="Exit" else "completed")
+        if guest_package:
+            if variant=="Original":
+                assert result["run"]["trace"]==dict(line=4,frames=["Original.Draft.Save"],emptyTitle=True,
+                                                   symbolDigest=guest_fixture.SYMBOLS)
+            else:
+                assert result["run"].get("trace") is None
         receipts.append((video,queue,info["sha256"],info["invokeMs"],clip[16:48]))
         print("PASS",variant,verdict,"verified, guest removed",flush=True)
 
-    for variant in (("Original",) if session else ("Original","Fixed","Exit")):
+    variants = ("Original",) if session else ("Fixed","Original") if headless else ("Original","Fixed","Exit")
+    for variant in variants:
         run(variant)
     web.close()
     compose("up","-d","--no-deps","--force-recreate","--wait","web")
@@ -283,8 +322,9 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
                input=data,check=True,timeout=10)
         assert api(queue)["batch"]==before["batch"]
     print("PASS post-removal playback, access denial, Range, decode and no re-execution",flush=True)
-    if session:
-        sp.run(["node","ops/flow_playback.cjs",url.removesuffix("/api/projects"),cert,"session-vault"],
+    if session or headless:
+        mode = "guest-trace" if headless else "session-vault"
+        sp.run(["node","ops/flow_playback.cjs",url.removesuffix("/api/projects"),cert,mode],
                input=owner.encode(),check=True,timeout=45,
                env=dict(os.environ,NODE_PATH=str(ROOT.parent/"artifacts/ui/node_modules")))
     web.close()
@@ -300,11 +340,19 @@ if __name__=="__main__":
     mode.add_argument("--session-inbox",type=Path)
     mode.add_argument("--session-s3-fixture",action="store_true")
     mode.add_argument("--session-fixture",action="store_true")
+    mode.add_argument("--guest-diagnostics",type=Path,help="Run the packaged .NET Save method with synthetic video")
+    mode.add_argument("--guest-desktop",type=Path,help="Record the packaged WPF fixture on the interactive desktop")
     parser.add_argument("--session-dpi",type=int)
     options = parser.parse_args()
     if options.session_dpi is not None and (not options.session_inbox or not 48<=options.session_dpi<=960):
         parser.error("Use the target desktop DPI with --session-inbox")
-    for action,project in ([] if options.session_inbox or options.session_s3_fixture else [("publish","replay-poc/Fixture"),("build","aws-agent")]):
+    if options.guest_desktop:
+        import sys
+        sys.path.insert(0,str(ROOT.parent/"runner"))
+        from visual_studio import require_desktop
+        require_desktop()
+    prepared = options.session_inbox or options.session_s3_fixture or options.guest_diagnostics or options.guest_desktop
+    for action,project in ([] if prepared else [("publish","replay-poc/Fixture"),("build","aws-agent")]):
         sp.run(["dotnet",action,ROOT/project,"-c","Release","-p:NuGetAudit=false","-v:q"],check=True)
     project="dgtransfer"+uuid4().hex
     def compose(*args,stdin=None):
@@ -321,6 +369,7 @@ if __name__=="__main__":
                 print("PASS empty mock S3 bucket removed")
             else:
                 exercise(compose,Path(tmp),inbox=options.session_inbox,session_fixture=options.session_fixture,
-                         session_dpi=options.session_dpi)
+                         session_dpi=options.session_dpi,guest_package=options.guest_diagnostics or options.guest_desktop,
+                         headless=options.guest_diagnostics is not None)
     finally:
         compose("down","-v","--rmi","local")

@@ -1,6 +1,8 @@
 using System.Text.Json;
 
-record FixtureTrace(int Line,string[] Frames,bool EmptyTitle);
+record FixtureTrace(int Line,string[] Frames,bool EmptyTitle,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? SymbolDigest=null);
 static class SaveFixture
 {
     public static readonly Recipe Kit=new(
@@ -42,6 +44,23 @@ static class SaveFixture
         return JsonSerializer.Serialize(standard)==JsonSerializer.Serialize(Template);
     }
     public static bool SupportsAgent(Recipe recipe)=>Matches(recipe,false);
+    const string GuestBuild="1d19cf760819c3c9ef29b4d0191f9469f4524b37c81affa64ed4887871b2308d";
+    const string GuestPackage="749e3fd8343b77247eb9140aba8fcceac96ce7b73093bb589abc301f971f5dba";
+    const string GuestSymbols="f93660b6e5c394553946bf17725f39a1220b263d679a6925f75d29a36ea9c9e5";
+    public static void ValidateGuest(Dispatch input,Recipe recipe)
+    {
+        if(recipe.Environment.BuildHash!=GuestBuild)
+        {
+            if(input.Trace?.SymbolDigest!=null) throw new Denied(400);
+            return;
+        }
+        if(recipe.Environment.FixtureHash!=GuestPackage || input.Trial?.Observations is not [{Evidence:null} step])
+            throw new Denied(400);
+        if(recipe.Restore=="ResetFixture / Fixed" && input.Trace==null && step.Actual==Kit.Steps[0].Expected) return;
+        if(recipe.Restore!="ResetFixture / Original" || step.Actual!=Kit.Steps[0].Symptom ||
+            input.Trace is not {Line:4,EmptyTitle:true,Frames:["Original.Draft.Save"],SymbolDigest:GuestSymbols})
+            throw new Denied(400);
+    }
     public static void Validate(Dispatch input,Recipe recipe)
     {
         if(input.Action!="diagnosed") return;

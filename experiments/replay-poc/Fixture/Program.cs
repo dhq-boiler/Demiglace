@@ -83,6 +83,9 @@ internal static class Program
         }
         catch (InvalidOperationException e)
         {
+#if GUEST_DIAGNOSTICS
+            SaveObservation.Record(Guid.ParseExact(id, "N"), e);
+#endif
             Status.Text = "保存失敗  ·  " + e.Message;
             Status.Foreground = Brushes.Firebrick;
         }

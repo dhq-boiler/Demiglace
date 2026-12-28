@@ -27,21 +27,32 @@ def check_frame(image):
         raise ValueError("Blank image")
 
 
-def record(folder, timeout, *, attempt: UUID, variant: str, agent=False, session_zero=False):
-    if variant not in ("Original","Fixed","Exit") or not isinstance(attempt, UUID) or not attempt.int:
-        raise ValueError("Unknown trial")
-    limit = time.monotonic()+timeout
-
-    with TemporaryDirectory(dir=folder) as tmp:
-        work = Path(tmp)
-        subject = work/"subject"
+def prepare_subject(subject, attempt, variant, payload=None):
+    if payload is not None:
+        from guest_fixture import stage
+        hashes = stage(subject,*payload)
+    else:
         subject.mkdir()
         hashes = {}
         for name in FILES:
             dest = subject/name
             shutil.copyfile(SUBJECT/name,dest)
             hashes[name] = hashlib.sha256(dest.read_bytes()).hexdigest()
-        (subject/"trial.txt").write_text(f"{attempt}\n{variant}\n",encoding="ascii")
+    (subject/"trial.txt").write_text(f"{attempt}\n{variant}\n",encoding="ascii")
+    return hashes
+
+
+def record(folder, timeout, *, attempt: UUID, variant: str, agent=False, session_zero=False, payload=None):
+    if variant not in ("Original","Fixed","Exit") or not isinstance(attempt, UUID) or not attempt.int:
+        raise ValueError("Unknown trial")
+    if payload is not None and (not agent or session_zero):
+        raise ValueError("Guest diagnostics require an interactive agent")
+    limit = time.monotonic()+timeout
+
+    with TemporaryDirectory(dir=folder) as tmp:
+        work = Path(tmp)
+        subject = work/"subject"
+        hashes = prepare_subject(subject,attempt,variant,payload)
 
         def run(*args):
             return subprocess.run(args, cwd=work, check=True, stdout=subprocess.PIPE,
@@ -132,6 +143,9 @@ def record(folder, timeout, *, attempt: UUID, variant: str, agent=False, session
                        observedMs=data["observed"]-start,endMs=data["end"]-start,
                        distinctDuringSave=len(unique),progressUpdates=changes,decoded=len(decoded),
                        sha256=hashlib.sha256(video.read_bytes()).hexdigest())
+        if payload is not None:
+            from guest_fixture import observation
+            summary["exception"] = observation(subject,attempt,variant)
         if agent:
             summary["agent"] = receipt
             if session_zero:

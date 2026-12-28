@@ -291,6 +291,22 @@ python -X utf8 ops/windows_kit_send.py
 
 確認には [プロセス試験](../../ops/windows_kit_capture_test.py)、[中断復旧試験](../../ops/windows_kit_recovery_test.py) と、`DG_KIT_PREFLIGHT_ONLY=1` での [予約試験](../../ops/windows_kit_queue_test.py) を使う。予約試験では2回の予約の初回に合成の子プロセスがファイルを開いた時点で取り消す。実画面の操作や録画は行わない。対話デスクトップの実際の WPF 操作中の取消、各社の VM 破棄は別途検証する。
 
+### #54 転送した検体の保存例外を発生行まで確かめる（F10・A07・A13）
+
+合成の不具合版と修正版をローカルで検査する。事前に Docker に `mcr.microsoft.com/dotnet/sdk:10.0`（検証時 10.0.203）、Windows に .NET 10.0.16 の参照パックと win-x64 ホスト、PowerShell 7.5 以降、FFmpeg と既存の画面試験環境を用意する。出力先には存在しないディレクトリを指定する。
+
+```powershell
+python -B -X utf8 ops/guest_fixture_build.py artifacts/54-guest-local
+python -B -X utf8 ops/guest_fixture_test.py -v
+python -B -X utf8 ops/aws_transfer_test.py --guest-diagnostics artifacts/54-guest-local
+```
+
+1. 許可したソースとプロジェクトの6ファイルを照合し、ネットワークを切ったコンテナの異なる作業場所で2回ビルドする。検体4ファイル入りの `Fixture.zip` と別送の `Fixture.pdb` は2回の出力と既知の SHA-256 が一致したものに限る。DLL の CodeView と Portable PDB の ID、文書名・ハッシュを照合し、埋め込みソースと Source Link を拒否する。ソースのパスは `/fixture/` 配下に固定する。SDK 付属のホストには供給元のビルド情報が残り得る。
+2. ループバックの相互 TLS 接続で、事前に試行 ID と動作を指定した受信側だけが検体と PDB を受理する。従来の再生要求の本文は空のまま。サイズ超過、欠落、別試行、動作の相違、改変を拒否し、同じ試行を二重起動しない。受信側で既知の名前だけを新規配置し、保存処理の前後でファイルを再照合する。
+3. 空のタイトルで実際の .NET の保存処理を呼ぶ。不具合版では `Original.Draft.Save` の `InvalidOperationException` を `Original/Draft.cs` の4行目で観測する。例外記録は試行 ID、型、メソッド、行、DLL と PDB のハッシュに限定する。修正版は「無題」で保存され、例外記録は残らない。照合できない記録は送信を中止する。Web 再起動後に発生行と保管庫の動画を確認する。
+
+`--guest-diagnostics` の動画・端末の操作記録・時刻は合成データ。手順は実クラウドや実端末へ配信されず、既存の署名済み Windows Kit にはこの検体を含めない。対話デスクトップでの `--guest-desktop` は別の試験で、利用許可、入力先の確認、ビルド済みの試験用エージェントが必要。WPF の画面操作・録画と各社の VM 破棄後の再生は、上記3コマンドだけでは確認できない。
+
 ### #54 Windows Kit の録画サンプルを選ぶ（A07・A13）
 
 1. 課題の「再現手順の編集・手動判定」で「Windows 録画サンプル」を選び、「サンプルから手順案を作成」を押す。

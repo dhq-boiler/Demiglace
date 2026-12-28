@@ -110,6 +110,7 @@ sealed partial class Store
                 var trial=input.Trial;
                 if(trial is not {Status:"completed",Restored:true}) throw new Denied(400);
                 var recipe=Published(RecipeKey(b.Project,b.Issue),b.Version).Recipe;
+                SaveFixture.ValidateGuest(input,recipe);
                 if(terminal!=null) SaveFixture.Validate(input,recipe);
                 var assessment=AssessTrial(b.Project,b.Issue,b.User,recipe,trial);
                 Save("observed/"+r.Id,new TrialRecord(r.Id,b.Version,b.Request.Digest,b.Actor,now,trial,assessment));

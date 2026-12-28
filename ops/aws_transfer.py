@@ -31,6 +31,13 @@ def validate(info, clip, attempt, variant, hashes):
             or info["exitCode"]!=code or info["outcome"]!=expected[variant]
             or not 0<len(clip)<=1048576 or hashlib.sha256(clip).hexdigest()!=info["sha256"]):
         raise ValueError("Evidence binding mismatch")
+    if "Fixture.pdb" in hashes:
+        import guest_fixture
+        if hashes!=guest_fixture.FILES or "exception" not in info:
+            raise ValueError("Wrong guest release")
+        guest_fixture.validate_trace(info["exception"],attempt,variant)
+    elif "exception" in info:
+        raise ValueError("Unrequested guest diagnostics")
     timing = [info[k] for k in ("firstFrameMs","invokeMs","observedMs","endMs","durationMs")]
     first,step,observed,end,duration = timing
     if (any(type(t) is not int for t in timing) or not 0<=first<8000 or
@@ -45,6 +52,10 @@ def validate(info, clip, attempt, variant, hashes):
 
 def collect(send, info, clip, attempt, variant, hashes, environment, verify, *, collect_partial=False):
     movie = validate(info,clip,attempt,variant,hashes)
+    if "Fixture.pdb" in hashes:
+        import guest_fixture
+        if environment["fixtureHash"]!=guest_fixture.ARTIFACT or environment["buildHash"]!=hashes["Fixture.dll"]:
+            raise ValueError("Guest recipe mismatch")
     interrupted = movie["reason"]=="interrupted"
     index = 2
     if not interrupted:
@@ -54,7 +65,12 @@ def collect(send, info, clip, attempt, variant, hashes, environment, verify, *, 
                            end=(start+timedelta(milliseconds=info["observedMs"])).isoformat())
         trial = dict(status="completed",environment=environment,restored=True,observations=[observation])
         send("played",2)
-        send("diagnosed",3,trial=trial)
+        fields = {}
+        if info.get("exception"):
+            fault = info["exception"]
+            fields["trace"] = dict(line=fault["line"],frames=[fault["method"]],emptyTitle=True,
+                                   symbolDigest=fault["symbols"])
+        send("diagnosed",3,trial=trial,**fields)
         index = 4
     send("recording",index,movie=movie)
     # A successful dispatch can still mean the storage quota rejected the file.
