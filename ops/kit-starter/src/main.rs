@@ -82,7 +82,7 @@ fn preflight(parent: &Path, system: &Path) -> Result<()> {
     )
 }
 
-fn install(source: &Path, target: &Path, resume: bool) -> Result<()> {
+fn install(source: &Path, target: &Path, mode: Option<&str>) -> Result<()> {
     let parent = target.parent().unwrap();
     fs::create_dir_all(parent)?;
     let _parent = installed::pin(parent, true)?;
@@ -111,9 +111,10 @@ fn install(source: &Path, target: &Path, resume: bool) -> Result<()> {
         .parse()?;
     let server = format!("https://127.0.0.1:{port}");
     let cert = source.join("server.pem");
+    let resume = matches!(mode, Some("--resume-install" | "--confirm-install"));
     let work = recovery::Work::open(parent, resume)?;
     if resume {
-        work.verify_pairing(&server, &cert)?;
+        work.verify_pairing(&server, &cert, mode == Some("--confirm-install"))?;
     } else if let Err(error) = prepare(&work, parent, &server, &cert) {
         work.discard()?;
         return Err(error);
@@ -247,13 +248,13 @@ fn start() -> Result<()> {
     let installed = source == target;
     match (installed, mode.as_deref()) {
         (_, None)
-        | (false, Some("--pair-only" | "--resume-install"))
+        | (false, Some("--pair-only" | "--resume-install" | "--confirm-install"))
         | (true, Some("--verify-only" | "--check" | "--once")) => (),
         _ => return Err("起動オプションと導入先を確認してください。".into()),
     }
     contain_children()?;
     if !installed {
-        install(source, &target, mode.as_deref() == Some("--resume-install"))?;
+        install(source, &target, mode.as_deref())?;
         if mode.is_some() {
             return Ok(());
         }

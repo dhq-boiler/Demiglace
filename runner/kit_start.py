@@ -1,5 +1,6 @@
 """Pair the portable runner once, or wait for a single Windows Kit batch."""
 import json
+import os
 from hashlib import sha256
 import subprocess
 from threading import Event
@@ -66,11 +67,28 @@ def main():
             raise FileExistsError("Already paired")
         client = Runner(server,str(ROOT/"server.pem"))
         code = sys.stdin.readline(80).strip()
-        state = client.enroll("Windows Kit",code)
-        state["certificate"] = certificate
-        with identity.open("xb") as output:
-            output.write(win.protect(json.dumps(state).encode()))
+        pending = ROOT.parent/"enrolling.bin"
+        def persist(state):
+            state["certificate"] = certificate
+            data = win.protect(json.dumps(state).encode())
+            with pending.open("xb") as output:
+                output.write(data)
+                output.flush()
+                os.fsync(output.fileno())
+        try:
+            state = client.enroll("Windows Kit",code,before_enroll=persist)
+            pending.rename(identity)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise KitPreflightError("登録結果を保存できません。端末の登録状況を確認してください。") from error
         print("Paired",UUID(state["device"]),flush=True)
+        return
+    if sys.argv[1:] == ["confirm"]:
+        state = registration(ROOT.parent/"enrolling.bin", server, certificate)
+        try:
+            Runner(server,str(ROOT/"server.pem")).confirm_enrollment(state)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            raise KitPreflightError("有効な登録を確認できません。端末の登録状況を確認してください。") from error
+        print("PASS Windows Kit enrollment confirmed",flush=True)
         return
     state = registration(identity, server, certificate)
     if sys.argv[1:] == ["verify"]:

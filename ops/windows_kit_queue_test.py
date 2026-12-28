@@ -326,6 +326,13 @@ def exercise(compose, folder, stack):
 
     other = enroll("Other")
     if PORTABLE:
+        if os.getenv("DG_KIT_PAIR_RECOVERY")=="1":
+            from windows_kit_enrollment_test import exercise_enrollment_loss
+            try:
+                exercise_enrollment_loss(compose,client,api,web,project,cert,folder)
+            finally:
+                web.close()
+            return
         from windows_kit_bootstrap_test import install
         api(project+"/devices/starter",expect=403,user=reader)
         subprocess.run(["node","ops/windows_kit_ux.cjs"],check=True,
@@ -448,6 +455,9 @@ def exercise(compose, folder, stack):
 if __name__=="__main__":
     if not __debug__:
         raise RuntimeError("Assertions required")
+    if os.getenv("DG_KIT_PAIR_RECOVERY")=="1":
+        from windows_kit_enrollment_test import require_enrollment_test
+        require_enrollment_test()
     if os.getenv("DG_KIT_NATIVE_DIAGNOSTICS")=="1":
         from windows_kit_interactive_test import require_native_test
         require_native_test()

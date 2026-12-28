@@ -7,6 +7,8 @@ use std::process::Stdio;
 const RECEIPT: &str = concat!("Demiglace.WindowsKit.Install.v1 ", env!("KIT_DIGEST"));
 const UNKNOWN: &str = "導入作業の版または内容を確認できません。作業領域を保全しました。";
 const PENDING: &str = "端末登録が中断されています。同じ配布版の Start-Demiglace.exe --resume-install で配置を再開してください。";
+const CONFIRM: &str = "登録の応答を確認できません。同じ配布版の Start-Demiglace.exe --confirm-install でサーバーに登録状況を照会してください。再登録は行いません。";
+const ENROLLING: &str = "enrolling.bin";
 const UNCERTAIN: &str =
     "登録情報を確認できません。再登録せず、管理者に端末の登録状況を確認してください。";
 
@@ -43,7 +45,8 @@ impl Work {
             }
             for item in fs::read_dir(&root)? {
                 let name = item?.file_name();
-                if name != phase && name != "client" && (pairing || name != "kit.zip") {
+                let extra = if pairing { ENROLLING } else { "kit.zip" };
+                if name != phase && name != "client" && name != extra {
                     return Err(UNKNOWN.into());
                 }
             }
@@ -52,7 +55,7 @@ impl Work {
                 return if resume {
                     Ok(work)
                 } else {
-                    Err(PENDING.into())
+                    Err(work.guidance()?.into())
                 };
             }
             work.discard()?;
@@ -75,6 +78,24 @@ impl Work {
         &self.root
     }
 
+    fn guidance(&self) -> Result<&'static str> {
+        let stage = self.root.join("client");
+        if !exists(&stage)? {
+            return Ok(UNCERTAIN);
+        }
+        let _client = installed::pin(&stage, true)?;
+        Ok(
+            match (
+                exists(&self.root.join(ENROLLING))?,
+                exists(&stage.join("device.bin"))?,
+            ) {
+                (true, false) => CONFIRM,
+                (false, true) => PENDING,
+                _ => UNCERTAIN,
+            },
+        )
+    }
+
     pub fn begin_pairing(&self) -> Result<()> {
         fs::remove_file(self.root.join("kit.zip"))?;
         // Once the request can reach the server, a missing response no longer means that enrollment failed.
@@ -84,7 +105,7 @@ impl Work {
 
     pub fn discard(self) -> Result<()> {
         if exists(&self.root.join("pairing"))? {
-            return Err(PENDING.into());
+            return Err(self.guidance()?.into());
         }
         let archive = self.root.join("kit.zip");
         let zip = exists(&archive)?
@@ -101,16 +122,25 @@ impl Work {
         self.retire("release")
     }
 
-    pub fn verify_pairing(&self, server: &str, cert: &Path) -> Result<()> {
+    pub fn verify_pairing(&self, server: &str, cert: &Path, confirm: bool) -> Result<()> {
         let stage = self.root.join("client");
         if !exists(&stage)? {
             return Err(UNCERTAIN.into());
         }
         let _client = installed::pin(&stage, true)?;
-        if !exists(&stage.join("device.bin"))? {
+        let pending = self.root.join(ENROLLING);
+        let identity = stage.join("device.bin");
+        let paired = exists(&identity)?;
+        if exists(&pending)? == paired {
             return Err(UNCERTAIN.into());
         }
-        let _verified = installed::verify(&stage, true)?;
+        if confirm && paired {
+            return Err(PENDING.into());
+        }
+        if !confirm && !paired {
+            return Err(CONFIRM.into());
+        }
+        let _verified = installed::verify(&stage, paired)?;
         let exe = std::env::current_exe()?;
         let saved = stage.join("Run.exe");
         if fs::read(stage.join("server.txt"))? != server.as_bytes()
@@ -121,13 +151,28 @@ impl Work {
         {
             return Err("中断時の起動ファイル、接続先または証明書が一致しません。".into());
         }
+        let pinned = confirm
+            .then(|| installed::pin(&pending, false))
+            .transpose()?;
+        if let Some(handle) = &pinned {
+            if !(1..=65536).contains(&handle.metadata()?.len()) {
+                return Err(UNCERTAIN.into());
+            }
+        }
         if !runner(&stage)
-            .arg("verify")
+            .arg(if confirm { "confirm" } else { "verify" })
             .stdin(Stdio::null())
             .status()?
             .success()
         {
             return Err(UNCERTAIN.into());
+        }
+        if confirm {
+            drop(pinned);
+            if exists(&identity)? {
+                return Err(UNKNOWN.into());
+            }
+            fs::rename(pending, identity)?;
         }
         Ok(())
     }
@@ -220,11 +265,22 @@ mod tests {
         assert!(work.discard().is_err());
         assert!(Work::open(parent, false).is_err());
         let pending = Work::open(parent, true)?;
+        assert_eq!(pending.guidance()?, UNCERTAIN);
         assert_eq!(
-            pending.verify_pairing("", parent).unwrap_err().to_string(),
+            pending
+                .verify_pairing("", parent, false)
+                .unwrap_err()
+                .to_string(),
             UNCERTAIN
         );
         assert!(pending.path().join("pairing").exists());
+        fs::write(pending.path().join(ENROLLING), b"pending")?;
+        assert_eq!(pending.guidance()?, CONFIRM);
+        fs::write(pending.path().join("client/device.bin"), b"confirmed")?;
+        assert_eq!(pending.guidance()?, UNCERTAIN);
+        assert!(pending.verify_pairing("", parent, true).is_err());
+        fs::remove_file(pending.path().join(ENROLLING))?;
+        assert_eq!(pending.guidance()?, PENDING);
         Ok(())
     }
 }
