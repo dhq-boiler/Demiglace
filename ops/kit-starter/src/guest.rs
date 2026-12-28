@@ -98,6 +98,10 @@ fn render(root: &Path, id: &str, variant: &str) -> Result<Vec<u8>> {
     writeln!(trial, "{id}\n{variant}").map_err(|_| "trial")?;
     drop(trial);
     let _trial = open_readonly(&subject.join("trial.txt"))?;
+    let stop = env::temp_dir().join(format!("dg-stop-{id}"));
+    if stop.try_exists().map_err(|_| "stop")? {
+        return Err("cancelled");
+    }
     let mut child = Command::new(runtime.join("dotnet.exe"))
         .current_dir(&subject)
         .arg(subject.join("Fixture.dll"))
@@ -120,14 +124,17 @@ fn render(root: &Path, id: &str, variant: &str) -> Result<Vec<u8>> {
         .map_err(|_| "start")?;
     let until = Instant::now() + Duration::from_secs(15);
     loop {
+        let stopping = stop.try_exists().unwrap_or(true);
         match child.try_wait() {
             Ok(Some(status)) if status.success() => break,
             Ok(Some(_)) => return Err("render"),
-            Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(30)),
+            Ok(None) if !stopping && Instant::now() < until => {
+                std::thread::sleep(Duration::from_millis(30))
+            }
             _ => {
                 let _ = child.kill();
-                let _ = child.wait();
-                return Err("timeout");
+                child.wait().map_err(|_| "stop")?;
+                return Err(if stopping { "cancelled" } else { "timeout" });
             }
         }
     }

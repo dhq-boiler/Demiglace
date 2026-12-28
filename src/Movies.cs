@@ -95,11 +95,12 @@ sealed partial class Store
         Log(b.Project,null,"video.seal",run.Id,$"{file} {input.Reason??"complete"}");
     }
 
-    object MovieInfo(Guid project,Grant grant,ReplayRun run,bool requested)
+    object MovieInfo(Guid project,Grant grant,ReplayRun run,Recipe recipe)
     {
+        var offscreen=SaveFixture.IsLayout(recipe);
         var movie=Load<Movie>(MovieKey(run.Id));
         if(movie?.File is not Guid file)
-            return new {run.Id,reason=movie?.Reason??(!requested?"disabled":
+            return new {run.Id,reason=movie?.Reason??(recipe.Environment.Recording!=true?"disabled":
                 run.Phase=="finished" || run.Cleanup=="unknown"?"absent":"pending"),available=false};
         var meta=Meta(project,file);
         bool permitted=grant.CanRead("video");
@@ -107,7 +108,7 @@ sealed partial class Store
         // Avoid decrypting every completed recording when the queue is polled.
         bool unreadable=permitted && !blocked && (!File.Exists(Vault.PathFor(project,file)) ||
             (run.Collection=="missing" && !ReadBack(project,file,meta)));
-        return new {run.Id,movie.DurationMs,movie.StepMs,movie.Reason,meta.Expires,meta.ProtectUntil,
+        return new {run.Id,offscreen,movie.DurationMs,movie.StepMs,movie.Reason,meta.Expires,meta.ProtectUntil,
             meta.DeletedAt,meta.Expired,deleted=meta.DeleteReason!=null,
             deletionReason=permitted?meta.DeleteReason:null,unreadable,available=permitted && !blocked && !unreadable,
             file=permitted || grant.Allows("environment")?(Guid?)file:null};

@@ -17,6 +17,7 @@ function closeMovies(box=el('batchInfo')){
 }
 function moviePanel(batch,m){
   const panel=node('section','','movie')
+  if(m.offscreen)panel.append(node('strong','画面外描画 ／ 合成画面の動画'))
   const reason=movieReasons[m.reason]
   if(!m.durationMs){
     panel.append(node('strong',reason||'録画なし'))
@@ -24,7 +25,7 @@ function moviePanel(batch,m){
   }
   const state=m.deletedAt?'削除済み':m.expired?'保存期限切れ':m.deleted?'削除待ち':
     m.unreadable?'録画の原本を確認できません':reason?'部分録画 ／ '+reason:'録画済み'
-  panel.append(node('strong',state))
+  panel.append(node('strong',m.offscreen && state==='録画済み'?'動画保存済み':state))
   if(m.deletionReason)panel.append(node('p','削除理由　'+m.deletionReason))
   const protectedNow=m.protectUntil && Date.parse(m.protectUntil)>Date.now()
   panel.append(node('p','無音 MP4 ／ '+(m.durationMs/1000).toFixed(2)+' 秒 ／ '+
@@ -38,7 +39,7 @@ function moviePanel(batch,m){
   }
   const path=queuePath()+'/'+batch+'/runs/'+m.id+'/video'
   const controls=node('div','','line')
-  const open=button('録画を見る',()=>run(()=>panel.openRecording(true)))
+  const open=button(m.offscreen?'合成動画を見る':'録画を見る',()=>run(()=>panel.openRecording(true)))
   panel.openRecording=async autoplay=>{
     const blob=await api(path,'GET',undefined,true)
     if(!panel.isConnected)return
@@ -47,11 +48,11 @@ function moviePanel(batch,m){
     if(m.stepMs!=null)player.dataset.stepMs=m.stepMs
     player.playsInline=true
     player.muted=true
-    player.setAttribute('aria-label','再現映像（無音）')
+    player.setAttribute('aria-label',m.offscreen?'画面外描画の合成動画（無音）':'再現映像（無音）')
     player.src=URL.createObjectURL(blob)
     const cue=node('p','操作前')
     cue.setAttribute('aria-live','polite')
-    const close=button('録画を閉じる',()=>{
+    const close=button(m.offscreen?'合成動画を閉じる':'録画を閉じる',()=>{
       player.pause()
       URL.revokeObjectURL(player.src)
       player.removeAttribute('src')

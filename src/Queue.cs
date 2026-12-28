@@ -16,7 +16,11 @@ record Dispatch(string Action,Guid Lease,Guid Run=default,int Sequence=0,ManualT
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
     string? RecordingDigest=null,
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    string? KitSymbols=null);
+    string? KitSymbols=null,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? LayoutImage=null,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    LayoutEvidence? Layout=null);
 record DispatchReceipt(string Digest);
 record QueueIndex(List<Guid> Active);
 
@@ -66,6 +70,7 @@ sealed partial class Store
                 (device!=null && device.Id!=id)) throw new Denied(409);
             device=Device(id);
         }
+        if(SaveFixture.IsLayout(recipe) && device?.LayoutImage!=SaveFixture.LayoutImage) throw new Denied(409);
         if(input.Baseline is int baseline && (input.AgentId!=null || baseline<1 || baseline>=version ||
             !OnlyBuildChanged(Published(RecipeKey(project,issue),baseline).Recipe,recipe))) throw new Denied(400);
         if(input.Digest!=published.Digest) throw new Denied(409);
@@ -95,7 +100,7 @@ sealed partial class Store
     public object QueueHistory(Guid project,Guid issue,int version,Human actor,int? number,Guid? requestId,bool limited=false,bool focus=false)
     {
         var p=Require(project,actor.Id,"read");
-        var requested=Published(RecipeKey(project,issue),version).Recipe.Environment.Recording==true;
+        var recipe=Published(RecipeKey(project,issue),version).Recipe;
         var index=SweepQueue();
         if(focus && number==null && requestId==null)
             number=index.Active.Select(Batch).FirstOrDefault(b=>b.Project==project && b.Issue==issue &&
@@ -107,7 +112,7 @@ sealed partial class Store
         var batch=Batch((Load<GuidRef>(key)??throw new Denied(404)).Id);
         if(batch.Project!=project || batch.Issue!=issue || batch.Version!=version) throw new Denied(404);
         if(limited) return new {total,number=batch.Number,batch};
-        return new {total,number=batch.Number,batch,waitingFor=WaitingFor(batch,index),movies=batch.Runs.Select(r=>MovieInfo(project,p.Members[actor.Id],r,requested)).ToArray()};
+        return new {total,number=batch.Number,batch,waitingFor=WaitingFor(batch,index),movies=batch.Runs.Select(r=>MovieInfo(project,p.Members[actor.Id],r,recipe)).ToArray()};
     }
 
     public ReplayBatch Cancel(Guid project,Guid issue,int version,Guid id,Human actor)

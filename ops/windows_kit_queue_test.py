@@ -362,6 +362,13 @@ def exercise(compose, folder, stack):
     base = project+"/issues/"+issue+"/recipes"
     recipe = api(base+"/fixture?kit=1")
     assert recipe["safeRepeat"] and recipe["capabilities"]=="Windows Kit"
+    if os.getenv("DG_KIT_GUEST_VAULT")=="1":
+        from guest_vault_test import exercise_vault
+        try:
+            exercise_vault(client,state,other,api,base,folder,compose,owner,reader)
+        finally:
+            web.close()
+        return
     if os.getenv("DG_KIT_DIAGNOSTICS_ONLY")=="1":
         assert not PORTABLE
         from windows_kit_diagnostics_test import exercise_diagnostics

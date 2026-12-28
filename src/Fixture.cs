@@ -15,6 +15,11 @@ static class SaveFixture
     public static Recipe KitFor(string variant)=>variant switch {
         "Original"=>Kit,
         "Fixed" or "Exit"=>Kit with {Restore="ResetFixture / "+variant,SafeRepeat=variant!="Exit"},
+        "OriginalLayout" or "FixedLayout"=>Kit with {
+            Restore=variant=="OriginalLayout"?Kit.Restore:"ResetFixture / Fixed",
+            Environment=Kit.Environment with { BuildHash=GuestBuild,FixtureHash=GuestPackage,
+                Process="dotnet.exe",Window="WPF 画面外描画",Tools=LayoutTools }
+        },
         "OriginalTrace" or "FixedTrace"=>Kit with {
             Restore=variant=="OriginalTrace"?Kit.Restore:"ResetFixture / Fixed",
             Environment=Kit.Environment with { BuildHash=GuestBuild,FixtureHash=GuestPackage,
@@ -29,12 +34,19 @@ static class SaveFixture
             "ResetFixture / Original"=>"Original","ResetFixture / Fixed"=>"Fixed","ResetFixture / Exit"=>"Exit",_=>null
         };
         if(recipe.Environment.BuildHash==GuestBuild)
-            variant=variant switch {"Original"=>"OriginalTrace","Fixed"=>"FixedTrace",_=>null};
+            variant=variant is "Original" or "Fixed"?variant+(IsLayout(recipe)?"Layout":"Trace"):null;
         return variant!=null && JsonSerializer.Serialize(recipe)==JsonSerializer.Serialize(KitFor(variant))?variant:null;
     }
     public static bool SupportsDiagnostics(Dispatch request)=>
         request.WindowsKit && request.SupportsVariants && request.KitSymbols==GuestSymbols;
+    public const string LayoutImage="fceb7302ef10f1406cbecb52c8de29ccf522098c0247e0f71ffd13676e251032";
+    const string LayoutTools=".NET 10 WPF Offscreen / Portable PDB";
+    public static bool IsLayout(Recipe recipe)=>recipe.Capabilities==Kit.Capabilities && recipe.Environment.Tools==LayoutTools;
+    public static readonly Dispatch LayoutRegistration=new("registerLayout",Guid.Empty,WindowsKit:true,
+        SupportsVariants:true,KitSymbols:GuestSymbols,LayoutImage:LayoutImage);
     public static bool CanClaimKit(Recipe recipe,Dispatch request)=>KitVariant(recipe) switch {
+        "OriginalLayout" or "FixedLayout"=>SupportsDiagnostics(request) && request.LayoutImage==LayoutImage,
+        _ when request.LayoutImage!=null=>false,
         "Original"=>true,
         "Fixed" or "Exit"=>request.SupportsVariants,
         "OriginalTrace" or "FixedTrace"=>SupportsDiagnostics(request),

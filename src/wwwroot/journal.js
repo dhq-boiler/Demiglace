@@ -9,7 +9,7 @@ const auditNames={'github.fetch':'GitHub 取得開始','github.post':'コメン�
   'recipe.draft':'手順案保存','recipe.publish':'手順確定','recipe.manual':'手動判定','queue.submit':'再生予約','queue.cancel':'取消要求',
   'ai.register':'AI登録','ai.unregister':'AI解除','ai.observe':'AIに観測を提供','ai.result':'AI応答',
   'run.investigating':'AI調査開始','run.investigated':'AI調査終了','run.claim':'端末が取得','run.restored':'初期化完了','run.played':'操作完了','run.diagnosed':'診断完了','run.collected':'回収完了',
-  'run.released':'解放確認','run.failed':'実行失敗','device.code':'登録コード発行','device.kit.request':'Windows Kit 配布受付','device.enroll':'端末登録','device.revoke':'端末解除',
+  'run.released':'解放確認','run.failed':'実行失敗','device.code':'登録コード発行','device.kit.request':'Windows Kit 配布受付','device.layout':'画面外描画の実行環境を登録','device.enroll':'端末登録','device.revoke':'端末解除',
   'video.seal':'録画保存','run.recording':'録画結果受領','file.create':'添付保存','file.read':'添付読取','file.delete':'添付削除','policy.change':'保護設定変更'}
 let journalPage
 const journalPath=()=>'/'+selected+'/journal'

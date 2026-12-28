@@ -5,7 +5,8 @@ sealed partial class Store
     public object Advance(Dispatch input,Terminal? terminal=null)
     {
         var index=SweepQueue();
-        if(input.Lease==Guid.Empty) throw new Denied(400);
+        if(input.Lease==Guid.Empty || (input.Layout!=null && input.Action!="diagnosed")) throw new Denied(400);
+        if(input.LayoutImage!=null && (input.Action!="claim" || terminal==null || !input.WindowsKit)) throw new Denied(400);
         var key="queue/lease/"+Hash(input.Lease.ToByteArray());
         var link=Load<LeaseLink>(key);
         var now=DateTimeOffset.UtcNow;
@@ -98,6 +99,11 @@ sealed partial class Store
                     // The fixture exits before diagnosis. Its partial recording can still be collected.
                     r=r with {Phase="collecting",Execution="failed"};
                 }
+                if(KitVariant() is "OriginalLayout" or "FixedLayout")
+                {
+                    if(b.State!="active" || r.Phase!="collecting") throw new Denied(409);
+                    VerifyLayoutMovie(r.Id,input.Movie);
+                }
                 SaveMovie(b,r,input.Movie);
                 break;
             case "restored" when b.State=="active" && r.Phase=="preparing":
@@ -112,6 +118,7 @@ sealed partial class Store
                 var recipe=Published(RecipeKey(b.Project,b.Issue),b.Version).Recipe;
                 SaveFixture.Validate(input,recipe,terminal!=null);
                 var assessment=AssessTrial(b.Project,b.Issue,b.User,recipe,trial);
+                BindLayout(r,recipe,input,assessment);
                 Save("observed/"+r.Id,new TrialRecord(r.Id,b.Version,b.Request.Digest,b.Actor,now,trial,assessment));
                 r=r with {Phase="collecting",Execution="completed",Verdict=assessment.Verdict,Trace=input.Trace};
                 break;

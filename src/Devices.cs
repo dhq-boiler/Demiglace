@@ -18,7 +18,9 @@ record DeviceProbe(Guid Device,long Timestamp,string Product,Guid? Batch,string[
     Guid? EnrollmentProject=null);
 record Terminal(Guid Id,Guid Project,string Name,string PublicKey,Guid Issuer,DateTimeOffset Registered,
     DateTimeOffset? Revoked=null,Guid? RevokedBy=null,DateTimeOffset? Seen=null,DeviceProbe? Probe=null,Investigator? Agent=null,
-    DateTimeOffset? KitSymbolsMissingAt=null);
+    DateTimeOffset? KitSymbolsMissingAt=null,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? LayoutImage=null);
 record DeviceList(List<Guid> Ids);
 
 sealed partial class Store
@@ -232,6 +234,14 @@ sealed partial class Store
         {
             if(probe.Product!="fixture" || probe.Batch!=null) throw new Denied(400);
             if(probe.Command.Action=="registerAI") return RegisterAgent(t,probe,now);
+            if(probe.Command.Action=="registerLayout")
+            {
+                if(probe.Command!=SaveFixture.LayoutRegistration) throw new Denied(400);
+                if(t.LayoutImage!=SaveFixture.LayoutImage)
+                    Log(t.Project,null,"device.layout",t.Id,SaveFixture.LayoutImage);
+                Save(TerminalKey(t.Id),t with {Seen=now,Probe=probe with {Command=null},LayoutImage=SaveFixture.LayoutImage});
+                return new {t.Id,image=SaveFixture.LayoutImage};
+            }
             var result=Advance(probe.Command,t);
             var missing=t.KitSymbolsMissingAt;
             if(probe.Command is {Action:"claim",WindowsKit:true,ContinueBatch:null} command)

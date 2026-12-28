@@ -1,7 +1,9 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
 const {url,key,device,starter,playback,variant='Original',version=1,stepMs=125}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
-const labels={Original:'不具合版',Fixed:'修正版',Exit:'異常終了版',OriginalTrace:'不具合版（発生行を記録）',FixedTrace:'修正版（例外を確認）'}
+const labels={Original:'不具合版',Fixed:'修正版',Exit:'異常終了版',OriginalTrace:'不具合版（発生行を記録）',FixedTrace:'修正版（例外を確認）',
+  OriginalLayout:'不具合版（画面外描画）',FixedLayout:'修正版（画面外描画）'}
+const offscreen=variant.endsWith('Layout')
 const label=labels[variant]
 assert.equal(new URL(url).hostname,'127.0.0.1')
 ;(async()=>{
@@ -45,7 +47,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
       }
       const panel=p.locator('#batchInfo .movie')
       await panel.waitFor()
-      const open=panel.getByRole('button',{name:'録画を見る',exact:true})
+      const open=panel.getByRole('button',{name:offscreen?'合成動画を見る':'録画を見る',exact:true})
       if(playback==='missing'){
         await panel.getByText('録画の原本を確認できません',{exact:true}).waitFor()
         assert.match(await panel.innerText(),/管理者に証跡 ID を伝え/)
@@ -65,14 +67,18 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
         if(variant==='Exit'){
           assert.match(await panel.innerText(),/部分録画/)
           assert.match(await p.innerText('#batchInfo'),/実行 失敗 ／ 判定不能 ／ 回収 回収済み/)
+        }else if(offscreen){
+          assert.match(await panel.innerText(),/画面外描画.+合成画面の動画/s)
+          assert.match(await panel.innerText(),/動画保存済み/)
+          assert.doesNotMatch(await panel.innerText(),/録画済み/)
         }else assert.match(await panel.innerText(),/録画済み/)
-        if(variant==='OriginalTrace'){
+        if(variant==='OriginalTrace'||variant==='OriginalLayout'){
           const actual=await p.innerText('#batchInfo')
           assert.match(actual,/Original\/Draft\.cs 4 行/)
           assert.match(actual,/Original\.Draft\.Save/)
           assert.doesNotMatch(actual,/Program\.cs|\\Users\\/)
         }
-        if(variant==='FixedTrace'){
+        if(variant==='FixedTrace'||variant==='FixedLayout'){
           assert.match(await p.innerText('#batchInfo'),/今回未再現/)
           assert.doesNotMatch(await p.innerText('#batchInfo'),/Draft\.Save|InvalidOperationException/)
         }
@@ -95,6 +101,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
       await p.selectOption('#kitVariant',variant==='Exit'?'Fixed':'Exit')
       await p.selectOption('#kitVariant',variant)
       assert.match(await p.innerText('#kitHint'),{Original:/失敗/,Fixed:/無題/,Exit:/判定不能/,
+        OriginalLayout:/保存失敗と発生行.+画面外描画/,FixedLayout:/無題.+画面外描画/,
         OriginalTrace:/メソッド名と行番号.+診断対応/,FixedTrace:/例外が発生しない.+診断対応/}[variant])
       assert.equal(await p.locator('#kitHint span').evaluate(el=>getComputedStyle(el).animationName),width===375?'none':'reveal')
       const bounds=await choices.boundingBox()
@@ -103,8 +110,8 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
     }
     await p.click('#kitRecipe')
     await p.locator('#recipeMeta').filter({hasText:label}).waitFor()
-    assert.equal(await p.inputValue('#recipeForm [name=restore]'),'ResetFixture / '+variant.replace(/Trace$/,''))
-    assert.equal((await p.inputValue('#recipeForm [name=tools]')).includes('Portable PDB'),variant.endsWith('Trace'))
+    assert.equal(await p.inputValue('#recipeForm [name=restore]'),'ResetFixture / '+variant.replace(/(Trace|Layout)$/,''))
+    assert.equal((await p.inputValue('#recipeForm [name=tools]')).includes('Portable PDB'),/(Trace|Layout)$/.test(variant))
     await p.click('#saveRecipe')
     await p.click('#publishRecipe')
     await p.waitForSelector('#playVersion option[value="'+version+'"]',{state:'attached'})
@@ -112,6 +119,11 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
     assert.equal(await p.inputValue('#playVersion'),String(version))
     await p.waitForSelector('#enqueue')
     assert(await p.isDisabled('#enqueue'))
+    if(offscreen){
+      assert.equal(await p.locator('#playDevice option').count(),2)
+      assert.match(await p.textContent('#agentNote'),/デスクトップは録画しません/)
+      assert.doesNotMatch(await p.textContent('#agentNote'),/対象ウィンドウだけを/)
+    }
     await p.selectOption('#playDevice',device)
     assert.equal(await p.locator('#attempts option').count(),variant==='Exit'?1:10)
     await p.selectOption('#attempts',variant==='Original'?'2':'1')

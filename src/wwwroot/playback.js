@@ -22,7 +22,7 @@ function fillDevices(id=''){
   const ai=el('playMode').value==='ai'
   const devices=playConfig.devices.filter(d=>!ai||d.agent)
   picker.replaceChildren()
-  if(!ai)picker.add(new Option(playConfig.kit?'録画用の端末を選択':'対応端末に自動割当',''))
+  if(!ai)picker.add(new Option(playConfig.offscreen?'画面外描画の端末を選択':playConfig.kit?'録画用の端末を選択':'対応端末に自動割当',''))
   for(const d of devices)picker.add(new Option(d.name+' · '+d.id.slice(0,8),d.id))
   if(id && devices.some(d=>d.id===id))picker.value=id
   if(!picker.length)picker.add(new Option('登録AIのある端末なし',''))
@@ -47,7 +47,9 @@ function updateControls(){
       'ビルドだけを変更した確定版を選んでください。手順やテスト条件の変更は比較できません。'):'AIへの送信なし。'
   const seen=d?(d.seen?'最終通信 '+localDate(d.seen):'通信未確認'):devices.length?'端末指定なし':'端末登録待ち'
   el('capability').textContent=r.environment.process+' ／ 必要な能力 '+r.capabilities+' ／ '+seen
-  el('agentNote').textContent=(playConfig.kit?'Windows Kit ／ '+playConfig.sample+'。'+kitHints[playConfig.kitVariant||'Original']+'指定端末で対象ウィンドウだけを無音MP4に録画します。':fixture?'保存テストの'+playConfig.sample+'を操作し、判定・取得できたスタック'+(r.environment.recording?'・対象窓の無音MP4':'')+'をサーバに返します。':
+  const capture=playConfig.offscreen?(devices.length?'合成画像を無音MP4に変換します。':'専用ランナーを登録して端末一覧を更新してください。'):
+    '指定端末で対象ウィンドウだけを無音MP4に録画します。'
+  el('agentNote').textContent=(playConfig.kit?'Windows Kit ／ '+playConfig.sample+'。'+kitHints[playConfig.kitVariant||'Original']+capture:fixture?'保存テストの'+playConfig.sample+'を操作し、判定・取得できたスタック'+(r.environment.recording?'・対象窓の無音MP4':'')+'をサーバに返します。':
     'Windows端末では事前検査まで。ビルドとデータのハッシュを端末に渡し、検査結果を受け取ります。自動操作・録画は未対応です。')+note
   el('enqueue').textContent=ai?'▶ 再生してAIで調査':verify?'▶ 修正を検証':'▶ 再生を予約'
   el('enqueue').disabled=!!((playConfig.kit&&!d)||(ai&&!agent)||(verify&&!compatible)||(activeBatch(shownBatch)&&shownBatch.actor===el('user').textContent))
@@ -159,7 +161,7 @@ function trackBatch(batch,active,waitingFor){
     offline:'直近2分に端末からの応答がありません。ランナーを確認してください。'
   }
   const detail={
-    waiting:reason[waitingFor]||(playConfig.kit?'指定した端末で'+playConfig.sample+'に対応した Windows Kit ランナーを起動してください。':playConfig.fixture?'対応端末の取得待ちです。指定先で save-demo が待機中か確認してください。':
+    waiting:reason[waitingFor]||(playConfig.offscreen?'指定した端末の画面外描画ランナーが予約を取得するまでお待ちください。':playConfig.kit?'指定した端末で'+playConfig.sample+'に対応した Windows Kit ランナーを起動してください。':playConfig.fixture?'対応端末の取得待ちです。指定先で save-demo が待機中か確認してください。':
       '事前検査のみ対応しています。検査後も自動実行待ちのままです。'),
     preparing:'初期状態を復元しています。',
     playing:r.steps.length===1?'手順 1 / 1　'+actionNames[step.action]+' ／ '+step.target:'全 '+r.steps.length+' 手順 ／ 現在の番号は未報告です。',

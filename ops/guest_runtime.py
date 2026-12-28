@@ -8,6 +8,7 @@ import re
 import shutil
 import stat
 import subprocess
+import time
 from tempfile import TemporaryDirectory
 from uuid import UUID, uuid4
 from zipfile import ZipFile
@@ -120,7 +121,7 @@ def check_trial(attempt, variant):
         raise ValueError("Invalid offscreen trial")
 
 
-def execute(folder, pins, attempt, variant):
+def execute(folder, pins, attempt, variant, *, cancelled=None):
     check_trial(attempt, variant)
     folder = folder.absolute()
     if inventory(folder) != pins or pins[DATA] != IMAGE_SHA256:
@@ -128,16 +129,51 @@ def execute(folder, pins, attempt, variant):
     with TemporaryDirectory(dir=folder.parent, prefix="guest trial ") as temp:
         system = os.environ["SystemRoot"]
         env = dict(SystemRoot=system, WINDIR=system, PATH=str(Path(system)/"System32"), TMP=temp, TEMP=temp)
-        result = subprocess.run([folder/EXE, str(attempt), variant], cwd=folder, env=env,
-                                stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+        if cancelled and cancelled():
+            raise InterruptedError("Trial cancelled")
+        with subprocess.Popen([folder/EXE, str(attempt), variant], cwd=folder, env=env,
+                              stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+            until = time.monotonic()+60
+            try:
+                while True:
+                    if cancelled and cancelled():
+                        raise InterruptedError("Trial cancelled")
+                    try:
+                        stdout, stderr = proc.communicate(timeout=.25)
+                        break
+                    except subprocess.TimeoutExpired:
+                        if time.monotonic() >= until:
+                            raise TimeoutError("Guest timed out")
+            finally:
+                if proc.poll() is None:
+                    # Killing the launcher first can leave Windows image handles open during cleanup.
+                    try:
+                        (Path(temp)/f"dg-stop-{attempt}").touch(exist_ok=False)
+                        proc.communicate(timeout=10)
+                    except (OSError, subprocess.TimeoutExpired):
+                        if proc.poll() is None:
+                            proc.kill()
+                        proc.communicate(timeout=10)
         if any(Path(temp).iterdir()):
             raise RuntimeError("Incomplete guest cleanup")
-        if result.returncode or result.stderr:
-            status = result.stderr.strip()
+        if proc.returncode or stderr:
+            status = stderr.strip()
             if not re.fullmatch(rb"guest:[a-z-]{1,24}", status):
                 status = b"guest:process"
             raise RuntimeError(status.decode("ascii"))
-        return result.stdout
+        return stdout
+
+
+def controller_media():
+    encoder = shutil.which("ffmpeg.exe")
+    if not encoder:
+        raise ValueError("Missing controller encoder")
+    media = Path(encoder).resolve().parent
+    for name, digest in MEDIA.items():
+        with (media/name).open("rb") as handle:
+            if file_digest(handle, "sha256").hexdigest() != digest:
+                raise ValueError("Unapproved controller encoder")
+    return media
 
 
 def receive(reply, attempt, variant, output):
@@ -160,14 +196,7 @@ def receive(reply, attempt, variant, output):
         raise ValueError("WPF result mismatch")
     trace = json.loads(read(1024)) if variant == "Original" else None
     guest.validate_trace(trace, attempt, variant)
-    encoder = shutil.which("ffmpeg.exe")
-    if not encoder:
-        raise ValueError("Missing controller encoder")
-    media = Path(encoder).resolve().parent
-    for name, digest in MEDIA.items():
-        with (media/name).open("rb") as handle:
-            if file_digest(handle, "sha256").hexdigest() != digest:
-                raise ValueError("Unapproved controller encoder")
+    media = controller_media()
     with TemporaryDirectory(dir=output.parent) as tmp:
         frames = Path(tmp)
         for index in range(13):

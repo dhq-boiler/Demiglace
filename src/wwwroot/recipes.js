@@ -9,6 +9,8 @@ const verdictNames={reproduced:'再現',notReproduced:'今回未再現',inconclu
 const selectors={automationId:'AutomationId',role:'役割',name:'名前'}
 const canRun=()=>boardRoles.includes('run')
 const kitHints={
+  OriginalLayout:'合成画面で保存失敗と発生行を確認します。専用ランナーで画面外描画を行い、デスクトップは録画しません。',
+  FixedLayout:'合成画面で「無題」の保存を確認します。専用ランナーで画面外描画を行い、デスクトップは録画しません。',
   Original:'空のタイトルで保存に失敗する動作を再現します。',
   Fixed:'空のタイトルを「無題」として保存できるか確認します。',
   OriginalTrace:'空のタイトルで保存に失敗したときのメソッド名と行番号を記録します。診断対応の Windows Kit が必要です。',
@@ -153,8 +155,9 @@ for(const id of ['fixtureRecipe','kitRecipe']) el(id).onclick=()=>run(async()=>{
   book=await api(recipePath())
   if(book.draft) throw Error('共有の手順案があります。別の課題でサンプルを開いてください。')
   const template=await api(recipePath()+'/fixture'+(variant?'?kit=1&variant='+encodeURIComponent(variant):''))
-  if(variant && (template.restore!=='ResetFixture / '+variant.replace(/Trace$/,'') ||
-      variant.endsWith('Trace')!==template.environment.tools.includes('Portable PDB')))
+  if(variant && (template.restore!=='ResetFixture / '+variant.replace(/(Trace|Layout)$/,'') ||
+      /(Trace|Layout)$/.test(variant)!==template.environment.tools.includes('Portable PDB') ||
+      variant.endsWith('Layout')!==template.environment.tools.includes('WPF Offscreen')))
     throw Error('選択した版を取得できません。サーバの対応版を確認してください。')
   drawRecipe({recipe:template,version:book.latest+1,digest:'',author:'サンプル'},true)
   el('publishRecipe').hidden=true

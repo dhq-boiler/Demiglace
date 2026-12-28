@@ -113,6 +113,16 @@ class BinaryGuest(unittest.TestCase):
             self.assertEqual(json.loads((path/"steps.json").read_bytes()), info)
             self.assertEqual(sha256((path/"capture.mp4").read_bytes()).hexdigest(), info["sha256"])
 
+    def test_controller_stop_waits_for_child_before_temp_cleanup(self):
+        before = set(self.temp.iterdir())
+
+        def started():
+            return any(self.temp.glob("guest trial */dg-guest-*/subject/frame00.png"))
+
+        with self.assertRaises(InterruptedError):
+            runtime.execute(self.folder, self.pins, self.attempt, "Original", cancelled=started)
+        self.assertEqual(set(self.temp.iterdir()), before)
+
     def test_interruption_stops_the_private_dotnet_and_preserves_other_directories(self):
         sentinel = self.temp/"unrelated"
         sentinel.write_bytes(b"keep")
