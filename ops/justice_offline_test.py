@@ -15,6 +15,31 @@ class OfflineReview(unittest.TestCase):
         self.assertEqual(len(set(keys)),len(keys))
         self.check_unique(99,keys)
 
+    def test_terminology_counts_match_the_evidence_shown_and_unknown_text_is_private(self):
+        records=['PASS IPA labels: 期待と実表示','PASS IPA history: 合成入力保持',
+                 'PASS charter screen: adoption, amendment, mobile read-only history and escaped text',
+                 'PASS charter permissions: writer isolation, concurrent edits, protected tests and projects',
+                 'PASS charter rules: quorum, votes, separation, pinned revision and restart',
+                 'PASS IPA vocabulary: 期待と出力']
+        end='PASS review scope 93'
+        with TemporaryDirectory() as tmp, patch('justice_ai.preflight'), patch('justice_ai.sp.run'), \
+                patch('justice_ai.codex',return_value=dict(outcome='pass',summary='stub')) as model:
+            root=Path(tmp)/'suite'
+            root.mkdir()
+            for lines,expected in [(records+[end],'pass'),(records[:-1]+[end],'inconclusive'),
+                                   (records+[end,end],'inconclusive'),(records+[records[0],end],'inconclusive'),
+                                   (records+['PASS hidden-fixture-name',end],'pass')]:
+                with self.subTest(lines=lines), patch('justice_ai.run',return_value=(0,'\n'.join(lines))):
+                    verdict,_,report=evaluate(root,fingerprint(root),93,lambda:True)
+                    facts=model.call_args.args[1]
+                    self.assertEqual(verdict,expected)
+                    self.assertIn(f'PASS {len(lines)}行',report)
+                    self.assertIn('共通テスト3行',report)
+                    self.assertEqual(len(lines),sum(s.startswith('PASS ') for s in facts.splitlines()))
+                    for line in set(lines) & set(records):
+                        self.assertIn(line,facts)
+                    self.assertNotIn('hidden-fixture-name',facts)
+
     def test_pmo_requires_unique_evidence_even_when_model_passes(self):
         keys=['PMO preview','PMO reference','PMO opt-in','PMO rechecks','PMO audit']
         self.check_unique(94,keys)
