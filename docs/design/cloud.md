@@ -71,6 +71,20 @@ ControlPlane/Program.cs:442 はアセンブリ走査。WinDesktopMcp/Tools 内�
 
 [合成試験](../../experiments/cloud-contract/CreationChecks.cs) は4件の同時記録、応答消失、参照の範囲外、再照会待機、別の VM、重複した操作、残存ディスク、再読み込み、台帳破損、期限超過を含む。この試験の再起動は台帳と読取側の再生成で模擬する。
 
+#### Google Cloud の操作履歴と同名 VM の識別（#53・A09）
+
+目的は作成応答を失った試行の二重実行と、別世代の VM の回収を防ぐこと。操作名を受領した場合と、操作一覧しか使えない場合で同じ条件を適用する。[照合処理](../../experiments/cloud-contract/GoogleOperation.cs) と [合成試験](../../experiments/cloud-contract/GoogleOperationChecks.cs) の対応は以下のとおり。
+
+| 条件 | 期待する判断 |
+| --- | --- |
+| G1 作成要求と操作の対応 | プロジェクト、ゾーン、要求 ID、操作の種類・名前・自己リンク、対象 VM が一致すること。後続ページの重複や取得失敗では保留する。 |
+| G2 終了の根拠 | 成功には DONE と対象 ID が必要。明示的なエラーで終了した場合は対象未割当でも失敗として記録し、矛盾・不明な応答は保留する。 |
+| G3 監視の再開 | 操作 ID・名前・割当済みの対象 ID を保存する。再起動後も別の操作への差し替えと再送を認めない。 |
+| G4 資源の世代 | 操作の対象 ID と一致しない同名 VM は警告。残存ディスクも別に照合する。 |
+| G5 予約の保全 | 旧台帳に成否しかなければ再照会。完了の根拠と連続した完全な空確認がそろうまで精算に進めない。 |
+
+再現には Release ビルド後に `python -B -X utf8 ops/dispatch_restore_test.py --lookup-only --retained` を使う。操作履歴の保存期限を越えた照会や権限不足では確定できない。実プロジェクトでの応答の形、残存物と請求の照合は別途必要。
+
 #### Azure の操作履歴による作成結果の照合（#52・A09）
 
 [作成結果の照会](../../experiments/cloud-contract/CreationLookup.cs) で監視担当が照会専用の台帳を保持し、事前に割り当てた VM の取得に対して Azure が HTTP 404 と `ResourceNotFound` を返す場合に限り、[履歴照合](../../experiments/cloud-contract/AzureActivity.cs) を行う。送信元の受付結果が分からない場合、認可エラー、グループ自体の欠落、応答形式が不明な場合は履歴で代替しない。

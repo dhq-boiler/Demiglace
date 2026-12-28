@@ -37,6 +37,7 @@ static partial class InventoryChecks
     public static async Task Run(Action<bool,string> check)
     {
         await AzureHistoryChecks(check);
+        await GoogleOperationChecks(check);
         foreach(var provider in new[]{Provider.Azure,Provider.Google})
         {
             await CreationChecks(provider,check);

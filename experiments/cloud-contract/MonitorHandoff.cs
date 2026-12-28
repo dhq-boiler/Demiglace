@@ -10,7 +10,7 @@ public sealed partial class CreationJournal
         using var held=Lock();
         var progress=ReadLocked();
         if(refresh==Guid.Empty || progress.AcceptedRefresh!=refresh ||
-            progress.Operation==null || progress.State!=CreationState.Unknown)
+            progress.Operation==null || progress.Google!=null || progress.State!=CreationState.Unknown)
             throw new InvalidDataException("No matching committed handoff");
         return JsonSerializer.SerializeToUtf8Bytes(progress,Json);
     }
@@ -20,7 +20,7 @@ public sealed partial class CreationJournal
         using var held=Lock();
         var progress=ReadLocked();
         if(refresh==Guid.Empty || progress.AcceptedRefresh!=refresh || progress.MonitorRun!=request.Plan.Key.Run ||
-            progress.Operation!=null || progress.NotBefore!=null || progress.State!=CreationState.Unknown)
+            progress.Operation!=null || progress.Google!=null || progress.NotBefore!=null || progress.State!=CreationState.Unknown)
             throw new InvalidDataException("No monitored receipt for lookup");
         // A late operation response must not fork a recovery already sent to another host.
         if(!progress.LookupOnly)
@@ -36,7 +36,7 @@ public sealed partial class CreationJournal
         using var held=Lock();
         var progress=ReadLocked();
         if(progress.AcceptedRefresh is not Guid refresh || refresh==Guid.Empty ||
-            progress.Operation==null || progress.State!=CreationState.Unknown)
+            progress.Operation==null || progress.Google!=null || progress.State!=CreationState.Unknown)
             throw new InvalidOperationException("No accepted operation to transfer");
         return JsonSerializer.SerializeToUtf8Bytes(progress,Json);
     }
@@ -57,7 +57,7 @@ public sealed partial class CreationJournal
         try {progress=JsonSerializer.Deserialize<CreationProgress>(packet,Json);}
         catch(JsonException e){throw new InvalidDataException("Malformed handoff",e);}
         if(progress==null || progress.Request!=request || progress.AcceptedRefresh!=refresh ||
-            progress.LookupOnly!=lookupOnly || progress.State!=CreationState.Unknown || progress.Activity!=null ||
+            progress.LookupOnly!=lookupOnly || progress.State!=CreationState.Unknown || progress.Activity!=null || progress.Google!=null ||
             progress.MonitorRun is Guid run && (run==Guid.Empty || run!=request.Plan.Key.Run) ||
             (lookupOnly
                 ? progress.Operation!=null || progress.NotBefore!=null || progress.MonitorRun==null

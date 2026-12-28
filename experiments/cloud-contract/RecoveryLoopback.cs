@@ -31,7 +31,7 @@ static partial class InventoryChecks
         var opId=Guid.NewGuid();
         var correlation=Guid.NewGuid();
         var begin=AzureEvent(key,request.AccountId,vm,opId,correlation,request.Plan.Deadline.AddMinutes(-10));
-        void Operation(bool done)
+        void Operation(bool done,bool other=false)
         {
             if(reference==null && azure)
             {
@@ -40,17 +40,17 @@ static partial class InventoryChecks
                 object[] events=done?[end,begin]:[begin];
                 mock.Page(new{value=events},"/Microsoft.Insights/eventtypes/management/values?");
             }
-            else if(reference==null)
-            {
-                var insert=new{kind="compute#operation",operationType="insert",clientOperationId=key.Id,
-                    targetLink="https://www.googleapis.com"+zone+"/instances/dg-"+key.Id.ToString("N"),
-                    status=done?"DONE":"RUNNING"};
-                mock.Page(new{kind="compute#operationList",items=new[]{insert}},zone+"/operations");
-            }
             else if(azure)mock.Page(new{name=op,status=done?"Succeeded":"InProgress"},reference);
-            else mock.Page(new{kind="compute#operation",operationType="insert",name=op,clientOperationId=key.Id,
-                targetLink="https://www.googleapis.com"+zone+"/instances/dg-"+key.Id.ToString("N"),
-                status=done?"DONE":"RUNNING"},zone+"/operations/"+op);
+            else
+            {
+                var name=op??"operation-lookup";
+                var url="https://www.googleapis.com"+zone;
+                var insert=new{kind="compute#operation",operationType="insert",clientOperationId=key.Id,
+                    name,id="992",targetId=other?"885":"884",zone=url,selfLink=url+"/operations/"+name,
+                    targetLink=url+"/instances/dg-"+key.Id.ToString("N"),status=done?"DONE":"RUNNING"};
+                if(reference==null)mock.Page(new{kind="compute#operationList",items=new[]{insert}},zone+"/operations");
+                else mock.Page(insert,zone+"/operations/"+op);
+            }
         }
         if(reference==null)
         {
@@ -61,6 +61,14 @@ static partial class InventoryChecks
         }
         Operation(false);
         await Probe(false);
+        if(!azure)
+        {
+            Operation(true,true);
+            await Probe(false);
+            using var held=journal.Lock();
+            if(journal.ReadLocked() is not {State:CreationState.Unknown,Google:{Id:"992",TargetId:"884",Outcome:CreationState.Pending}})
+                throw new InvalidOperationException("Switched VM generation");
+        }
         Operation(true);
         await Probe(false);
         await Probe(false);
@@ -72,6 +80,13 @@ static partial class InventoryChecks
             if(journal.ReadLocked().Activity is not {Outcome:CreationState.Failed} evidence ||
                 evidence.Operation!=opId || evidence.Correlation!=correlation)
                 throw new InvalidOperationException("Missing operation history");
+        }
+        if(!azure)
+        {
+            using var held=journal.Lock();
+            if(journal.ReadLocked().Google is not {Id:"992",TargetId:"884",Outcome:CreationState.Succeeded} evidence ||
+                evidence.RequestId!=key.Id || evidence.Name!=(reference??"operation-lookup"))
+                throw new InvalidOperationException("Missing zone operation");
         }
     }
 }

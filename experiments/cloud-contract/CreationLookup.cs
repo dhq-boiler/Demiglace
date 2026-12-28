@@ -27,7 +27,7 @@ public sealed partial class FleetInventory
         using var held=journal.Lock();
         var current=journal.ReadLocked();
         if(current.Request!=trial)throw new InvalidDataException("Wrong trial");
-        if(!Settled(current.State) && !(current.NotBefore>clock.GetUtcNow()))
+        if(!current.Confirmed && !(current.NotBefore>clock.GetUtcNow()))
         {
             var next=current with {State=CreationState.Unknown,NotBefore=null};
             using var budget=CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -36,10 +36,13 @@ public sealed partial class FleetInventory
             try
             {
                 if(string.IsNullOrWhiteSpace(bearer))throw new InvalidDataException();
-                var state=plan.Key.Scope.Provider==Provider.Azure
-                    ?await AzureCreation(current,bearer,Defer,proof=>next=next with {Activity=proof},budget.Token)
-                    :await GoogleCreation(current.Operation,bearer,Defer,budget.Token);
-                next=next with {State=state};
+                if(plan.Key.Scope.Provider==Provider.Azure)
+                {
+                    var state=await AzureCreation(current,bearer,Defer,proof=>next=next with {Activity=proof},budget.Token);
+                    next=next with {State=state};
+                }
+                else if(await GoogleCreation(current,bearer,Defer,budget.Token) is {} op)
+                    next=next with {State=op.Outcome,Google=op};
             }
             catch(Exception e) when(e is HttpRequestException or IOException or InvalidDataException or
                 OperationCanceledException or JsonException or FormatException or InvalidOperationException)
@@ -49,7 +52,7 @@ public sealed partial class FleetInventory
             if(current!=next)journal.WriteLocked(next);
             current=next;
         }
-        var scan=await InspectAsync(bearer,Settled(current.State),token);
+        var scan=await InspectAsync(bearer,current.Confirmed,token,current.Google);
         // Reconciliation can only observe or drain an existing attempt. Never dispatch from a missing reply.
         var decision=Lifecycle.Decide(plan,new State(Dispatched:true,Reclaiming:true),scan.Inventory,clock.GetUtcNow());
         return new(current,scan,decision);
@@ -92,63 +95,5 @@ public sealed partial class FleetInventory
             "Creating" or "Updating" or "InProgress" or "Running" or "Accepted"=>CreationState.Pending,
             _=>CreationState.Unknown
         };
-    }
-
-    async Task<CreationState> GoogleCreation(string? operation,string bearer,Action<DateTimeOffset> defer,CancellationToken token)
-    {
-        var zone=$"/compute/v1/projects/{account}/zones/{plan.Key.Scope.Zone}";
-        var endpoint="https://compute.googleapis.com"+zone+"/operations";
-        var target=$"{zone}/instances/dg-{plan.Key.Id:N}";
-        bool Matches(JsonElement row)=>row.TryGetProperty("clientOperationId",out var id) &&
-            Guid.TryParseExact(id.GetString(),"D",out var uuid) && uuid==plan.Key.Id;
-        CreationState Result(JsonElement row)
-        {
-            if(!Matches(row) || Field(row,"kind")!="compute#operation" || Field(row,"operationType")!="insert" ||
-                operation!=null && Field(row,"name")!=operation)return CreationState.Unknown;
-            var link=Field(row,"targetLink");
-            if(link!="https://www.googleapis.com"+target && link!="https://compute.googleapis.com"+target)
-                return CreationState.Unknown;
-            return Field(row,"status") switch {
-                "DONE" when row.TryGetProperty("error",out _) || row.TryGetProperty("httpErrorStatusCode",out _)
-                    =>CreationState.Failed,
-                "DONE"=>CreationState.Succeeded,
-                "PENDING" or "RUNNING"=>CreationState.Pending,
-                _=>CreationState.Unknown
-            };
-        }
-
-        if(operation!=null)
-        {
-            using var doc=await PageAsync(new Uri(endpoint+"/"+operation),bearer,token,defer);
-            return Result(doc.RootElement);
-        }
-        // An empty operation list can mean retention elapsed. Absence never proves rejection.
-        string cursor="";
-        CreationState? match=null;
-        var seen=new HashSet<string>();
-        do
-        {
-            if(seen.Count>=64 || !seen.Add(cursor) || cursor.Length>8192)throw new InvalidDataException();
-            var uri=new Uri(endpoint+(cursor==""?"":"?pageToken="+Uri.EscapeDataString(cursor)));
-            using var doc=await PageAsync(uri,bearer,token,defer);
-            var root=doc.RootElement;
-            if(Field(root,"kind")!="compute#operationList" || root.TryGetProperty("error",out _) ||
-                root.TryGetProperty("unreachables",out var failed) && failed.GetArrayLength()!=0)
-                return CreationState.Unknown;
-            bool empty=EmptyWarning(root);
-            if(root.TryGetProperty("items",out var rows))
-            {
-                if(empty && rows.GetArrayLength()!=0)return CreationState.Unknown;
-                foreach(var row in rows.EnumerateArray())
-                {
-                    if(!Matches(row))continue;
-                    if(match!=null)return CreationState.Unknown;
-                    match=Result(row);
-                }
-            }
-            else if(!empty)return CreationState.Unknown;
-            cursor=root.TryGetProperty("nextPageToken",out _)?Field(root,"nextPageToken"):"";
-        }while(cursor!="");
-        return match??CreationState.Unknown;
     }
 }

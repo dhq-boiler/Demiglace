@@ -10,7 +10,13 @@ public sealed record CreationProgress(TrialRequest Request,string? Operation,Dat
     CreationState State,Guid? AcceptedRefresh=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] Guid? MonitorRun=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool LookupOnly=false,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] AzureActivity? Activity=null);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] AzureActivity? Activity=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GoogleOperation? Google=null)
+{
+    // Older Google journals had only a status. Require a fresh lookup before using them to release a reservation.
+    internal bool Confirmed=>State is CreationState.Succeeded or CreationState.Failed or CreationState.Canceled &&
+        (Request.Plan.Key.Scope.Provider!=Provider.Google || Google!=null && Google.ValidFor(this));
+}
 public sealed record ClosureReport(Guid Attempt,Guid Run,string Region,string Provider,string Reason,
     DateTimeOffset At,int ElapsedSeconds,string[] Remaining,DateTimeOffset Observed,DateTimeOffset FirstEmpty,
     bool CreationSettled);
@@ -21,7 +27,7 @@ public sealed record RecoveryResult(CreationProgress Progress,InventoryResult Sc
         var key=Progress.Request.Plan.Key;
         if(Decision!=Next.Closed || elapsedSeconds<0 ||
             key.Scope.Provider is not (Provider.Azure or Provider.Google) ||
-            Progress.State is not (CreationState.Succeeded or CreationState.Failed or CreationState.Canceled) ||
+            !Progress.Confirmed ||
             Scan.Inventory is not {Presence:Presence.ConfirmedAbsent,CompleteInventory:true,
                 CreationSettled:true,Resources.Count:0} ||
             Scan.FirstEmpty is not {} first || Scan.Observed is not {} observed ||
@@ -112,7 +118,7 @@ public sealed partial class CreationJournal
     {
         using var held=Lock();
         var current=ReadLocked();
-        if(current.LookupOnly || current.Operation!=null || current.State!=CreationState.Unknown ||
+        if(current.LookupOnly || current.Google!=null || current.Operation!=null || current.State!=CreationState.Unknown ||
             !FleetInventory.AllowedOperation(request,operation))
             throw new InvalidOperationException("Unexpected operation reference");
         WriteLocked(current with {Operation=operation,NotBefore=notBefore});
@@ -128,6 +134,7 @@ public sealed partial class CreationJournal
         var value=JsonSerializer.Deserialize<CreationProgress>(bytes,Json);
         if(value==null || value.Request!=request ||
             value.Activity!=null && !value.Activity.ValidFor(value) ||
+            value.Google!=null && !value.Google.ValidFor(value) ||
             value.MonitorRun!=null && (value.MonitorRun!=request.Plan.Key.Run || value.MonitorRun==Guid.Empty) ||
             value.LookupOnly && (value.MonitorRun==null || value.Operation!=null ||
                 value.AcceptedRefresh==null || value.AcceptedRefresh==Guid.Empty) ||
