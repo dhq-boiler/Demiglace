@@ -1,0 +1,47 @@
+{
+  "project": "af145ce0-b573-4f6d-895e-88d5d6ee1a4f",
+  "issue": "cc55e2ea-673f-40fd-b439-7c6e0aee1efc",
+  "number": 1,
+  "revision": 3,
+  "request": "b223b0ae-4e71-490e-8eee-d336849fa54b",
+  "commit": "62e9e4c18c47724e69b7247dd8b294c31fbb386f",
+  "digest": "49c6f267b015093177834abc107bef85e493e1ffb7d8c8d67f67ccb523bb4760",
+  "artifact": "f289cf21681cf9d26c2d6a62e8a987c95f0f42bc43ad49bc5f383edf9c50f2c1",
+  "proof": "2634092b4ded7e658ac807eb3fa086a117106103d76bb954b3d62090567998b1",
+  "sequence": 1,
+  "result": "accepted",
+  "findings": [
+    {
+      "key": "item-1",
+      "status": "pass"
+    },
+    {
+      "key": "item-2",
+      "status": "pass"
+    },
+    {
+      "key": "item-3",
+      "status": "pass"
+    },
+    {
+      "key": "item-4",
+      "status": "pass"
+    },
+    {
+      "key": "item-5",
+      "status": "pass"
+    },
+    {
+      "key": "item-6",
+      "status": "pass"
+    },
+    {
+      "key": "item-7",
+      "status": "pass"
+    },
+    {
+      "key": "assessment",
+      "status": "pass"
+    }
+  ]
+}

@@ -277,7 +277,8 @@ try:
             print('PASS partial checklist, failed and inconclusive, previous results preserved')
             if '--projects' in sys.argv:
                 from project_justice_test import exercise_projects
-                exercise_projects(call,owner,base,token,product,key,Path(tmp),compose,binding)
+                exercise_projects(call,owner,base,token,product,key,Path(tmp),compose,binding,
+                                  queue_only='--queue-only' in sys.argv)
             if '--acceptance' in sys.argv:
                 from pmo_acceptance_test import exercise_acceptance
                 exercise_acceptance(call,base,compose,post,owner,issue,extra,port,Path(tmp),first_issue)

@@ -12,8 +12,10 @@ import uuid
 from justice_env import child_env
 
 MODEL = 'gpt-6.2-sol'
-PROJECT_REVIEWS = (100,101,102,103,104)
+PROJECT_REVIEWS = (100,101,102,103,104,117,118)
 SUITES = {
+    117: ("複数プロジェクトの司法AI受付とPMOの独立受入れ。合成環境の分離・失効試験と、初回の固定版PostWPの受入れ記録の照合。製品の再実行は対象外", ["#117 check1","#117 check2","#117 check3"]),
+    118: ("開発と保守の改善策を絞るための調査報告。9対象の一次資料参照、発言・施策・目標と実績の区別、活用案・測定法の記載を検査。リンク先の再取得・個別発言の真偽の再認定は対象外", ["#118 check1","#118 check2"]),
     102: ('作業スレッドの任意連携。合成の通常・子スレッドと実際の追跡API、画面、再起動。実T3への接続・アプリへの貼り付けは対象外',
          ['#102 input','#102 registration','#102 privacy','#102 directions',
           '#102 unlink','#102 restart','#102 integrity','#102 optional',
@@ -329,6 +331,8 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
     offline=number in (1,2,3)
     python=Path(sys.executable).with_name('python.exe')
     tests=['ops/justice_scope.py',str(number)] if number in SUITES else ['ops/verify.py']
+    if number in PROJECT_REVIEWS and number>=105:
+        tests=['ops/development_review_test.py',str(number)]
     if number==96:
         tests=['ops/justice_env_test.py','--scope']
     if number in (69,70):

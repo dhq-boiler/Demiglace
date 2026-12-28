@@ -16,7 +16,8 @@ def stage(target):
     for name in ('src','experiments/governance','artifacts/ui/node_modules/playwright-core'):
         shutil.copytree(root/name,suite/name,ignore=shutil.ignore_patterns('__pycache__','obj','*.user','.vs',
             *(['bin'] if name=='src' else [])))
-    for name in ('Dockerfile','compose.yaml','.dockerignore','vendor/silverhamu.tar.gz','vendor/SilverHamu.LICENSE',
+    for name in ('docs/ai-development-research.md','docs/postwp-first-receipt.json',
+                 'Dockerfile','compose.yaml','.dockerignore','vendor/silverhamu.tar.gz','vendor/SilverHamu.LICENSE',
                  'ops/justice_env.py','ops/justice_identity.ps1','ops/justice_request.ps1',
                  'ops/usage.rs','ops/verify.py','ops/document_impact.py','ops/documents_ux.cjs','ops/self-thread.ps1','ops/self_thread_ux.cjs','ops/duties_ux.cjs','ops/legislation_ux.cjs','ops/work_ux.cjs','ops/workspace_ux.cjs','ops/dashboard_ux.cjs',
                  'compose.git-documents.yaml','ops/git_documents.py','ops/git_documents_ux.cjs',

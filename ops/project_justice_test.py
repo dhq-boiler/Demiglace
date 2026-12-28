@@ -13,7 +13,7 @@ import justice_runner as runner
 import postwp_media as media
 
 
-def exercise_projects(call, owner, base, token, product, key, tmp, compose, binding):
+def exercise_projects(call, owner, base, token, product, key, tmp, compose, binding, *, queue_only=False):
     def api(route, data=None, status=200, method=None):
         return call(owner,'/'+product+'/'+route,data,status,method)
     path='/'+product+'/review-runner'
@@ -49,9 +49,12 @@ def exercise_projects(call, owner, base, token, product, key, tmp, compose, bind
     target=review('\n'.join('- [ ] '+label for label in media.CHECKS))
     assert target['number']==1
     root=tmp/'product'
-    config=media.prepare(root,Path(os.environ['POSTWP_SOURCE']),Path(os.environ['POSTWP_MODULES']),
-                         product,target['issue'],1,3)
-    digest=config['sha256']
+    if queue_only:
+        digest='1'*64
+    else:
+        config=media.prepare(root,Path(os.environ['POSTWP_SOURCE']),Path(os.environ['POSTWP_MODULES']),
+                             product,target['issue'],1,3)
+        digest=config['sha256']
     release=dict(artifact=digest,targets=[target],charterRevision=api('constitution')['latest'],
                  flowRevision=api('issue-flow')['revision'],controlRevision=api('automation')['revision'])
     for body in ('missing','- [ ] repeated\n- [ ] repeated'):
@@ -68,6 +71,10 @@ def exercise_projects(call, owner, base, token, product, key, tmp, compose, bind
     compose('up','-d','--no-build','--no-deps','--wait','web')
     assert api(history)['request']['id']==previous['request']['id']
     assert not call(token,base+'/review-runner',claim)['available']
+    if queue_only:
+        assert post(claim)['requestId']==previous['request']['id']
+        print('PASS G3 persisted product queue with same request after restart')
+        return
     with patch('justice_ai.codex',return_value=dict(outcome='pass',summary='合成の評価')) as model:
         status=runner.once(post,root/'suite',config)
         result=api(history)
