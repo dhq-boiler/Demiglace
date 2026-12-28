@@ -19,6 +19,31 @@ class OfflineReview(unittest.TestCase):
         self.assertEqual(len(set(keys)),26)
         self.check_unique(88,keys)
 
+    def test_pull_assessment_accounts_for_each_pass_without_disclosing_fixture_ids(self):
+        checks=['PASS '+key+' verified' for key in SUITES[88][1]]
+        issue='11111111-1111-4111-8111-111111111111'
+        common=[f'PASS A11 {issue} zero automatic posts, one approved, one ambiguous without retry',
+                'PASS GitHub import, permissions, external ID, MCP, links, failures, posting controls and restart']
+        end='PASS review scope 88'
+        with TemporaryDirectory() as tmp, patch('justice_ai.preflight'), patch('justice_ai.sp.run'), \
+                patch('justice_ai.codex',return_value=dict(outcome='pass',summary='stub')) as model:
+            root=Path(tmp)/'suite'
+            root.mkdir()
+            for records,expected in [(checks+common+[end],'pass'),(checks[:-1]+common+[end],'inconclusive'),
+                                     (checks+common+[end,end],'inconclusive')]:
+                with self.subTest(size=len(records)), patch('justice_ai.run',return_value=(0,'\n'.join(records))):
+                    rows=[]
+                    verdict,_,report=evaluate(root,fingerprint(root),88,lambda:True,findings=rows)
+                    facts=model.call_args.args[1]
+                    self.assertEqual(len(records),sum(s.startswith('PASS ') for s in facts.splitlines()))
+                    self.assertIn(f'PASS {len(records)}行',report)
+                    self.assertIn('共通テスト2行',report)
+                    self.assertIn(common[1],facts)
+                    self.assertIn('zero automatic posts, one approved, one ambiguous without retry',facts)
+                    self.assertNotIn(issue,facts)
+                    self.assertEqual(len(rows),27)
+                    self.assertEqual(verdict,expected)
+
     def test_interrupted_pull_review_releases_the_same_compose_project_and_fixture(self):
         observed=[]
         def interrupt(args,root,seconds,env,**kwargs):

@@ -285,6 +285,9 @@ try:
                 assert call(owner,item)['item']['state']=='review'
                 print('PASS staged checklist',target,len(criteria)-1,'checks, simulated assessment, stored response and no closure')
                 if target==88:
+                    facts=model.call_args.args[1]
+                    assert '専用テスト26行（必須26項目）、共通テスト2行、終了記録1行、未分類0行' in facts
+                    assert sum(line.startswith('PASS ') for line in facts.splitlines())==29
                     cancel_pull_review(installed,config,post,update)
                     assert call(owner,reviews+'?sequence=1')['request']['response']==result
 finally:

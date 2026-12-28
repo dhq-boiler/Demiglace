@@ -200,6 +200,26 @@ def offline_results(root, code, log):
     return complete,facts,'\n'.join(cases)
 
 
+def pull_observations(passes,markers):
+    checks=[]
+    common=[]
+    end='PASS review scope 88'
+    for line in passes:
+        if any(line.startswith('PASS '+m) for m in markers):
+            checks.append(line[:195])
+        elif re.fullmatch(r'PASS A11 [0-9a-f-]{36} zero automatic posts, one approved, one ambiguous without retry',line):
+            common.append('PASS A11 '+line.split(' ',3)[3])
+        elif line=='PASS GitHub import, permissions, external ID, MCP, links, failures, posting controls and restart':
+            common.append(line)
+    ends=passes.count(end)
+    extra=len(passes)-len(checks)-len(common)-ends
+    # Only fixed test output may cross the model boundary.
+    detail=checks+common+['PASS 未分類（内容非送信）']*extra+[end]*ends
+    facts=(f'Docker統合テスト PASS {len(detail)}行。内訳は #88 専用テスト{len(checks)}行'
+           f'（必須{len(markers)}項目）、共通テスト{len(common)}行、終了記録{ends}行、未分類{extra}行')
+    return facts,'\n'.join(detail)
+
+
 def evaluate_scope(root, expected, number, active, partial, findings=None):
     digest=fingerprint(root)
     if digest!=expected:
@@ -291,11 +311,16 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
     else:
         hits=[m for m in markers if any(line.startswith('PASS '+m) for line in passes)]
         complete=bool(markers) and code==0 and hits==markers and f'PASS review scope {number}' in passes
-        facts=f'Docker統合テスト PASS {len(passes)}行。確認項目 '+', '.join(hits)
-        detail='\n'.join(line[:195] for line in passes if any(line.startswith('PASS '+m) for m in hits))
-        if number in (66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94):
+        if 66<=number<=94:
             complete=complete and all(sum(line.startswith('PASS '+m) for line in passes)==1 for m in markers)
-            detail+='\n'+f'PASS review scope {number}' if complete else '\n検査の欠落・重複または異常終了'
+        if number==88:
+            complete=complete and passes.count('PASS review scope 88')==1
+            facts,detail=pull_observations(passes,markers)
+        else:
+            facts=f'Docker統合テスト PASS {len(passes)}行。確認項目 '+', '.join(hits)
+            detail='\n'.join(line[:195] for line in passes if any(line.startswith('PASS '+m) for m in hits))
+            if 66<=number<=94:
+                detail+='\n'+f'PASS review scope {number}' if complete else '\n検査の欠落・重複または異常終了'
     complete=complete and fingerprint(root)==digest
     facts+=f'。終了コード {code}。必須検査充足={complete}'
     proof=save_proof(partial.parent,partial.read_bytes())
