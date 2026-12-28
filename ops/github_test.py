@@ -1,5 +1,6 @@
 """Run from the repository root with Docker Compose, Python and OpenSSL."""
 import json
+from pull_combination_test import exercise_combination, fixture
 import os
 from pathlib import Path
 import socket
@@ -216,17 +217,21 @@ def exercise(compose,port,folder):
     proof=call(submit,answer,token=reviewer)
     assert row(4)["reason"]=="matched" and row(4)["evidence"]["digest"]==proof["digest"]
     assert row(12)["reason"]=="noProof"
+    combo,change_order=exercise_combination(call,p,judge,folder)
     compose("restart","web")
     compose("up","--wait")
     assert call(detail)["gitHub"]["links"]==links
     assert call(git,post)["issue"]==ident
     assert row(4)["reason"]=="matched"
+    assert combo(21)["combination"]["state"]=="matched"
     assert row(12)["plan"]["assigned"]["mine"] and row(13)["plan"]["waiting"]
     print("PASS #88 exclusive branch, AI delegation, clean handover, stale plan, dependency cycle and restart")
     if os.environ.get("DG_WORK_UI")=="1":
         subprocess.run(["node","ops/pull_queue_ux.cjs"],check=True,timeout=50,
             input=json.dumps(dict(port=port,key=judge,owner=owner,project=p[1:],digest=proof["digest"])).encode(),
             env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())))
+    change_order(23,24)
+    assert combo(21)["combination"]["state"]=="changed"
     call(pull,query(4))
     assert row(4)["reason"]=="changed" and row(4)["evidence"]["digest"]==proof["digest"]
     call(pull,query(4),502)
@@ -271,6 +276,7 @@ if __name__=="__main__":
     with tempfile.TemporaryDirectory() as tmp:
         folder=Path(tmp)
         setup(folder)
+        fixture(folder)
         with socket.socket() as sock:
             sock.bind(("127.0.0.1",0))
             port=sock.getsockname()[1]

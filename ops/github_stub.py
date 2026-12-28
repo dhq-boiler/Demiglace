@@ -4,6 +4,9 @@ import ssl
 from threading import Event
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+with open("/tls/combination.json") as source:
+    combination=json.load(source)
+
 class Handler(BaseHTTPRequestHandler):
     posts = 0
     attempts = 0
@@ -26,6 +29,7 @@ class Handler(BaseHTTPRequestHandler):
         Handler.gets+=1
         if self.headers.get("Authorization") != "Bearer fixture":
             return self.reply(403,{})
+        if self.path in combination:return self.reply(200,combination[self.path])
         if self.path.startswith("/repos/demo/test/git/commits/"):
             sha=self.path.split("/")[-1]
             return self.reply(200,dict(sha=sha,tree=dict(sha="e"*40),

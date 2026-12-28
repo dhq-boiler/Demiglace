@@ -49,6 +49,13 @@ sealed partial class Store
             var latest=Count(root);
             var review=latest>0?RequestAt(root,latest):null;
             var current=review!=null && ReviewState(item,Count($"entries/{project}/{item.Id}"),review)=="answered";
+            var combined=review?.Response?.Combination;
+            var group=combined==null?null:Combination(project,item.Id,review!,links,settings,plans);
+            var summary=combined==null || links.Any(l=>!settings.Repositories.Contains(l.Repository,StringComparer.OrdinalIgnoreCase))
+                ? null : new {item.Id,item.Number,combined.Tree,review!.Response!.Digest,review.Response.Outcome,
+                    order=combined.Basis.Parts.Select(x=>x.Pin.Url.Split('/')[^1]).ToArray(),
+                    state=!current || WasPullWorker(project,item.Id,review.Response.Reviewer)?"stale":
+                        group==null?"unknown":group.Id==combined.Basis.Id?"matched":"changed"};
             foreach(var link in links)
             {
                 var enabled=settings.Repositories.Contains(link.Repository,StringComparer.OrdinalIgnoreCase);
@@ -56,7 +63,7 @@ sealed partial class Store
                 var p=poll?.Observation;
                 var plan=enabled?PlanView(project,members,actor,plans,settings,link,p):null;
                 var proof=enabled && review?.Response?.Pull?.Url==link.Url?review.Response:null;
-                rows.Add(new {issue=item.Id,item.Number,item.Revision,item.Fields.Title,link,observation=p,plan,poll=poll?.Id,
+                rows.Add(new {issue=item.Id,item.Number,item.Revision,item.Fields.Title,link,observation=p,combination=summary,plan,poll=poll?.Id,
                     reason=enabled?ComparePull(link,p,review,current &&
                         (proof==null || plans.GetValueOrDefault(link.Url)?.Contributors?.Contains(proof.Reviewer)!=true)):"restricted",
                     evidence=proof==null?null:new {proof.Pull,proof.Digest,proof.Outcome,sequence=latest}});

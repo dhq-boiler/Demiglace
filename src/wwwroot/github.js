@@ -29,6 +29,19 @@ async function loadPullQueue(){
     const group=r=>r.link.repository+' → '+(r.observation?.target.branch||'統合先未確認')
     const rank=r=>r.plan?.retargeted?Infinity:r.plan?.rank??Infinity
     pending.sort((a,b)=>group(a).localeCompare(group(b))||rank(a)-rank(b)||Number(a.link.reference)-Number(b.link.reference)||a.number-b.number)
+    const groups=new Map(rows.filter(r=>r.combination).map(r=>[r.issue,r.combination]))
+    for(const g of groups.values()){
+      const label={stale:'課題変更・再検証が必要',unknown:'現在の候補を確認できません',changed:'組合せ変更・再検証が必要',
+        matched:'候補一致 ／ '+({pass:'参考チェック合格',fail:'不合格',inconclusive:'判定保留'})[g.outcome]}
+      const section=node('div','','pullResult combinedReport')
+      section.append(node('strong','課題 #'+g.number+' の組合せ検証 ／ '+label[g.state]),
+        node('div','検証時の順序　'+g.order.map(n=>'PR #'+n).join(' → ')))
+      const detail=node('details')
+      detail.append(node('summary','組合せの検証記録'),node('div','検証担当が報告した統合ツリー'),
+        node('code',g.tree),node('div','報告の SHA-256'),node('code',g.digest))
+      section.append(detail)
+      box.append(section)
+    }
     let last
     for(const r of pending){
       const p=r.observation
