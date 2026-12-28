@@ -97,7 +97,7 @@ def monitored_rehearsal(config, submit, check_capacity):
         try:
             scope = json.loads(exchange(config))
             answer = exchange(check_capacity(scope))
-            if answer in ("capacity","quota","unknown"):
+            if answer in ("capacity","quota","unknown","permission","recovery-window"):
                 raise CapacityHold(answer)
             if answer!="ready" or child.poll() is not None:
                 raise RuntimeError("Monitor not ready")

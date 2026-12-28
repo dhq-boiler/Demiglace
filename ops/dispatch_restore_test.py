@@ -18,7 +18,7 @@ from uuid import uuid4
 
 import backup
 from handoff_supervisor import private_store, interrupt, recover
-from cloud_quote_test import sample_quote
+from cloud_quote_test import sample_launch_checks, sample_quote
 
 source = "dgdispatch"+uuid4().hex
 target = source+"restore"
@@ -237,18 +237,21 @@ def main(monitored, transfer=None):
                 api(ledger+"/confirmation",consent,403,auditor)
                 approved=api(ledger+"/confirmation",consent)
                 assert approved["confirmation"]["action"]=="withdraw"
-                for quota in (0,1):
+                for quota,checks,reason in ((1,sample_launch_checks(canCreate=False),"permission"),
+                                            (1,sample_launch_checks(workSeconds=571),"recovery-window"),
+                                            (0,sample_launch_checks(),"quota"),
+                                            (1,sample_launch_checks(workSeconds=570),None)):
                     challenge=api("/recovery-ready",probe,200,token)
                     assert challenge["scope"]==hold["scope"]
                     observed=dict(scope=hold["scope"],observed=datetime.now(timezone.utc).isoformat(),
-                                  availableVms=1,quotaVms=quota)
+                                  availableVms=1,quotaVms=quota,checks=checks)
                     answer=api("/recovery-ready",dict(probe,challenge=challenge["challenge"],observation=observed),
-                               204 if quota else 200,token)
-                    if not quota:
-                        assert answer=={"reason":"quota"}
+                               200 if reason else 204,token)
+                    if reason:
+                        assert answer=={"reason":reason}
                         client(provider,hold,fresh,"refused")
                         assert api(path)["state"]=="held"
-                print("PASS",provider,"initial dispatch denied before readiness and on exhausted quota",flush=True)
+                print("PASS",provider,"dispatch denied without readiness, permissions, recovery time or quota",flush=True)
                 interrupt(dict(request,Store=store),"committed")
                 del request
                 assert recover(store,dict(monitor,run=str(uuid4()))) is None

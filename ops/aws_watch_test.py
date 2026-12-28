@@ -258,7 +258,7 @@ def exercise(compose, folder, hook, hookpin, secret):
     assert hook.events[-1][1]["reason"]=="monitor-unreachable"
     assert inbox()["total"]==7 and inbox(other)["total"]==0
     print("PASS observer rejects mismatched pulses, preserves incident, retries failed route only")
-    from cloud_quote_test import sample_quote
+    from cloud_quote_test import sample_launch_checks, sample_quote
     folder=folder.parent/"monitored"
     folder.mkdir()
     key["id"]=binding["attempt"]=str(uuid.uuid4())
@@ -299,10 +299,18 @@ def exercise(compose, folder, hook, hookpin, secret):
     confirm=api(prices+"/"+fresh["id"]+"?withTrial=true",owner)["confirmation"]
     assert confirm["action"]=="confirm"
     assert api(ledger+"/confirmation",owner,confirm)["confirmation"]["action"]=="withdraw"
+    challenge=api(route,token,probe)
+    denied=dict(scope=challenge["scope"],observed=utc().isoformat(),availableVms=1,quotaVms=1,
+                checks=sample_launch_checks(canInspect=False))
+    assert api(route,token,dict(probe,challenge=challenge["challenge"],observation=denied))=={"reason":"permission"}
+    api(trial,owner,send,expect=409)
+    assert api(ledger,owner)["own"]["state"]=="held"
+    print("PASS AWS submit blocked without inspection permission",flush=True)
     for available in (0,1):
         challenge=api(route,token,probe)
         assert challenge["scope"]==sample["offers"][0]["scope"]
-        observation=dict(scope=challenge["scope"],observed=utc().isoformat(),availableVms=available,quotaVms=1)
+        observation=dict(scope=challenge["scope"],observed=utc().isoformat(),availableVms=available,quotaVms=1,
+                         checks=sample_launch_checks(workSeconds=570))
         answer=api(route,token,dict(probe,challenge=challenge["challenge"],observation=observation),
                    expect=204 if available else 200)
         if not available:

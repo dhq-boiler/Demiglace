@@ -66,6 +66,8 @@ sealed partial class Store
         (alert.Reason=="cleanup-failed" && alert.Remaining.Length!=0) ||
         alert.Remaining.Any(kind=>kind!="Unknown");
 
+    const int EmptyScanIntervalSeconds=30;
+
     void ApplyMonitor(RecoveryBinding target,RecoveryAlert alert)
     {
         var trial=Load<TrialReservation>(AttemptKey(target.Attempt))??throw new Denied(409);
@@ -91,7 +93,7 @@ sealed partial class Store
             if((target.Provider!="aws" && !alert.CreationSettled) ||
                 alert.Remaining.Length!=0 || alert.FirstEmpty is not {} first || first<submitted ||
                 last!=null && first<=last.At ||
-                alert.Observed is not {} observed || observed-first<TimeSpan.FromSeconds(30) ||
+                alert.Observed is not {} observed || observed-first<TimeSpan.FromSeconds(EmptyScanIntervalSeconds) ||
                 observed>alert.At || alert.At-observed>=TimeSpan.FromSeconds(30))throw new Denied(409);
             Save(BalanceKey(trial.Month),ReleaseTrial(trial,Balance(trial.Month)));
             next=next with {State="pending",ConfirmedAt=observed};

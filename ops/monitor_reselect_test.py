@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import backup
 import dispatch_restore_test as stack
-from cloud_quote_test import sample_quote
+from cloud_quote_test import sample_launch_checks, sample_quote
 from rehearsal_monitor import CapacityHold, monitored_rehearsal
 
 
@@ -91,7 +91,8 @@ def exercise():
     first_probe["refresh"]=initial_refresh
     challenge=api("/recovery-ready",first_probe,200,old_token)
     assert challenge["scope"]==initial["scope"]
-    no_space=dict(scope=initial["scope"],observed=now().isoformat(),availableVms=0,quotaVms=1)
+    no_space=dict(scope=initial["scope"],observed=now().isoformat(),availableVms=0,quotaVms=1,
+                  checks=sample_launch_checks())
     reply=api("/recovery-ready",dict(first_probe,challenge=challenge["challenge"],observation=no_space),200,old_token)
     assert reply=={"reason":"capacity"}
     next_quote=api(ledger+"/"+first["attempt"]+"/capacity-quote",dict(refresh=initial_refresh))
@@ -114,7 +115,8 @@ def exercise():
     assert api(ledger,hold(second))==replacement
     assert api(ledger+"/"+first["attempt"])["state"]=="void"
     def available(scope):
-        return dict(scope=scope,observed=now().isoformat(),availableVms=1,quotaVms=1)
+        return dict(scope=scope,observed=now().isoformat(),availableVms=1,quotaVms=1,
+                    checks=sample_launch_checks())
     check=api(prices,sample)
     assert check["selected"]=="X"
     second_path=ledger+"/"+second["attempt"]
@@ -139,6 +141,7 @@ def exercise():
         basis=alternate["capacityBasis"]
         assert basis["attempt"]==second["attempt"] and basis["refresh"]==check["id"]
         assert basis["observation"]["scope"]==replacement["scope"]
+        assert basis["observation"]["checks"]==sample_launch_checks()
         assert all(basis["observation"][k]==v for k,v in values.items())
         assert not any(k in json.dumps(basis) for k in ("tokenHash","challenge",middle_token))
         if reason=="capacity":
@@ -215,9 +218,16 @@ def exercise():
         api(confirm,consent)
     undo=api(detail)["confirmation"]
     assert undo["action"]=="withdraw"
-    newer=api(prices,sample)["id"]
+    shorter=json.loads(json.dumps(sample))
+    shorter["offers"][2].update(seconds=59,upperSeconds=59)
+    newer=api(prices,shorter)["id"]
     assert target()==dict(refresh=refresh,confirmed=True) and not target(auditor)
     assert api(prices+"/"+newer+"?withTrial=true")["monitoredRefresh"]
+    shorter_probe=dict(probe,refresh=newer)
+    challenge=api(route,shorter_probe,200,token)["challenge"]
+    result=api(route,dict(shorter_probe,challenge=challenge,observation=available(last["scope"])),200,token)
+    assert result=={"reason":"recovery-window"}
+    print("PASS recovery limit comes from the refreshed 59-second offer, not the original 60 seconds",flush=True)
     api(confirm,consent,409)
     api(path,send,409)
     def ready(quote):
@@ -260,6 +270,50 @@ def exercise():
     assert api(prices+"/"+alternate["id"])==alternate
     config=dict(probe,token=token,pin=stack.pin,port=stack.port)
     submissions=[]
+    def no_delete(scope):
+        return dict(available(scope),checks=sample_launch_checks(canDelete=False))
+    def refused_dispatch():
+        result=api(path,send)
+        raise AssertionError("Missing recovery permission allowed simulated dispatch: "+result["state"])
+    try:
+        with monitored_rehearsal(config,refused_dispatch,no_delete):
+            raise AssertionError("Missing recovery permission accepted")
+    except CapacityHold as error:
+        assert str(error)=="permission"
+    assert api(path)==last
+    print("PASS independent monitor prevents dispatch without delete permission",flush=True)
+    ready(refresh)
+    def blocked(reason,checks,capacity=1):
+        challenge=api(route,probe,200,token)["challenge"]
+        sample=dict(available(last["scope"]),availableVms=capacity)
+        if checks is None:
+            del sample["checks"]
+        else:
+            sample["checks"]=checks
+        response=dict(probe,challenge=challenge,observation=sample)
+        assert api(route,response,200,token)=={"reason":reason},sample
+        api(path,send,409)
+        api(path+"/capacity-quote",dict(refresh=refresh),409)
+        assert api(path)==last
+    blocked("unknown",None,0)
+    for field in sample_launch_checks():
+        checks=sample_launch_checks()
+        del checks[field]
+        blocked("unknown",checks)
+    for field in ("canCreate","canInspect","canDelete"):
+        blocked("permission",sample_launch_checks(**{field:False}),0)
+    for work,recovery in ((0,30),(1,29),(31,30),(30,31),(2147483647,30),(1,2147483647)):
+        blocked("recovery-window",sample_launch_checks(workSeconds=work,recoverySeconds=recovery))
+    blocked("recovery-window",sample_launch_checks(recoverySeconds=29),0)
+    assert api(ledger)["balance"]["reserved"]==last["heldYen"]
+    entries=[r["entry"] for r in api(root+"/journal/export",actor=auditor,method="POST")["rows"]]
+    notices=[e for e in entries if e["target"]==third["attempt"] and e["action"].startswith("cloud.rehearsal.monitor.")]
+    assert all(any(e["action"]=="cloud.rehearsal.monitor."+reason and refresh.replace("-","") in e["outcome"]
+                   for e in notices) for reason in ("permission","unknown","recovery-window","ready"))
+    assert any("delete=False" in e["outcome"] for e in notices)
+    assert any("work=31 recovery=30 upper=60" in e["outcome"] for e in notices)
+    assert token not in json.dumps(notices)
+    print("PASS missing checks, all permissions, recovery interval, overflow, budget, no reroute and audit",flush=True)
     try:
         with monitored_rehearsal(dict(config,pin="0"*64),lambda: submissions.append("unexpected"),available):
             raise AssertionError("Accepted wrong server")

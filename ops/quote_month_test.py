@@ -45,6 +45,19 @@ cat > /tmp/check <<'CS'
 if(args.Length==1 && args[0]=="month-check"){
     var options=System.Text.Json.JsonSerializerOptions.Web;
     using var cases=System.Text.Json.JsonDocument.Parse(Console.In.ReadToEnd());
+    var legacy=new {
+        attempt=Guid.NewGuid(),refresh=Guid.NewGuid(),
+        observation=new {
+            scope=System.Text.Json.JsonSerializer.Deserialize<CloudInput>(cases.RootElement[0][1],options)!.Offers[0].Scope,
+            observed=cases.RootElement[0][0].GetDateTimeOffset(),availableVms=0,quotaVms=1
+        }
+    };
+    var before=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(legacy,options);
+    var restored=System.Text.Json.JsonSerializer.Deserialize<CapacityBasis>(before,options)!;
+    if(restored.Observation.Checks!=null ||
+       !before.SequenceEqual(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(restored,options)))
+        throw new Exception("Legacy capacity basis changed");
+    Console.WriteLine("PASS legacy capacity basis retains original journal bytes without implicit permissions");
     foreach(var test in cases.RootElement.EnumerateArray()){
         var data=System.Text.Json.JsonSerializer.Deserialize<CloudInput>(test[1],options)!;
         var result=CloudPricing.Compare(data,test[0].GetDateTimeOffset());

@@ -1,6 +1,10 @@
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 
-record CapacityObservation(VmScope Scope,DateTimeOffset Observed,int? AvailableVms,int? QuotaVms);
+record LaunchChecks(bool? CanCreate,bool? CanInspect,bool? CanDelete,int? WorkSeconds,int? RecoverySeconds);
+// Existing capacity quotes are verified against their original serialized journal digest.
+record CapacityObservation(VmScope Scope,DateTimeOffset Observed,int? AvailableVms,int? QuotaVms,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] LaunchChecks? Checks=null);
 record MonitorProbe(Guid Attempt,Guid Run,string Region,string Provider,Guid Refresh,Guid? Challenge,
     CapacityObservation? Observation=null,bool WatchSilence=false);
 record MonitorResponse(Guid Process,Guid Refresh,Guid Challenge,long Tick,bool Ready,
@@ -23,6 +27,19 @@ sealed partial class Store
     // Stopwatch ticks from a previous process must never authorize a restored reservation.
     static readonly Guid MonitorProcess=Guid.NewGuid();
     static string ProbeKey(Guid attempt)=>AttemptKey(attempt)+"/readiness";
+
+    static string ReadinessReason(CapacityObservation sample,int upperSeconds)
+    {
+        var checks=sample.Checks;
+        if(checks==null)return "unknown";
+        if(checks.CanCreate==false || checks.CanInspect==false || checks.CanDelete==false)return "permission";
+        if(checks.CanCreate!=true || checks.CanInspect!=true || checks.CanDelete!=true ||
+            checks.WorkSeconds is not int work || checks.RecoverySeconds is not int recovery)return "unknown";
+        if(work<1 || recovery<EmptyScanIntervalSeconds || (long)work+recovery>upperSeconds)return "recovery-window";
+        if(sample.AvailableVms==0)return "capacity";
+        if(sample.QuotaVms==0)return "quota";
+        return sample.AvailableVms>0 && sample.QuotaVms>0?"ready":"unknown";
+    }
 
     MonitorResponse CurrentProbe(Guid attempt,Guid refresh)
     {
@@ -57,10 +74,14 @@ sealed partial class Store
         var sample=input.Observation;
         if(sample==null || sample.AvailableVms<0 || sample.QuotaVms<0)throw new Denied(400);
         if(sample.Scope!=trial.Scope || sample.Observed<probe.Issued || sample.Observed>now)throw new Denied(409);
-        var reason=sample.AvailableVms==0?"capacity":sample.QuotaVms==0?"quota":
-            sample.AvailableVms==null || sample.QuotaVms==null?"unknown":"ready";
+        var upper=refresh.Input.Offers.Single(o=>o.Scope==trial.Scope).UpperSeconds;
+        var reason=ReadinessReason(sample,upper);
         Save(key,probe with {Ready=reason=="ready",Observation=sample,WatchSilence=input.WatchSilence});
-        Log(trial.Project,null,"cloud.rehearsal.monitor."+reason,trial.Attempt,input.Refresh.ToString("N"));
+        var checks=sample.Checks;
+        Log(trial.Project,null,"cloud.rehearsal.monitor."+reason,trial.Attempt,
+            $"{input.Refresh:N} observed={sample.Observed:O} capacity={sample.AvailableVms} quota={sample.QuotaVms} "+
+            $"create={checks?.CanCreate} inspect={checks?.CanInspect} delete={checks?.CanDelete} "+
+            $"work={checks?.WorkSeconds} recovery={checks?.RecoverySeconds} upper={upper}");
         if(reason!="ready")return Results.Ok(new {reason});
         return Results.NoContent();
     }
@@ -71,10 +92,12 @@ sealed partial class Store
         var trial=ReadRehearsal(project,actor,attempt);
         var probe=CurrentProbe(attempt,request.Refresh);
         if(trial.State!="held" || Occupant()!=attempt || trial.Deadline<=DateTimeOffset.UtcNow ||
-            probe.Observation is not {} observed || (observed.AvailableVms!=0 && observed.QuotaVms!=0))
+            probe.Observation is not {} observed)
             throw new Denied(409);
-        if(probe.Requote is Guid existing)return ReadQuote(project,actor,existing);
         var input=ReadQuote(project,actor,probe.Refresh).Input;
+        var upper=input.Offers.Single(o=>o.Scope==trial.Scope).UpperSeconds;
+        if(ReadinessReason(observed,upper) is not ("capacity" or "quota"))throw new Denied(409);
+        if(probe.Requote is Guid existing)return ReadQuote(project,actor,existing);
         var offers=input.Offers.Select(o=>o.Scope!=trial.Scope?o:o with {
             Fit=o.Fit with {Capacity=observed.AvailableVms>0,Quota=observed.QuotaVms>0}
         }).ToArray();
@@ -84,12 +107,13 @@ sealed partial class Store
         return result;
     }
 
-    void RequireMonitorReady(TrialReservation trial,Guid refresh)
+    void RequireMonitorReady(TrialReservation trial,Guid refresh,int upperSeconds)
     {
         var probe=CurrentProbe(trial.Attempt,refresh);
-        if(probe is not
-            {Ready:true,Observation:{AvailableVms:>0,QuotaVms:>0}})throw new Denied(409);
+        if(!probe.Ready || probe.Observation is not {} sample || sample.Scope!=trial.Scope ||
+            ReadinessReason(sample,upperSeconds)!="ready")throw new Denied(409);
         RequireConfirmed(trial,refresh,probe);
+        if(Stopwatch.GetElapsedTime(probe.Tick)>=TimeSpan.FromSeconds(15))throw new Denied(409);
         if(probe.WatchSilence) Save(WatchKey(trial.Attempt),new MonitorWatch(DateTimeOffset.UtcNow));
     }
 }

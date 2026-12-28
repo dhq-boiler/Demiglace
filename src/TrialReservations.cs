@@ -163,7 +163,7 @@ sealed partial class Store
             return previous;
         }
         var quote=ReadQuote(project,actor,input.Quote);
-        if(quote.CapacityBasis is {} basis && (input.Replaces!=basis.Attempt ||
+        if(quote.CapacityBasis is {} basis && (input.Replaces!=basis.Attempt || basis.Observation.Checks==null ||
             Load<MonitorResponse>(ProbeKey(basis.Attempt))?.Requote!=quote.Id))throw new Denied(409);
         var now=DateTimeOffset.UtcNow;
         var month=TrialMonth(now);
@@ -256,7 +256,7 @@ sealed partial class Store
                 next=next with {State="submitted",Refresh=refresh.Id,Deadline=now.AddSeconds(offer.UpperSeconds),SubmittedAt=now};
                 VerifyTrialMode(next);
                 if(current.MonitorRun!=null)
-                    RequireMonitorReady(current,refresh.Id);
+                    RequireMonitorReady(current,refresh.Id,offer.UpperSeconds);
                 break;
             case ("unknown","submitted"):
                 next=next with {State="unknown"};

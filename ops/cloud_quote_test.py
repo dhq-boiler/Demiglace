@@ -166,6 +166,11 @@ def exercise_cloud_quotes(call, key, owner, port, tls):
     return persisted
 
 
+def sample_launch_checks(**changes):
+    checks=dict(canCreate=True,canInspect=True,canDelete=True,workSeconds=30,recoverySeconds=30)
+    return dict(checks,**changes)
+
+
 def sample_quote(now,month):
     def offer(name, provider, price, seconds, gpu=True):
         scope = dict(id=name,provider=provider,account="demiglace-trial",region="test",sku="vm",
