@@ -14,7 +14,7 @@ internal static class LaunchCatalogChecks
     static readonly string[] Calls = ["GetCallerIdentity","DescribeImages","DescribeInstanceTypes",
         "DescribeInstanceTypeOfferings","DescribeSubnets","DescribeSecurityGroups"];
 
-    sealed class Clock(DateTimeOffset now) : TimeProvider
+    internal sealed class Clock(DateTimeOffset now) : TimeProvider
     {
         public DateTimeOffset At = now;
         public long Elapsed { get; set; }
@@ -23,7 +23,7 @@ internal static class LaunchCatalogChecks
         public override long TimestampFrequency => TimeSpan.TicksPerSecond;
     }
 
-    sealed class Fixture : HttpMessageHandler
+    internal sealed class Fixture : HttpMessageHandler
     {
         readonly LaunchInput input;
         public readonly Clock Clock;

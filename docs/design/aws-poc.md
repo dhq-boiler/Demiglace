@@ -1,8 +1,25 @@
 # AWS Windows 実証の準備
 
+## 2026-12-29 起動応答の消失と回収台帳の復元（#58 / C05・C06・F10）
+
+対象は専用の合成試行1件。実際の送信先、常駐監視への組込み、実資格と課金の許可は含めていない。
+
+1. [LaunchSubmission.OnceAsync](../../experiments/aws-poc/LaunchSubmission.cs) は事前照会を通した後、試行IDをキーに起動条件を排他的に作成する。監視側も同じ試行IDを一度だけ受け付け、保存した内容の SHA-256 を返す。受領確認後に元の条件、期限、残り時間、取消と記録を再検査し、送信関数を最大1回呼ぶ。送信後は応答の有無にかかわらず照会に移る。再起動時は手元の記録、手元の記録を失った場合は監視側の予約で再送を抑止する。監視側には重複した予約に受領確認を返さない契約が必要。
+2. [RunInstances の冪等性](https://docs.aws.amazon.com/ec2/latest/devguide/ec2-api-idempotency.html)にはゾーン単位の適用範囲がある。別ゾーンへの再送は行わない。[DescribeInstances](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeInstances.html) には反映の遅れがあるため、空の応答で予算や実行枠を解放しない。
+3. [bind_launch](../../ops/aws_launch_recovery.py) は独立に保管された試行IDとダイジェストで受領記録を照合する。回収用ロールで同じリージョンの client-token 検索を全ページ読み、該当する Windows VM が1台のときだけ検査を進める。VM とルートディスク、主ネットワークインタフェースについて各3経路の検索結果、4種の識別タグ、接続関係と起動条件を照合する。余分な資源、欠測、複数候補、公開アドレス、権限や記録の不一致があれば回収台帳を発行しない。未解決の記録はローカルに残す。外部への通知は未接続。
+4. 監視側の確定記録と回収側の `lease.json` はそれぞれ同じディレクトリ内の一時ファイルを同期してからハードリンクで公開する。既存の記録を上書きしない。回収側の書込みに失敗した場合は監視側の確定記録を使い、別の資源を再選択しない。両保存先は専用かつ書込み主体が管理され、ハードリンクを扱えることが前提。両方の記録の喪失や同時改変、停電時のディレクトリの永続性は未検証。
+
+[送信試験](../../experiments/aws-poc/LaunchSubmissionChecks.cs)では SDK の HTTP 送信を模擬し、7条件で初回・再起動・起動側の記録喪失を検査した。[引継ぎ試験](../../ops/aws_launch_recovery_test.py)では送信プロセスの終了後に手元の起動記録を削除し、模擬応答で台帳を復元した。取消後の対象照合、模擬の終了要求1回、30秒以上離した2回の残存確認までを含む。実際の別ホストへの配備や IAM の動作はこの試験では判定しない。
+
+AWS SDK の準備とビルドは次節の手順を使う。Python 側は boto3 と botocore を導入した試験環境で、リポジトリのルートから実行する。
+
+```powershell
+python -B -X utf8 ops/aws_launch_recovery_test.py -v
+```
+
 ## 2026-12-29 起動前の AWS SDK 照会（#58 / C03・C05・F10）
 
-[LaunchCatalog.DraftAsync](../../experiments/aws-poc/LaunchCatalog.cs) は試行条件、最新の条件を返す関数、一時資格を取得する関数、取消信号を受け取る。検査を通った場合だけ1台分の起動要求案を返す。VM を作成する処理や自動的に候補を変更する処理はない。現時点の呼出元は[合成試験](../../experiments/aws-poc/LaunchCatalogChecks.cs)だけで、SDK の HTTP 送信先を試験内で置き換えている。
+[LaunchCatalog.DraftAsync](../../experiments/aws-poc/LaunchCatalog.cs) は試行条件、最新の条件を返す関数、一時資格を取得する関数、取消信号を受け取る。検査を通った場合だけ1台分の起動要求案を返す。VM を作成する処理や自動的に候補を変更する処理はない。前節の送信試験と[照会の合成試験](../../experiments/aws-poc/LaunchCatalogChecks.cs)では、SDK の HTTP 送信先を試験内で置き換えている。
 
 1. 資格取得前に、承認、予算、未回収資源、試行、見積、Windows 区分、購入方式、ルートディスク容量を確認する。取得元から渡された一時資格3点を同じ照会の間だけ使う。既定プロファイルや既存の AWS 設定から資格を補わない。
 2. [GetCallerIdentity](https://docs.aws.amazon.com/STS/latest/APIReference/API_GetCallerIdentity.html) のアカウント番号と ARN が試験先の `DemiglaceTrialPreflight/demiglace-trial-check` に一致するときだけ EC2 の照会を開始する。リージョンは東京、大阪、米国東部（バージニア北部）、米国西部（オレゴン）のいずれか1つに固定する。

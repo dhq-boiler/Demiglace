@@ -48,6 +48,12 @@ if (args is ["cleanup-check",var folder,var priorAttempt])
     return;
 }
 
+if (args is ["--lost-launch-fixture", var testFolder, var testAttempt])
+{
+    await LaunchSubmissionChecks.LostReply(testFolder,Guid.ParseExact(testAttempt,"N"));
+    return;
+}
+
 if (args.Length == 1) { FixtureCheck.Verify(args[0]); return; }
 
 var now = DateTimeOffset.UnixEpoch;
@@ -76,6 +82,7 @@ Check(rootDisk.DeleteOnTermination && rootDisk.Encrypted && rootDisk.VolumeType=
     rootDisk.VolumeSize==50 && rootDisk.Iops==3000 && rootDisk.Throughput==125,"fixed trial disk");
 LaunchChecks.Run(plan,now,Check);
 await LaunchCatalogChecks.Run(plan,now,Check);
+await LaunchSubmissionChecks.Run(plan,now,Check);
 
 var sent = new State(Dispatched:true,Authorized:true);
 var empty = new Inventory(new(),new(),new(),new(),new(),true,false);

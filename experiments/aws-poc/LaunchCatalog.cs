@@ -12,14 +12,14 @@ internal static class LaunchCatalog
     static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
 
     // SDK-wide caching could reuse a different attempt's handler or outlive the observation.
-    sealed class Transport(HttpClient client) : HttpClientFactory
+    internal sealed class Transport(HttpClient client) : HttpClientFactory
     {
         public override HttpClient CreateHttpClient(IClientConfig config) => client;
         public override bool UseSDKHttpClientCaching(IClientConfig config) => false;
         public override bool DisposeHttpClientsAfterUse(IClientConfig config) => false;
     }
 
-    static T Configure<T>(string service, string region, Transport transport) where T : ClientConfig, new()
+    internal static T Configure<T>(string service, string region, Transport transport) where T : ClientConfig, new()
         => new()
         {
             ServiceURL=$"https://{service}.{region}.amazonaws.com",

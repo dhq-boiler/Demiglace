@@ -32,13 +32,15 @@ def rows(page, name):
     return values
 
 
-def pages(method, args, field, until):
+def pages(method, args, field, until, *, owner=None):
     seen = set()
     for _ in range(100):
         require(monotonic() < until)
         page = method(**args)
         for item in rows(page, field):
             if field == "Reservations":
+                if owner is not None:
+                    require(item.get("OwnerId") == owner)
                 instances = rows(item, "Instances")
                 require(instances)
                 yield from instances
@@ -109,7 +111,15 @@ def recovery_client(service, region, credentials):
                           endpoint_url=f"https://{service}.{region}.amazonaws.com")
 
 
-def inventory(lease, credentials, until, *, verify_bindings=False):
+def verify_recovery_identity(account, region, credentials):
+    with closing(recovery_client("sts",region,credentials)) as sts:
+        identity = sts.get_caller_identity()
+        role = f"arn:aws:sts::{account}:assumed-role/DemiglaceTrialRecovery/"
+        require(identity["Account"] == account and identity["Arn"].startswith(role)
+                and re.fullmatch(r"[\w+=,.@-]{2,64}", identity["Arn"][len(role):], re.ASCII))
+
+
+def inventory(lease, credentials, until, *, verify_bindings=False, verify_source=None):
     key, account = lease["plan"]["key"], lease["account"]
     scope = key["scope"]
     region = scope["region"]
@@ -123,11 +133,7 @@ def inventory(lease, credentials, until, *, verify_bindings=False):
         require(lease.get("rejected", False) is False and valid_id(vm, "i")
                 and valid_id(disk, "vol") and valid_id(nic, "eni"))
     credentials = tuple(credentials)
-    with closing(recovery_client("sts",region,credentials)) as sts:
-        identity = sts.get_caller_identity()
-        role = f"arn:aws:sts::{account}:assumed-role/DemiglaceTrialRecovery/"
-        require(identity["Account"] == account and identity["Arn"].startswith(role)
-                and re.fullmatch(r"[\w+=,.@-]{2,64}", identity["Arn"][len(role):]))
+    verify_recovery_identity(account,region,credentials)
     filters = {
         "Vm": [("client-token", attempt), ("instance-id", vm)],
         "Disk": [("volume-id", disk), ("attachment.instance-id", vm)],
@@ -145,9 +151,12 @@ def inventory(lease, credentials, until, *, verify_bindings=False):
                 args = dict(Filters=[dict(Name=attr, Values=[value])])
                 if kind == "Snapshot":
                     args["OwnerIds"] = ["self"]
-                for item in pages(method, args, field, until):
+                owner = account if verify_source is not None else None
+                for item in pages(method, args, field, until, owner=owner):
                     if verify_bindings:
                         require_bindings(lease, kind, item)
+                    if verify_source is not None:
+                        verify_source(kind, attr, item)
                     row = resource(item, kind, name, prefix)
                     require(found.setdefault(row["id"], row) == row)
     require(monotonic() < until)
