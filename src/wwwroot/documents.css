@@ -37,6 +37,21 @@
 .docField{padding:.8rem 0;border-top:1px solid var(--line)}
 .docField label+label,.docField p+label{margin-top:.7rem}
 #docError{color:#9c2814}
+.codeExplain{margin:.75rem 0;padding:0 .9rem;background:#f3f7fc;border:1px solid #c6d8e7;border-radius:.7rem}
+.codeExplain summary{padding:.75rem 0;color:#244e70;cursor:pointer;font-weight:650;scroll-margin-top:5rem}
+.codeExplain>div{padding-bottom:.8rem}
+.codeExplain p{line-height:1.6;margin:.55rem 0}
+.codeExplain .line{justify-content:flex-start}
+.explainFlow{list-style:none;margin:.8rem 0;padding:0;counter-reset:step}
+.explainFlow li{display:grid;grid-template-columns:2rem 1fr auto;align-items:center;gap:.6rem;padding:.65rem;background:white;border:1px solid #c6d8e7;border-radius:.6rem;counter-increment:step;position:relative}
+.explainFlow li:before{content:counter(step);border-radius:50%;background:#265a70;color:white;line-height:2rem;text-align:center;font-weight:650}
+.explainFlow li+li{margin-top:1.5rem}
+.explainFlow li+li:after{content:"↓";position:absolute;top:-1.55rem;left:1.25rem;color:#265a70;font-weight:bold}
+.explainQuiz,.explainSource{background:white;padding:0 .75rem;margin:.55rem 0;border-radius:.5rem}
+.explainQuiz[open],.explainSource[open]{padding-bottom:.75rem}
+.explainSource pre{tab-size:4}
+.explainSource span{display:block;scroll-margin-top:5rem}
+.explainSource .selectedLine{background:#ffe7bc;color:#583607;outline:2px solid #966318;outline-offset:-2px}
 .docTrace{background:#f3f8f7;border:1px solid #c7deda;border-radius:.7rem;margin:.75rem 0;padding:.1rem .9rem}
 .docTrace summary{padding:.7rem 0;cursor:pointer;font-weight:650;color:#15574c}
 .docTrace summary:focus-visible{outline:2px solid currentColor;outline-offset:2px}
@@ -60,10 +75,13 @@
 .traceRow dt{color:#31555b;background:var(--paper);font-weight:600}
 .traceRow>details{border-top:1px solid var(--line)}
 @media(prefers-reduced-motion:no-preference){
+  .codeExplain[open]>div,.explainQuiz[open] p,.explainSource[open] pre{animation:reveal .16s ease-out}
   .docTrace[open]>.traceBody,.traceRow[open]>dl,.traceSources[open]>dl,.traceCheck details[open]>p{animation:reveal .16s ease-out}
   #docDialog[open],.docSheet,.docReview details[open] .docCompare,.docField label:not([hidden]){animation:reveal .16s ease-out}
 }
 @media(max-width:42rem){
+  .explainFlow li{grid-template-columns:2rem minmax(0,1fr)}
+  .explainFlow button{grid-column:2;justify-self:start}
   .docTrace,.traceRow{padding-inline:.65rem}
   .traceRow dl{grid-template-columns:minmax(0,1fr)}
   .traceRow dd{border-top:0}

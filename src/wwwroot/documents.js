@@ -116,8 +116,7 @@ function renderDocuments(data,message=''){
   if(active.source)head.append(documentButton('発議 '+active.source+' を見る',()=>openDocuments(page,active.source)))
   if(canPropose&&!pending&&!past)head.append(documentButton(active.revision?'修正を発議':'初版を発議',()=>composeDocuments(data,false),'primary'))
   current.append(head)
-  const trace=documentTrace.report(data.current,null,'現行版の要求対応表')
-  if(trace)current.append(trace)
+  attachExplanation(current,data.current,null,'現行版の要求対応表',Math.max(...data.current.map(v=>v.source)))
   if(active.revision){
     const view=node('div','','docBody')
     current.append(view)
@@ -161,8 +160,7 @@ function changeView(data){
   const head=node('div','','line docHead')
   head.append(node('h3','発議 '+c.number+'　'+documentTitles[c.origin]),node('strong',documentState(c),'docState'))
   panel.append(head,node('p',c.reason,'docReason'),node('small',c.authorName+' が発議　'+localDate(c.created)))
-  const trace=documentTrace.report(before,c.changes,'発議 '+c.number+' の要求対応表')
-  if(trace)panel.append(trace)
+  attachExplanation(panel,before,c.changes,'発議 '+c.number+' の要求対応表',c.number)
   if(c.closureReason)panel.append(node('p',c.closedBy+'（'+c.closedRole.toUpperCase()+'）が却下　'+c.closureReason,'docAlert'))
   if(c.analysis)panel.append(node('h4','影響範囲と改訂内容'),node('small','分析担当　'+c.analysis.agent+' ／ '+localDate(c.analysis.at)+'　AIの提案は自動反映されません。'))
   else if(pending)panel.append(node('p','専用AIの分析が届くまで承認できません。「最新の状態に更新」で確認してください。','docMuted'))
@@ -239,7 +237,7 @@ function compareDocumentText(grid,old,next){
   }
 }
 
-function documentForm(title,hint,submit,request){
+function documentForm(title,hint,submit,request,onSuccess){
   const host=el('docInputs'),project=selected,id=page,generation=documentLoad
   el('docDialogHeading').textContent=title
   el('docGuidance').textContent=hint
@@ -253,6 +251,7 @@ function documentForm(title,hint,submit,request){
       const data=await request()
       if(generation!==documentLoad||project!==selected||page!==id)return
       closeDocumentDialog()
+      if(onSuccess)return onSuccess(data)
       renderDocuments(data,'発議 '+data.change.number+' を記録しました。'+documentState(data.change))
       moveFocus(el(page).querySelector('.docMessage'))
     }catch(error){

@@ -25,7 +25,7 @@ sealed partial class Store
     void UpdateDocumentTerms(Guid p,Guid person,Grant? before,Grant? after)
     {
         // Reassigning a role must not revive approvals made during the previous term.
-        foreach(var role in DocumentRoles)
+        foreach(var role in DocumentRoles.Append("write"))
             if((before?.Allows(role)==true)!=(after?.Allows(role)==true))
                 Save(DocumentTerm(p,person,role),new GuidRef(Guid.NewGuid()));
     }
@@ -216,6 +216,7 @@ static partial class AccessApi
     static void MapDocuments(RouteGroupBuilder group)
     {
         var routes=group.MapGroup("/{id:guid}/documents");
+        MapExplanations(routes);
         routes.MapGet("/pending",(HttpContext c,Guid id)=>Results.Ok(Db(c).PendingDocumentTask(id,Actor(c))));
         routes.MapGet("/",(HttpContext c,Guid id,int? number)=>Results.Ok(Db(c).Documents(id,Actor(c),number)));
         routes.MapPost("/",(HttpContext c,Guid id,DocumentProposal input)=>Results.Ok(Db(c).ProposeDocuments(id,Actor(c),input)));

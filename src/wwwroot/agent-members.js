@@ -40,7 +40,7 @@ function setAgentPermissions(values=[]){
   const allowed=agentDirectory.owners.find(o=>o.id===el('agentOwner').value)?.permissions||[]
   const box=el('agentPermissions')
   box.replaceChildren(node('legend','許可する操作'))
-  for(const key of ['read','run','evidence','observe','impact']){
+  for(const key of ['read','run','evidence','observe','impact','explain']){
     const label=node('label',''),input=document.createElement('input')
     input.type='checkbox'
     input.value=key
@@ -50,14 +50,14 @@ function setAgentPermissions(values=[]){
     box.append(label)
   }
   const read=box.querySelector('[value=read]')
-  const impact=box.querySelector('[value=impact]')
   const duty=el('agentDuty')
   const sync=()=>{
-    const other=!!box.querySelector('input:checked:not([value=impact])')||!!duty.value
-    impact.disabled=other||!allowed.includes('impact')
-    for(const input of box.querySelectorAll('input:not([value=impact])'))
-      input.disabled=impact.checked||!allowed.includes(input.value)
-    duty.disabled=impact.checked
+    const exclusive=box.querySelector(':is([value=impact],[value=explain]):checked')
+    const occupied=!!box.querySelector('input:checked')||!!duty.value
+    for(const input of box.querySelectorAll('input'))
+      input.disabled=!allowed.includes(input.value)||(!input.checked&&
+        (['impact','explain'].includes(input.value)?occupied:!!exclusive))
+    duty.disabled=!!exclusive
     if(box.querySelector(':is([value=run],[value=evidence]):checked'))read.checked=read.disabled=true
   }
   box.onchange=duty.onchange=sync
@@ -117,8 +117,9 @@ form('agentPolicy',async()=>{
   if(!editingAgent&&agentDirectory.items.some(a=>a.name===name&&a.owner===owner))
     throw Error('登録済みです。一覧の「権限を編集」を選んでください。')
   const values=[...el('agentPermissions').querySelectorAll(':checked')].map(i=>i.value)
-  if(values.includes('impact')&&agentDirectory.items.some(a=>a!==editingAgent&&a.permissions.includes('impact')))
-    throw Error('影響分析の担当は登録済みです。変更する場合は先に現在の担当の許可を外してください。')
+  for(const key of ['impact','explain'])
+    if(values.includes(key)&&agentDirectory.items.some(a=>a!==editingAgent&&a.permissions.includes(key)))
+      throw Error(agentLabels[key]+'の担当は登録済みです。変更する場合は先に現在の担当の許可を外してください。')
   if(el('agentDuty').value)values.push(el('agentDuty').value)
   return saveAgentPolicy(owner,name,values)
 })
@@ -137,7 +138,7 @@ async function loadMyAgents(){
       el(id).disabled=agent?!rights.includes(scope):!dutyRoles.includes(role)
     }
     const mode=el('clientMode')
-    for(const opt of mode.options)opt.disabled=opt.value==='impact'?!rights?.includes('impact'):
+    for(const opt of mode.options)opt.disabled=['impact','explain'].includes(opt.value)?!rights?.includes(opt.value):
       opt.value==='govern'?!rights?.some(k=>agentDuties.includes(k)):
       !!agent&&!rights.includes(opt.value==='project'?'read':'observe')
     mode.value=Array.from(mode.options).find(o=>!o.disabled).value

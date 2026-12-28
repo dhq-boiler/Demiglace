@@ -111,7 +111,7 @@ const documentTrace=(()=>{
       }
     }
   }
-  function report(before,changes,title){
+  function report(before,changes,title,request){
     const rows=inspect(before,changes)
     if(!rows.length)return null
     const box=node('details','','docTrace')
@@ -162,6 +162,7 @@ const documentTrace=(()=>{
               describe(full,row.current)
               item.append(full)
             }else if(row.current)describe(item,row.current)
+            if(request&&row.current)item.append(documentButton('この要求のコードを説明',()=>request(row)))
             if(row.prior&&row.changed.length){
               const old=node('details')
               old.append(node('summary','変更前の記載'))

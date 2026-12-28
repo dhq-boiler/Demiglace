@@ -184,6 +184,9 @@ def exercise_documents(call,key,owner,port,tls):
     assert "要件の上限は20件" not in str(journal)
     print("PASS #103 revocation: 同時承認200と409。役割再付与で旧承認は無効、専用権限失効後401。監査に操作記録あり、本文・理由・キー・分析根拠なし。")
     print("PASS D5 concurrency, lost authority and agent revocation, unchanged versions, audit secrecy")
+    from code_explanation_test import exercise_explanations
+    check_explanations=exercise_explanations(call,external,project,other,owner,member,audit,analyst,aid,read,
+        lambda change:vote(member,None,change,"withdraw"),lambda:submit(7,body="説明依頼の版を確認"))
     if os.environ.get("DG_WORK_UI")=="1":
         sp.run(["node","ops/document_trace_test.cjs"],check=True)
         env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve()))
@@ -193,6 +196,7 @@ def exercise_documents(call,key,owner,port,tls):
         print("PASS #103 screens: 3文書と意思決定の導線、合成の影響分析待ち、上限20件から30件の変更、1280pxでPMと360pxでPO承認、版3・2・2を確認。")
     saved=call(owner,url)["current"]
     def persisted():
+        check_explanations()
         assert call(owner,url)["current"]==saved
         assert call(both,url+"?number=2")["change"]==approved["change"]
         assert call(owner,url+"?number=3")["change"]["closureReason"]=="詳細不足"
