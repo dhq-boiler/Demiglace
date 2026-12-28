@@ -333,6 +333,8 @@ try:
                     if number==99:
                         fields.update(assignee=agent,agentName='demiglace-pmo')
                     ticket=call(owner,base+'/issues',dict(fields=fields))
+                    if target==99 and number==93:
+                        terminology=ticket['id']
                 assert ticket['number']==target
                 item=base+'/issues/'+ticket['id']
                 for i,action in enumerate(['start','review'],1):
@@ -360,6 +362,10 @@ try:
                     assert len(evidence)==len(criteria) and evidence[-1]=='PASS review scope 99'
                     assert call(owner,item)['item']['fields']['agentName']=='demiglace-pmo'
                     assert call(owner,reviews)['request']['result'] is None
+                    from pmo_acceptance_test import exercise_terminology_retry
+                    config['versions'][terminology]=[93,3]
+                    exercise_terminology_retry(call,base,owner,post,terminology,installed/'suite',config)
+                    assert call(owner,item)['item']['state']=='review'
                 if target==88:
                     facts=model.call_args.args[1]
                     assert '専用テスト26行（必須26項目）、共通テスト2行、終了記録1行、未分類0行' in facts
