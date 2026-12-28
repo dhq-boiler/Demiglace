@@ -3,8 +3,18 @@ name = "Start-Demiglace"
 version = "0.1.0"
 edition = "2021"
 publish = false
+default-run = "Start-Demiglace"
+
+[[bin]]
+name = "Demiglace-Guest"
+path = "src/guest.rs"
+required-features = ["guest"]
+
+[features]
+guest = ["dep:tempfile"]
 
 [dependencies]
+tempfile = { version = "3", optional = true }
 sha2 = "0.10"
 rpassword = "7"
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_Security", "Win32_System_Threading"] }

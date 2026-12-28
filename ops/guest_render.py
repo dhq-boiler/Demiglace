@@ -32,9 +32,10 @@ def validate_layout(data, attempt, variant):
         raise ValueError("Unexpected WPF frame times")
 
 
-def encode(subject, movie, times):
+def encode(subject, movie, times, *, media=ROOT/"media", check_frame=None):
     from PIL import Image, ImageChops, ImageStat
-    from guest_recorder import check_frame
+    if check_frame is None:
+        from guest_recorder import check_frame
 
     names = [f"frame{i:02d}.png" for i in range(len(times))]
     if {path.name for path in subject.glob("frame*.png")}!=set(names):
@@ -54,12 +55,12 @@ def encode(subject, movie, times):
             raise ValueError("Unchanged WPF frame")
         images.append(rgb)
         frames.extend([png]*(ticks[i+1]-ticks[i]))
-    ffmpeg = [ROOT/"media/ffmpeg.exe","-nostdin","-v","error","-xerror"]
+    ffmpeg = [media/"ffmpeg.exe","-nostdin","-v","error","-xerror"]
     subprocess.run([*ffmpeg,"-n","-f","image2pipe","-framerate","25","-c:v","png","-i","pipe:0",
                     "-an","-c:v","libx264","-bf","0","-pix_fmt","yuv420p","-movflags","+faststart",movie],
                    input=b"".join(frames),check=True,timeout=15)
     digest = sha256(guest.read_file(movie,1048576)).hexdigest()
-    probe = subprocess.check_output([ROOT/"media/ffprobe.exe","-v","error","-of","json","-show_entries",
+    probe = subprocess.check_output([media/"ffprobe.exe","-v","error","-of","json","-show_entries",
         "stream=codec_name,width,height,nb_frames,duration",movie],timeout=10,stdin=subprocess.DEVNULL)
     stream, = json.loads(probe)["streams"]
     duration = len(frames)*TICK_MS
