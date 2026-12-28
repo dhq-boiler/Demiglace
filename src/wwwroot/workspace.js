@@ -1,6 +1,7 @@
 'use strict'
 const railItems = [
   ['projectHub','プロジェクト','M3 6h7l2 2h9v12H3zM3 11h18'],
+  ['charter','プロジェクト憲章','M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'],
   ['decisions','意思決定','M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z'],
   ['chamber','要件審議','M5 3h14v18H5zM9 8h6M9 12h6M9 16h3'],
   ['journal','システム監査','M12 2l9 4v6q-1 6-9 10-8-4-9-10V6zM8 12l3 3 5-6'],
@@ -18,7 +19,6 @@ const railItems = [
 const workspacePaths={
   ...Object.fromEntries(railItems.map(([id,,path])=>[id,path])),
   dashboard:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
-  charter:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
   keyboard:'M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8',
   edit:'M4 15l12-12 5 5L9 20l-6 1zM13 6l5 5',
   menu:'M3 5h18M3 12h18M3 19h18',
@@ -51,7 +51,7 @@ function workspaceIcon(key){
 const actionIcons={
   openShortcuts:'keyboard',renameProject:'edit',openProjectTimeline:'timeline',
   menuToggle:'menu',projectOverview:'dashboard',openCharter:'charter',manageTags:'tagManager',
-  configureFlow:'flow',adminFlow:'flow',listView:'list',boardView:'board',newReview:'check',
+  configureFlow:'flow',reloadCharter:'refresh',listView:'list',boardView:'board',newReview:'check',
   quickSave:'save',saveIssue:'save',refresh:'refresh',decisionRefresh:'refresh',loadIssues:'refresh',
   tagReload:'refresh',viewRefresh:'refresh',refreshTimeline:'refresh',refreshAudit:'refresh'
 }
@@ -90,7 +90,7 @@ function allowedPages(){
   const access=dutyAccess(dutyRoles)
   return railItems.filter(([id])=>access[id] && !el('home').hidden && (usesReader(id)||!el(id).closest('[hidden]')))
 }
-const routes={issues:'issues',decisions:'judges',chamber:'requirements',journal:'audit',tagManager:'tags',
+const routes={issues:'issues',charter:'charter',decisions:'judges',chamber:'requirements',journal:'audit',tagManager:'tags',
   inbox:'notifications',clients:'clients',devices:'devices',cloud:'cloud',trialBudget:'budget',protection:'protection',admin:'members'}
 const issueSections={reportTop:'',playback:'/playback',activity:'/recipes',comments:'/timeline'}
 let choiceDetail=null
@@ -155,6 +155,7 @@ function showPage(id,mode='push',focus=false,invite=false){
   if(changed && page==='playback')el('playback').querySelectorAll('video').forEach(v=>v.pause())
   page=id
   describeDuty(id)
+  if(id==='charter'&&(changed||focus||!charterLoaded))loadCharterPage()
   if(id==='trialBudget' && !busy && (changed || !el('trialSummary').childElementCount))enterTrialBudget()
   if(id==='cloud' && changed && !busy && !el('quoteOutput').hidden && el('quoteOutput').dataset.quote)
     queueMicrotask(()=>openQuote(el('quoteOutput').dataset.quote))

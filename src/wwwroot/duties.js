@@ -13,6 +13,8 @@ function issueDesk(roles){
 }
 function dutyAccess(roles){
   const has=r=>roles.includes(r),views={projectHub:systemAdmin?'全体の一覧・新規作成':'参加先の切り替え・招待の承諾'}
+  if(roles.length)views.charter=has('manage')?'憲法の制定・改正、状態遷移図の編集':
+    canViewFlow(roles)?'閲覧のみ ・ 憲法の履歴と状態遷移図':'閲覧のみ ・ 憲法と改正履歴'
   if(has('manage')||has('legislate'))views.decisions=[has('manage')&&'改善依頼の確認',has('legislate')&&'議決・異議の審議'].filter(Boolean).join('、')
   if(has('legislate'))views.chamber='要件の提案・改正、指定された議案への投票'
   if(has('audit'))views.journal='権限変更・操作履歴の閲覧と出力'
@@ -79,6 +81,7 @@ function viewList(box,roles){
 }
 function clearDuty(){
   resetReader()
+  resetCharterPage()
   el('projectRole').textContent=''
   chosenDuty=''
   dutyRoles=[]

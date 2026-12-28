@@ -345,13 +345,30 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 #flowEditor::backdrop{background:#102e307a}
 #flowEditor h2{margin:0}
 #closeFlow,#saveFlow{margin-left:auto}
-#flowViewport{max-width:100%;overflow:auto;border:1px solid var(--line);border-radius:.9rem;background:radial-gradient(#c7dad5 1px,transparent 1px) 0 0/16px 16px #f5faf9}
-#flowGraph{height:246px;position:relative;margin:auto}
-#flowGraph button{position:absolute;top:77px;width:144px;height:92px;padding:.3rem .55rem;display:grid;align-content:center;gap:.2rem;border:1px solid #61978f;overflow-wrap:anywhere;line-height:1.2}
-#flowGraph button:not([aria-pressed=true]){background:white;color:#12483f}
-#flowGraph button[aria-pressed=true]{outline:3px solid #91d1bf}
-#flowGraph small{color:inherit;font-size:.74rem}
-#flowGraph strong{font-size:.9rem}
+#charterStatus:empty{display:none}
+.charterPart{margin:.8rem 0 1.1rem;padding:clamp(.85rem,2vw,1.4rem);background:#fff;border:1px solid var(--line);border-radius:1rem;box-shadow:var(--shadow)}
+.charterPart>.line:first-child{gap:.55rem .8rem}
+.charterPart h3{font-size:1.1rem;margin:0}
+.charterVersion{margin-right:auto;font-weight:600;padding:.1rem .65rem;background:#e3f4ee;color:#0a6453;border-radius:1rem;font-size:.82rem}
+.charterCaption{justify-content:space-between;gap:.2rem;color:var(--muted);margin:.55rem 0 .9rem;white-space:pre-wrap}
+#currentPrinciples{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+#charterTerms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.85rem;margin:0;border-top:1px solid var(--line);padding-top:.9rem}
+#charterTerms dt{font-size:.82rem;color:var(--muted)}
+#charterTerms dd{margin:.15rem 0 0;font-weight:600}
+#charterGraph .flowState{border-radius:.65rem;text-align:center}
+#charterGraph .endNode{background:#e8f7f1}
+#charterTransitions{margin:.35rem 0 0}
+#charterEdges .line{padding:.5rem;border-top:1px solid var(--line)}
+#charterEdges .line:is(:hover,:focus-visible){background:#eef9f6}
+@media(prefers-reduced-motion:no-preference){#charterEdges .line{transition:background-color .16s ease-out}#charterTransitions[open] #charterEdges{animation:reveal .16s ease-out}}
+@media(max-width:36rem){.charterPart>.line>button{width:100%}.charterPart .flowLegend{gap:.15rem}}
+.flowViewport{max-width:100%;overflow:auto;border:1px solid var(--line);border-radius:.9rem;background:radial-gradient(#c7dad5 1px,transparent 1px) 0 0/16px 16px #f5faf9}
+.flowCanvas{height:246px;position:relative;margin:auto}
+.flowCanvas .flowState{position:absolute;top:77px;width:144px;height:92px;padding:.3rem .55rem;display:grid;align-content:center;gap:.2rem;border:1px solid #61978f;overflow-wrap:anywhere;line-height:1.2}
+.flowCanvas .flowState:not([aria-pressed=true]){background:white;color:#12483f}
+.flowCanvas .flowState[aria-pressed=true]{outline:3px solid #91d1bf}
+.flowCanvas small{color:inherit;font-size:.74rem}
+.flowCanvas strong{font-size:.9rem}
 .flowLegend{font-size:.82rem;color:#42605d;justify-content:space-between;padding:.4rem 0}
 #flowStatus{margin:.3rem 0;font-size:.9rem}
 #flowStatus.error{color:#9e3020}
@@ -361,22 +378,22 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 #flowEditor details{margin:.6rem 0}
 #edgeList .line{justify-content:space-between;padding:.25rem 0;border-bottom:1px solid var(--line)}
 .flowFooter{position:sticky;bottom:0;padding:.6rem 0;background:white}
-@media(prefers-reduced-motion:no-preference){#flowEditor[open],#flowGraph button{animation:reveal .16s ease-out}}
+@media(prefers-reduced-motion:no-preference){#flowEditor[open],.flowCanvas .flowState{animation:reveal .16s ease-out}}
 @media(max-width:650px){#statePicks:has(button:nth-child(6)){grid-template-columns:repeat(3,minmax(0,1fr))}}
 
 .myApproval{color:#854509;background:#fff1c8;border-radius:.4rem;padding:0 .4rem}
-#flowGraph small,#flowGraph strong{overflow-wrap:anywhere;overflow:auto;max-height:3em}
-#flowGraph small{line-height:1.15}
+.flowCanvas small,.flowCanvas strong{overflow-wrap:anywhere;overflow:auto;max-height:3em}
+.flowCanvas small{line-height:1.15}
 
-#flowGraph .traceEdge{stroke:#9e5017;stroke-width:3}
-#flowGraph svg:has(.traceEdge) path[data-from]:not(.traceEdge){opacity:.32}
-@media(prefers-reduced-motion:no-preference){#flowGraph path[data-from]{transition:opacity .14s ease-out,stroke .14s ease-out}}
+.flowCanvas .traceEdge{stroke:#9e5017;stroke-width:3}
+.flowCanvas svg:has(.traceEdge) path[data-from]:not(.traceEdge){opacity:.32}
+@media(prefers-reduced-motion:no-preference){.flowCanvas path[data-from]{transition:opacity .14s ease-out,stroke .14s ease-out}}
 
 #edgeForm .line{align-items:end;margin:.55rem 0}
 #edgeForm #edgeReason{width:auto}
 #edgeHint{font-size:.86rem}
 #edgeList .line span{flex:1 1 16rem;overflow-wrap:anywhere}
-#flowGraph button.endNode{border:3px double #216656}
+.flowCanvas .flowState.endNode{border:3px double #216656}
 @media(prefers-reduced-motion:no-preference){#edgeList .line{animation:reveal .16s ease-out}}
 
 #openCharter{margin-bottom:1rem}

@@ -46,7 +46,6 @@ function clearIssues(){
 }
 async function initIssues(roles){
   boardRoles = roles
-  el('configureFlow').hidden=!roles.includes('manage')
   el('issues').hidden = !roles.some(r=>['read','write','run','approve'].includes(r))
   writable = roles.includes('write')
   const desk=issueDesk(roles)

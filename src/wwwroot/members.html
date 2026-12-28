@@ -55,12 +55,29 @@
 <div class="dutyBar" role="status" aria-atomic="true"><strong id="dutyName"></strong><span id="dutyAction"></span></div>
 <section id="overview"><h2>プロジェクトダッシュボード</h2><button type="button" id="renameProject" hidden aria-haspopup="dialog">プロジェクト設定</button>
 <button type="button" id="openProjectTimeline" aria-haspopup="dialog">プロジェクトのタイムライン</button>
-<button type="button" id="openCharter" aria-haspopup="dialog">プロジェクト憲法</button>
 <div id="overviewLinks" class="overviewLinks"></div></section>
 <section id="viewReader" hidden aria-labelledby="viewHeading">
 <div class="line"><h2 id="viewHeading" tabindex="-1"></h2><button id="viewRefresh">再読み込み</button></div>
 <p id="viewHint"></p><div id="viewContent" aria-live="polite"></div>
 <div class="line"><button id="viewBack">前の40件</button><span id="viewPage"></span><button id="viewMore">次の40件</button></div>
+</section>
+<section id="charter" aria-labelledby="charterHeading" class="offPage">
+<div class="line"><h2 id="charterHeading" tabindex="-1">プロジェクト憲章</h2><button id="reloadCharter" type="button">再読み込み</button></div>
+<p id="charterStatus" role="status"></p>
+<section id="charterFlow" class="charterPart" aria-labelledby="charterFlowHeading" hidden>
+<div class="line"><h3 id="charterFlowHeading">状態遷移図</h3><span class="charterVersion" id="currentFlowVersion"></span>
+<button id="configureFlow" type="button" aria-haspopup="dialog" hidden>状態遷移図を編集</button></div>
+<div class="line charterCaption"><span id="flowCaptionText"></span><span id="flowScrollHint" hidden>左右にスクロールできます</span></div>
+<div id="charterViewport" class="flowViewport" role="region" aria-label="通常課題の状態と遷移" aria-describedby="flowScrollHint" tabindex="0"><div id="charterGraph" class="flowCanvas"></div></div>
+<div class="line flowLegend"><span>実線　通常・承認・終了</span><span>破線　差し戻し・再開</span></div>
+<details id="charterTransitions"><summary>遷移の一覧と条件</summary><div id="charterEdges"></div></details>
+</section>
+<section id="charterRules" class="charterPart" aria-labelledby="charterRulesHeading" hidden>
+<div class="line"><h3 id="charterRulesHeading">プロジェクト憲法</h3><span class="charterVersion" id="currentCharterVersion"></span>
+<button id="openCharter" type="button" aria-haspopup="dialog">本文と改正履歴</button></div>
+<p id="currentPrinciples" class="charterCaption"></p>
+<dl id="charterTerms"></dl>
+</section>
 </section>
 <section id="decisions" hidden aria-labelledby="decisionHeading">
 <div class="line"><h2 id="decisionHeading" tabindex="-1">意思決定</h2>
@@ -137,7 +154,7 @@
 <h3>登録済みのタグ</h3><div id="tagList"></div>
 </section>
 <section id="issues" hidden>
-<div class="line"><h2>課題一覧</h2><button id="configureFlow" hidden>状態遷移図</button><button id="manageTags" hidden>タグ管理</button><button id="loadIssues">課題を更新</button><button class="primary" id="newIssue">＋ 課題を登録</button></div>
+<div class="line"><h2>課題一覧</h2><button id="manageTags" hidden>タグ管理</button><button id="loadIssues">課題を更新</button><button class="primary" id="newIssue">＋ 課題を登録</button></div>
 <div id="issueTools">
 <details id="pullQueue" hidden>
 <summary>統合待ち</summary>
@@ -591,7 +608,7 @@
 </details>
 <div id="admin" hidden>
 <div id="memberDirectory">
-<div class="line"><h3>メンバー</h3><button class="primary" id="inviteMember" type="button">メンバーを招待</button><button id="showMemberEvents" type="button" aria-haspopup="dialog">メンバーの変更履歴</button><button id="adminFlow" type="button">状態遷移図</button></div>
+<div class="line"><h3>メンバー</h3><button class="primary" id="inviteMember" type="button">メンバーを招待</button><button id="showMemberEvents" type="button" aria-haspopup="dialog">メンバーの変更履歴</button></div>
 <nav class="line" aria-label="メンバーの種類">
 <button type="button" id="showHumans" aria-pressed="true">人間</button>
 <button type="button" id="showAgents" aria-pressed="false">AIエージェント</button>
@@ -651,7 +668,7 @@
 <dialog id="flowEditor" aria-labelledby="flowHeading">
 <div class="line"><h2 id="flowHeading">状態遷移図</h2><small id="flowVersion"></small><button type="button" id="closeFlow">閉じる</button></div>
 <p>通常の課題に適用されます。状態を2つ順に選ぶと、矢印を追加・解除できます。</p>
-<div id="flowViewport" role="region" aria-label="状態と遷移の編集" tabindex="0"><div id="flowGraph"></div></div>
+<div id="flowViewport" class="flowViewport" role="region" aria-label="状態と遷移の編集" tabindex="0"><div id="flowGraph" class="flowCanvas"></div></div>
 <div class="line flowLegend"><span>実線　通常・承認・終了</span><span>破線　差し戻し・再開</span></div>
 <p id="flowStatus" role="status"></p>
 <p id="flowGuidance">承認者を選んで追加すると、最終確認の直前に自動でつながります。複数段階にするには、順に別の承認者を指定してください。</p>
