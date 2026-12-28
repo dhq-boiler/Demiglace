@@ -370,6 +370,12 @@ def exercise(compose, folder, stack):
     base = project+"/issues/"+issue+"/recipes"
     recipe = api(base+"/fixture?kit=1")
     assert recipe["safeRepeat"] and recipe["capabilities"]=="Windows Kit"
+    if os.getenv("DG_KIT_UPLOAD_RECOVERY")=="1":
+        assert not PORTABLE
+        from windows_kit_upload_test import exercise_upload
+        with web:
+            exercise_upload(client, state, api, base, folder, compose)
+        return
     if os.getenv("DG_KIT_GUEST_VAULT")=="1":
         from guest_vault_test import exercise_vault
         try:

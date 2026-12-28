@@ -1,6 +1,7 @@
 """Device-side, fixed Windows Kit only. No server-supplied commands or paths."""
 import ctypes
 from hashlib import file_digest, sha256
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
@@ -193,9 +194,9 @@ def reconcile(client, state):
     with _exclusive(path, False) as file:
         recovered = resolve_pending(client, state, json.loads(protect(file.read(), True)))
     path.unlink()
-    if recovered:
-        print("Recovered Windows Kit", recovered, flush=True)
-    return True
+    if "run" in recovered:
+        print("Recovered Windows Kit", recovered["run"]["id"], flush=True)
+    return recovered
 
 
 def trial_reply(lease, batch, status):
@@ -213,7 +214,7 @@ def resolve_pending(client, state, data):
     if data.get("claiming") is True:
         status = lease.send("resolveClaim", windowsKit=True)
         if status == {"unclaimed": True}:
-            return False
+            return status
         data["run"] = status["run"]["id"]
         data["batch"] = status["batchId"]
         if data.get("continueBatch") and data["continueBatch"] != data["batch"]:
@@ -227,7 +228,7 @@ def resolve_pending(client, state, data):
         status = lease.send("status")
     run = trial_reply(lease, data["batch"], status)
     lease.sequence = len(run["events"])-1
-    proof = data.get("layoutMovie")
+    proof = data.get("movie", data.get("layoutMovie"))
     if (proof is not None and run["phase"] == "collecting" and status["state"] == "active"
             and status.get("recordingStored") is True):
         # A committed upload can outlive the controller. Never upload or re-run on recovery.
@@ -239,10 +240,11 @@ def resolve_pending(client, state, data):
     if run["phase"] not in ("cleanup", "finished"):
         lease.send("stopped" if status["state"]=="stopping" else "failed")
     if run["phase"] != "finished":
-        run = trial_reply(lease, data["batch"], lease.send("released"))
+        status = lease.send("released")
+        run = trial_reply(lease, data["batch"], status)
     if run["phase"] != "finished" or run["cleanup"] != "released":
         raise RuntimeError("Unconfirmed cleanup")
-    return lease.run
+    return status
 
 
 def persist(path, data, *, replace=False):
@@ -259,6 +261,15 @@ def persist(path, data, *, replace=False):
         temp.replace(path)
     else:
         temp.rename(path)
+
+
+def persist_movie(lease, batch, movie, digest, size):
+    # Keep only what the vault must prove on restart, never a second copy of the video.
+    proof = dict(sha256=digest, bytes=size, durationMs=movie["durationMs"], stepMs=movie["stepMs"])
+    if movie.get("reason") is not None:
+        proof["reason"] = movie["reason"]
+    persist(pending_path(lease.state), dict(server=lease.client.server, device=lease.state["device"],
+            lease=lease.lease, batch=batch, run=lease.run, movie=proof), replace=True)
 
 
 def claim(lease, batch):
@@ -286,6 +297,7 @@ def execute(lease, job):
     lease.renew_seconds = 1
     lease.thread.start()
     stopped = False
+    uploading = uncertain = False
     try:
         recipe = job["version"]["recipe"]
         variant = VARIANTS.get(recipe.get("restore"))
@@ -303,8 +315,12 @@ def execute(lease, job):
         lease.guard()
 
         def send(action, sequence, **fields):
+            nonlocal uploading
             if sequence != lease.sequence+1:
                 raise ValueError("Dispatch out of order")
+            if action == "recording":
+                persist_movie(lease, job["batchId"], fields["movie"], info["sha256"], len(clip))
+                uploading = True
             if action != "collected":
                 return lease.send(action, **fields)
             try:
@@ -318,19 +334,34 @@ def execute(lease, job):
             verify_vault(lease, job["batchId"], movie, digest, len(clip))
 
         collect(send, info, clip, attempt, variant, hashes, env, verify, collect_partial=True)
+        uploading = False
         print("PASS Windows Kit", attempt, info["sha256"])
     except (PlaybackStopped, LeaseInactive):
         stopped = True
+    except (OSError, HTTPException, json.JSONDecodeError) as error:
+        if not uploading or (isinstance(error, HTTPError) and error.code < 500):
+            raise
+        uncertain = True
     finally:
-        result = lease.finish(cleared(attempt))
+        if uncertain:
+            # finish() would mark an acknowledged recording as missing before checking the receipt.
+            lease.done.set()
+            lease.thread.join()
+            result = reconcile(lease.client, lease.state)
+            if not result or "run" not in result:
+                raise KitReceiptError()
+        else:
+            result = lease.finish(cleared(attempt))
         run = trial_reply(lease, job["batchId"], result)
         released = run["phase"] == "finished" and run["cleanup"] == "released"
-        if released:
+        if released and not uncertain:
             path.unlink()
     if stopped:
         if not released or result["state"] != "cancelled":
             raise PlaybackStopped()
         print("再生を取り消し、作業領域を回収しました。", flush=True)
+    if uncertain and run["collection"] != "collected":
+        raise KitReceiptError()
     return result["state"]
 
 
@@ -345,6 +376,8 @@ def device_lock(state):
 
 def run_kit(client, state, wait):
     with device_lock(state):
-        reconcile(client, state)
+        if reconcile(client, state):
+            print("復旧処理を終了しました。新しい予約は取得していません。", flush=True)
+            return
         preflight(verify=True)
         return run_once(client, state, wait, kit=execute, kit_claim=claim)

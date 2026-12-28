@@ -59,10 +59,7 @@ def collect(lease, batch, environment, info, clip):
     lease.guard()
     lease.send("played")
     lease.send("diagnosed", trial=trial, trace=trace, layout=proof)
-    kit.persist(kit.pending_path(lease.state), dict(server=lease.client.server,
-                device=lease.state["device"], lease=lease.lease, batch=batch, run=lease.run,
-                layoutMovie=dict(sha256=digest, bytes=len(clip), durationMs=proof["durationMs"],
-                                 stepMs=proof["stepMs"])), replace=True)
+    kit.persist_movie(lease, batch, movie, digest, len(clip))
     lease.upload(movie)
     kit.verify_vault(lease, batch, movie, digest, len(clip))
     lease.send("collected", windowsKit=True, recordingDigest=digest)

@@ -132,7 +132,7 @@ class Preflight(unittest.TestCase):
 
     def test_low_quota_does_not_block_reconciliation_of_previous_run(self):
         self.free.return_value = 0
-        with patch.object(kit,"reconcile") as recover, patch.object(kit,"run_once") as poll:
+        with patch.object(kit,"reconcile",return_value=None) as recover, patch.object(kit,"run_once") as poll:
             with self.assertRaises(kit.KitPreflightError):
                 kit.run_kit(Mock(), self.state, 0)
             recover.assert_called_once()

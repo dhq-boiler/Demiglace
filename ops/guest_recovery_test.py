@@ -90,7 +90,7 @@ def exercise_recovery(client, device, folder, release, pins, reserve, api):
             assert path.exists()
             assert not psutil.wait_procs(children,timeout=20)[1]
         if stop in ("recording","released"):
-            assert set(record["layoutMovie"]) == {"bytes","sha256","durationMs","stepMs"}
+            assert set(record["movie"]) == {"bytes","sha256","durationMs","stepMs"}
             assert [e["action"] for e in run["events"]]==completed[:5 if stop=="recording" else 7]
         if scenario == "expired":
             deadline = time.monotonic()+45
@@ -128,7 +128,7 @@ def exercise_recovery(client, device, folder, release, pins, reserve, api):
             else:
                 assert events==completed and current["batch"]["state"]=="completed"
             url = queue+"/"+batch["id"]+"/runs/"+run["id"]+"/video"
-            assert sha256(api(url)).hexdigest()==record["layoutMovie"]["sha256"]
+            assert sha256(api(url)).hexdigest()==record["movie"]["sha256"]
         subprocess.run([*cli,"--recover-only"],check=True,timeout=20)
         assert api(queue)==current
         print("PASS controller killed at",stop,scenario,"single trial, verified recovery and repeat startup",flush=True)
