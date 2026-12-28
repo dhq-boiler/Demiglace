@@ -166,7 +166,7 @@ function pauseNotice(){
 }
 function scheduleNotice(){
   pauseNotice()
-  if(!autoDismiss||document.hidden||noticeBar.matches(':hover,:focus-within'))return
+  if(!autoDismiss||document.hidden||noticeBar.matches(':focus-within'))return
   noticeTimer=setTimeout(()=>{
     if(matchMedia('(prefers-reduced-motion: reduce)').matches)return setNotice('')
     const exit=noticeBar.animate([
@@ -188,8 +188,6 @@ function setNotice(text,origin=null,kind='result'){
   el('dismissNotice').hidden=!value||kind==='pending'
   if(autoDismiss)scheduleNotice()
 }
-noticeBar.addEventListener('pointerenter',pauseNotice)
-noticeBar.addEventListener('pointerleave',scheduleNotice)
 noticeBar.addEventListener('focusin',pauseNotice)
 noticeBar.addEventListener('focusout',()=>queueMicrotask(scheduleNotice))
 document.addEventListener('visibilitychange',scheduleNotice)

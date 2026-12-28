@@ -54,6 +54,22 @@ const {port,key,project,save}=JSON.parse(require('node:fs').readFileSync(0,'utf8
    assert(Date.now()-start>=5400)
    assert.deepEqual(await p.evaluate(()=>window.exits),reduced?[]:[220])
    assert(await close.isHidden())
+   await p.click('#workflow button')
+   await p.selectOption('#action','start')
+   await p.click('#applyMove')
+   await p.getByRole('button',{name:'確認待ちに進む'}).click()
+   await p.click('#applyMove')
+   await p.getByRole('button',{name:'要件適合チェックを依頼'}).click()
+   await p.waitForSelector('#message:text("チェック依頼を登録しました")')
+   const registered=Date.now()
+   await p.hover('#message')
+   assert(await close.isVisible())
+   assert(await close.locator('svg path').evaluate(path=>getComputedStyle(path).stroke!=='none'&&path.getBoundingClientRect().width>0))
+   await p.waitForSelector('#message:empty',{state:'attached',timeout:8500})
+   const elapsed=Date.now()-registered
+   assert(elapsed>=5400&&elapsed<8500)
+   assert(await close.isHidden())
+   console.log('PASS request banner '+width+'px, stationary pointer, '+elapsed+'ms')
    if(!reduced){
      await p.evaluate(()=>{
        setNotice('先の通知')
@@ -76,6 +92,6 @@ const {port,key,project,save}=JSON.parse(require('node:fs').readFileSync(0,'utf8
    await Promise.all([verify(1360),verify(320)])
    assert.deepEqual(errors,[])
    console.log('PASS notice dismissal: real issue saves, right aligned close, keyboard, error focus and no gap')
-   console.log('PASS notice timeout: automatic exit, desktop animation, reduced motion, replacement and focus pause')
+   console.log('PASS notice timeout: automatic exit, request banner under stationary pointer, desktop animation, reduced motion, replacement and focus pause')
  }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})
