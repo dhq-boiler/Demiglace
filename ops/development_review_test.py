@@ -115,7 +115,15 @@ def procedures():
     observe(4,'2件で同じ手順を別承認。期待2に対し実測2と0の合否と項目別証跡をPC・狭幅・再起動後に照合。AI許可や完了は継承しない。')
 
 
+def effort():
+    run('justice_scope.py','122',require=['H1 ','H2 ','H3 ','H4 ','tool UI effort','review scope 122'])
+    observe(1,'合成課題で調査・準備・レビュー・差し戻し・交代時再調査の理由を記録。本人訂正、他人・他課題の訂正拒否と競合、見積版の維持を照合。')
+    observe(2,'重なった人45分・AI50分・待ち45分の経過70分、2人分の工数55分を確認。0分と未記録を区別。')
+    observe(3,'PC・狭幅で案件・期間・種別を確認。バグ3件で調査中央値20分、母数2、未記録1。差し戻し・再発・誤合格各1件と比較制限を表示。')
+    observe(4,'改善案と余力の用途を再起動後に照合。個人ランキングなし。管理外の集計403、別プロジェクトの課題404。')
+
+
 if __name__ == '__main__':
     number = int(sys.argv[1])
-    {105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,121:procedures,119:inspections}[number]()
+    {105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,122:effort,121:procedures,119:inspections}[number]()
     print('PASS review scope',number)

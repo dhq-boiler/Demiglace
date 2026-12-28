@@ -17,6 +17,15 @@ const {port,project,number,owner,mode}=JSON.parse(require('node:fs').readFileSyn
       await panel.getByText('最新の状態に更新',{exact:true}).waitFor()
       assert.equal(await panel.locator(':scope > div:last-child').evaluate(x=>getComputedStyle(x).animationName),width===360?'none':'reveal')
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      if(mode==='effort'){
+        assert((await panel.innerText()).includes('経過 70分'))
+        await panel.getByRole('button',{name:'訂正',exact:true}).first().click()
+        await panel.getByRole('button',{name:'訂正を保存',exact:true}).waitFor()
+        await panel.getByLabel('課題種別').selectOption('bug')
+        await click('期間と種別で集計')
+        await panel.getByText(/現在の対象 3件/).waitFor()
+        assert((await panel.locator('table').innerText()).includes('20分'))
+      }
       if(mode==='procedure'){
         await panel.getByText(/実測「2」/).waitFor()
         assert(!(await panel.innerText()).includes('実測「0」'))

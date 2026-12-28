@@ -29,6 +29,10 @@ static partial class AccessApi
             Results.Ok(Db(c).ApproveProcedure(id,issue,Actor(c),input)));
         routes.MapPost("/{issue:guid}/procedures/{request:guid}/{action}",(HttpContext c,Guid id,Guid issue,Guid request,string action,ProcedureReport input)=>
             Results.Ok(Db(c).AdvanceProcedure(id,issue,Actor(c),request,action,input)));
+        routes.MapGet("/{issue:guid}/effort",(HttpContext c,Guid id,Guid issue,DateTimeOffset? from,DateTimeOffset? until,string? type)=>
+            Results.Ok(Db(c).EffortView(id,issue,Actor(c),from,until,type)));
+        routes.MapPost("/{issue:guid}/effort",(HttpContext c,Guid id,Guid issue,EffortEdit input)=>
+            Results.Ok(Db(c).WriteEffort(id,issue,Actor(c),input)));
         routes.MapGet("/{issue:guid}/timeline",(HttpContext c,Guid id,Guid issue)=>
             Results.Ok(Db(c).Timeline(id,Actor(c).Id,issue)));
         routes.MapPut("/{issue:guid}/tags", (HttpContext c, Guid id, Guid issue, IssueTagEdit input) =>

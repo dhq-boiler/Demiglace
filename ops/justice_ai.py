@@ -12,8 +12,9 @@ import uuid
 from justice_env import child_env
 
 MODEL = 'gpt-6.2-sol'
-PROJECT_REVIEWS = (100,101,102,103,104,117,118,120,105,106,107,108,119,121)
+PROJECT_REVIEWS = (100,101,102,103,104,117,118,120,105,106,107,108,119,121,122)
 SUITES = {
+    122: ("合成作業実績の人・AI・待ち、重複・欠測・期間と権限・改善先。実在メンバーの調査は行わない。", ["#122 check1","#122 check2","#122 check3","#122 check4"]),
     121: ("製品Gitの固定手順を合成2課題で隔離実行、承認・証跡の分離と後片付け。実製品への操作なし。", ["#121 check1","#121 check2","#121 check3","#121 check4"]),
     119: ("合成課題と承認済み3文書の要件確認、テスト例・原文と人の判断、失効の検証。実文書送信なし。", ["#119 check1","#119 check2","#119 check3","#119 check4"]),
     105: ("要求IDと3文書の追跡、差分と権限を合成データで確認。実文書への適用は対象外", ["#105 check1","#105 check2"]),
@@ -190,7 +191,7 @@ def codex(scope, facts, active):
 
 def preflight(env,number,partial,active):
     checks=[['version','--format','{{.Server.Os}}']]
-    if number in (4,7,11,66,88,95,97,98):
+    if number in (4,7,11,66,88,95,97,98,121):
         checks.append(['image','inspect','python:3.12-slim-bookworm','--format','{{.Os}}'])
     if number in (4,98):
         checks.append(['image','inspect','nginx:stable-alpine','--format','{{.Os}}'])
@@ -400,7 +401,7 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
     env['DOCKER_CONTEXT']='desktop-linux'
     # A killed test process cannot clean up its own isolated Compose project.
     env['DG_TEST_UUID']=uuid.uuid4().hex
-    workspace=tempfile.TemporaryDirectory() if number in (4,88,95,96,97,98) else None
+    workspace=tempfile.TemporaryDirectory() if number in (4,88,95,96,97,98,121) else None
     if number==88:
         env['DG_PULL_FIXTURE']=workspace.name
     elif workspace:
