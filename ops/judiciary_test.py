@@ -357,6 +357,37 @@ def exercise_judiciary(call, key, owner, port, tls):
     approve_bill(rd['mandate'], 2)
     assert judge(rd['j'], dict(issue=rd['issue'], action='decide', plan=p_rd))['status'] == '再審議'
 
+    charter=casepath+'/constitution'
+    initial=call(owner,charter)
+    assert not initial['document']['autoComplete']
+    amendment=dict(revision=0,principles='正式合格のみ',reason='PMO検証',quorum=2,requiredYes=1,
+                   separateAuthor=False,policyRevision=initial['policy']['revision'],
+                   mandatory=initial['policy']['mandatory'],autoComplete=True)
+    call(auditor,charter,'PUT',amendment,403)
+    call(owner,charter,'PUT',amendment)
+    before=call(owner,ctx['path'])['item']
+    assert before['state']=='review'
+    decision_args=dict(issue=ctx['issue'],action='decide',plan=plan_id)
+    final=judge(ctx['j'],decision_args)
+    done=call(owner,ctx['path'])['item']
+    assert final['status']=='合格' and done['state']=='done' and done['resolution']=='verified',done
+    assert done['revision']==before['revision']+1 and done['fields']['remainingHours']==0
+    assert call(owner,ctx['path']+'/improvements')['current']['eligible']
+    judge(ctx['j'],decision_args,expect=409,mcp=True)
+    assert call(owner,ctx['path'])['item']==done
+
+    judge(inc['j'],dict(issue=inc['issue'],action='record',plan=p_inc,artifact=art_inc,category='unit',
+          trial=str(uuid.uuid4()),environment='win-local',observation='不足分',counterexample='境界値',
+          outcome='pass',evidence=ev2,digest=dg2))
+    fixed=judge(inc['j'],dict(issue=inc['issue'],action='decide',plan=p_inc))
+    assert fixed['status']=='合格' and call(owner,inc['path'])['item']['state']=='review'
+    missing=inc['path']+'/improvements'
+    pending=call(owner,missing)['items'][0]
+    call(owner,missing+'/'+pending['id']+'/resolve','POST',dict(reason='補完',finding=fixed['id']))
+    assert call(owner,inc['path'])['item']['state']=='done'
+    assert call(owner,missing)['current']['eligible']
+    print('PASS PMO opt-in, automatic completion, unresolved supplement, resolution and replay denial')
+
     revision = call(owner, casepath + '/members')['revision']
     call(owner, casepath + '/members/jd_judge', 'PUT', dict(roles=['read'], sensitive=[], revision=revision), 204)
     for transport in (False, True):
@@ -364,6 +395,9 @@ def exercise_judiciary(call, key, owner, port, tls):
     print('PASS A21 former judge token rejected via REST and MCP after role loss')
     export = call(auditor, casepath + '/journal/export', 'POST')
     entries = [r['entry'] for r in reversed(export['rows'])]
+    completed=[e for e in entries if e['action']=='pmo.complete']
+    assert len(completed)==2 and all(e.get('actor') is None and e['name']=='system' for e in completed)
+    assert any(e['target']==ctx['issue'] and final['id'] in e['outcome'] for e in completed)
     assert not any(e['action'] == 'trace.release' for e in entries)
     decision, = [e for e in entries if e['action'] == 'court.decide' and e['target'] == verdict['id']]
     assert decision['outcome'].startswith(plan_id + ' 合格 ')

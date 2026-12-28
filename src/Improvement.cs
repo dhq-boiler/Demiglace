@@ -101,7 +101,13 @@ sealed partial class Store
            Load<Resolution>($"{cycle}/closed/{appeal.Id}")==null)return Invalid("appealed");
         if(plan.Basis!=BasisFor(p,issue.Id,current))return Invalid("policy_changed");
         var order=LatestOrder(p.Id,issue.Id);
-        if(issue.State!="review" || order?.Submission is not {} delivery || order.Revision+1!=issue.Revision ||
+        var revision=issue.Revision;
+        if(issue.State=="done" && issue.Resolution=="verified" &&
+           Load<PmoReceipt>(PmoKey(p.Id,issue.Id)) is {} receipt &&
+           receipt.Revision==issue.Revision && receipt.Finding==f.Id)
+            revision--;
+        else if(issue.State!="review")return Invalid("submission_changed");
+        if(order?.Submission is not {} delivery || order.Revision+1!=revision ||
            delivery.ArtifactDigest!=f.Artifact || order.Roles!=Governance(p.Id,issue.Id))return Invalid("submission_changed");
         var roles=order.Roles;
         try {ResolveRoles(p,issue.Id,new(issue.Revision,roles.Builder.Session,roles.Supervisor.Session,roles.Judge.Session));}
@@ -179,6 +185,7 @@ sealed partial class Store
         Save(path,result);
         Log(project,user.Id,"cycle.resolve",id);
         TraceAudit(project,RefOf("improvement",id));
+        TryPmoCompletion(p,issue);
         return result;
     }
 }

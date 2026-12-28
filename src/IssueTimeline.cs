@@ -44,7 +44,7 @@ sealed partial class Store
                     owner==null?"未割り当て":$"人間　{owner}");
             }
             if(!string.IsNullOrWhiteSpace(version.reason)) text+=" ／ "+version.reason;
-            rows.Add(new(version.At,kind,Name(version.Id),text,Changes:
+            rows.Add(new(version.At,kind,version.Id==Guid.Empty && kind=="complete"?"PMO":Name(version.Id),text,Changes:
                 previous!=null && version.action=="edit" ? ChangesBetween(previous,fields) : null));
             previous=fields;
         }

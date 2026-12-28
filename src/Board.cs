@@ -9,7 +9,7 @@ sealed partial class Store
         i.Fields.Milestone, i.ReporterName, i.Resolution,
         EstimateHours:i.Fields.EstimateHours, RemainingHours:i.Fields.RemainingHours, Tags:i.Fields.Tags, AgentName:i.Fields.AgentName);
 
-    Issue PersistIssue(Project p, Human actor, Issue? old, Issue item, string action, string? reason = null)
+    Issue PersistIssue(Project p, Human? actor, Issue? old, Issue item, string action, string? reason = null)
     {
         var project = p.Id;
         var key = $"refs/{project}/{(item.Number-1)/PageSize}";
@@ -23,7 +23,7 @@ sealed partial class Store
         Save(key, refs);
         Save($"issues/{project}/{item.Id}", item);
         IndexNode(project,IssueRefOf(item.Id),item.Revision.ToString(),item.Fields.Title);
-        Log(project,actor.Id,"issue."+(old==null?"create":action),item.Id,$"v{item.Revision} {item.State}");
+        Log(project,actor?.Id,"issue."+(old==null?"create":action),item.Id,$"v{item.Revision} {item.State}");
         var at = DateTimeOffset.UtcNow;
         var definition=Flow(project);
         var node=definition.Nodes.Single(n=>n.Id==item.State);
@@ -32,15 +32,15 @@ sealed partial class Store
             action=="authorize" || action.StartsWith("go:",StringComparison.Ordinal) || action=="return" && item.State!="working" ||
             action=="reopen" && old?.State!="done"?node.Label:null;
         Save($"versions/{project}/{item.Id}/{item.Revision}",
-            new TimelineVersion(item,actor.Id,at,action,reason,step,definition.Revision));
+            new TimelineVersion(item,actor?.Id??Guid.Empty,at,action,reason,step,definition.Revision));
         if (action == "edit" && (old?.Fields.Assignee != item.Fields.Assignee ||
             old?.Fields.AgentName != item.Fields.AgentName)) action = "assigned";
         if(action=="assigned" && (old?.Fields.AgentName!=null || item.Fields.AgentName!=null))
-            Log(project,actor.Id,"issue.agent",item.Id,$"v{item.Revision} {item.Fields.Assignee} {item.Fields.AgentName??"none"}");
+            Log(project,actor?.Id,"issue.agent",item.Id,$"v{item.Revision} {item.Fields.Assignee} {item.Fields.AgentName??"none"}");
         if (action.StartsWith("go:",StringComparison.Ordinal) || action is "authorize" or "assigned" or "investigated" or "review" or "return" or "complete" or "reopen"
             or "duplicate" or "unneeded" or "unreproducible")
         {
-            var notice = new Notice(item.Id, item.Number, item.Revision, action, actor.Name, at);
+            var notice = new Notice(item.Id, item.Number, item.Revision, action, actor?.Name??"PMO", at);
             var recipient=node.Approver;
             foreach (var (user, grant) in p.Members)
             {

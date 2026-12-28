@@ -1,8 +1,32 @@
 record CompletionPreview(Guid Issue,int Number,int Revision,string Title,Guid? Finding,
     string Status,string Reason,string? Reference,bool Candidate);
+record PmoReceipt(int Revision,Guid Finding,int CharterRevision,int FlowRevision);
 
 sealed partial class Store
 {
+    static string PmoKey(Guid project,Guid issue)=>$"pmo/{project}/{issue}";
+
+    // Only verdict and resolution events can invoke this action inside the current transaction.
+    void TryPmoCompletion(Project p,Guid issue)
+    {
+        var charter=Charter(p.Id);
+        if(!charter.AutoComplete)return;
+        var item=GetIssue(p.Id,issue);
+        if(item.State!="review" || item.Resolution!=null)return;
+        var flow=Flow(p.Id);
+        var result=CurrentFinding(p,item);
+        if(!result.Eligible || result.Finding is not Guid finding ||
+           CompletionReason(p,item,result,flow)!="ready")return;
+        var verdict=FindDecision(p.Id,issue,finding);
+        if(charter.At is not {} since || verdict.At<since)return;
+        int revision=checked(item.Revision+1);
+        var reason=$"PMO 自動完了 ／ 憲法 第{charter.Revision}版 ／ 合格判定 {finding}";
+        Save(PmoKey(p.Id,issue),new PmoReceipt(revision,finding,charter.Revision,flow.Revision));
+        Log(p.Id,null,"pmo.complete",issue,$"v{revision} finding={finding} charter={charter.Revision} flow={flow.Revision}");
+        PersistIssue(p,null,item,item with {Revision=revision,State="done",Resolution="verified",
+            Reason=reason,Fields=item.Fields with {RemainingHours=0}},"complete",reason);
+    }
+
     public object PreviewCompletions(Guid project,Human actor,int page)
     {
         var p=Require(project,actor.Id,"manage");
@@ -37,7 +61,8 @@ sealed partial class Store
         if(Governance(p.Id,item.Id)==null)return "formal_review_required";
         if(!current.Eligible)return current.Reason;
         if(flow.Nodes.Any(n=>n.Approver!=null) ||
-           !flow.Edges.Any(e=>e.From=="review" && e.To=="done" && e.Role==null))
+           Load<TimelineVersion>($"versions/{p.Id}/{item.Id}/{item.Revision}")?.FlowRevision!=flow.Revision ||
+           !flow.Edges.Contains(new FlowEdge("review","done")))
             return "workflow_review";
         if((item.Fields.Dependencies??[]).Any(id=>GetIssue(p.Id,id).Resolution==null))return "dependency";
         var cycle=CycleKey(p.Id,item.Id);

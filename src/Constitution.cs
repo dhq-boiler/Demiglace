@@ -1,7 +1,7 @@
 record CharterInput(int Revision, string Principles, string Reason, int Quorum, int RequiredYes,
-    bool SeparateAuthor, int PolicyRevision, string[] Mandatory);
+    bool SeparateAuthor, int PolicyRevision, string[] Mandatory,bool? AutoComplete=null);
 record ProjectCharter(int Revision, string Principles, string Reason, int Quorum, int RequiredYes,
-    bool SeparateAuthor, CourtPolicy Policy, string? Author, DateTimeOffset? At);
+    bool SeparateAuthor, CourtPolicy Policy, string? Author, DateTimeOffset? At,bool AutoComplete=false);
 
 sealed partial class Store
 {
@@ -34,10 +34,11 @@ sealed partial class Store
         if(!policy.Mandatory.SequenceEqual(input.Mandatory))
             policy=SetCourtPolicy(project,actor,new(input.PolicyRevision,input.Mandatory));
         var next=new ProjectCharter(checked(input.Revision+1),input.Principles.Trim(),input.Reason.Trim(),
-            input.Quorum,input.RequiredYes,input.SeparateAuthor,policy,actor.Name,DateTimeOffset.UtcNow);
+            input.Quorum,input.RequiredYes,input.SeparateAuthor,policy,actor.Name,DateTimeOffset.UtcNow,
+            input.AutoComplete??Charter(project).AutoComplete);
         Save($"{key}/{next.Revision}",next);
         Save(key,new IssueCount(next.Revision));
-        Log(project,actor.Id,"constitution.amend",project,$"v{next.Revision} court={policy.Revision} quorum={next.Quorum} yes={next.RequiredYes} separate={next.SeparateAuthor}");
+        Log(project,actor.Id,"constitution.amend",project,$"v{next.Revision} court={policy.Revision} quorum={next.Quorum} yes={next.RequiredYes} separate={next.SeparateAuthor} pmo={next.AutoComplete}");
         return ReadCharter(project,actor);
     }
 }

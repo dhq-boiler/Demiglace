@@ -114,6 +114,7 @@ sealed partial class Store
                 roles.Supervisor.Owner==user.Id?"supervisor_conflict":"judge_unassigned";
             throw new Denied(403,$"{r.Action} {issue.Id} {reason}");
         }
+        if(issue.State=="done" && r.Action is "decide" or "lock" or "record")throw new Denied(409);
         var root=CourtRoot(p.Id,issue.Id);
         var policy=PolicyFor(p.Id);
         if(r.Action is "basis" or "lock")
@@ -151,6 +152,7 @@ sealed partial class Store
             Save(history,new IssueCount(index));
             Log(p.Id,user.Id,"court.decide",finding.Id,$"{plan.Id} {status} {reason}");
             TraceDecision(p,issue,roles,finding,index);
+            if(status=="合格")TryPmoCompletion(p,issue.Id);
             return finding;
         }
         object Incomplete(string cause)=>Decide("判定不能",cause,"司法による再検証",[],[],[]);
