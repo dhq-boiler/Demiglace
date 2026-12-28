@@ -119,6 +119,8 @@ sealed class IntegrationApi(SemaphoreSlim slots)
         });
         app.MapMcp("/mcp");
         var api=app.MapGroup("/api/integration");
+        api.MapPost("/assignment/claim",(HttpContext c,JsonElement body)=>Rest(c,"claim_assignment",body));
+        api.MapPost("/assignment/report",(HttpContext c,JsonElement body)=>Rest(c,"report_assignment",body));
         api.MapGet("/explanation",(Func<HttpContext,Task<IResult>>)(c=>Get(c,"get_explanation",new {})));
         api.MapPost("/explanation",(HttpContext c,JsonElement body)=>Rest(c,"answer_explanation",body));
         Task<IResult> Get(HttpContext c,string name,object args)=>Rest(c,name,JsonSerializer.SerializeToElement(args,Json));

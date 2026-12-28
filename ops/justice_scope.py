@@ -14,7 +14,7 @@ import uuid
 from access_test import exercise
 
 number=int(sys.argv[1])
-if not __debug__ or number not in (*range(4,12),66,67,94,95,97,98,100,101,102,103,104):
+if not __debug__ or number not in (*range(4,12),66,67,94,95,97,98,100,101,102,103,104,125):
     raise ValueError('Expected a supported review and enabled assertions')
 project='dgtest'+uuid.UUID(os.environ['DG_TEST_UUID']).hex
 with socket.socket() as reserve:

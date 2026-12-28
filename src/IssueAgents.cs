@@ -17,7 +17,7 @@ sealed partial class Store
     {
         var permissions=new List<string>{"read","observe","impact","explain"};
         if(grant.Allows("run"))permissions.Add("run");
-        if(grant.Allows("write"))permissions.AddRange(["evidence","builder","supervisor"]);
+        if(grant.Allows("write"))permissions.AddRange(["evidence","builder","supervisor","dispatch"]);
         if(grant.Allows("approve"))permissions.Add("judge");
         return permissions.ToArray();
     }
@@ -57,6 +57,7 @@ sealed partial class Store
             if(Load<Human>("user/"+grant.Name) is not {Digest.Length:>0} user || user.Id!=edit.Owner)
                 throw new Denied(403);
             var allowed=AgentPermissions(grant);
+            if(edit.Permissions.Contains("dispatch") && (edit.Permissions.Length!=1 || edit.Name=="demiglace-pmo"))throw new Denied(400);
             if(edit.Permissions.Except(allowed).Any())throw new Denied(403);
             foreach(var scope in edit.Permissions.Where(x=>x is "impact" or "explain"))
             {

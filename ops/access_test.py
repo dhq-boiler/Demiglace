@@ -59,6 +59,8 @@ def exercise(compose, port, tls, review=None, *, archive=None):
     a, b = ["/" + call(owner, "", "POST", {"name": name})["id"] for name in ["開発", "B"]]
     from documents_test import exercise_documents
     check_documents=exercise_documents(call,key,owner,port,tls)
+    from assignment_test import exercise_assignments
+    exercise_assignments(call,owner,port,tls)
     audit_project="/"+call(owner,"","POST",{"name":"監査"})["id"]
     exercise_journal(call,owner,key("reviewer"),audit_project,a)
     check_movies=exercise_movies(call,owner,key("movieguest"))
@@ -157,6 +159,9 @@ def exercise(compose, port, tls, review=None, *, archive=None):
 def exercise_review(number,compose,port,tls,key,call,archive=None):
     owner=key("owner")
     after=[]
+    if number==125:
+        from assignment_test import exercise_assignments
+        exercise_assignments(call,owner,port,tls)
     if number==102:
         from self_thread_test import exercise_project
         exercise_project(compose,key,call,owner)

@@ -24,6 +24,13 @@ static partial class AccessApi
         MapRecipes(routes);
         MapTrace(group);
         MapWork(routes);
+        group.MapGet("/{id:guid}/assignment-routes",(HttpContext c,Guid id)=>Results.Ok(Db(c).AssignmentRoutes(id,Actor(c))));
+        group.MapPut("/{id:guid}/assignment-routes",(HttpContext c,Guid id,RoutingEdit edit)=>
+            Results.Ok(Db(c).AssignmentRoutes(id,Actor(c),edit)));
+        routes.MapGet("/{issue:guid}/assignment",(HttpContext c,Guid id,Guid issue)=>
+            Results.Ok(Db(c).AssignmentStatus(id,issue,Actor(c))));
+        routes.MapPost("/{issue:guid}/assignment",(HttpContext c,Guid id,Guid issue,AssignmentApproval confirm)=>
+            Results.Ok(Db(c).AssignmentStatus(id,issue,Actor(c),confirm)));
         MapCourt(routes);
         routes.MapGet("/{issue:guid}/rechecks",(HttpContext c,Guid id,Guid issue,int? sequence)=>
             Results.Ok(Db(c).ReviewHistory(id,issue,Actor(c),sequence)));

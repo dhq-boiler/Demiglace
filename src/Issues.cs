@@ -169,7 +169,7 @@ sealed partial class Store
         item=item with {Fields=item.Fields with {Body=body}};
         var result=PersistIssue(p, actor, old, item, "edit");
         foreach(var file in attached)RecordEntry(project,actor,issue,$"image-{file}.png","normal",file,null);
-        return result;
+        return DispatchAssignment(p,actor,old,result);
     }
 
     (string? Text,List<Guid> Files) StoreImages(Guid project,Human actor,string? text,IssueImage[] images)

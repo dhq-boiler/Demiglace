@@ -19,6 +19,8 @@ async function loadDelegation(method='GET',body,consent=false){
   const root=el('delegationBody'), add=policyElement
   root.replaceChildren()
   el('policyStatus').textContent=(data.stopped?'緊急停止中 ／ ':'')+'課題 v'+data.revision+' ／ 監督責任者　'+(data.responsible||'未割当')
+  const assignment=add(root,'section','')
+  await showAssignment(assignment,url.slice(0,-'delegation'.length)+'assignment',data)
   const w=data.order
   if(w){
     const box=add(root,'section','')
@@ -78,7 +80,7 @@ async function loadDelegation(method='GET',body,consent=false){
     }
   }
   if(data.history?.length){
-    const names={project:'全体設定',issue:'課題設定',approve:'承認',reject:'却下',deny:'禁止',hold:'保留',allow:'許可',resume:'承認後の着手'}
+    const names={queued:'受付',held:'保留',approved:'着手承認',started:'着手',reported:'報告',handoff:'担当変更',project:'全体設定',issue:'課題設定',approve:'承認',reject:'却下',deny:'禁止',hold:'保留',allow:'許可',resume:'承認後の着手'}
     add(root,'h4','判断履歴（古い順）')
     for(const h of data.history){
       const rule=data.rules.find(x=>h.reason.startsWith(x.operation+' / '))
