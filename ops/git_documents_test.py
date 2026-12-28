@@ -255,7 +255,7 @@ if __name__=="__main__":
         directory.mkdir()
         save=create_repository(repo)
         config=check_export(repo,directory,save)
-        name="dggitdocs"+uuid.uuid4().hex
+        name="dgtest"+uuid.UUID(os.environ["DG_TEST_UUID"]).hex if "DG_TEST_UUID" in os.environ else "dggitdocs"+uuid.uuid4().hex
         def compose(*args,failure=False,stdin=None):
             proc=sp.run(["docker","compose","-p",name,"-f","compose.yaml","-f","compose.git-documents.yaml",*args],
                 text=True,env=dict(os.environ,DEMIGLACE_PORT="0",DEMIGLACE_GIT_DOCUMENTS=str(directory.resolve())),

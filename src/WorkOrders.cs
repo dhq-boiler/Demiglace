@@ -63,7 +63,7 @@ record WorkOrder(Guid Id,Guid Project,Guid Issue,int Revision,ChangeRoles Roles,
     WorkPlan Plan,DateTimeOffset Created,DateTimeOffset Deadline,string Capacity,
     int Version=0,string State="waiting",int Attempts=0,int Calls=0,int Tokens=0,int Yen=0,int Done=0,
     DateTimeOffset? Lease=null,string? StopReason=null,Delivery? Submission=null,Guid? Previous=null,
-    DateTimeOffset? Started=null,DateTimeOffset? Finished=null,string? Reason=null)
+    DateTimeOffset? Started=null,DateTimeOffset? Finished=null,string? Reason=null,PolicyStamp? Permit=null)
 {
     public bool Running=>State is "waiting" or "active" or "stopping";
     public object View()=>new {Id,Issue,Revision,Version,State,Created,Deadline,Lease,Capacity,Mandates,
@@ -141,6 +141,8 @@ sealed partial class Store
     string? InvalidWork(Project p,WorkOrder w)
     {
         var now=DateTimeOffset.UtcNow;
+        if(w.State=="active" && (w.Permit!=null? w.Permit!=CurrentStamp(p,w.Issue):
+            OrderRestriction(Policy(p.Id,null),Policy(p.Id,w.Issue),w)>0))return "policy_changed";
         if(w.Lease<=now)return "lease_lost";
         if(w.Plan.Dependencies.Any(id=>GetIssue(p.Id,id).Resolution==null))return "dependency";
         if(w.Deadline<=now)return "expired";
@@ -252,6 +254,10 @@ sealed partial class Store
         var prior=LatestOrder(p.Id,r.Issue);
         if(r.Action=="plan")
         {
+            if(new[]{"implement","submit"}.Any(op=>Decision(Policy(p.Id,null),Policy(p.Id,r.Issue),op)==2)){
+                Remember(p.Id,r.Issue,user.Id,"deny","実装または提出が禁止されているため予約なし",issue.Revision);
+                return new WorkRefusal(r.Issue,403);
+            }
             ResolveRoles(p,r.Issue,new(r.Revision,roles.Builder.Session,roles.Supervisor.Session,roles.Judge.Session));
             return PlanWork(p,issue,roles,user.Id,r,prior).View();
         }
@@ -276,7 +282,11 @@ sealed partial class Store
         if(w.Revision!=issue.Revision || issue.State!="working")throw new Denied(409);
         var lease=DateTimeOffset.UtcNow.AddSeconds(60);
         if(r.Action=="claim" && w.State=="waiting")
-            return SaveStep(w with {State="active",Attempts=w.Attempts+1,Lease=lease,Started=w.Started??DateTimeOffset.UtcNow,Reason=null});
+        {
+            if(CheckClaim(p,w,user.Id) is {} refusal)return refusal;
+            return SaveStep(w with {State="active",Attempts=w.Attempts+1,Lease=lease,Started=w.Started??DateTimeOffset.UtcNow,
+                Reason=null,Permit=CurrentStamp(p,w.Issue)});
+        }
         if(w.State!="active")throw new Denied(409);
         if(r.Action=="heartbeat")
         {
@@ -302,7 +312,7 @@ sealed partial class Store
         }
         if(r.Action=="progress")return SaveStep(next with {Done=r.Done});
         if(r.Done!=w.Plan.Tasks.Length || !Filled(r.SelfTest,4000) || r.Files is not {Length:>0 and <=64})
-            throw new Denied(400);
+            return StopWork(next,user.Id,"evidence_missing",400);
         var paths=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach(var file in r.Files)
         {
@@ -356,6 +366,12 @@ static partial class AccessApi
 {
     static void MapWork(RouteGroupBuilder routes)
     {
+        const string policy="/{issue:guid}/delegation";
+        routes.MapGet(policy,(HttpContext c,Guid id,Guid issue)=>Results.Ok(Db(c).DelegationView(id,issue,Actor(c))));
+        routes.MapPut(policy,(HttpContext c,Guid id,Guid issue,PolicyEdit edit)=>
+            Results.Ok(Db(c).ChangeDelegation(id,issue,Actor(c),edit)));
+        routes.MapPost(policy+"/decision",(HttpContext c,Guid id,Guid issue,WorkConsent input)=>
+            Results.Ok(Db(c).DecideWork(id,issue,Actor(c),input)));
         routes.MapGet("/{issue:guid}/work",(HttpContext c,Guid id,Guid issue)=>
             Results.Ok(Db(c).ManageOrder(id,issue,Actor(c))));
         routes.MapPost("/{issue:guid}/work/cancel",(HttpContext c,Guid id,Guid issue,WorkCancel cancel)=>

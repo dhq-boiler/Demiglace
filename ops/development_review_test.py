@@ -65,7 +65,41 @@ def research():
     observe(2, '海外8節の応用案とPostWPの4施策を確認。人の準備・確認時間、差し戻し理由、再発、誤合格を比較基準から追い、単独事例で削減を推計しない。')
 
 
+def documents():
+    if number==107:
+        run('git_documents_test.py',require=[f'G{i} ' for i in range(1,6)])
+        observe(1,'ローカルと合成リモートのMarkdownを47999・48000・48001字で検査。管理者による版・章固定、内部からの二重編集拒否。')
+        observe(2,'3画面で分析待ち・両承認・統合全章を照合。別章改変・古い版は拒否、取得失敗と再起動から保存版を復旧。')
+        return
+    run('justice_scope.py','103',require=[*(f'D{i} ' for i in range(1,10)),*(f'E{i} ' for i in range(1,8))])
+    if number==105:
+        observe(1,'要求IDの3文書検索・出所と期待結果、変更前後の不足・重複・削除と自由記述をD1〜D9で検査。')
+        observe(2,'権限外の更新を拒否し、発議と審議で差分を確認。PC・狭幅と再起動後に版、承認経路、履歴を照合。')
+    else:
+        observe(1,'E1〜E7で説明専用資格と入力確認、限定した原文・コード・試験、REST/MCPの権限境界、他案件の拒否を検査。')
+        observe(2,'PC・狭幅で根拠行、処理と反例・設問・未確認点を確認。改版・二重回答・取消・緊急停止の拒否と再起動後の履歴を照合。')
+
+
+def timelines():
+    run('issue_agents_test.py','--scope','--member-history',
+        require=['member timeline audit','audit operations','member timeline UI','member timeline restart'])
+    run('issue_agents_test.py','--scope','--project-name',require=['project name UI','project name persistence'])
+    run('issue_agents_test.py','--scope','--charter',require=['charter screen','charter permissions','charter rules'])
+    observe(1,'メンバー・監査・同時刻の通知・プロジェクト名・憲法の合成履歴で古い順、追加取得、再読込、再起動を検査。')
+    observe(2,'PCと狭幅で管理者・監査人・閲覧者の権限に応じた履歴の表示、移動とAPIの取得順維持を確認。')
+
+
+def delegation():
+    run('justice_scope.py','7',require=['G03 sandbox isolation','G1 delegation','G03 peer revocation',
+        'G03 cancellation','G03 work orders','A22 expired order','A22 expired deadline',
+        'emergency stop removes','emergency stop interrupts','review scope 7'])
+    observe(1, 'PCと狭幅で操作・環境ごとの委任条件を表示。責任者、隔離実装の自律許可、承認待ち、公開・追加課金の禁止を照合。')
+    observe(2, '実装者の設定変更と課題による制限解除は403。三権の役割・議決・予約上限を照合。')
+    observe(3, '範囲外のパス・証拠なし・期限切れ・予算超過・再試行上限、担当失効と緊急停止を確認。隔離コンテナを回収。')
+    observe(4, '旧版・設定変更後・二重の承認と取得を拒否し、保留・拒否・承認・再開の履歴と1回だけの着手を確認。')
+
+
 if __name__ == '__main__':
     number = int(sys.argv[1])
-    {117:projects,118:research}[number]()
+    {105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation}[number]()
     print('PASS review scope',number)

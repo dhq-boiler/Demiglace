@@ -299,6 +299,51 @@ def exercise_work_orders(call, key, owner, port, tls):
     assert govern(s, 'review', 3) in (403, 409)
     print('PASS G03 peer revocation stops active work before review')
 
+    def release_test_clients():
+        for handle, session in zip(('wo_builder','wo_supervisor','wo_judge'),(b,s,j)):
+            call(accounts[handle],casepath+'/clients/'+session['client']['id'],'DELETE',expect=204)
+    # G1. A work attempt is bound to the current capabilities, not a reusable flag.
+    o = fresh()
+    route = path + '/delegation'
+    view = call(owner, route)
+    assert view['responsible'] and not view['pending']
+    assert [r['mode'] for r in view['rules'] if r['locked']] == ['deny','deny']
+    def rule(view, mode, project=False):
+        return dict(revision=3, project=project, projectRevision=view['stamp']['project'],
+                    localRevision=view['stamp']['local'], rule=dict(operation='implement',environment='sandbox',mode=mode))
+    call(accounts['wo_builder'], route, 'PUT', rule(view, 'ask'), 403)
+    updated = call(owner, route, 'PUT', rule(view, 'ask', True))
+    call(owner, route, 'PUT', rule(view,'deny'), 409)
+    call(owner, route, 'PUT', rule(updated,'auto'), 403)
+    attempt = dict(issue=issue, action='claim', order=o['id'], version=o['version'])
+    work(b, attempt, 409, mcp=True)
+    def decision(data):
+        return dict(stamp=data['stamp'], revision=3, order=o['id'], version=o['version'], allow=True, reason='第1試行')
+    approve_path = route+'/decision'
+    assert updated['pending']
+    call(accounts['wo_builder'],approve_path,'POST',decision(updated),403)
+    call(owner,approve_path,'POST',decision(updated))
+    call(owner,approve_path,'POST',decision(updated),409)
+    denied=call(owner,route,'PUT',rule(updated,'deny'))
+    work(b,attempt,403)
+    new=call(owner,route,'PUT',rule(denied,'ask'))
+    call(owner,approve_path,'POST',decision(updated),409)
+    work(b,attempt,409)
+    call(owner,approve_path,'POST',decision(new))
+    active=work(b,attempt)
+    work(b,attempt,409,mcp=True)
+    assert active['attempts']==1
+    view=call(owner,route)
+    assert {'hold','approve','deny','resume'} <= {e['action'] for e in view['history']}
+    call(owner,route,'PUT',rule(view,'auto',True))
+    stopped('policy_changed')
+    release_test_clients()
+    o=claim()
+    work(b,dict(action='submit',issue=issue,order=o['id'],version=o['version'],tokens=0,yen=0,
+                done=2,selfTest='',files=good_files),400)
+    stopped('evidence_missing')
+    release_test_clients()
+    print('PASS G1 delegation scoped review, forbidden downgrade, stale approvals, resume once, missing evidence')
     limits = casepath + '/issues/work-limits'
     call(accounts['wo_builder'], limits, expect=403)
     current = call(owner, limits)

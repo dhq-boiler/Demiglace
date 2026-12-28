@@ -306,6 +306,11 @@
 <div id="reviewLog" tabindex="-1" role="region" aria-label="判定履歴"></div>
 </details>
 </section></div>
+<details id="delegationPanel" hidden>
+<summary>AIへの委任範囲と判断待ち</summary>
+<div class="line"><button type="button" id="policyRefresh">委任条件を更新</button><span id="policyStatus" role="status"></span></div>
+<div id="delegationBody"></div>
+</details>
 <details id="workPanel" hidden>
 <summary>行政AIの作業委託</summary>
 <div class="line"><button type="button" id="workRefresh">委託状況を更新</button><span id="workState" role="status"></span></div>
@@ -795,6 +800,7 @@
 <script src="/charter-history.js"></script>
 <script src="/legislation.js"></script>
 <script src="/work.js"></script>
+<script src="/delegation.js"></script>
 <script src="/issue-markdown.js"></script>
 <script src="/issues.js"></script>
 <script src="/work-threads.js"></script>

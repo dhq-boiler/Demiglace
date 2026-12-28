@@ -27,6 +27,7 @@ function clearIssues(){
   delete el('entries').dataset.path
   el('rechecks').replaceChildren()
   el('rechecks').hidden=true
+  resetDelegation()
   resetWork()
   resetGit()
   window.resetWorkThreads?.()
@@ -231,6 +232,7 @@ async function openReport(id,keepActivity=false,scroll=true){
   current = detail?.item
   window.resetWorkThreads?.(detail?.minutes)
   issueTagRevision=detail?.tagRevision||0
+  resetDelegation(!!current)
   resetWork(!!current && boardRoles.includes('manage'))
   const locked=approvalLocked(current?.state)
   el('fields').disabled=!writable||locked

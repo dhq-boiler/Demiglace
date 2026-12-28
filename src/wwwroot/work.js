@@ -3,7 +3,7 @@ let visibleOrder=null
 const workStates={none:'まだ委託はありません',waiting:'着手待ち',active:'作業中',stopping:'中断確認待ち',
   cancelled:'中断済み',expired:'期限切れ',revoked:'委任失効',quota_exceeded:'上限到達',
   submitted:'提出済み・独立判定前',blocked:'要照合'}
-const stopLabels={lease_lost:'実装担当との通信が途切れました',mandate_changed:'要件の版または議決が変わりました',
+const stopLabels={policy_changed:'権限・委任条件が変更されました。停止確認後に再計画してください',evidence_missing:'提出物または自己試験の証拠が不足しています',lease_lost:'実装担当との通信が途切れました',mandate_changed:'要件の版または議決が変わりました',
   isolation_denied:'提出範囲を確認してください',dependency:'先行課題が未完了です',restored:'復元後の照合が必要です',
   cancelled:'中断要求',expired:'期限切れ',revoked:'担当の変更または失効',attempt_limit:'試行回数の上限',
   quota_exceeded:'利用枠の上限',storage_limit:'保存容量の上限'}
