@@ -16,6 +16,7 @@ SUITES = {
     89: ('詳細と同じMarkdownでコメントを投稿・閲覧。隔離環境のみ', ['comment markdown preview, reload and reader','comment markdown rights and compatibility','markdown attachment persistence and access']),
     87: ('入力欄からの実行キーの選択と改行。隔離環境のみ', ['shortcut modes','shortcut markdown']),
     86: ('画面上部の通知の手動・自動消去。隔離環境のみ', ['notice dismissal','notice timeout']),
+    90: ('プロジェクト設定のロゴ変更と表示。隔離環境のみ', ['project logo UI','project logo rights','project logo persistence']),
     85: ('プロジェクト名の編集と作成・改名履歴。隔離環境のみ', ['project name UI','project name rights','project name persistence']),
     84: ('ダッシュボード・課題一覧・カンバン・詳細のアイコン、文字ラベル、動きの低減。美観は本人確認', ['dashboard icons','issue icons','workspace 1440','workspace 390','workspace 320','workspace 960']),
     83: ('プロジェクト憲法の閲覧・改正と議決条件。隔離環境のみ', ['charter screen','charter permissions','charter rules']),
@@ -203,6 +204,8 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
         tests=['ops/issue_agents_test.py','--scope','--shortcuts']
     if number==86:
         tests=['ops/issue_agents_test.py','--scope','--notice']
+    if number==90:
+        tests=['ops/issue_agents_test.py','--scope','--project-name','--logo']
     if number==85:
         tests=['ops/issue_agents_test.py','--scope','--project-name']
     if number==84:
@@ -259,7 +262,7 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
         complete=bool(markers) and code==0 and hits==markers and f'PASS review scope {number}' in passes
         facts=f'Docker統合試験 PASS {len(passes)}行。確認項目 '+', '.join(hits)
         detail='\n'.join(line[:195] for line in passes if any(line.startswith('PASS '+m) for m in hits))
-        if number in (66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89):
+        if number in (66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90):
             complete=complete and all(sum(line.startswith('PASS '+m) for line in passes)==1 for m in markers)
             detail+='\n'+f'PASS review scope {number}' if complete else '\n検査の欠落・重複または異常終了'
     complete=complete and fingerprint(root)==digest

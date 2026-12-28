@@ -46,14 +46,14 @@
 <div id="projects"></div>
 <div id="unassigned" hidden><h3>未参加のプロジェクト</h3><p>名前のみ確認できます。開くにはプロジェクト管理者からの招待が必要です。</p><div id="otherProjects"></div></div></details>
 <section id="panel" hidden>
-<div class="projectTitle"><div><div class="eyebrow" id="projectRole"></div><h1 id="heading" tabindex="-1"></h1><a id="projectOverview">ダッシュボード</a></div>
+<div class="projectTitle"><div><div class="eyebrow" id="projectRole"></div><div class="projectIdentity"><canvas id="projectLogo" class="projectLogo" width="96" height="96" hidden aria-hidden="true"></canvas><h1 id="heading" tabindex="-1"></h1></div><a id="projectOverview">ダッシュボード</a></div>
 <div class="dutyChoice"><label id="dutyPicker" hidden>担当を切り替える<select id="duty"></select></label>
 <button type="button" id="openShortcuts" aria-haspopup="dialog">実行キー<span id="currentShortcut"></span></button>
 <details id="myRoles"><summary>自分の権限</summary><p id="mine"></p>
 <p>担当を選ぶと、その役割で使う画面と操作に絞り込みます。アカウントの権限は変わりません。複数の役割が必要な操作は「すべての担当」で行えます。</p>
 <div id="grantedViews"></div></details></div></div>
 <div class="dutyBar" role="status" aria-atomic="true"><strong id="dutyName"></strong><span id="dutyAction"></span></div>
-<section id="overview"><h2>プロジェクトダッシュボード</h2><button type="button" id="renameProject" hidden aria-haspopup="dialog">プロジェクト名を編集</button>
+<section id="overview"><h2>プロジェクトダッシュボード</h2><button type="button" id="renameProject" hidden aria-haspopup="dialog">プロジェクト設定</button>
 <button type="button" id="openProjectTimeline" aria-haspopup="dialog">プロジェクトのタイムライン</button>
 <button type="button" id="openCharter" aria-haspopup="dialog">プロジェクト憲法</button>
 <div id="overviewLinks" class="overviewLinks"></div></section>
@@ -674,6 +674,17 @@
 </dialog>
 <dialog id="projectHistory" aria-labelledby="projectHistoryTitle">
 <div class="line"><h2 id="projectHistoryTitle">プロジェクトのタイムライン</h2><button id="closeProjectHistory" type="button">閉じる</button></div>
+<section id="logoSettings" hidden aria-labelledby="logoTitle">
+<h3 id="logoTitle">プロジェクトロゴ</h3>
+<div class="logoLayout">
+<div class="logoSample"><canvas id="logoPreview" width="96" height="96" hidden aria-label="ロゴのプレビュー"></canvas><span id="logoEmpty">未設定</span></div>
+<label>画像を選択<input type="file" id="logoFile" accept="image/png,image/jpeg,image/webp" aria-describedby="logoHint">
+<small id="logoHint">PNG・JPEG・WebP、4 MiB まで。縦横比を保ち、96 × 96 ピクセルに収めて参加者に表示します。</small></label>
+</div>
+<div class="line"><button type="button" class="primary" id="saveLogo" disabled>ロゴを保存</button>
+<button type="button" id="removeLogo" disabled>ロゴを解除</button></div>
+<p role="status" id="logoStatus"></p>
+</section>
 <form id="projectRename" hidden>
 <label>プロジェクト名<input id="nextProjectName" maxlength="80" required autocomplete="off"></label>
 <small>変更後もプロジェクトと課題のURLは変わりません。以前の名前は参加者が履歴から確認できます。</small>
@@ -735,6 +746,7 @@
 <script src="/trial-budget.js"></script>
 <script src="/duties.js"></script>
 <script src="/screen-views.js"></script>
+<script src="/project-logo.js"></script>
 <script src="/project-timeline.js"></script>
 <script src="/shortcuts.js"></script>
 <script src="/workspace.js"></script>

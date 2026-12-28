@@ -72,6 +72,17 @@ try:
         call(outsider,history,status=404)
         sp.run(['node','ops/project_name_ux.cjs'],input=json.dumps(dict(port=port,key=owner,reader=other,project=project,save='--scope' not in sys.argv)).encode(),
                env=dict(env,NODE_PATH=str(root/'artifacts/ui/node_modules')),check=True,timeout=75)
+        logo=base+'/logo'
+        current=call(other,logo)
+        assert current['revision']==3 and len(current['pixels'])==49152
+        remove=dict(revision=3,remove=True)
+        call(other,logo,remove,403,'PUT')
+        call(outsider,logo,status=404)
+        call(outsider,logo,remove,404,'PUT')
+        call(owner,logo,dict(revision=3,pixels='YWJj'),400,'PUT')
+        call(owner,logo,dict(revision=2,remove=True),409,'PUT')
+        assert call(other,logo)==current
+        print('PASS project logo rights: reader, pending, malformed, stale and invitation preserved')
         call(outsider,base+'/accept?revision=4',{},204)
         rename('conflict',0,409)
         def race(value):
@@ -92,7 +103,11 @@ try:
         assert not original['more'] and original['events'][0]['name']=='Synthetic'
         assert call(other,base+'/issues')['items'][0]['id']==issue['id']
         print('PASS project name persistence: timeline pagination, original name, project and issue identity after restart')
-        print('PASS review scope 85')
+        assert call(other,logo)==current
+        assert call(owner,logo,remove,method='PUT')['revision']==4
+        assert not call(other,logo).get('pixels')
+        print('PASS project logo persistence: rename and restart, removal confirmed by reader')
+        print('PASS review scope',90 if '--logo' in sys.argv else 85)
         sys.exit(0)
     if '--charter' in sys.argv:
         path=base+'/constitution'

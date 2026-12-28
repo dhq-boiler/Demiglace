@@ -4,6 +4,7 @@ let historyRequest=0,nameVersion,previousName,olderNames
 
 function resetProjectHistory(){
   historyRequest++
+  resetLogoSettings()
   projectHistory.close()
   el('projectEvents').replaceChildren()
   el('projectHistoryStatus').textContent=el('nextProjectName').value=''
@@ -63,7 +64,9 @@ async function loadProjectHistory({edit=false,save=false,older=false}={}){
 }
 function openProjectHistory(edit){
   resetProjectHistory()
+  el('projectHistoryTitle').textContent=edit?'プロジェクト設定':'プロジェクトのタイムライン'
   projectHistory.showModal()
+  if(edit)openLogoSettings()
   loadProjectHistory({edit})
 }
 el('renameProject').onclick=()=>openProjectHistory(dutyRoles.includes('manage'))
@@ -75,7 +78,8 @@ el('projectRename').onsubmit=event=>{
   if(!projectHistory.inert&&!el('submitProjectName').disabled)loadProjectHistory({save:true,edit:true})
 }
 function leaveProjectHistory(){
-  if(projectHistory.inert)return
+  if(projectHistory.inert||logoSaving)return
+  if(logoDraft&&!confirm("保存していないロゴを破棄しますか？"))return
   if(!el('projectRename').hidden&&previousName!==el('nextProjectName').value&&!confirm('編集中の名前を破棄しますか？'))return
   resetProjectHistory()
 }

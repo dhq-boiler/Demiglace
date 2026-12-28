@@ -18,6 +18,45 @@ const {port,key,reader,project,save}=JSON.parse(require('node:fs').readFileSync(
    await p.click('#renameProject')
    await p.waitForSelector('#projectRename')
    assert(await p.isDisabled('#submitProjectName'))
+   const file=p.locator('#logoFile')
+   await p.waitForSelector('#logoFile:enabled')
+   await file.setInputFiles({name:'broken.png',mimeType:'image/png',buffer:Buffer.from('bad')})
+   await p.waitForSelector('#logoStatus:text("読み取れません")')
+   assert(await p.isDisabled('#saveLogo'))
+   const image=await p.evaluate(()=>{
+     const canvas=document.createElement('canvas')
+     canvas.width=80;canvas.height=40
+     const ctx=canvas.getContext('2d')
+     ctx.fillStyle='#146b56'
+     ctx.fillRect(0,0,80,40)
+     return canvas.toDataURL().split(',')[1]
+   })
+   async function upload(){
+     await file.setInputFiles({name:'logo.png',mimeType:'image/png',buffer:Buffer.from(image,'base64')})
+     await p.waitForSelector('#saveLogo:enabled')
+     await p.click('#saveLogo')
+     await p.waitForSelector('#logoStatus:text("ロゴを保存しました")')
+   }
+   await upload()
+   const verify=async (tab,selector)=>{
+     await tab.waitForSelector(selector,{state:'attached'})
+     await tab.waitForFunction(sel=>!document.querySelector(sel).hidden,selector)
+     assert.deepEqual(await tab.locator(selector).evaluate(c=>{
+       const ctx=c.getContext('2d')
+       return [ctx.getImageData(48,5,1,1).data[3],...ctx.getImageData(48,48,1,1).data]
+     }),[0,20,107,86,255])
+   }
+   await verify(p,'#projectLogo')
+   await verify(p,'#projects canvas')
+   p.once('dialog',d=>d.accept())
+   await p.click('#removeLogo')
+   await p.waitForSelector('#logoStatus:text("ロゴを解除しました")')
+   assert(await p.isHidden('#projectLogo'))
+   assert(await p.isHidden('#projects canvas'))
+   await p.setViewportSize({width:320,height:840})
+   assert(await p.locator('#projectHistory').evaluate(e=>e.scrollWidth<=e.clientWidth))
+   await upload()
+   await p.setViewportSize({width:1360,height:850})
    await p.fill('#nextProjectName','  新しい <img> 名前  ')
    await p.click('#submitProjectName')
    await p.waitForSelector('#projectHistoryStatus:text("保存しました")')
@@ -30,7 +69,10 @@ const {port,key,reader,project,save}=JSON.parse(require('node:fs').readFileSync(
    assert.equal(p.url(),url)
    assert.match(await p.textContent('#projects'),/新しい <img> 名前/)
    const r=await open(reader,320)
+   await verify(r,'#projectLogo')
+   await verify(r,'#projects canvas')
    assert(await r.isHidden('#renameProject'))
+   console.log('PASS project logo UI: preview, save, remove, invalid image, scaled pixels, list and mobile reader')
    await r.click('#openProjectTimeline')
    await r.waitForSelector('#projectEvents li')
    assert(await r.isHidden('#projectRename'))

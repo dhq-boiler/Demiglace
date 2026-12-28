@@ -15,7 +15,7 @@ record Grant(string Name, string[] Roles, string[] Sensitive, DateTimeOffset? Un
     };
     public bool CanRead(string kind) => Allows("read") && (kind == "normal" || Sensitive.Contains(kind));
 }
-record Project(Guid Id, string Name, int Revision, Dictionary<Guid,Grant> Members);
+record Project(Guid Id, string Name, int Revision, Dictionary<Guid,Grant> Members,int LogoRevision=0,bool HasLogo=false);
 record Change(int Revision, string[] Roles, string[] Sensitive, DateTimeOffset? Until);
 record Audit(DateTimeOffset At, Guid Actor, Guid Target, string Action, Grant? Grant);
 record Attachment(string Kind, string Digest, long Bytes=0, DateTimeOffset? Expires=null,
@@ -104,7 +104,7 @@ sealed partial class Store
         {
             var p = Load<Project>($"project/{id}");
             if (p != null && p.Members.TryGetValue(user, out var g) && g.Current)
-                yield return new { id, p.Name, p.Revision, grant = g };
+                yield return new { id, p.Name, p.Revision, hasLogo=!g.Pending && p.HasLogo, grant = g };
         }
     }
 

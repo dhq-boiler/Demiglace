@@ -58,6 +58,7 @@ function logout(){
   el('login').hidden = false
   el('projectHub').open=true
   el('myRoles').open=false
+  clearLogos()
   el('heading').textContent=el('mine').textContent=''
   el('statePicks').replaceChildren()
   closeMenu()
@@ -72,6 +73,7 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     body:JSON.stringify(body),signal:AbortSignal.timeout(10000)
   })
   if (!response.ok) {
+    if(path.endsWith('/logo')&&response.status===409)throw Error('別の人がロゴを変更しました。設定を開き直してください。')
     if(path.endsWith('/name')&&response.status===409)throw Error('別の人が名前を変更しました。入力を控えてから開き直してください。')
     if(path.endsWith('/name')&&response.status===400)throw Error('現在と異なる名前を1〜80文字で入力してください。')
     if(path.endsWith('/constitution')&&response.status===409)throw Error('憲法か試験条件が更新されました。入力を控えて開き直してください。')
@@ -310,6 +312,7 @@ async function refreshProject(id,duty,strict=false){
   el('unassigned').hidden=true
   el('home').hidden = el('logout').hidden = false
   el('login').hidden = true
+  clearLogos()
   const active = data.projects.filter(p=>!p.grant.pending)
   const landing=systemAdmin&&!id&&(!location.hash||location.hash==='#projectHub')
   selected = active.find(p=>p.id===id)?.id || (strict||landing?undefined:active[0]?.id)
@@ -332,6 +335,7 @@ async function refreshProject(id,duty,strict=false){
       })))
       entry.dataset.project=p.id
       entry.firstElementChild.dataset.profile=profileName(p.grant.roles)
+      if(p.hasLogo)loadLogo(p.id,entry)
       if(p.id===selected) entry.classList.add('selected')
     }
   }

@@ -133,6 +133,10 @@ static partial class AccessApi
             Results.Ok(new { id = Db(c).Create(Actor(c), project) }));
         group.MapGet("/{id:guid}/timeline",(HttpContext c,Guid id,int? before)=>
             Results.Ok(Db(c).ProjectTimeline(id,Actor(c),before)));
+        group.MapGet("/{id:guid}/logo",(HttpContext c,Guid id)=>
+            Results.Ok(Db(c).ReadLogo(id,Actor(c))));
+        group.MapPut("/{id:guid}/logo",(HttpContext c,Guid id,LogoEdit input)=>
+            Results.Ok(Db(c).WriteLogo(id,Actor(c),input)));
         group.MapPut("/{id:guid}/name",(HttpContext c,Guid id,RenameProject input)=>
             Results.Ok(Db(c).ChangeProjectName(id,Actor(c),input)));
         group.MapPost("/{id:guid}/accept", (HttpContext c, Guid id, int revision) =>

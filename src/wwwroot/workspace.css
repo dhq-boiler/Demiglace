@@ -432,3 +432,16 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 #noteMdHost iframe{height:clamp(16rem,40vh,32rem)}
 .commentView iframe{display:block;width:100%;border:none;height:9rem;background:white}
 .commentView{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
+
+.projectIdentity,.logoLayout{display:flex;align-items:center;gap:.75rem;min-width:0}
+.projectLogo{width:2.25rem;height:2.25rem;flex:none;border-radius:.4rem}
+#projectLogo{width:2.8rem;height:2.8rem}
+.logoSample{display:grid;place-items:center;width:5rem;height:5rem;flex:none;border:1px dashed #749891;border-radius:.65rem;color:#345852;background:#f5faf8}
+#logoPreview{width:4.5rem;height:4.5rem}
+#logoSettings{border-bottom:1px solid #cbded8;padding-block:.5rem}
+#logoSettings h3{margin-top:0}
+.logoLayout{flex-wrap:wrap;margin-bottom:.8rem}
+.logoLayout label{flex:1 1 14rem;min-width:0}
+#logoFile{width:100%;min-width:0}
+#logoStatus:empty{display:none}
+@media(prefers-reduced-motion:no-preference){#logoPreview:not([hidden]),.projectLogo:not([hidden]){animation:reveal .16s ease-out}}
