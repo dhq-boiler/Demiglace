@@ -1,6 +1,6 @@
 record PullPlanEdit(string Url,Guid Poll,int Revision,string Action,string? Agent=null,
-    bool Clean=false,int? Rank=null,string? After=null);
-record PullAssignment(Guid Owner,string? Agent,string Repository,string Branch,string Commit,bool Stopped);
+    bool Clean=false,int? Rank=null,string? After=null,string[]? Paths=null,string[]? Confirmed=null);
+record PullAssignment(Guid Owner,string? Agent,string Repository,string Branch,string Commit,bool Stopped,string[]? Paths=null);
 record PullPlan(string Id,string Target,int Revision=0,int? Rank=null,string? After=null,
     PullAssignment? Assignment=null,Guid[]? Contributors=null);
 
@@ -27,6 +27,21 @@ sealed partial class Store
     static bool SameBranch(PullAssignment a,PullObservation p)=>
         a.Repository==p.HeadRepository && a.Branch==p.Head.Branch;
 
+    static string[] PlannedPaths(PullPlanEdit edit,GitHubLink link,Dictionary<string,PullPlan> plans)
+    {
+        var paths=edit.Paths??[];
+        if(paths.Length>32 || paths.Any(s=>string.IsNullOrWhiteSpace(s) || s.Length>256 ||
+            s!=s.Trim() || s.Any(char.IsControl) || s.IndexOfAny(['\\',':','*','?'])>=0 ||
+            s.Split('/').Any(part=>part is "" or "." or ".." || part.Equals(".git",StringComparison.OrdinalIgnoreCase))) ||
+            paths.Distinct().Count()!=paths.Length)throw new Denied(400);
+        var prefix=$"https://github.com/{link.Repository}/pull/";
+        var overlaps=plans.Where(x=>x.Key!=link.Url && x.Key.StartsWith(prefix,StringComparison.Ordinal) &&
+            x.Value.Assignment is {Stopped:false,Paths:{} files} && files.Intersect(paths).Any())
+            .Select(x=>$"{x.Key}@{x.Value.Revision}").Order(StringComparer.Ordinal);
+        if(!overlaps.SequenceEqual((edit.Confirmed??[]).Order(StringComparer.Ordinal)))throw new Denied(409);
+        return paths;
+    }
+
     public object EditPullPlan(Guid project,Human actor,Guid issue,PullPlanEdit edit)
     {
         var grant=Require(project,actor.Id,"write").Members[actor.Id];
@@ -38,6 +53,7 @@ sealed partial class Store
         var plan=plans.GetValueOrDefault(link.Url)??new PullPlan(p.Id,p.Target.Branch);
         if(plan.Revision!=edit.Revision || plan.Id!=p.Id)throw new Denied(409);
         var prior=plan.Assignment;
+        if(edit.Action is not ("claim" or "paths") && (edit.Paths!=null || edit.Confirmed!=null))throw new Denied(400);
         if(edit.Action=="stop")
         {
             if(prior?.Owner!=actor.Id)throw new Denied(403);
@@ -51,8 +67,16 @@ sealed partial class Store
                 throw new Denied(409);
             if(edit.Agent!=null && !Builders(project,actor.Id).Contains(edit.Agent))throw new Denied(403);
             if(plans.Values.Any(x=>x.Assignment is {Stopped:false} a && SameBranch(a,p)))throw new Denied(409);
-            plan=plan with {Assignment=new(actor.Id,edit.Agent,p.HeadRepository,p.Head.Branch,p.Head.Sha,false),
+            plan=plan with {Assignment=new(actor.Id,edit.Agent,p.HeadRepository,p.Head.Branch,p.Head.Sha,false,
+                PlannedPaths(edit,link,plans)),
                 Contributors=(plan.Contributors??[]).Append(actor.Id).Distinct().ToArray()};
+        }
+        else if(edit.Action=="paths")
+        {
+            if(prior?.Owner!=actor.Id || edit.Agent!=null)throw new Denied(403);
+            if(edit.Paths==null)throw new Denied(400);
+            if(prior.Stopped || !SameBranch(prior,p) || p.State is not ("open" or "draft"))throw new Denied(409);
+            plan=plan with {Assignment=prior with {Paths=PlannedPaths(edit,link,plans)}};
         }
         else if(edit.Action=="order")
         {
@@ -97,7 +121,7 @@ sealed partial class Store
                 observed.Id!=plans.GetValueOrDefault(prior.Url)?.Id;
         }
         return new {plan.Revision,plan.Rank,plan.After,waiting,retargeted=plan.Target!=p?.Target.Branch,
-            assigned=a==null?null:new {name=owner?.Caption()??"元メンバー",a.Agent,a.Stopped,a.Commit,
+            assigned=a==null?null:new {name=owner?.Caption()??"元メンバー",a.Agent,a.Stopped,a.Commit,paths=a.Paths??[],
                 mine=a.Owner==actor,active=owner?.Allows("write")==true &&
                     (a.Agent==null || Builders(project,a.Owner).Contains(a.Agent)),
                 changed=p==null || !SameBranch(a,p) || a.Stopped && a.Commit!=p.Head.Sha}};

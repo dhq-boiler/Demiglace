@@ -63,6 +63,9 @@ def exercise(compose,port,folder):
         except HTTPError as error:
             response=error
         with response:
+            if isinstance(expect,tuple):
+                assert response.status in expect,(path,response.status,expect)
+                return response.status
             assert response.status==expect,(path,response.status,expect)
             data=response.read().decode()
             if data:return json.loads(next((s[6:] for s in data.splitlines() if s.startswith("data: ")),data))
@@ -217,6 +220,25 @@ def exercise(compose,port,folder):
     proof=call(submit,answer,token=reviewer)
     assert row(4)["reason"]=="matched" and row(4)["evidence"]["digest"]==proof["digest"]
     assert row(12)["reason"]=="noProof"
+    shared="src/共通.cs"
+    for bad in (["../bad"],["/abs"],["a\\b"],[".git/config"],["src/*.cs"],[shared]*2,[None],
+                ["a"*257],[str(n) for n in range(33)]):
+        call(plan,edit(12,"paths",paths=bad),400,method="PUT")
+    call(plan,edit(12,"paths",paths=[shared]),method="PUT")
+    def overlaps(n):
+        return [query(n)["url"]+"@"+str(row(n)["plan"]["revision"])]
+    claim=edit(13,"claim",paths=[shared],agent="build88")
+    call(plan,claim,409,method="PUT")
+    acknowledged=dict(claim,confirmed=overlaps(12))
+    call(plan,edit(12,"paths",paths=[shared,"src/b.cs"]),method="PUT")
+    call(plan,acknowledged,409,method="PUT")
+    call(plan,dict(claim,confirmed=overlaps(12)),method="PUT")
+    call(plan,edit(13,"paths",paths=[shared]),403,judge,method="PUT")
+    call(plan,edit(13,"paths",paths=[shared],agent="build88"),403,method="PUT")
+    call(plan,edit(12,"paths",paths=[shared]),409,method="PUT")
+    call(plan,edit(12,"paths",paths=["src/別.cs"]),method="PUT")
+    assert row(13)["plan"]["assigned"]["agent"]=="build88"
+    print("PASS #88 planned paths, owner, malformed input, parallel work and stale confirmation")
     combo,change_order=exercise_combination(call,p,judge,folder)
     compose("restart","web")
     compose("up","--wait")
@@ -225,6 +247,7 @@ def exercise(compose,port,folder):
     assert row(4)["reason"]=="matched"
     assert combo(21)["combination"]["state"]=="matched"
     assert row(12)["plan"]["assigned"]["mine"] and row(13)["plan"]["waiting"]
+    assert row(13)["plan"]["assigned"]["paths"]==[shared]
     print("PASS #88 exclusive branch, AI delegation, clean handover, stale plan, dependency cycle and restart")
     if os.environ.get("DG_WORK_UI")=="1":
         subprocess.run(["node","ops/pull_queue_ux.cjs"],check=True,timeout=50,
@@ -260,8 +283,24 @@ def exercise(compose,port,folder):
     call(p+"/members/gitjudge",dict(roles=["write"],sensitive=[],revision=6),204,method="PUT")
     call(plan,edit(14,"order",rank=1),403,judge,method="PUT")
     call(plan,edit(14,"claim"),token=judge,method="PUT")
+    call(plan,edit(14,"paths",paths=["other.cs"]),403,method="PUT")
+    call(plan,edit(13,"paths",paths=["other.cs"]),403,judge,method="PUT")
+    race=["src/同時.cs"]
+    changes=[edit(n,"paths",paths=race) for n in (13,14)]
+    def save_paths(i):
+        return call(plan,changes[i],(200,409),token=(owner,judge)[i],method="PUT")==200
+    with ThreadPoolExecutor(2) as pool:
+        won=list(pool.map(save_paths,[0,1]))
+    assert sum(won)==1
+    winner=won.index(True)
+    loser=1-winner
+    assert row(13+winner)["plan"]["assigned"]["paths"]==race
+    assert row(13+loser)["plan"]["assigned"]["paths"]!=race
+    call(plan,dict(changes[loser],confirmed=overlaps(13+winner)),token=(owner,judge)[loser],method="PUT")
     call(plan,edit(14,"stop",clean=True),403,method="PUT")
     call(plan,edit(14,"stop",clean=True),token=judge,method="PUT")
+    call(plan,edit(13,"paths",paths=race),method="PUT")
+    print("PASS #88 simultaneous path updates require loser acknowledgement and stopped plans are excluded")
     call(plan,edit(14,"claim"),method="PUT")
     call(p+"/members/gitjudge",dict(roles=["approve"],sensitive=[],revision=7),204,method="PUT")
     former=call(p+"/clients",dict(name="former",minutes=30,scopes=["govern"],model="demo-v1",issue=ident),token=judge)["token"]

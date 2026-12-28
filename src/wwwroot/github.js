@@ -42,6 +42,7 @@ async function loadPullQueue(){
       section.append(detail)
       box.append(section)
     }
+    const overlaps=plannedOverlapIndex(rows)
     let last
     for(const r of pending){
       const p=r.observation
@@ -58,7 +59,7 @@ async function loadPullQueue(){
       }))
       card.append(node('strong','PR #'+r.link.reference+'　'+(labels[r.reason]||'未確認')),node('div',
         p?p.head.branch+' ／ '+localDate(p.checkedAt)+' 時点':'照合記録は利用できません。'),open)
-      addPullPlan(card,r,rows,settings)
+      addPullPlan(card,r,rows,settings,overlaps)
       if(r.evidence){
         const proof=node('details')
         proof.append(node('summary','検証記録 第'+r.evidence.sequence+'回'),
@@ -73,11 +74,89 @@ async function loadPullQueue(){
     if(generation===queueGeneration)total.textContent='取得できません。権限と接続を確認してください。'
   }
 }
-function addPullPlan(card,r,rows,settings){
+function plannedOverlapIndex(rows){
+  const byFile=new Map()
+  const key=(r,path)=>r.link.repository+'/'+path
+  for(const r of rows){
+    const a=r.plan?.assigned
+    if(!a||a.stopped)continue
+    for(const path of a.paths||[]){
+      const k=key(r,path)
+      if(!byFile.has(k))byFile.set(k,new Map())
+      byFile.get(k).set(r.link.url,r)
+    }
+  }
+  return (r,paths)=>{
+    const matches=new Map()
+    for(const path of paths){
+      for(const [url,other] of byFile.get(key(r,path))||[]){
+        if(url===r.link.url)continue
+        if(!matches.has(url))matches.set(url,{other,shared:[]})
+        matches.get(url).shared.push(path)
+      }
+    }
+    return [...matches.values()]
+  }
+}
+function plannedChanges(controls,r,overlaps,worker,update){
+  const input=node('textarea',''),label=node('label','変更予定ファイル（任意・1行1件、32件まで）')
+  input.rows=3
+  input.placeholder='src/Example.cs'
+  input.value=worker?'':(r.plan.assigned.paths||[]).join('\n')
+  label.append(input)
+  const warning=node('div','','pullOverlap'),message=node('div','')
+  message.setAttribute('role','status')
+  const agree=node('input',''),check=node('label','重複を確認して並行作業する')
+  agree.type='checkbox'
+  check.prepend(agree)
+  warning.append(message,check)
+  let paths=[],confirmed=[]
+  const save=button(worker?'担当を引き受ける':'変更予定を保存',()=>{
+    if(!input.reportValidity()||confirmed.length&&!agree.checked)return
+    update({action:worker?'claim':'paths',agent:worker?.value||null,paths,confirmed})
+  })
+  function refresh(){
+    paths=input.value.split('\n').map(x=>x.trim()).filter(Boolean)
+    const invalid=paths.length>32||paths.some(s=>s.length>256||/[\\:*?\x00-\x1f\x7f]/.test(s)||
+      s.split('/').some(part=>['','.','..','.git'].includes(part.toLowerCase())))
+    input.setCustomValidity(invalid?'リポジトリからの相対パスを1行256文字以内、32件以内で入力してください。':
+      new Set(paths).size!==paths.length?'同じファイルを複数行に指定しています。':'')
+    confirmed=[]
+    agree.checked=false
+    message.replaceChildren()
+    for(const {other:x,shared} of invalid?[]:overlaps(r,paths)){
+      const a=x.plan.assigned
+      confirmed.push(x.link.url+'@'+x.plan.revision)
+      const who=a.agent?'AI '+a.agent+'（委任元 '+a.name+'）':a.name
+      message.append(node('strong','PR #'+x.link.reference+'（'+who+'）と変更予定が重複'))
+      for(const path of shared)message.append(node('div',path))
+    }
+    warning.hidden=!confirmed.length
+    save.disabled=!!confirmed.length
+  }
+  input.oninput=refresh
+  if(worker)worker.onchange=refresh
+  agree.onchange=()=>{save.disabled=!agree.checked}
+  controls.append(label,warning,save)
+  refresh()
+}
+function addPullPlan(card,r,rows,settings,overlaps){
   const p=r.observation,plan=r.plan,a=plan?.assigned
   const who=!a?'未担当':(a.agent?'AI '+a.agent+'（委任元 '+a.name+'）':'人間 '+a.name)
   const order=plan?.rank?'順序 '+plan.rank:'順序未定'
   card.append(node('div',order+' ／ '+who+(a?.stopped?' ・ 停止済み':'')+(a&&!a.active?' ・ 権限失効':'')))
+  if(a&&!a.stopped){
+    if(a.paths?.length){
+      const files=node('details','','pullPaths')
+      const shared=overlaps(r,a.paths)
+      files.append(node('summary','変更予定 '+a.paths.length+'件（担当者の申告）'+
+        (shared.length?' ／ '+shared.length+'件のPRと重複':'')))
+      for(const {other,shared:paths} of shared)
+        files.append(node('div','PR #'+other.link.reference+' と重複　'+paths.join('、'),'pullOverlap'))
+      for(const path of a.paths)files.append(node('div',path))
+      card.append(files)
+    }else card.append(node('div','変更予定ファイルは未登録'))
+  }
   if(plan?.after)card.append(node('div','先行 PR #'+plan.after.split('/').pop()+(plan.waiting?' の統合待ち':' 統合済み')))
   if(plan?.retargeted&&p)card.append(node('div','統合先が変更されました。順序を見直してください。'))
   if(a?.changed)card.append(node('div','引継ぎ先の確認が必要です。担当者が最新の状態で停止を確認してください。'))
@@ -103,13 +182,14 @@ function addPullPlan(card,r,rows,settings){
     clean.onchange=()=>{stop.disabled=!clean.checked}
     field('書き込みを停止し、未保存・未送信の変更がないことを確認した',clean)
     controls.append(stop)
+    if(active&&!a.changed&&!a.stopped)plannedChanges(controls,r,overlaps,null,update)
   }
   if(active&&(!a||a.stopped&&!a.changed)&&p.headRepository){
     const worker=node('select','')
     worker.add(new Option('自分（人間）',''))
     for(const name of settings.builders)worker.add(new Option('AI '+name,name))
     field('担当する主体',worker)
-    controls.append(button('担当を引き受ける',()=>update({action:'claim',agent:worker.value||null})))
+    plannedChanges(controls,r,overlaps,worker,update)
   }
   if(active&&settings.canOrder){
     const priority=node('input',''),after=node('select','')

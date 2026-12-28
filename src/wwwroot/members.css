@@ -206,6 +206,11 @@ button.issueLink{font-weight:700;color:#174f41;font-size:1rem;text-align:left;pa
 .pullEdit{margin-top:.6rem;border-top:1px solid #cedfdc;padding:.5rem 0}
 .pullEdit label{display:flex;align-items:center;flex-wrap:wrap;gap:.45rem;margin:.65rem 0}
 .pullEdit select,.pullEdit input{max-width:100%;min-width:0}
+.pullEdit textarea{width:100%;min-width:0;box-sizing:border-box;resize:vertical}
+.pullOverlap{padding:.65rem .8rem;margin:.6rem 0;border-left:4px solid #95630a;background:#fff4d9;color:#543404;border-radius:.3rem}
+.pullOverlap label{margin-bottom:0}
+.pullPaths{margin:.45rem 0}
+@media(prefers-reduced-motion:no-preference){.pullOverlap:not([hidden]),.pullPaths[open]>div{animation:reveal .15s ease-out}}
 @media(prefers-reduced-motion:no-preference){.pullEdit[open]>:not(summary){animation:reveal .15s ease-out}}
 #pullQueue{overflow-wrap:anywhere;background:#eef6f4;padding:.75rem;border-radius:.6rem}
 #pullRows button{max-width:100%;text-align:left;white-space:normal;overflow-wrap:anywhere}
