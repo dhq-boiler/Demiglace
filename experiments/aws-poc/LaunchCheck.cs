@@ -59,7 +59,7 @@ internal static class LaunchCheck
         _ => false
     };
 
-    static void ValidateInput(LaunchInput input, DateTimeOffset now)
+    internal static void ValidateInput(LaunchInput input, DateTimeOffset now)
     {
         var plan = input.Request.Plan;
         var scope = plan.Key.Scope;
@@ -98,16 +98,29 @@ internal static class LaunchCheck
         // Approvals, reservations and quotes can expire while the catalog is being read.
         ValidateInput(input,now);
         var plan = input.Request.Plan;
-        var scope = plan.Key.Scope;
         var target = input.Target;
         if (scan==null || scan.Target!=target || scan.Started<input.Candidate.Price.AsOf ||
             scan.Started<input.Approval!.ApprovedAt || scan.Started>now || now-scan.Started>TimeSpan.FromSeconds(30))
             throw new InvalidDataException("observation");
 
-        if (scan.Images is not { HttpStatusCode:HttpStatusCode.OK, NextToken:null or "",
+        var image = ValidateImage(scan.Images,plan);
+        ValidateType(scan.Types,plan,image);
+        ValidateOffering(scan.Offers,plan);
+        var subnet = ValidateSubnet(scan.Subnets,target);
+        ValidateGroup(scan.Groups,target,subnet);
+    }
+
+    internal static Image ValidateImage(DescribeImagesResponse response, Plan plan)
+    {
+        if (response is not { HttpStatusCode:HttpStatusCode.OK, NextToken:null or "",
                 Images:[{} image] } || !MatchesImage(image,plan))
             throw new InvalidDataException("image");
-        if (scan.Types is not { HttpStatusCode:HttpStatusCode.OK, NextToken:null or "",
+        return image;
+    }
+
+    internal static void ValidateType(DescribeInstanceTypesResponse response, Plan plan, Image image)
+    {
+        if (response is not { HttpStatusCode:HttpStatusCode.OK, NextToken:null or "",
                 InstanceTypes:[{} type] } || type.InstanceType?.Value!=plan.Sku ||
             type.VCpuInfo?.DefaultVCpus!=2 || type.MemoryInfo?.SizeInMiB!=Memory(plan.Sku) ||
             type.ProcessorInfo?.SupportedArchitectures?.Contains("x86_64")!=true ||
@@ -116,16 +129,29 @@ internal static class LaunchCheck
             type.SupportedUsageClasses?.Contains("on-demand")!=true ||
             !CanBoot(image.BootMode?.Value,type.SupportedBootModes))
             throw new InvalidDataException("type");
-        if (scan.Offers is not { HttpStatusCode:HttpStatusCode.OK, NextToken:null or "",
+    }
+
+    internal static void ValidateOffering(DescribeInstanceTypeOfferingsResponse response, Plan plan)
+    {
+        if (response is not { HttpStatusCode:HttpStatusCode.OK, NextToken:null or "",
                 InstanceTypeOfferings:[{} offer] } || offer.LocationType?.Value!="availability-zone" ||
-            offer.Location!=scope.Zone || offer.InstanceType?.Value!=plan.Sku)
+            offer.Location!=plan.Key.Scope.Zone || offer.InstanceType?.Value!=plan.Sku)
             throw new InvalidDataException("offering");
-        if (scan.Subnets is not { HttpStatusCode:HttpStatusCode.OK, NextToken:null or "",
+    }
+
+    internal static Subnet ValidateSubnet(DescribeSubnetsResponse response, LaunchTarget target)
+    {
+        if (response is not { HttpStatusCode:HttpStatusCode.OK, NextToken:null or "",
                 Subnets:[{} subnet] } || subnet.SubnetId!=target.Subnet || subnet.OwnerId!=target.Account ||
-            subnet.State?.Value!="available" || subnet.AvailabilityZone!=scope.Zone || !Id(subnet.VpcId,"vpc-") ||
+            subnet.State?.Value!="available" || subnet.AvailabilityZone!=target.Attempt.Scope.Zone || !Id(subnet.VpcId,"vpc-") ||
             subnet.AvailableIpAddressCount<=0 || subnet.AssignIpv6AddressOnCreation || subnet.Ipv6Native)
             throw new InvalidDataException("subnet");
-        if (scan.Groups is not { HttpStatusCode:HttpStatusCode.OK, NextToken:null or "",
+        return subnet;
+    }
+
+    internal static void ValidateGroup(DescribeSecurityGroupsResponse response, LaunchTarget target, Subnet subnet)
+    {
+        if (response is not { HttpStatusCode:HttpStatusCode.OK, NextToken:null or "",
                 SecurityGroups:[{} group] } || group.GroupId!=target.SecurityGroup ||
             group.OwnerId!=target.Account || group.VpcId!=subnet.VpcId)
             throw new InvalidDataException("group");

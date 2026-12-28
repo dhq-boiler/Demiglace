@@ -7,7 +7,7 @@ namespace Demiglace.AwsPoc;
 
 internal static class LaunchChecks
 {
-    static LaunchInput Input(Plan plan, DateTimeOffset now)
+    internal static LaunchInput Input(Plan plan, DateTimeOffset now)
     {
         var request = new TrialRequest(plan,Payload.SyntheticFixture|Payload.Binary,
             Payload.TargetVideo,500,"000000000000");

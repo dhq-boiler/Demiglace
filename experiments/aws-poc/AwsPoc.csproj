@@ -9,5 +9,6 @@
   <ItemGroup>
     <ProjectReference Include="../cloud-contract/Contract.csproj" />
     <PackageReference Include="AWSSDK.EC2" Version="3.7.556.5" />
+    <PackageReference Include="AWSSDK.SecurityToken" Version="3.7.504.50" />
   </ItemGroup>
 </Project>

@@ -22,7 +22,7 @@ def exercise(target, tmp, fault):
     build=tmp/"build"
     build.mkdir()
     for file in ("AwsPoc.dll","AwsPoc.deps.json","AwsPoc.runtimeconfig.json","Contract.dll",
-                 "AWSSDK.Core.dll","AWSSDK.EC2.dll"):
+                 "AWSSDK.Core.dll","AWSSDK.EC2.dll","AWSSDK.SecurityToken.dll"):
         shutil.copyfile(APP/file,build/file)
     fixture(build)
     observer=tmp/"external"

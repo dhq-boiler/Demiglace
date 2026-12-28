@@ -75,6 +75,7 @@ var rootDisk = request.BlockDeviceMappings.Single().Ebs;
 Check(rootDisk.DeleteOnTermination && rootDisk.Encrypted && rootDisk.VolumeType==VolumeType.Gp3 &&
     rootDisk.VolumeSize==50 && rootDisk.Iops==3000 && rootDisk.Throughput==125,"fixed trial disk");
 LaunchChecks.Run(plan,now,Check);
+await LaunchCatalogChecks.Run(plan,now,Check);
 
 var sent = new State(Dispatched:true,Authorized:true);
 var empty = new Inventory(new(),new(),new(),new(),new(),true,false);

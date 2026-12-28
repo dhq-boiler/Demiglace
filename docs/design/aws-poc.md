@@ -1,5 +1,24 @@
 # AWS Windows 実証の準備
 
+## 2026-12-29 起動前の AWS SDK 照会（#58 / C03・C05・F10）
+
+[LaunchCatalog.DraftAsync](../../experiments/aws-poc/LaunchCatalog.cs) は試行条件、最新の条件を返す関数、一時資格を取得する関数、取消信号を受け取る。検査を通った場合だけ1台分の起動要求案を返す。VM を作成する処理や自動的に候補を変更する処理はない。現時点の呼出元は[合成試験](../../experiments/aws-poc/LaunchCatalogChecks.cs)だけで、SDK の HTTP 送信先を試験内で置き換えている。
+
+1. 資格取得前に、承認、予算、未回収資源、試行、見積、Windows 区分、購入方式、ルートディスク容量を確認する。取得元から渡された一時資格3点を同じ照会の間だけ使う。既定プロファイルや既存の AWS 設定から資格を補わない。
+2. [GetCallerIdentity](https://docs.aws.amazon.com/STS/latest/APIReference/API_GetCallerIdentity.html) のアカウント番号と ARN が試験先の `DemiglaceTrialPreflight/demiglace-trial-check` に一致するときだけ EC2 の照会を開始する。リージョンは東京、大阪、米国東部（バージニア北部）、米国西部（オレゴン）のいずれか1つに固定する。
+3. [AMI](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeImages.html)、[機種](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeInstanceTypes.html)、[ゾーンの提供状況](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeInstanceTypeOfferings.html)、[サブネット](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeSubnets.html)、[セキュリティグループ](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeSecurityGroups.html)の順に、それぞれ指定した対象だけを照会する。1件に限定したため続きのページがある応答も不一致として扱う。途中で条件に合わなくなれば後続を照会しない。
+4. 各照会前と起動案の作成直前に最新の試行条件を取り直す。権限・予算・対象の変更、欠測、取消、見積切れ、時刻の逆行、照会開始から30秒以上の経過で停止する。時刻を戻しても経過時間の上限は延長されない。[SDK の再試行](https://docs.aws.amazon.com/sdk-for-net/v3/developer-guide/retries-timeouts.html)は0回、HTTP の制限は各5秒。台帳と資格の取得元も取消信号を受け付け、同期処理で待機し続けないようにする。
+
+HTTP 送信を模擬した試験は、SDK が作った宛先、署名の対象地域・サービス、一時トークン、要求パラメータと順序を照合し、SDK が XML を解析した結果を同じ判定処理へ渡す。4地域の成功、別アカウント・別ロール、別試行条件、Spot 専用、ページ残り、予算の競合、取消、期限、取得元の失敗、通信異常を含む。資格取得元の例外本文がそのまま伝わる事例を架空のデータで再現し、固定の失敗理由に変更した。追加55項目と従来の144項目が成功。
+
+```powershell
+dotnet restore experiments/aws-poc/AwsPoc.csproj
+dotnet build experiments/aws-poc/AwsPoc.csproj -c Release --no-restore
+dotnet experiments/aws-poc/bin/Release/net10.0/AwsPoc.dll
+```
+
+**実証の境界**　[照会用の権限設定](aws-iam/preflight-policy.json)は東京の機種と提供状況だけを許可する。ここでは変更していない。実行時の資格発行、実際の台帳・料金の出典との接続、空き容量の確保、実 AMI との照合、作成・回収の実証は残る。照会結果だけでは課金を伴う起動を許可しない。起動を実装する際は改めて最新の条件を確認し、同一試行に対する起動枠を排他的に確保する。
+
 ## 2026-12-28 Windows の Spot 履歴を通常料金から分離（#58 / C03）
 
 [履歴の収集と集計](../../ops/aws_spot.py) は1地域・1ゾーン・1機種・1製品区分の参考資料を返す。実証で許可する購入方式は引き続き通常従量のみ。履歴に見積有効期限を付けず、`historicalOnly=true`、`eligibleForLaunch=false`、`quoteExpires=null` を記録する。起動、予約、再試行の処理は持たない。
@@ -15,7 +34,7 @@
 
 ## 2026-12-28 起動要求を作る前の照合（#58）
 
-[事前照合](../../experiments/aws-poc/LaunchCheck.cs) と [起動要求案](../../experiments/aws-poc/Ec2Probe.cs) は SDK の型を使ったオフライン検証用。実行は `dotnet run --project experiments/aws-poc -c Release --no-restore`。[合成試験](../../experiments/aws-poc/LaunchChecks.cs) と既存の回収試験を合わせて144項目通過。AWS クライアントは生成せず、照会も起動も送信しない。
+[事前照合](../../experiments/aws-poc/LaunchCheck.cs) と [起動要求案](../../experiments/aws-poc/Ec2Probe.cs) は SDK の型を使う。照会処理を追加する前の[合成試験](../../experiments/aws-poc/LaunchChecks.cs) と既存の回収試験を合わせて144項目通過。この段階では AWS クライアントは生成せず、照会も起動も送信しなかった。
 
 1. 照会要求案の作成時と起動要求案の作成時に [試験条件](../../experiments/cloud-contract/TrialPolicy.cs) を適用する。承認対象、作成試行、通常従量の見積、予算、未回収資源を確認する。ゲストが停止しても回収期限まで計算資源を使うと仮定し、残り秒数を切り上げて VM 費用を再計算する。入力されたディスク・通信などの見積額と合わせて予約額を超えたら保留する。実際の請求上限は保証しない。
 2. AMI、機種、[提供ゾーン](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeInstanceTypeOfferings.html)、サブネット、セキュリティグループの照会要求を個別の ID・機種・場所に限定する。応答は同じアカウント・試行・接続先に属し、各照会が成功し、続きがなく各1件の場合に限る。今回は承認・見積取得以降に開始し、開始から30秒以内の照会に限定した。
