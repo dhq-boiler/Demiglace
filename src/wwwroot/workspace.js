@@ -190,7 +190,7 @@ function showPage(id,mode='push',focus=false,invite=false){
   hide(el('issueTools'),!list && id!=='inbox')
   hide(el('inbox'),id!=='inbox')
   hide(el('reportTop'),!detail)
-  for(const key of ['quickSave','workThreads','gitPanel','inspectionPanel','delegationPanel','workPanel','report'])hide(el(key),id!=='reportTop')
+  for(const key of ['quickSave','workThreads','gitPanel','inspectionPanel','procedurePanel','delegationPanel','workPanel','report'])hide(el(key),id!=='reportTop')
   if(id!=='reportTop')el('workThreads').open=false
   hide(el('playback'),id!=='playback')
   el('playEmpty').hidden=id!=='playback'||!el('playback').hidden

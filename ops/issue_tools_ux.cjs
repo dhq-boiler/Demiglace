@@ -17,6 +17,10 @@ const {port,project,number,owner,mode}=JSON.parse(require('node:fs').readFileSyn
       await panel.getByText('最新の状態に更新',{exact:true}).waitFor()
       assert.equal(await panel.locator(':scope > div:last-child').evaluate(x=>getComputedStyle(x).animationName),width===360?'none':'reveal')
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      if(mode==='procedure'){
+        await panel.getByText(/実測「2」/).waitFor()
+        assert(!(await panel.innerText()).includes('実測「0」'))
+      }
       if(mode==='inspection'){
         assert.equal(await panel.locator('article').count(),3)
         await click('発議の理由に引き継ぐ')

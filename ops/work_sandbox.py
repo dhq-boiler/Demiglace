@@ -224,7 +224,7 @@ def _remove(docker, name):
         raise WorkRejected(f"could not clean up work container {name}")
 
 
-def run_work(order, sources, command, cancelled):
+def run_work(order, sources, command, cancelled, *, expected_image=None):
     """Run argv in a disposable container. Rejected runs raise WorkRejected."""
     try:
         if not isinstance(order["id"], str):
@@ -266,6 +266,8 @@ def run_work(order, sources, command, cancelled):
     try:
         docker = _local_engine(guard)
         image = _local_image(docker, guard)
+        if expected_image is not None and image != expected_image:
+            raise WorkRejected("image revision mismatch")
         try:
             guard()
             # Cancelling the client during creation can race cleanup by name.

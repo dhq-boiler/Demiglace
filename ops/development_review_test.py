@@ -107,7 +107,15 @@ def inspections():
     observe(4,'未設定・権限不足、分析失敗は未確認。改版後の回答は409、旧版と最新を区別し再起動後も採否と引用を保持。')
 
 
+def procedures():
+    run('justice_scope.py','121',require=['P1 ','P2 ','P3 ','P4 ','tool UI procedure','review scope 121'])
+    observe(1,'合成Gitの手順コミットで製品ID・PythonイメージID・入力・項目・期待値・出力・廃棄を固定。作業ツリー変更後も承認した版から実行。')
+    observe(2,'権限外の承認、別製品同番号、版や条件の不一致、重複実行を拒否。課題本文の任意指示は渡さず、手順側と対象側を分離。')
+    observe(3,'ネットワークなしの新規コンテナを正常・中断時とも回収。固定イメージの不一致は判定保留、再承認の案内と失効を照合。')
+    observe(4,'2件で同じ手順を別承認。期待2に対し実測2と0の合否と項目別証跡をPC・狭幅・再起動後に照合。AI許可や完了は継承しない。')
+
+
 if __name__ == '__main__':
     number = int(sys.argv[1])
-    {105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,119:inspections}[number]()
+    {105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,121:procedures,119:inspections}[number]()
     print('PASS review scope',number)

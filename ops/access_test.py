@@ -59,6 +59,8 @@ def exercise(compose, port, tls, review=None, *, archive=None):
     a, b = ["/" + call(owner, "", "POST", {"name": name})["id"] for name in ["開発", "B"]]
     from documents_test import exercise_documents
     check_documents=exercise_documents(call,key,owner,port,tls)
+    from procedure_test import exercise_procedure
+    check_procedure=exercise_procedure(call,key,owner,port)
     from assignment_test import exercise_assignments
     exercise_assignments(call,owner,port,tls)
     audit_project="/"+call(owner,"","POST",{"name":"監査"})["id"]
@@ -137,6 +139,7 @@ def exercise(compose, port, tls, review=None, *, archive=None):
 
     def persisted():
         check_documents()
+        check_procedure()
         check_findings()
         check_trace()
         check_legislation()
@@ -159,6 +162,9 @@ def exercise(compose, port, tls, review=None, *, archive=None):
 def exercise_review(number,compose,port,tls,key,call,archive=None):
     owner=key("owner")
     after=[]
+    if number==121:
+        from procedure_test import exercise_procedure
+        after.append(exercise_procedure(call,key,owner,port))
     if number==125:
         from assignment_test import exercise_assignments
         exercise_assignments(call,owner,port,tls)
