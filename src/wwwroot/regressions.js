@@ -56,7 +56,7 @@ async function loadRegressions(before){
   status.replaceChildren()
   if(candidate)status.append(node('strong','直近の再発候補（発生履歴）'),resultRow(candidate))
   if(target){
-    status.append(node('p','回帰検証 v'+target.version+' ／ 承認 #'+target.review+' と同じ条件。'+
+    status.append(node('p','回帰テスト v'+target.version+' ／ 承認 #'+target.review+' と同じ条件。'+
       (config.fixture?'再生または手動で検証できます。':'自動操作は未対応です。手動で実測を記録してください。')))
     if(canRun())status.append(button('この版の手動記録を開く',()=>run(async()=>{
       if(!leaveRecipe())return
@@ -74,7 +74,7 @@ async function loadRegressions(before){
   if(cases.some(c=>String(c.review)===previous))select.value=previous
   showCase()
   el('prepareBox').hidden=!canRun()||!boardRoles.includes('write')
-  el('resultTitle').textContent='全ケースの試行（新しい順・全'+total+'件）'
+  el('resultTitle').textContent='全テストケースの試行（新しい順・全'+total+'件）'
   el('regressionList').replaceChildren(...results.map(resultRow))
   el('firstResults').hidden=!before
   el('pastResults').hidden=!data.before
@@ -97,5 +97,5 @@ el('prepareRegression').onclick=()=>run(async()=>{
   book=await api(recipePath())
   await selectRecipe(target.version)
   moveFocus(el('playVersion'))
-  return '回帰検証 v'+target.version+' を開きました。実行はまだ開始していません。'
+  return '回帰テスト v'+target.version+' を開きました。実行はまだ開始していません。'
 })

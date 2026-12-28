@@ -16,6 +16,7 @@ SUITES = {
     89: ('詳細と同じMarkdownでコメントを投稿・閲覧。隔離環境のみ', ['comment markdown preview, reload and reader','comment markdown rights and compatibility','markdown attachment persistence and access']),
     87: ('入力欄からの実行キーの選択と改行。隔離環境のみ', ['shortcut modes','shortcut markdown']),
     86: ('画面上部の通知の手動・自動消去。隔離環境のみ', ['notice dismissal','notice timeout']),
+    93: ('IPA用語の画面表示、入力保持と定型文の照合。自由記述の自動校正は対象外', ['IPA labels','IPA history','IPA vocabulary']),
     92: ('プロジェクト内の表示名。隔離環境のみ', ['display name UI','display identity','display persistence']),
     91: ('メンバーの変更履歴。隔離環境のみ', ['member timeline UI','member timeline audit','member timeline restart']),
     90: ('プロジェクト設定のロゴ変更と表示。隔離環境のみ', ['project logo UI','project logo rights','project logo persistence']),
@@ -67,7 +68,7 @@ SUITES = {
     8: ('G04/G05 計画固定と証拠、4区分', ['G04/G05 judiciary','G04/G05 mandatory']),
     9: ('G06/G07 追跡と改善', ['G06/G07 bidirectional','G07 failed','A18 version-pinned']),
     10: ('G08 充足率・保留と権限', ['G08 A23 dashboard','A23 distinct','G08 appeal resolved']),
-    11: ('A16〜A23 合成の独立受入。実参加者と実公開は対象外', ['G01 A16','A17 alternate','A18 version','G04/G05 judiciary','A20 original','A21 auditor','A22 expired','A23 distinct'])
+    11: ('A16〜A23 合成の独立した受入れテスト。実参加者と実公開は対象外', ['G01 A16','A17 alternate','A18 version','G04/G05 judiciary','A20 original','A21 auditor','A22 expired','A23 distinct'])
 }
 
 
@@ -106,7 +107,7 @@ def codex(scope, facts, active):
     schema=dict(type='object',additionalProperties=False,required=['outcome','summary'],
                 properties=dict(outcome=dict(type='string',enum=['pass','fail','inconclusive']),
                                 summary=dict(type='string')))
-    prompt=('独立した要件適合チェック。与えた合成試験の観測結果だけを評価し、日本語で根拠と限界を300字以内で報告。'
+    prompt=('独立した要件適合チェック。与えた合成データによるテストの観測結果だけを評価し、IPAの基本情報技術者試験シラバスの用語（回帰テスト、受入れテストなど）を用い、日本語で根拠と限界を300字以内で報告。'
             'ツールを使わず、実運用・本番の合格を主張しない。検査未完了、証明不足ならinconclusive。'
             '観測した要件違反だけfail。全必須条件を確認できた範囲のみpass。対象と証拠\n'+scope+'\n'+facts)
     env={k:v for k,v in os.environ.items() if k.upper() in
@@ -183,7 +184,7 @@ def offline_results(root, code, log):
     boundary=sum(name.startswith('test_boundary.') for name in required)
     complete=(code==0 and (independent,boundary)==(26,4) and len(set(required))==len(required)
               and sorted(cases)==sorted(required) and re.search(r'\nRan 30 tests in [\d.]+s\s+OK\s*\Z',log) is not None)
-    facts='DG-001 独立試験26件成功、実装側の入力境界回帰4件成功' if complete else 'DG-001 試験未完了'
+    facts='DG-001 独立テスト26件成功、実装側の入力検証の回帰テスト4件成功' if complete else 'DG-001 テスト未完了'
     return complete,facts,'\n'.join(cases)
 
 
@@ -192,7 +193,7 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
     if digest!=expected:
         proof=save_proof(partial.parent,partial.read_bytes()+b'fingerprint mismatch')
         return 'inconclusive',digest,'固定した検証環境が変更されたため実行を停止しました。検証ログ SHA-256 '+proof
-    scope,markers=SUITES.get(number,('対応する専用試験なし。汎用回帰のみ。証明不足。',[]))
+    scope,markers=SUITES.get(number,('対応する専用テストなし。汎用の回帰テストのみ。証明不足。',[]))
     offline=number in (1,2,3)
     python=Path(sys.executable).with_name('python.exe')
     tests=['ops/justice_scope.py',str(number)] if number in SUITES else ['ops/verify.py']
@@ -216,6 +217,8 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
         tests=['ops/issue_agents_test.py','--scope','--project-name']
     if number==84:
         tests=['ops/ux_test.py','--workspace','--scope']
+    if number==93:
+        tests=['ops/issue_agents_test.py','--scope','--charter','--terms']
     if number==83:
         tests=['ops/issue_agents_test.py','--scope','--charter']
     if number==82:
@@ -266,9 +269,9 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
     else:
         hits=[m for m in markers if any(line.startswith('PASS '+m) for line in passes)]
         complete=bool(markers) and code==0 and hits==markers and f'PASS review scope {number}' in passes
-        facts=f'Docker統合試験 PASS {len(passes)}行。確認項目 '+', '.join(hits)
+        facts=f'Docker統合テスト PASS {len(passes)}行。確認項目 '+', '.join(hits)
         detail='\n'.join(line[:195] for line in passes if any(line.startswith('PASS '+m) for m in hits))
-        if number in (66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92):
+        if number in (66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,89,90,91,92,93):
             complete=complete and all(sum(line.startswith('PASS '+m) for line in passes)==1 for m in markers)
             detail+='\n'+f'PASS review scope {number}' if complete else '\n検査の欠落・重複または異常終了'
     complete=complete and fingerprint(root)==digest

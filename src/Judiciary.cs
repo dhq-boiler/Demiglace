@@ -30,7 +30,7 @@ record CourtInput(Guid Issue,string Action,string? Basis,CourtCheck[]? Checks,Gu
             properties=new {issue=uuid,action=new {type="string",@enum=new[]{"basis","lock","inspect","record","decide"}},
                 plan=uuid,trial=uuid,basis=text,artifact=text,category,environment=text,observation=text,
                 counterexample=text,outcome=new {type="string",@enum=new[]{"pass","fail"}},
-                evidence=new {type="string",description="独立試験の証拠をBase64化"},digest=new {type="string",description="復号後の証拠のSHA-256"},
+                evidence=new {type="string",description="独立テストの証拠をBase64化"},digest=new {type="string",description="復号後の証拠のSHA-256"},
                 checks=new {type="array",minItems=9,maxItems=9,items=new {type="object",additionalProperties=false,
                     required=new[]{"category","required"},properties=new {category,required=new {type="boolean"},
                         reason=text,procedure=text,expected=text,environment=text}}}}};

@@ -102,7 +102,7 @@ function reviewChecklist(request,legacy){
       list.append(item)
     }
     section.append(node('strong','旧報告の確認項目（参考）'),
-      node('p','当時の試験記録を表示しています。項目ごとの司法判定は記録されていません。'),list)
+      node('p','当時のテスト記録を表示しています。項目ごとの司法判定は記録されていません。'),list)
     return section
   }
   const plan=request.criteria
@@ -178,7 +178,7 @@ async function refreshRechecks(sequence){
       box.append(node('p','第'+r.sequence+'回 ／ 課題版 '+r.revision+' ／ '+r.name+' が依頼　'+new Date(r.requested).toLocaleString('ja-JP')))
       const a=r.response
       if(a){
-        const outcome={pass:'試験範囲で充足',fail:'未達',inconclusive:'証拠不足'}
+        const outcome={pass:'テスト範囲で充足',fail:'未達',inconclusive:'証拠不足'}
         const proof=document.createElement('details')
         proof.append(node('summary','要件適合チェックの報告と証拠のハッシュ'),node('p',a.report),
           node('small','成果物 SHA-256　'+a.artifact+' ／ 報告 SHA-256　'+a.digest))
@@ -222,7 +222,7 @@ async function refreshRechecks(sequence){
         if(data.canCancel && (writable || boardRoles.includes('manage')))add('依頼を取り消す',()=>change('cancel'))
       }else if(writable && data.canRequest)add(total?'要件適合チェックを再依頼':'要件適合チェックを依頼',()=>change('request'),'primary')
     }
-    if(data.automatic)box.append(node('p',data.online?'検証AI 接続中。依頼順にこのPCで試験とCodexの検証を実行し、結果を自動登録します。':'検証AIの接続待ち。実行PCのログオン後に自動で処理します。'))
+    if(data.automatic)box.append(node('p',data.online?'検証AI 接続中。依頼順にこのPCでテストとCodexの検証を実行し、結果を自動登録します。':'検証AIの接続待ち。実行PCのログオン後に自動で処理します。'))
     box.append(node('p','要件ごとに証拠を照合する参考チェックです。正式な合格判定や課題の完了は行いません。'))
   }
   render(await api(path+(sequence?'?sequence='+sequence:'')))

@@ -89,7 +89,7 @@ function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterrupti
   if(active||t.state==='held')card.append(node('p',(expired?'期限超過 ・ ':'')+
     (active?'回収期限 ':'送信期限 ')+quoteDate(t.deadline)+(active?' ・ 回収を確認するまで新規予約は停止します。':''),expired?'trialStop':''))
   if(t.state==='blocked' && lastInterruption){
-    const names={Vm:'VM',Disk:'ディスク',Address:'IPアドレス',NetworkInterface:'ネットワークインターフェース',Snapshot:'スナップショット',Unknown:'種類不明'}
+    const names={Vm:'VM',Disk:'ディスク',Address:'IPアドレス',NetworkInterface:'ネットワークインタフェース',Snapshot:'スナップショット',Unknown:'種類不明'}
     const reasons={'inventory-stale':'照会が60秒以上途絶','invalid-input':'照会結果が不完全','contradictory-inventory':'照会結果に矛盾','cleanup-failed':'回収に失敗'}
     const cause=reasons[lastInterruption.reason]||'再確認が必要'
     const kinds=(lastInterruption.remaining||[]).map(k=>names[k]).filter(Boolean)

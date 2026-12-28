@@ -113,7 +113,7 @@ sealed partial class Store
                 rows.Add(new(at,"cancelled",Name(by),label,Sequence:n));
             if(r.Response is {} a)
             {
-                var result=a.Outcome switch {"pass"=>"試験範囲で充足","fail"=>"未達",_=>"証拠不足"};
+                var result=a.Outcome switch {"pass"=>"テスト範囲で充足","fail"=>"未達",_=>"証拠不足"};
                 var total=r.Criteria?.Length??0;
                 var passed=a.Findings?.Count(f=>f.Status=="pass")??0;
                 rows.Add(new(a.At,"rechecked",a.Account,$"{label} ／ {result}"+

@@ -30,7 +30,7 @@ function showWork(w){
   if(w.stopReason)line((stopLabels[w.stopReason]||w.stopReason)+(w.reason?' ／ '+w.reason:''))
   if(w.state==='blocked')line('実行結果が不明です。変更と外部操作の記録を照合し、再実行は保留してください。')
   w.tasks.forEach((task,i)=>line((i<w.done?'完了　':'未完了　')+(i+1)+'　'+task))
-  if(w.submission)line('自己試験付き提出 ／ SHA-256 '+w.submission.artifactDigest)
+  if(w.submission)line('自己テスト付き提出 ／ SHA-256 '+w.submission.artifactDigest)
 }
 const workUrl=()=>issueRoot()+'/'+current.id+'/work'
 el('workRefresh').onclick=()=>run(async()=>{
