@@ -38,6 +38,7 @@ function offerTrial(q,grid){
 }
 async function loadTrials(before){
   const box=el('budgetHistory'),summary=el('trialSummary')
+  const requested=performance.now()
   const data=await api(trialPath()+'/history'+(before?'?before='+before:''))
   const {balance,month,busy,own,dispatchBlocked}=data.summary
   trialFrozen=dispatchBlocked===true
@@ -56,14 +57,97 @@ async function loadTrials(before){
   heading.tabIndex=-1
   box.replaceChildren(heading)
   if(!data.total)box.append(node('p','クラウド見積で1回分の模擬見積を作成すると、ここで予約状況を確認できます。'))
-  for(const item of data.items)box.append(trialCard(item,before,dispatchBlocked))
+  for(const item of data.items)box.append(trialCard(item,before,dispatchBlocked,requested))
   const nav=node('div','','quoteChecks')
   if(before)nav.append(button('最新の試行に戻る',()=>run(()=>loadTrials())))
   if(data.next)nav.append(button('さらに前の試行',()=>run(()=>loadTrials(data.next))))
   box.append(nav)
   if(before)nextFocus=heading
 }
-function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterruption},before,dispatchBlocked){
+function observationFacts(r){
+  const facts=node('dl','','trialFacts')
+  const add=(label,text,warn=false)=>{
+    const group=node('div','')
+    group.append(node('dt',label),node('dd',text,warn?'attention':''))
+    facts.append(group)
+  }
+  const c=r.checks||{}
+  for(const [label,value] of [['作成',c.canCreate],['照会',c.canInspect],['削除',c.canDelete]])
+    add(label+'権限',value==null?'未確認':value?'あり':'なし',value!==true)
+  for(const [label,value] of [['空き台数',r.availableVms],['割当枠の残り',r.quotaVms]])
+    add(label,value==null?'未確認':value+' 台',!(value>0))
+  const seconds=v=>v==null?'未確認':v+' 秒'
+  add('作業時間',seconds(c.workSeconds),!(c.workSeconds>0))
+  add('回収時間',seconds(c.recoverySeconds),!(c.recoverySeconds>=r.minRecoverySeconds))
+  add('上限時間',seconds(r.upperSeconds))
+  return facts
+}
+function observationReason(r){
+  const c=r.checks||{}
+  if(r.reason==='permission'){
+    const missing=['作成','照会','削除'].filter((_,i)=>[c.canCreate,c.canInspect,c.canDelete][i]===false)
+    return missing.join('・')+'権限なし'
+  }
+  if(r.reason==='recovery-window'){
+    if(c.workSeconds<1)return '作業時間が不正'
+    if(c.recoverySeconds<r.minRecoverySeconds)return '回収に最低 '+r.minRecoverySeconds+' 秒必要'
+    return '作業と回収で '+(c.workSeconds+c.recoverySeconds)+' 秒（上限 '+r.upperSeconds+' 秒）'
+  }
+  return {capacity:'空き台数なし',quota:'割当枠の残りなし',ready:'観測時点で条件を充足',
+    unknown:'未確認の項目あり'}[r.reason]||'応答待ち'
+}
+function trialObservation(t,r,requested,dispatchBlocked,confirmation){
+  const panel=node('div','','trialObservation')
+  const title=node('strong','独立監視 ・ '+observationReason(r))
+  panel.append(title)
+  if(r.observed){
+    panel.append(node('p',quoteDate(r.observed)+'（日本時間）の観測'),observationFacts(r))
+  }
+  const history=r.state==='history'
+  const actions=node('div','','trialQuotes')
+  const info=node('p','','observationHint')
+  if(!history){
+    info.setAttribute('role','status')
+    panel.append(info)
+  }
+  if(confirmation)actions.append(confirmation)
+  else if(t.refresh!==r.refresh)actions.append(button('観測対象の見積を開く',()=>openQuote(r.refresh,true)))
+  if(r.requote)actions.append(button('代替見積を開く',()=>openQuote(r.requote,true)))
+  const shortage=r.reason==='capacity'||r.reason==='quota'
+  const valid=()=>requested+r.remainingMs-performance.now()
+  let create
+  if(shortage && r.observationId && !r.requote && trialOperator && !dispatchBlocked){
+    create=button('代替見積を作成',()=>run(async()=>{
+      if(valid()<=0)throw Error('観測の有効期限が切れました。独立監視で再照会してください。')
+      const quote=await api(trialPath()+'/'+t.attempt+'/capacity-quote','POST',
+        {refresh:r.refresh,observationId:r.observationId})
+      showPage('cloud')
+      el('quoteArchive').hidden=true
+      renderQuote(quote,{})
+      return '代替見積を保存しました。予約先と確保額は変わりません。'
+    }),'primary')
+    actions.prepend(create)
+  }
+  if(actions.childElementCount)panel.append(actions)
+  if(history)return panel
+  const update=()=>{
+    const left=valid()
+    const stale=left<=0
+    panel.classList.toggle('attention',stale||r.reason!=='ready')
+    if(create)create.disabled=stale
+    info.textContent=r.state==='restarted'?'Web再起動前の記録です。独立監視で再照会してください。':
+      stale?'観測の有効期限が切れました。独立監視で再照会してください。':
+      r.state==='checking'?'照会中です。「最新に更新」で結果を確認してください。':
+      r.reason==='ready'?'送信時に確認記録と有効期限を再検査します。':
+      shortage && r.manual?'手動指定のため、別の候補には切り替えません。':
+      shortage?'代替見積を作成しても、予約先と確保額は変わりません。':
+      '模擬送信を保留中です。条件を見直し、独立監視で再照会してください。'
+    if(!stale)setTimeout(()=>{if(panel.isConnected)update()},left+1)
+  }
+  update()
+  return panel
+}
+function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterruption,readiness},before,dispatchBlocked,requested){
   const card=node('article',''),s=t.scope
   const title=node('h4',trialLabels[t.state]+'　'+(quoteProviders[s.provider]||s.provider)+' ／ '+s.region+'　'+t.attempt.slice(0,8))
   title.tabIndex=-1
@@ -98,12 +182,18 @@ function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterrupti
       node('p',quoteDate(lastInterruption.at)+'（日本時間）'+(kinds.length?' ／ 報告された資源　'+kinds.join('・'):'')))
     card.append(warning)
   }
-  if(t.monitorRun)card.append(node('p',t.confirmedAt?'独立監視で回収確認 ・ '+quoteDate(t.confirmedAt):
-    active?'独立監視が30秒以上の間隔で残存資源なしを2回確認するまで、手動で実行枠を解放できません。':'独立監視付きの予約'))
-  if(!expired && trialOperator && confirmationTarget && (!dispatchBlocked || confirmationTarget.confirmed)){
-    const label=confirmationTarget.confirmed?'確認済みの再見積を開く':'模擬送信の条件を確認する'
-    card.append(open(label,confirmationTarget.refresh))
+  const confirmation=!expired && trialOperator && confirmationTarget && (!dispatchBlocked || confirmationTarget.confirmed)
+    ? open(confirmationTarget.confirmed?'確認済みの再見積を開く':'模擬送信の条件を確認する',confirmationTarget.refresh)
+    : null
+  const sameQuote=confirmation && readiness?.refresh===confirmationTarget.refresh
+  if(readiness){
+    const parent=readiness.state==='history'?detail:card
+    parent.append(trialObservation(t,readiness,requested,dispatchBlocked,sameQuote?confirmation:null))
   }
+  if(t.monitorRun && (active||t.confirmedAt||!readiness))card.append(node('p',t.confirmedAt?'独立監視で回収確認 ・ '+quoteDate(t.confirmedAt):
+    active?'独立監視が30秒以上の間隔で残存資源なしを2回確認するまで、手動で実行枠を解放できません。':
+    t.state==='held'?'独立監視の照会待ちです。':'独立監視付きの予約'))
+  if(confirmation && !sameQuote)card.append(confirmation)
   if(!trialOperator||dispatchBlocked)return card
   const controls=node('div','','quoteChecks')
   function action(label,action,input){
@@ -131,7 +221,7 @@ function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterrupti
     })))
   }
   if(t.state==='held'){
-    if(!expired && t.monitorRun)card.append(node('p','送信には独立監視による空きと割当枠の確認が必要です。専用の実行クライアントから送信してください。'))
+    if(!expired && t.monitorRun)card.append(node('p','模擬送信は専用の実行クライアントで行います。送信前に権限、作業・回収時間、空きと割当枠を確認します。'))
     else if(!expired && synthetic)action('同じ模擬単価で再計算して送信を記録','submit')
     action('予約を取り消す','void')
   }

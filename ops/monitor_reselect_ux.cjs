@@ -1,11 +1,11 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
-const {port,owner,refresh,trial,auditor,held,approve,warning}=JSON.parse(require('fs').readFileSync(0,'utf8'))
+const {port,owner,refresh,trial,auditor,held,approve,warning,preflight}=JSON.parse(require('fs').readFileSync(0,'utf8'))
 assert(Number.isInteger(port))
 ;(async()=>{
   const browser=await chromium.launch({channel:'chrome'})
   try{
-    for(const width of held?[1360]:[1360,375]){
+    for(const width of (held||preflight==='expires')?[1360]:[1360,375]){
       const mobile=width===375
       const p=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width,height:900},
         reducedMotion:mobile?'reduce':'no-preference'})
@@ -53,6 +53,56 @@ assert(Number.isInteger(port))
         continue
       }
       const row=p.locator('[data-attempt="'+(held||trial.attempt)+'"]')
+      if(preflight){
+        await budget()
+        const observation=row.locator('.trialObservation')
+        await observation.waitFor()
+        const text=await observation.innerText()
+        for(const label of ['作成権限','照会権限','削除権限','作業時間','回収時間','上限時間','日本時間'])
+          assert(text.includes(label),text)
+        const motion=await observation.evaluate(el=>getComputedStyle(el).transitionDuration)
+        assert.equal(motion==='0s',mobile)
+        const create=observation.getByRole('button',{name:'代替見積を作成'})
+        const saved=observation.getByRole('button',{name:'代替見積を開く'})
+        assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+        assert.equal(await row.getByText('予約を取り消す').count(),mobile?0:1)
+        if(!mobile && ['capacity','permission'].includes(preflight)){
+          assert.equal(await row.getByText('観測対象の見積を開く').count(),0)
+          assert.equal(await row.getByText(/模擬送信の条件を確認する|確認済みの再見積を開く/).count(),1)
+        }
+        await row.screenshot({path:'artifacts/57-'+preflight+'-'+width+'.png',animations:'disabled'})
+        if(preflight==='capacity'){
+          assert(text.includes('空き台数なし'))
+          if(mobile){
+            assert.equal(await create.count(),0)
+            await saved.click()
+          }else{
+            const req=p.waitForRequest(r=>r.url().endsWith('/capacity-quote'))
+            await create.click()
+            const data=(await req).postDataJSON()
+            assert.deepEqual(Object.keys(data).sort(),['observationId','refresh'])
+            assert(data.observationId)
+          }
+          await output.locator('.capacityNotice').waitFor()
+          assert((await output.locator('h3').innerText()).includes('AWS'))
+          assert((await output.innerText()).includes('予約先は変わりません'))
+          assert.equal(await output.getByText('模擬予約する').count(),0)
+        }else if(preflight==='expires'){
+          assert(text.includes('割当枠の残りなし')&&await create.isEnabled())
+          await observation.getByText(/有効期限が切れました/).waitFor({timeout:17000})
+          assert(await create.isDisabled())
+        }else{
+          const expected={permission:'削除権限なし',unknown:'未確認の項目あり',
+            'recovery-window':'作業と回収で 601 秒（上限 600 秒）'}
+          assert(text.includes(expected[preflight])&&text.includes('送信を保留中'),text)
+          assert.equal(await create.count(),0)
+          assert.equal(await saved.count(),0)
+        }
+        assert.deepEqual(errors,[])
+        console.log('PASS monitor observation',preflight,width)
+        await p.close()
+        continue
+      }
       if(warning){
         await budget()
         const text=await row.locator('.trialInterruption').innerText()
@@ -77,6 +127,8 @@ assert(Number.isInteger(port))
         await budget()
         await row.locator('summary').click()
         assert((await row.innerText()).includes(trial.replaces))
+        assert((await row.locator('details .trialObservation').innerText()).includes('観測時点で条件を充足'))
+        assert.equal(await row.getByRole('button',{name:'代替見積を作成'}).count(),0)
         assert.equal(await row.locator('.quoteChecks button').count(),0)
         assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
         if(label==='初回')await row.screenshot({path:'artifacts/monitor-history-'+width+'.png'})

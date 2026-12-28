@@ -316,6 +316,8 @@ def exercise(compose, folder, hook, hookpin, secret):
         if not available:
             assert answer=={"reason":"capacity"}
             api(trial,owner,send,expect=409)
+            seen=api(ledger+"/history",owner)["items"][0]["readiness"]
+            assert seen["manual"] and seen["reason"]=="capacity" and not seen.get("observationId")
             fallback=api(trial+"/capacity-quote",owner,dict(refresh=fresh["id"]))
             assert not fallback.get("selected") and fallback["rows"][0]["excluded"]=="capacity"
             assert api(ledger,owner)["own"]["state"]=="held"

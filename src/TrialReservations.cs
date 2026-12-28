@@ -85,6 +85,7 @@ sealed partial class Store
             var quote=ReadQuote(project,actor,trial.Quote);
             var estimate=quote.Rows.Single(row=>row.Id==quote.Selected).TrialYen;
             items.Add(new {trial,estimate,synthetic=quote.Input.Offers.All(o=>o.Rate.Source=="synthetic"),
+                readiness=TrialReadiness(trial,actor),
                 lastInterruption=trial.State=="blocked" ? Load<ResidualObservation>(AttemptKey(id)+"/last-residual") : null,
                 confirmationTarget=ConfirmationTarget(trial,actor)});
         }

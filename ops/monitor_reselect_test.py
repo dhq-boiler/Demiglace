@@ -75,10 +75,15 @@ def exercise():
         return dict(quote=binding["rehearsalQuote"],attempt=binding["attempt"],
                     monitorRun=binding["run"],replaces=binding.get("replaces"))
 
+    def readiness(actor=None,index=0):
+        row=api(ledger+"/history",actor=actor)["items"][index]
+        return row.get("readiness")
+
     first, old_token = candidate("azure")
     stack.bind(name,first)
     initial = api(ledger,hold(first))
     assert initial["heldYen"]==15
+    assert readiness() is None
     initial_refresh=api(prices,sample)["id"]
     sample["offers"][1]["fit"]["capacity"] = False
     unchecked, _ = candidate("aws")
@@ -91,11 +96,35 @@ def exercise():
     first_probe["refresh"]=initial_refresh
     challenge=api("/recovery-ready",first_probe,200,old_token)
     assert challenge["scope"]==initial["scope"]
+    assert readiness()["state"]=="checking"
     no_space=dict(scope=initial["scope"],observed=now().isoformat(),availableVms=0,quotaVms=1,
                   checks=sample_launch_checks())
     reply=api("/recovery-ready",dict(first_probe,challenge=challenge["challenge"],observation=no_space),200,old_token)
     assert reply=={"reason":"capacity"}
+    report=readiness()
+    assert report["reason"]=="capacity" and report["state"]=="observed"
+    assert report["refresh"]==initial_refresh and report["checks"]==sample_launch_checks()
+    assert 0<report["remainingMs"]<=15000 and report["upperSeconds"]==300
+    view=readiness(auditor)
+    assert not view.get("observationId") and view["reason"]==report["reason"]
+    for data in (report,view):
+        assert not set(data)&{"challenge","process","tick","consentVersion","watchSilence"}
+        assert all(x not in json.dumps(data) for x in (challenge["challenge"],old_token,first["tokenHash"]))
+    alt_path=ledger+"/"+first["attempt"]+"/capacity-quote"
+    stale_request=dict(refresh=initial_refresh,observationId=report["observationId"])
+    api(alt_path,stale_request,403,auditor)
+    challenge=api("/recovery-ready",first_probe,200,old_token)
+    assert readiness()["state"]=="checking" and not readiness().get("observed")
+    no_space["observed"]=now().isoformat()
+    api("/recovery-ready",dict(first_probe,challenge=challenge["challenge"],observation=no_space),200,old_token)
+    api(alt_path,stale_request,409)
+    assert readiness()["observationId"]!=report["observationId"] and not readiness().get("requote")
+    print("PASS fresh monitor observation, restricted audit view and stale estimate refusal",flush=True)
+    screen(auditor=auditor,trial=initial,preflight="capacity")
+    if os.getenv("DG_WORK_UI")=="1":
+        assert readiness()["requote"] and api(ledger)["own"]==initial
     next_quote=api(ledger+"/"+first["attempt"]+"/capacity-quote",dict(refresh=initial_refresh))
+    assert readiness(auditor)["requote"]==next_quote["id"] and not readiness().get("observationId")
     assert next_quote["selected"]=="X" and next_quote["capacityBasis"]["attempt"]==first["attempt"]
     print("PASS initial Azure replacement needs the monitor report, edited availability alone cannot switch",flush=True)
     second, middle_token = candidate("aws",next_quote)
@@ -114,6 +143,7 @@ def exercise():
     assert replacement["heldYen"]==20 and replacement["monitorRun"]==second["run"]
     assert api(ledger,hold(second))==replacement
     assert api(ledger+"/"+first["attempt"])["state"]=="void"
+    assert readiness(auditor,1)["state"]=="history" and readiness() is None
     def available(scope):
         return dict(scope=scope,observed=now().isoformat(),availableVms=1,quotaVms=1,
                     checks=sample_launch_checks())
@@ -122,6 +152,16 @@ def exercise():
     second_path=ledger+"/"+second["attempt"]
     options={k:second[k] for k in ("attempt","run","region","provider")}
     options.update(refresh=check["id"],token=middle_token,pin=stack.pin,port=stack.port)
+    if os.getenv("DG_WORK_UI")=="1":
+        request={k:options[k] for k in ("attempt","run","region","provider","refresh")}
+        for condition,checks in (("unknown",None),("recovery-window",sample_launch_checks(workSeconds=571)),
+                                 ("expires",sample_launch_checks())):
+            challenge=api("/recovery-ready",request,200,middle_token)
+            seen=dict(available(replacement["scope"]),quotaVms=0,checks=checks)
+            api("/recovery-ready",dict(request,challenge=challenge["challenge"],observation=seen),200,middle_token)
+            screen(auditor=auditor,trial=replacement,preflight=condition)
+        assert readiness()["state"]=="expired" and not readiness().get("observationId")
+        api(second_path+"/capacity-quote",dict(refresh=check["id"]),409)
     def unexpected():
         raise AssertionError("Sent before capacity confirmation")
     for reason, values in (("unknown",dict(availableVms=None)),("unknown",dict(quotaVms=None)),("capacity",dict(availableVms=0)),
@@ -253,6 +293,7 @@ def exercise():
     ready(refresh)
     stack.compose(name,"restart","web")
     stack.compose(name,"up","--wait","--no-recreate","web")
+    assert readiness()["state"]=="restarted" and readiness()["remainingMs"]==0
     api(path,send,409)
     api(route,response,409,token)
     ready(refresh)
@@ -281,6 +322,9 @@ def exercise():
     except CapacityHold as error:
         assert str(error)=="permission"
     assert api(path)==last
+    denied=readiness(auditor)
+    assert denied["reason"]=="permission" and denied["checks"]["canDelete"] is False
+    screen(auditor=auditor,trial=last,preflight="permission")
     print("PASS independent monitor prevents dispatch without delete permission",flush=True)
     ready(refresh)
     def blocked(reason,checks,capacity=1):
@@ -305,6 +349,8 @@ def exercise():
     for work,recovery in ((0,30),(1,29),(31,30),(30,31),(2147483647,30),(1,2147483647)):
         blocked("recovery-window",sample_launch_checks(workSeconds=work,recoverySeconds=recovery))
     blocked("recovery-window",sample_launch_checks(recoverySeconds=29),0)
+    assert readiness()["minRecoverySeconds"]==30
+    assert not readiness().get("observationId")
     assert api(ledger)["balance"]["reserved"]==last["heldYen"]
     entries=[r["entry"] for r in api(root+"/journal/export",actor=auditor,method="POST")["rows"]]
     notices=[e for e in entries if e["target"]==third["attempt"] and e["action"].startswith("cloud.rehearsal.monitor.")]
@@ -331,6 +377,7 @@ def exercise():
         assert str(error)=="stop observer"
     assert submissions==["interrupted"]
     time.sleep(15.2)
+    assert readiness()["state"]=="expired" and readiness()["remainingMs"]==0
     api(path,send,409)
     assert api(path)==last
     print("PASS no response, wrong identity, stale refresh, replay, restart and stopped monitor",flush=True)
@@ -554,6 +601,9 @@ monitor.run(json.loads(sys.stdin.readline()),sys.stdin)
     history = api(ledger+"/history")
     assert all(not row.get("lastInterruption") for row in history["items"])
     assert history["total"]==3 and old_token not in json.dumps(history)
+    for item in history["items"]:
+        archived=item["readiness"]
+        assert archived["state"]=="history" and not archived.get("observationId") and archived["remainingMs"]==0
     print("PASS restart, duplicate dispatch and old credential rejected, new monitor closes and settles")
     if os.getenv("DG_WORK_UI")=="1":
         screen(auditor=auditor,refresh=check["id"],trial=final)
