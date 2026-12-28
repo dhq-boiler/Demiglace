@@ -8,10 +8,11 @@ sealed partial class Store
     static string PollKey(Guid project,GitHubLink link)=>
         $"pull-poll/{project}/{link.Repository}/{link.Reference}";
 
-    PullPin PinPull(Guid project,Guid issue,PullProof proof)
+    PullPin PinPull(Guid project,Guid issue,PullProof proof,Guid reviewer)
     {
         var link=GitHubLink.Parse(proof.PullUrl,GitHubSettings.Read(project));
         if(link.Kind!="pull" || !GitData(project,issue).Links.Contains(link))throw new Denied(404);
+        if(PullPlans(project).GetValueOrDefault(link.Url)?.Contributors?.Contains(reviewer)==true)throw new Denied(403);
         var p=Load<PullPoll>(PollKey(project,link))?.Observation;
         if(p is not {State:"open",Tree:not null} || p.Target.Sha!=proof.BaseSha ||
             p.Head.Sha!=proof.HeadSha || p.Tree!=proof.Tree)throw new Denied(409);
@@ -31,9 +32,11 @@ sealed partial class Store
 
     public object PullQueue(Guid project,Guid actor,int page)
     {
-        var grant=Require(project,actor,"read").Members[actor];
+        var members=Require(project,actor,"read");
+        var grant=members.Members[actor];
+        var plans=PullPlans(project);
         if(!grant.Allows("write") && !grant.Allows("approve"))throw new Denied(403);
-        var allowed=GitHubSettings.Read(project).Repositories;
+        var settings=GitHubSettings.Read(project);
         var count=Count($"count/{project}");
         if(page<0 || page>count/PageSize)throw new Denied(400);
         var rows=new List<object>();
@@ -48,14 +51,18 @@ sealed partial class Store
             var current=review!=null && ReviewState(item,Count($"entries/{project}/{item.Id}"),review)=="answered";
             foreach(var link in links)
             {
-                var enabled=allowed.Contains(link.Repository,StringComparer.OrdinalIgnoreCase);
-                var p=enabled?Load<PullPoll>(PollKey(project,link))?.Observation:null;
+                var enabled=settings.Repositories.Contains(link.Repository,StringComparer.OrdinalIgnoreCase);
+                var poll=enabled?Load<PullPoll>(PollKey(project,link)):null;
+                var p=poll?.Observation;
+                var plan=enabled?PlanView(project,members,actor,plans,settings,link,p):null;
                 var proof=enabled && review?.Response?.Pull?.Url==link.Url?review.Response:null;
-                rows.Add(new {issue=item.Id,item.Number,item.Revision,item.Fields.Title,link,observation=p,
-                    reason=enabled?ComparePull(link,p,review,current):"restricted",
+                rows.Add(new {issue=item.Id,item.Number,item.Revision,item.Fields.Title,link,observation=p,plan,poll=poll?.Id,
+                    reason=enabled?ComparePull(link,p,review,current &&
+                        (proof==null || plans.GetValueOrDefault(link.Url)?.Contributors?.Contains(proof.Reviewer)!=true)):"restricted",
                     evidence=proof==null?null:new {proof.Pull,proof.Digest,proof.Outcome,sequence=latest}});
             }
         }
-        return new {rows,more=(page+1L)*PageSize<count};
+        return new {rows,canOrder=grant.Allows("manage") && grant.Allows("write"),
+            builders=page==0 && grant.Allows("write")?Builders(project,actor):[],more=(page+1L)*PageSize<count};
     }
 }

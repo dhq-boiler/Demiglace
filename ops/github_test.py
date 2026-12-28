@@ -170,6 +170,30 @@ def exercise(compose,port,folder):
     def row(n):
         return next(r for r in call(queue)["rows"] if r["link"]["reference"]==str(n))
     assert row(13)["reason"]=="noTree" and row(7)["reason"]=="merged"
+    plan=git+"/"+ident+"/plan"
+    def edit(n,action,**kwargs):
+        r=row(n)
+        return dict(url=query(n)["url"],poll=r["poll"],revision=(r["plan"] or {}).get("revision",0),action=action,**kwargs)
+    owner_id=call(p+"/issues")["viewer"]
+    call(p+"/issue-agents",dict(owner=owner_id,revision=0,name="build88",permissions=["builder"]),method="PUT")
+    order=edit(12,"order",rank=10)
+    call(plan,order,403,reader,method="PUT")
+    call(plan,order,method="PUT")
+    call(plan,order,409,method="PUT")
+    call(plan,edit(13,"order",rank=20,after=query(12)["url"]),method="PUT")
+    assert row(13)["plan"]["waiting"]
+    call(plan,edit(12,"order",rank=30),409,method="PUT")
+    call(plan,edit(12,"order",rank=10,after=query(13)["url"]),409,method="PUT")
+    call(plan,edit(12,"claim",agent="absent"),403,method="PUT")
+    stale=edit(12,"claim")
+    call(pull,query(12))
+    call(plan,stale,409,method="PUT")
+    call(plan,edit(12,"claim",agent="build88"),method="PUT")
+    call(plan,edit(12,"claim"),409,method="PUT")
+    call(plan,edit(12,"stop"),409,method="PUT")
+    call(plan,edit(12,"stop",clean=True),method="PUT")
+    call(plan,edit(12,"claim"),method="PUT")
+    assert row(12)["plan"]["assigned"]["agent"] is None
     judge=user("gitjudge")
     call(p+"/members/gitjudge",dict(roles=["approve"],sensitive=[],revision=3),204,method="PUT")
     call(p+"/accept?revision=4",{},204,judge)
@@ -179,6 +203,9 @@ def exercise(compose,port,folder):
     req=call(detail+"/rechecks",dict(action="request",revision=4,sequence=0,entries=current["entries"]))["request"]
     reviewer=call(p+"/clients",dict(name="git-review",minutes=30,scopes=["govern"],model="demo-v1",issue=ident),token=judge)["token"]
     assert call(pull,query(4))["tree"]=="e"*40
+    call(plan,edit(4,"claim"),method="PUT")
+    call(plan,edit(13,"claim"),409,method="PUT")
+    call(plan,edit(4,"stop",clean=True),method="PUT")
     submit="/api/integration/rechecks/answer"
     answer=dict(issue=ident,requestId=req["id"],outcome="pass",artifact="1"*64,report="synthetic",
         findings=[dict(key=c["key"],status="pass",evidence="fixture") for c in req["criteria"]],
@@ -194,9 +221,11 @@ def exercise(compose,port,folder):
     assert call(detail)["gitHub"]["links"]==links
     assert call(git,post)["issue"]==ident
     assert row(4)["reason"]=="matched"
+    assert row(12)["plan"]["assigned"]["mine"] and row(13)["plan"]["waiting"]
+    print("PASS #88 exclusive branch, AI delegation, clean handover, stale plan, dependency cycle and restart")
     if os.environ.get("DG_WORK_UI")=="1":
         subprocess.run(["node","ops/pull_queue_ux.cjs"],check=True,timeout=50,
-            input=json.dumps(dict(port=port,key=judge,project=p[1:],digest=proof["digest"])).encode(),
+            input=json.dumps(dict(port=port,key=judge,owner=owner,project=p[1:],digest=proof["digest"])).encode(),
             env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())))
     call(pull,query(4))
     assert row(4)["reason"]=="changed" and row(4)["evidence"]["digest"]==proof["digest"]
@@ -223,6 +252,16 @@ def exercise(compose,port,folder):
     call(detail,expect=404,token=reader)
     call("/mcp",rpc,expect=401,token=ro)
     assert counts()["posts"]==2
+    call(p+"/members/gitjudge",dict(roles=["write"],sensitive=[],revision=6),204,method="PUT")
+    call(plan,edit(14,"order",rank=1),403,judge,method="PUT")
+    call(plan,edit(14,"claim"),token=judge,method="PUT")
+    call(plan,edit(14,"stop",clean=True),403,method="PUT")
+    call(plan,edit(14,"stop",clean=True),token=judge,method="PUT")
+    call(plan,edit(14,"claim"),method="PUT")
+    call(p+"/members/gitjudge",dict(roles=["approve"],sensitive=[],revision=7),204,method="PUT")
+    former=call(p+"/clients",dict(name="former",minutes=30,scopes=["govern"],model="demo-v1",issue=ident),token=judge)["token"]
+    call("/api/integration/rechecks/get",dict(issue=ident),403,former)
+    print("PASS #88 owner-only stop and former worker cannot review after role change")
     print("PASS A11",ident,"zero automatic posts, one approved, one ambiguous without retry")
     print("PASS GitHub import, permissions, external ID, MCP, links, failures, posting controls and restart")
 

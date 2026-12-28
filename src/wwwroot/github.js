@@ -9,6 +9,7 @@ function resetPullQueue(){
 }
 async function loadPullQueue(){
   const generation=++queueGeneration,path=gitPath(),rows=[]
+  let settings
   const total=el('pullTotal'),box=el('pullRows')
   total.textContent='照合記録を取得中…'
   box.replaceChildren()
@@ -16,16 +17,18 @@ async function loadPullQueue(){
     for(let page=0;;page++){
       const batch=await api(path+'/queue?page='+page)
       if(generation!==queueGeneration)return
+      settings??=batch
       rows.push(...batch.rows)
       if(!batch.more)break
     }
-    const labels={unknown:'未確認',restricted:'許可対象外',draft:'下書き',withdrawn:'未統合で終了',
+    const labels={merged:'統合済み・担当の停止待ち',unknown:'未確認',restricted:'許可対象外',draft:'下書き',withdrawn:'未統合で終了',
       noTree:'候補ツリー未確認',noProof:'このPRの検証記録なし',stale:'課題更新・再検証が必要',
       changed:'候補変更・再検証が必要',notPassed:'候補一致・未合格',matched:'候補一致・参考チェック合格'}
-    const pending=rows.filter(r=>r.reason!=='merged')
+    const pending=rows.filter(r=>r.reason!=='merged'||r.plan?.assigned&&!r.plan.assigned.stopped)
     total.textContent=pending.length+' 件の関連付け ／ 統合済み '+(rows.length-pending.length)+' 件を除外'
     const group=r=>r.link.repository+' → '+(r.observation?.target.branch||'統合先未確認')
-    pending.sort((a,b)=>group(a).localeCompare(group(b))||Number(a.link.reference)-Number(b.link.reference)||a.number-b.number)
+    const rank=r=>r.plan?.retargeted?Infinity:r.plan?.rank??Infinity
+    pending.sort((a,b)=>group(a).localeCompare(group(b))||rank(a)-rank(b)||Number(a.link.reference)-Number(b.link.reference)||a.number-b.number)
     let last
     for(const r of pending){
       const p=r.observation
@@ -42,6 +45,7 @@ async function loadPullQueue(){
       }))
       card.append(node('strong','PR #'+r.link.reference+'　'+(labels[r.reason]||'未確認')),node('div',
         p?p.head.branch+' ／ '+localDate(p.checkedAt)+' 時点':'照合記録は利用できません。'),open)
+      addPullPlan(card,r,rows,settings)
       if(r.evidence){
         const proof=node('details')
         proof.append(node('summary','検証記録 第'+r.evidence.sequence+'回'),
@@ -55,6 +59,67 @@ async function loadPullQueue(){
   }catch{
     if(generation===queueGeneration)total.textContent='取得できません。権限と接続を確認してください。'
   }
+}
+function addPullPlan(card,r,rows,settings){
+  const p=r.observation,plan=r.plan,a=plan?.assigned
+  const who=!a?'未担当':(a.agent?'AI '+a.agent+'（委任元 '+a.name+'）':'人間 '+a.name)
+  const order=plan?.rank?'順序 '+plan.rank:'順序未定'
+  card.append(node('div',order+' ／ '+who+(a?.stopped?' ・ 停止済み':'')+(a&&!a.active?' ・ 権限失効':'')))
+  if(plan?.after)card.append(node('div','先行 PR #'+plan.after.split('/').pop()+(plan.waiting?' の統合待ち':' 統合済み')))
+  if(plan?.retargeted&&p)card.append(node('div','統合先が変更されました。順序を見直してください。'))
+  if(a?.changed)card.append(node('div','引継ぎ先の確認が必要です。担当者が最新の状態で停止を確認してください。'))
+  if(!writable||!p)return
+  const active=['open','draft'].includes(p.state)
+  const update=change=>run(async()=>{
+    await api(gitPath()+'/'+r.issue+'/plan','PUT',{url:r.link.url,poll:r.poll,revision:plan?.revision??0,...change})
+    await loadPullQueue()
+    return 'PR #'+r.link.reference+' の計画を更新しました。'
+  })
+  const controls=node('details','','pullEdit')
+  controls.append(node('summary','担当・統合順'))
+  const field=(label,input)=>{
+    const wrap=node('label',label)
+    wrap.append(input)
+    controls.append(wrap)
+  }
+  if(a?.mine&&(!a.stopped||a.changed)){
+    const clean=node('input','')
+    clean.type='checkbox'
+    const stop=button('停止を記録',()=>update({action:'stop',clean:clean.checked}))
+    stop.disabled=true
+    clean.onchange=()=>{stop.disabled=!clean.checked}
+    field('書き込みを停止し、未保存・未送信の変更がないことを確認した',clean)
+    controls.append(stop)
+  }
+  if(active&&(!a||a.stopped&&!a.changed)&&p.headRepository){
+    const worker=node('select','')
+    worker.add(new Option('自分（人間）',''))
+    for(const name of settings.builders)worker.add(new Option('AI '+name,name))
+    field('担当する主体',worker)
+    controls.append(button('担当を引き受ける',()=>update({action:'claim',agent:worker.value||null})))
+  }
+  if(active&&settings.canOrder){
+    const priority=node('input',''),after=node('select','')
+    priority.type='number'
+    priority.min=1
+    priority.max=9999
+    priority.value=plan?.rank??''
+    field('統合順（1〜9999、小さい順）',priority)
+    after.add(new Option('指定なし',''))
+    for(const other of new Map(rows.map(x=>[x.link.url,x])).values()){
+      if(other.link.url===r.link.url||other.link.repository!==r.link.repository||
+        other.observation?.target.branch!==p.target.branch||!other.plan?.rank||other.reason==='withdrawn')continue
+      after.add(new Option('順序 '+other.plan.rank+' ／ PR #'+other.link.reference,other.link.url))
+    }
+    if(plan?.after&&!Array.from(after.options).some(x=>x.value===plan.after))
+      after.add(new Option('要確認 ／ PR #'+plan.after.split('/').pop(),plan.after))
+    after.value=plan?.after||''
+    field('先行PR（順序が小さいPRのみ）',after)
+    controls.append(button('統合順を保存',()=>{
+      if(priority.reportValidity())update({action:'order',rank:priority.value?Number(priority.value):null,after:after.value||null})
+    }))
+  }
+  if(controls.children.length>1)card.append(controls)
 }
 el('pullQueue').ontoggle=()=>{if(el('pullQueue').open)loadPullQueue()}
 el('reloadPulls').onclick=loadPullQueue

@@ -55,7 +55,7 @@ class Handler(BaseHTTPRequestHandler):
                       state="closed" if number in (7,8) else "open",merged=number==7,draft=number==9,
                       mergeable=True,merge_commit_sha=("f" if number==13 or Handler.polls%3==2 else "c")*40,body="PRIVATE PR DETAILS",
                       base=dict(repo=dict(full_name="demo/test"),ref="main",sha="a"*40),
-                      head=dict(ref="feature/demo",sha=("d" if Handler.polls%3==2 else "b")*40))
+                      head=dict(repo=dict(full_name="demo/test"),ref="feature/demo" if number in (4,13) else f"feature/{number}",sha=("d" if Handler.polls%3==2 else "b")*40))
             if number==10:data["head"]["sha"]="invalid"
             if number==11:data["base"]["repo"]["full_name"]="other/repo"
             return self.reply(200,data)

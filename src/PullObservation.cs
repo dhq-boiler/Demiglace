@@ -19,7 +19,7 @@ record PullTip(string Branch,string Sha)
     }
 }
 
-record PullObservation(string Id,string State,PullTip Target,PullTip Head,string? MergedCommit,DateTimeOffset CheckedAt,string? Tree=null)
+record PullObservation(string Id,string State,PullTip Target,PullTip Head,string? MergedCommit,DateTimeOffset CheckedAt,string? Tree=null,string? HeadRepository=null)
 {
     public static PullObservation Parse(JsonElement json,GitHubLink link)
     {
@@ -37,8 +37,12 @@ record PullObservation(string Id,string State,PullTip Target,PullTip Head,string
         };
         // An open PR can have a temporary test merge SHA.
         var merged=state=="merged"?PullTip.Commit(json.GetProperty("merge_commit_sha")):null;
+        var source=json.GetProperty("head");
+        var repo=source.TryGetProperty("repo",out var headRepo) && headRepo.ValueKind==JsonValueKind.Object
+            ?headRepo.GetProperty("full_name").GetString()?.ToLowerInvariant():null;
+        if(repo!=null && !GitHubLink.ValidRepository(repo))throw new Denied(502);
         return new(id.ToString(),state,PullTip.Parse(target),PullTip.Parse(json.GetProperty("head")),
-            merged,DateTimeOffset.UtcNow);
+            merged,DateTimeOffset.UtcNow,HeadRepository:repo);
     }
 }
 

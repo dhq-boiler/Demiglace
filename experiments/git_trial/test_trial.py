@@ -64,6 +64,53 @@ class Integration(unittest.TestCase):
             winners = list(filter(None, pool.map(claim, ["human", "agent"])))
         self.assertEqual(winners, [self.t.snapshot()[1]["branches"]["shared"]["worker"]])
 
+    def test_three_individual_passes_cannot_replace_combined_test(self):
+        self.t.claim("editor", "markdown", "editor-owner")
+        self.change("editor", "markdown", "enter")
+        self.t.submit("3", "editor", ["87"])
+
+        def submissions(tree):
+            files = self.git("ls-tree", "--name-only", tree).splitlines()
+            bindings = {f: self.git("show", tree + ":" + f) for f in files}
+            return int(bindings.get("view") == "settings" and bindings.get("key") == "enter") + int(
+                bindings.get("markdown") == "enter")
+
+        for pr in ("1", "2", "3"):
+            single = self.candidate(pr)
+            self.assertLessEqual(submissions(single["tree"]), 1)
+            self.t.record(single, "judge", True, "at most one submission")
+        order = ["1", "2", "3"]
+        candidate = self.t.combined(self.t.snapshot()[1], order, "policy-v1")
+        self.assertEqual(submissions(candidate["tree"]), 2)
+        with self.assertRaisesRegex(Blocked, "role"):
+            self.t.record_combined(candidate, "editor-owner", True, "self")
+        self.t.record_combined(candidate, "judge", False, "double submission")
+        self.change("editor", "markdown", "ctrl-enter")
+        with self.assertRaisesRegex(Blocked, "stale"):
+            self.t.record_combined(candidate, "judge", True, "old")
+        fixed = self.t.combined(self.t.snapshot()[1], order, "policy-v1")
+        self.assertEqual(submissions(fixed["tree"]), 1)
+        self.t.record_combined(fixed, "judge", True, "one submission")
+        state = self.t.snapshot()[1]
+        reverse = self.t.combined(state, order[::-1], "policy-v1")
+        self.assertEqual(reverse["tree"], fixed["tree"])
+        self.assertNotEqual(reverse, state["combined"]["candidate"])
+        self.assertEqual([s["combined"]["passed"] for s in self.t.history()
+                          if s["event"] == "combined"], [True, False])
+        self.assertEqual(self.t.ref(MAIN), candidate["base"])
+        with self.assertRaisesRegex(Blocked, "retest"):
+            self.merge("3")
+
+    def test_combined_order_requires_predecessor(self):
+        self.t.claim("editor", "markdown")
+        self.change("editor", "markdown", "enter")
+        self.t.submit("3", "editor", ["87"], ["2"])
+        state = self.t.snapshot()[1]
+        for order in (["3", "2"], ["1", "3"]):
+            with self.assertRaisesRegex(Blocked, "dependency"):
+                self.t.combined(state, order, "policy-v1")
+        self.t.combined(state, ["2", "3"], "policy-v1")
+
     def test_exclusive_claim_and_confirmed_transfer(self):
         self.check("2")
         with self.assertRaisesRegex(Blocked, "occupied"):

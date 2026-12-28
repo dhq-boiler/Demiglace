@@ -63,7 +63,7 @@ sealed partial class Store
             var request=RequestAt(key,Count(key));
             var item=GetIssue(project,issue);
             var state=ReviewState(item,Count($"entries/{project}/{issue}"),request);
-            if(job.Request!=request.Id || state is not ("pending" or "running") ||
+            if(WasPullWorker(project,issue,actor) || job.Request!=request.Id || state is not ("pending" or "running") ||
                Governance(project,issue)!=null || !p.Members.TryGetValue(request.Requester,out var grant) ||
                !grant.Allows("write") || Load<Human>("user/"+grant.Name)?.Digest.Length is not >0)
             {

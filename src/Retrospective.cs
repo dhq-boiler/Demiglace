@@ -88,7 +88,7 @@ sealed partial class Store
         var item=GetIssue(project,issue);
         if(ReviewState(item,Count($"entries/{project}/{issue}"),request)!="pending" ||
             requestId!=null && requestId!=request.Id) throw new Denied(409);
-        if(request.Requester==user.Id || item.Reporter==user.Id) throw new Denied(403);
+        if(request.Requester==user.Id || item.Reporter==user.Id || WasPullWorker(project,issue,user.Id)) throw new Denied(403);
         for(int v=1;v<=item.Revision;v++)
         {
             var version=Load<ReviewVersion>($"versions/{project}/{issue}/{v}");
@@ -106,7 +106,7 @@ sealed partial class Store
         if(outcome is not ("pass" or "fail" or "inconclusive") || artifact?.Length!=64 ||
            !artifact.All(char.IsAsciiHexDigit) || string.IsNullOrWhiteSpace(report)) throw new Denied(400);
         ValidateFindings(request.Criteria,findings,outcome);
-        var pin=proof==null?null:PinPull(project,issue,proof);
+        var pin=proof==null?null:PinPull(project,issue,proof,reviewer);
         object payload=pin==null?new {request.Id,request.Criteria,findings,outcome,artifact,report}:
             new {request.Id,request.Criteria,findings,outcome,artifact,report,pin};
         var content=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(payload);

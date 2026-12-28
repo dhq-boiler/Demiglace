@@ -124,14 +124,53 @@ class Trial:
     def checks(c):
         return f"verify refs/heads/{c['branch']} {c['head']}", f"verify {MAIN} {c['base']}"
 
+    def combined(self, state, order, rules):
+        require(len(order) >= 2 and len(set(order)) == len(order), "order")
+        base = parent = self.ref(MAIN)
+        parts = []
+        included = set()
+        for pr in order:
+            item = state["prs"][pr]
+            require(item["status"] == "open", "closed")
+            require(all(k in included or state["prs"][k]["status"] == "merged"
+                        for k in item["requires"]), "dependency")
+            branch = item["branch"]
+            actor = state["branches"][branch]
+            require("stop" not in actor, "stopped")
+            head = self.ref("refs/heads/" + branch)
+            tree = self.git("merge-tree", "--write-tree", parent, head)
+            require(tree != self.ref(parent + "^{tree}"), "no change; reconcile")
+            parts.append(dict(pr=pr, branch=branch, head=head, actor=actor, issues=item["issues"], tree=tree))
+            # The next merge needs both parents, but transient commit timestamps are not evidence.
+            parent = self.commit(tree, "trial " + pr, parent, head)
+            included.add(pr)
+        return dict(base=base, parts=parts, tree=parts[-1]["tree"], rules=rules)
+
+    def record_combined(self, candidate, judge, passed, evidence):
+        tip, state = self.snapshot()
+        order = [part["pr"] for part in candidate["parts"]]
+        current = self.combined(state, order, candidate["rules"])
+        require(current == candidate, "stale")
+        require(evidence and type(passed) is bool, "incomplete")
+        checks = [f"verify {MAIN} {current['base']}"]
+        for part in current["parts"]:
+            self.independent(part["actor"], judge)
+            checks.append(f"verify refs/heads/{part['branch']} {part['head']}")
+        state["combined"] = dict(candidate=current, judge=judge, passed=passed,
+                                 evidence=evidence, digest=hashlib.sha256(evidence.encode()).hexdigest())
+        self.save(tip, state, "combined", *checks)
+
+    @staticmethod
+    def independent(actor, judge):
+        while actor:
+            require(judge and judge not in (actor["worker"], actor["owner"]), "role")
+            actor = actor.get("previous")
+
     def record(self, candidate, judge, passed, evidence):
         tip, s = self.snapshot()
         c = self.candidate(s, candidate["pr"], candidate["rules"])
         require(c == candidate, "stale")
-        actor = c["actor"]
-        while actor:
-            require(judge and judge not in (actor["worker"], actor["owner"]), "role")
-            actor = actor.get("previous")
+        self.independent(c["actor"], judge)
         require(evidence and type(passed) is bool, "incomplete")
         s["prs"][c["pr"]]["result"] = dict(candidate=c, judge=judge, passed=passed,
             evidence=evidence, digest=hashlib.sha256(evidence.encode()).hexdigest())

@@ -12,6 +12,8 @@ static partial class AccessApi
             return Results.Ok(new {settings.Repositories,message=Store.GitMessage,
                 canPost=grant.Allows("environment") && settings.AllowPost && !string.IsNullOrWhiteSpace(settings.Token)});
         });
+        routes.MapPut("/{issue:guid}/plan",(HttpContext c,Guid id,Guid issue,PullPlanEdit edit)=>
+            Results.Ok(Db(c).EditPullPlan(id,Actor(c),issue,edit)));
         routes.MapGet("/queue",(HttpContext c,Guid id,int? page)=>
             Results.Ok(Db(c).PullQueue(id,Actor(c).Id,page??0)));
         routes.MapPost("/",(HttpContext c,Guid id,GitHubInput input)=>Db(c).BeginGit(id,Actor(c),input));

@@ -73,6 +73,8 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     body:JSON.stringify(body),signal:AbortSignal.timeout(10000)
   })
   if (!response.ok) {
+    if(path.endsWith('/plan')&&[400,403,409].includes(response.status))
+      throw Error(({400:'統合順と先行PRを確認してください。',403:'担当または統合順を変更する権限がありません。',409:'担当・照合記録が変わったか、先行PRの順序と矛盾しています。記録を再読込してください。'})[response.status])
     if(path.endsWith('/logo')&&response.status===409)throw Error('別の人がロゴを変更しました。設定を開き直してください。')
     if(path.endsWith('/name')&&response.status===409)throw Error('別の人が名前を変更しました。入力を控えてから開き直してください。')
     if(path.endsWith('/name')&&response.status===400)throw Error('現在と異なる名前を1〜80文字で入力してください。')
