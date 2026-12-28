@@ -218,7 +218,11 @@ try:
         compose('up','-d','--force-recreate','--no-deps','--no-build','--wait','web')
         assert call(owner,path)['latest']==3 and call(owner,path+'?revision=1')['document']['reason']=='制定'
         print('PASS charter rules: quorum, votes, separation, pinned revision and restart')
-        print('PASS review scope 83')
+        if '--terms' in sys.argv:
+            from terminology_test import check_terms
+            check_terms()
+            print('PASS review scope 93')
+        else:print('PASS review scope 83')
         sys.exit(0)
     if '--invite' in sys.argv:
         compose('exec','-T','web','dotnet','Demiglace.dll','user','create','guest')

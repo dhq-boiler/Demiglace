@@ -206,7 +206,7 @@ async function loadReviews(n){
     node('p',rec.name+' ／ '+localDate(rec.at)+' ／ 課題の更新版 '+rec.revision),
     node('p',rec.reason),node('p','期待値一致 '+rec.passed+' ／ 再現 '+rec.reproduced+' ／ 除外 '+rec.excluded),node('small','v'+before.version+'　'+before.id+' → v'+after.version+'　'+after.id))
   if(rec.action==='approve'&&boardRoles.includes('approve'))
-    box.append(button('回帰ケースに固定',()=>run(()=>pinRegression(reviewNumber))))
+    box.append(button('回帰テスト用に固定',()=>run(()=>pinRegression(reviewNumber))))
 }
 el('olderReview').onclick=()=>run(()=>loadReviews(reviewNumber-1))
 el('newerReview').onclick=()=>run(()=>loadReviews(reviewNumber+1))

@@ -36,7 +36,7 @@
 <label>個人用キー<input id="key" type="password" autocomplete="off" required></label>
 <button class="enter">ログイン <span aria-hidden="true">→</span></button>
 <small>個人用キーは保存しません。同じタブでは再読み込み後も最長8時間ログインを維持します。</small>
-<details><summary>初めて使う場合</summary>ホストのプロジェクトフォルダーで次のコマンドを実行します。alice を自分のユーザー名に変更してください。<pre>docker compose exec web dotnet Demiglace.dll user create-admin alice</pre></details>
+<details><summary>初めて使う場合</summary>ホストのプロジェクトフォルダで次のコマンドを実行します。alice を自分のログイン名に変更してください。<pre>docker compose exec web dotnet Demiglace.dll user create-admin alice</pre></details>
 </form>
 <div id="home" hidden>
 <details id="projectHub" open><summary id="catalogTitle">参加先</summary>
@@ -79,7 +79,7 @@
 <div id="decisionRows"></div>
 <button type="button" id="moreDecisions" hidden>次の5件を表示</button>
 <details id="decisionMetrics"><summary>要件ごとの根拠と改善指標</summary>
-<p>現行版が承認済みの要件が対象です。関連する全課題が独立試験に合格したとき、要件を1件だけ充足に数えます。</p>
+<p>現行版が承認済みの要件が対象です。関連する全課題が独立テストに合格したとき、要件を1件だけ充足に数えます。</p>
 <dl id="decisionStats"></dl>
 <div id="decisionCoverage"></div>
 <details><summary>集計方法</summary>
@@ -104,7 +104,7 @@
 <h3 id="billMode"></h3>
 <label>件名<input name="title" maxlength="160" required></label>
 <label>実現したいこと<textarea name="body" rows="4" maxlength="8000" required></textarea></label>
-<label>受入条件<textarea name="acceptance" required maxlength="4000"></textarea></label>
+<label>受入れ基準<textarea name="acceptance" required maxlength="4000"></textarea></label>
 <label>提案・改正の理由<textarea name="reason" required maxlength="500"></textarea></label>
 <label>影響する課題のUUID（任意、複数は改行区切り）<textarea name="issues"></textarea></label>
 <fieldset id="electors"><legend>議決対象者と拒否権</legend></fieldset>
@@ -215,7 +215,7 @@
 <button id="refreshAgents">端末・AIを更新</button></div>
 <div id="regressionStatus" hidden></div>
 <details id="regressionPanel" hidden>
-<summary>回帰ケースと実行履歴</summary>
+<summary>回帰テストと実行履歴</summary>
 <label>固定した承認記録<select id="regressionCase"></select></label>
 <p id="caseMeta"></p>
 <div id="prepareBox">
@@ -547,7 +547,7 @@
 <p>5分間・1回限り。再発行すると以前のコードは無効になります。第三者と共有しないでください。</p>
 <code id="pairCode"></code>
 <div id="kitSetup" hidden>
-<p>このPCの合成録画試験用。ZIPを展開し、Start-Demiglace.exe を開いて、上のコードを入力してください。約233 MBを取得して端末を登録し、最長10分間、再生依頼を待ちます。</p>
+<p>このPCの合成録画テスト用。ZIPを展開し、Start-Demiglace.exe を開いて、上のコードを入力してください。約233 MBを取得して端末を登録し、最長10分間、再生依頼を待ちます。</p>
 <button id="kitStarter" type="button">Windows Kit 起動ファイルを取得</button>
 </div></div>
 <div id="deviceList" aria-live="polite"></div>
@@ -618,8 +618,8 @@
 </div>
 <p id="inviteAgentHelp" hidden>責任者を指定してAIを登録します。本人の承諾待ちはありません。実行には責任者が「連携キー」で専用キーを発行してください。</p>
 <form id="edit">
-<p id="inviteHelp">登録済みのユーザーを招待します。本人が承諾すると、選んだ権限が有効になります。</p>
-<label id="inviteLogin">登録済みのユーザー名<input id="name" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="例  alice"></label>
+<p id="inviteHelp">登録済みの利用者を招待します。本人が承諾すると、選んだ権限が有効になります。</p>
+<label id="inviteLogin">登録済みのログイン名<input id="name" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="例  alice"></label>
 <div id="memberIdentity" hidden>
 <p>ログイン名　<strong id="memberLogin"></strong></p>
 <label>このプロジェクトでの表示名<input id="memberDisplay" maxlength="64" autocomplete="off" aria-describedby="displayHelp"></label>
@@ -675,7 +675,7 @@
 </dialog>
 <dialog id="shortcutDialog" aria-labelledby="shortcutTitle">
 <div class="line"><h2 id="shortcutTitle">実行キーの設定</h2><button type="button" id="closeShortcuts">閉じる</button></div>
-<p>入力欄から保存・登録・コメント送信を実行するキーを選びます。このブラウザーで共有される設定です。</p>
+<p>入力欄から保存・登録・コメント送信を実行するキーを選びます。このブラウザで共有される設定です。</p>
 <fieldset id="shortcutOptions"><legend>フォームの実行</legend>
 <label><input type="radio" name="submitMode" value="standard">標準（従来の操作）<small>通常のフォーム操作を使います。</small></label>
 <label><input type="radio" name="submitMode" value="ctrl">Ctrl + Enter<small>Enterで改行。単一行でもEnterだけでは送信しません。</small></label>
@@ -718,7 +718,7 @@
 <p id="charterMeta"></p>
 <article id="charterRead"></article>
 <form id="charterEdit" hidden>
-<label>基本方針・禁止事項・品質基準<textarea id="principles" required rows="6" maxlength="8000" placeholder="例　顧客情報を試験に使わない。変更には再現手順を添える。"></textarea></label>
+<label>基本方針・禁止事項・品質基準<textarea id="principles" required rows="6" maxlength="8000" placeholder="例　顧客情報をテストに使わない。変更には再現手順を添える。"></textarea></label>
 <small>文書は人間と担当AIが参照します。システムが強制する条件は以下の設定です。</small>
 <fieldset><legend>新規・改版する要件の議決</legend>
 <div class="line"><label>定足数の下限（人）<input id="minQuorum" type="number" required min="2" max="32"></label>
@@ -727,8 +727,8 @@
 <label><input id="pmoAutoComplete" type="checkbox"> PMOによる自動完了を許可する</label>
 <p>制定・改正後の正式な合格判定と改善依頼の解決時に、標準の完了経路で未解決事項がない課題を完了にします。参考チェックは対象外です。</p>
 <small>有権者が必要人数に満たない場合は提案できません。既存の議決は維持されます。</small></fieldset>
-<fieldset id="mandatoryTests"><legend>独立検証の必須試験</legend><div id="testOptions"></div>
-<small>追加には環境管理権限が必要です。一度必須にすると解除できず、進行中の試験計画も再確認が必要です。</small></fieldset>
+<fieldset id="mandatoryTests"><legend>独立検証の必須テスト</legend><div id="testOptions"></div>
+<small>追加には環境管理権限が必要です。一度必須にすると解除できず、進行中のテスト計画も再確認が必要です。</small></fieldset>
 <label>制定・改正の理由<textarea id="charterReason" rows="2" maxlength="500" required></textarea></label>
 <div class="line"><button class="primary">この内容で確定</button><button type="button" id="cancelCharter">編集をやめる</button></div>
 </form>

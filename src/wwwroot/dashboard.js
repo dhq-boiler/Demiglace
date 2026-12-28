@@ -2,12 +2,12 @@
 let dashboard=null, dashboardRoles=[], decisionLimit=5
 const decisionNames={vote:'要件の審議',appeal:'異議の審議',reconsider:'再審議',resolve:'改善の確認',blocked:'委託の停止'}
 const decisionReasons={approval_invalid:'承認が無効です',requirements_changed:'要件が改版されました',
-  no_finding:'司法の判定待ち',policy_changed:'試験方針が変わりました',submission_changed:'再提出・再検証が必要です',
-  missing_plan:'試験計画がありません',submission_mismatch:'成果物と判定対象が一致しません',
-  criteria_met:'必須試験をすべて達成',criteria_failed:'必須試験に未達があります',
+  no_finding:'司法の判定待ち',policy_changed:'テスト方針が変わりました',submission_changed:'再提出・再検証が必要です',
+  missing_plan:'テスト計画がありません',submission_mismatch:'成果物と判定対象が一致しません',
+  criteria_met:'必須テストをすべて達成',criteria_failed:'必須テストに未達があります',
   missing_evidence:'証拠が不足しています',evidence_changed:'証拠を再確認してください',
   appealed:'異議を審議中です',delegation_invalid:'担当の委任が失効しました',artifact_unavailable:'成果物を確認できません',
-  unverified_disclosure:'実装の初回開示を確認できません',disclosure_mismatch:'試験計画の固定順を確認してください'}
+  unverified_disclosure:'実装の初回開示を確認できません',disclosure_mismatch:'テスト計画の固定順を確認してください'}
 const decisionExplanation=code=>Object.hasOwn(decisionReasons,code)?decisionReasons[code]:
   Object.hasOwn(stopLabels,code)?stopLabels[code]:code
 const decisionMoney=n=>n==null?'未測定':n.toLocaleString('ja-JP')+'円'

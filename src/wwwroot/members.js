@@ -78,7 +78,7 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     if(path.endsWith('/logo')&&response.status===409)throw Error('別の人がロゴを変更しました。設定を開き直してください。')
     if(path.endsWith('/name')&&response.status===409)throw Error('別の人が名前を変更しました。入力を控えてから開き直してください。')
     if(path.endsWith('/name')&&response.status===400)throw Error('現在と異なる名前を1〜80文字で入力してください。')
-    if(path.endsWith('/constitution')&&response.status===409)throw Error('憲法か試験条件が更新されました。入力を控えて開き直してください。')
+    if(path.endsWith('/constitution')&&response.status===409)throw Error('憲法かテスト条件が更新されました。入力を控えて開き直してください。')
     if(path.includes('/requirements')&&response.status===422)throw Error('プロジェクト憲法の定足数、必要賛成数と提案者の投票条件を確認してください。')
     if(path.endsWith('/issue-flow'))throw Error(({400:'開始から全状態に到達し、確認待ちへ進めるようにつないでください。承認段階は別々の承認者で、確認待ち直前の一本道にします。',
       409:'設定が更新されたか、使用中の状態を削除・種別変更しようとしました。保存済みの図と課題を確認してください。',
@@ -133,7 +133,7 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     if(path.includes('/comparisons') && [400,403,404,409,503].includes(response.status))
       throw Error(({400:'修正前には修正後より古い版を指定し、判定理由を確認してください。',403:'比較または判定の権限を確認してください。',
         404:'対象の試行が見つかりません。試行を更新してください。',409:'課題・試行・証跡の状態を再確認してください。再比較が必要です。',
-        503:'証跡またはサーバーの状態を確認できません。判定履歴を確認してください。'})[response.status])
+        503:'証跡またはサーバの状態を確認できません。判定履歴を確認してください。'})[response.status])
     if(path.includes('/github'))throw Error(({400:'GitHub の正規 URL を入力してください。',403:'許可済みのリポジトリと操作権限を確認してください。',
       409:'リンクまたは投稿の競合です。最新の課題と GitHub を確認してください。',422:'Issue の URL を確認してください。PR は /pull/ の URL で関連付けます。',
       502:'GitHub との通信に失敗しました。手元の課題は維持されます。投稿結果は GitHub で確認してください。'})[response.status]||'GitHub の設定と通信状態を確認してください。')
@@ -144,7 +144,7 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     if(path.includes('/issues') && [400,409,422].includes(response.status))
       throw new Error(({400:'入力内容、日付、添付サイズを確認してください。',409:'他の人が更新しました。入力を控えてから詳細を開き直してください。',422:'親・依存先の循環、自己参照、担当者の所属、タグが削除されていないかを確認してください。'})[response.status])
     throw new Error(({400:'役割と期限を確認してください。',401:'キーが無効です。再入力してください。',
-      403:'操作権限がありません。最新の情報に更新してください。',404:'対象が見つかりません。ユーザー名と所属を確認してください。',
+      403:'操作権限がありません。最新の情報に更新してください。',404:'対象が見つかりません。ログイン名と所属を確認してください。',
       409:'更新が競合したか、無期限の管理者がいなくなります。最新の情報に更新してください。'})[response.status] || '応答を確認できません。再送する前に最新の情報に更新してください。')
   }
   if(download) return response.blob()
@@ -418,7 +418,7 @@ form('edit',async()=>{
   }
   await api('/'+selected+'/members/'+encodeURIComponent(memberBeingEdited?.name??el('name').value),'PUT',grant)
   await refresh()
-  return '保存しました。招待中のユーザーは本人の参加操作が必要です。'
+  return '保存しました。招待中の利用者は本人の参加操作が必要です。'
 })
 el('refresh').onclick = ()=>run(()=>refresh())
 el('logout').onclick = ()=>{

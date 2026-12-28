@@ -16,6 +16,13 @@ const {port,key,reader,project}=JSON.parse(require('node:fs').readFileSync(0,'ut
  try{
    const p=await load(key,1360)
    await p.click('#changeCharter')
+   assert.deepEqual(await p.locator('#testOptions label').allTextContents(),[
+     'ユニットテスト','統合テスト','システム検証テスト','回帰テスト','ユーザビリティテスト',
+     'アクセシビリティテスト','性能テスト','セキュリティテスト','実機テスト'])
+   assert.equal(await p.textContent('#regressionPanel > summary'),'回帰テストと実行履歴')
+   assert.equal(await p.locator('label:has([name=acceptance])').textContent(),'受入れ基準')
+   assert(await p.locator('#testOptions').evaluate(e=>e.scrollWidth<=e.clientWidth))
+   console.log('PASS IPA labels: charter, regression and acceptance')
    await p.fill('#principles','試験は合成データのみ <img>')
    await p.fill('#minYes','2')
    await p.check('#separateAuthor')
@@ -39,7 +46,9 @@ const {port,key,reader,project}=JSON.parse(require('node:fs').readFileSync(0,'ut
    assert(await r.isHidden('#changeCharter'))
    assert.match(await r.innerText('#charterRead'),/自動完了\s*無効/)
    assert.match(await r.innerText('#charterRead'),/回帰試験/)
+   assert.match(await r.innerText('#charterRead'),/独立検証の必須テスト.*セキュリティテスト・システム検証テスト/s)
    assert(await r.locator('#constitution').evaluate(n=>n.scrollWidth<=n.clientWidth))
+   console.log('PASS IPA history: original wording preserved and mobile policy readable')
    await r.click('#olderCharter')
    await r.waitForSelector('#charterVersion:text("旧版")')
    assert.match(await r.innerText('#charterRead'),/自動完了\s*有効/)

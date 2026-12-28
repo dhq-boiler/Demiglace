@@ -1,6 +1,6 @@
 # Demiglace ｜ 開発・独立検証・改善の記録
 
-[自己開発の課題一覧](https://demiglace.dhq-boiler.dev/members.html#issues) ｜ [自己開発手順](docs/self-development.md) ｜ [要件 v0.3](docs/requirements.md) ｜ [旧作業IDの対応表](docs/self-migration.md)
+[自己開発の課題一覧](https://demiglace.dhq-boiler.dev/members.html#issues) ｜ [自己開発手順](docs/self-development.md) ｜ [専門用語の表記](docs/terminology.md) ｜ [要件 v0.3](docs/requirements.md) ｜ [旧作業IDの対応表](docs/self-migration.md)
 
 [ローカル評価版の配布判定と制約](docs/release-decision.md) ｜ [ZIP版の導入・端末登録・復旧](docs/local-release.md)。以下はソース版の手順。
 
@@ -128,10 +128,10 @@ API の起点は /api/projects/{project}/issues/{issue}/recipes。GET で案と�
 
 API は手順 API 配下の `/comparisons`。候補は `GET /choices?version=2&page=0`、比較は `POST /preview` に候補の pick を before・after として送る。判定は `POST /comparisons` に pair・revision・action（approve または return）・reason を渡す。履歴は `GET /comparisons?number=1` で取得し、番号省略時は最新を返す。
 
-## 回帰ケースと再発候補
+## 回帰テストと再発候補
 
-1. 元課題の比較の判定履歴で、検証権限のある人が「回帰ケースに固定」を選ぶ。承認した修正後の確定版、手順の SHA-256、実行 ID、承認者と固定者を保存する。差し戻しは対象外。
-2. 「再現と検証」→「回帰ケースと実行履歴」で承認番号を選び、別ビルドの Git SHA または配布物の SHA-256 を入力する。編集・実行の両権限が必要。新規作成時はビルドだけを変更して確定する。共有の下書きがあると作成を中止する。同じ承認番号とハッシュなら既存版を開く。
+1. 元課題の比較の判定履歴で、検証権限のある人が「回帰テスト用に固定」を選ぶ。承認した修正後の確定版、手順の SHA-256、実行 ID、承認者と固定者を保存する。差し戻しは対象外。
+2. 「再現と検証」→「回帰テストと実行履歴」で承認番号を選び、別ビルドの Git SHA または配布物の SHA-256 を入力する。編集・実行の両権限が必要。新規作成時はビルドだけを変更して確定する。共有の下書きがあると作成を中止する。同じ承認番号とハッシュなら既存版を開く。
 3. 自動操作に対応する保存例外サンプルは再生を予約する。他のビルドでは「この版の手動記録を開く」から実測を記録する。ハッシュの入力だけでビルドを取得・実行することはない。
 4. 元課題で全ケースの実測と自動再生の解放時点の判定を新しい順に確認し、「証跡を見る」で個別の試行を開く。環境の相違、必須証跡の欠落、中止を合格扱いにしない。過去の再発候補は後続の未再現で消えない。
 
@@ -260,7 +260,7 @@ python runner/device.py save-demo --cert demiglace-local.pem --device $deviceId 
 | [修正版](experiments/agent-poc/variants/fixed.cs) | `f4885cd9d113c9c9079b2f0c4b412f5bd21ac906db6fa7e8f1b651d22865f98a` | 空のタイトルを「無題」に変換し、同じウィンドウの保存ボタンが「保存済み」になる |
 | [再発版](experiments/agent-poc/variants/recurrence.cs) | `8e83de89246b8e89c5c31ecf4c1ff58fdfb5e988d24893f80721539e7be38450` | 保存中に同じ例外が再発し、専用のサンプルプロセスが異常終了する |
 
-不具合版と修正版を同じ端末で「再生のみ」で実行する。比較で承認した手順を回帰ケースに固定し、再発版のハッシュで検証用の確定版を作成する。再発版では例外位置と対象プロセスを照合してデバッガーを続行し、対象の未処理例外で終了するときだけサンプルが返すコード 70 と、プロセスの消滅を確認する。デバッガー停止中は画面更新が途切れるため、例外直前までの映像が「部分録画」になることがある。
+不具合版と修正版を同じ端末で「再生のみ」で実行する。比較で承認した手順を回帰テスト用に固定し、再発版のハッシュで検証用の確定版を作成する。再発版では例外位置と対象プロセスを照合してデバッガーを続行し、対象の未処理例外で終了するときだけサンプルが返すコード 70 と、プロセスの消滅を確認する。デバッガー停止中は画面更新が途切れるため、例外直前までの映像が「部分録画」になることがある。
 
 ### Kudaki の受け入れ試験
 
@@ -280,7 +280,7 @@ python runner/device.py save-demo --cert demiglace-local.pem --device $deviceId 
 
 ### 自己開発の議決から障害による改版までを試す
 
-下記の保存サンプルと同じ Windows 実機環境で `python -X utf8 ops/flow_test.py --governed` を実行する。専用の Docker 環境に試験用アカウントを作成し、Visual Studio で不具合版と修正版を順に検証する。公開版の登録と障害報告は模擬操作。外部配布は行わない。再起動後の照合と、試験用録画の削除・期限切れを確認するため、最長約 1 分の期限待ちを含む。終了時に試験用の環境と録画は撤去される。[検証範囲と残る受入条件](docs/design/acceptance-followup.md) を参照。
+下記の保存サンプルと同じ Windows 実機環境で `python -X utf8 ops/flow_test.py --governed` を実行する。専用の Docker 環境に試験用アカウントを作成し、Visual Studio で不具合版と修正版を順に検証する。公開版の登録と障害報告は模擬操作。外部配布は行わない。再起動後の照合と、試験用録画の削除・期限切れを確認するため、最長約 1 分の期限待ちを含む。終了時に試験用の環境と録画は撤去される。[検証範囲と残る受入れ基準](docs/design/acceptance-followup.md) を参照。
 
 ### 保存サンプルの受け入れ試験
 

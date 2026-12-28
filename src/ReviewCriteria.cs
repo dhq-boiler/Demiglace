@@ -18,7 +18,7 @@ sealed partial class Store
     static ReviewCriterion[] AutomatedPlan(int number,string[] lines)
     {
         ReviewCriterion[] tests=number switch {
-            1 or 2 or 3 => [new("offline","DG-001 独立試験26件と境界回帰4件")],
+            1 or 2 or 3 => [new("offline","DG-001 独立テスト26件と入力検証の回帰テスト4件")],
             89 => [
                 new("comment markdown preview, reload and reader","詳細と同じエディタで見出し・強調・画像をプレビューし、投稿後に再読込して閲覧者も表示できる"),
                 new("comment markdown rights and compatibility","閲覧者の投稿、不正画像、空欄と文字数超過を拒否し、従来のコメント形式を維持する"),
@@ -29,6 +29,10 @@ sealed partial class Store
             86 => [
                 new("notice dismissal","上部の保存通知を右端の閉じるボタンやキーボードで消せる"),
                 new("notice timeout","時間経過でアニメーションして閉じ、動きの低減と新しい通知を尊重する")],
+            93 => [
+                new("IPA labels","憲法の9区分、回帰テストと受入れ基準を統一表記で表示する"),
+                new("IPA history","狭い画面でも必須テストを表示し、入力した憲法本文は書き換えない"),
+                new("IPA vocabulary","画面・監査記録・新規報告で用語の表記揺れを防ぐ")],
             92 => [
                 new("display name UI","プロジェクト内の表示名を変更し、ログイン名を区別できる"),
                 new("display identity","本人・権限・連携キー・別プロジェクトを維持し変更履歴が残る"),
@@ -54,7 +58,7 @@ sealed partial class Store
                 new("workspace 960","幅960pxで表示と画面移動を確認する")],
             83 => [
                 new("charter screen","憲法を制定・改正し、閲覧者が旧版を確認できる"),
-                new("charter permissions","他案件・権限外・競合・必須試験の解除を拒否する"),
+                new("charter permissions","他案件・権限外・競合・必須テストの解除を拒否する"),
                 new("charter rules","議決の下限と提案者分離を強制し、再起動後も版を保持する")],
             82 => [new("title navigation","一覧末尾の選択欄と詳細ボタンを除き、一覧・カンバンで続きを表示した後も件名から詳細を開ける")],
             81 => [
@@ -170,7 +174,7 @@ sealed partial class Store
                 new("A21 auditor", "A21 監査"),
                 new("A22 expired", "A22 期限超過"),
                 new("A23 distinct", "A23 充足率")],
-            _ => [new("unmapped","この課題に対応する専用試験の登録")]
+            _ => [new("unmapped","この課題に対応する専用テストの登録")]
         };
         var extra=lines.Where(line=>!tests.Any(t=>t.Label==line))
             .Select((line,i)=>new ReviewCriterion($"unmapped-{i+1}",line));

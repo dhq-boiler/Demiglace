@@ -18,8 +18,8 @@ class OfflineReview(unittest.TestCase):
                 for number in (1,2,3):
                     outcome,artifact,report=evaluate(root,digest,number,lambda:True)
                     self.assertEqual((outcome,artifact),("pass",digest),report)
-                    self.assertIn("独立試験26件成功",report)
-                    self.assertIn("入力境界回帰4件成功",report)
+                    self.assertIn("独立テスト26件成功",report)
+                    self.assertIn("入力検証の回帰テスト4件成功",report)
             proof, *rest=(target/"evidence").glob("*.log")
             log=proof.read_text(encoding="utf-8")
             self.assertTrue(offline_results(root,0,log)[0])

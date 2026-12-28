@@ -32,7 +32,7 @@ el('applyShortcuts').onclick=()=>{
     localStorage.setItem(submitPreference,submitMode)
     setNotice('実行キーの設定を保存しました。',el('openShortcuts'))
   }catch{
-    showError('このブラウザーには保存できないため、今回の画面だけに適用しました。',el('openShortcuts'))
+    showError('このブラウザには保存できないため、今回の画面だけに適用しました。',el('openShortcuts'))
   }
 }
 function handleSubmitKey(event,form,multiline){

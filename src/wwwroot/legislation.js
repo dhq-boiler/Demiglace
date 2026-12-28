@@ -49,7 +49,7 @@ function drawBill(b){
   show('strong',chamberState[b.status]+' ／ '+b.basis)
   show('p',b.authorName+'　'+new Date(b.created).toLocaleString('ja-JP')+'\n提案理由　'+b.reason)
   show('p',b.body)
-  show('h4','受入条件')
+  show('h4','受入れ基準')
   show('p',b.acceptance)
   const details=show('details','')
   const summary=document.createElement('summary')

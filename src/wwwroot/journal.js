@@ -1,6 +1,7 @@
 'use strict'
-const auditNames={'github.fetch':'GitHub 取得開始','github.post':'コメント送信開始','github.delivery':'コメント送信結果','github.refresh':'GitHub 再取得','github.import':'GitHub 取込','github.failed':'GitHub 取得失敗','github.link':'GitHub 関連付け','regression.pin':'回帰ケース固定','regression.prepare':'回帰検証版の作成','regression.result':'回帰試行の判定','regression.notify':'再発候補の通知','compare.approve':'証跡比較で承認','compare.return':'証跡比較で差し戻し','client.issue':'連携キー発行','client.revoke':'連携キー失効','access.denied':'権限不足で拒否','audit.export':'監査記録を出力','issue.create':'課題作成','issue.edit':'課題更新',
+const auditNames={'github.fetch':'GitHub 取得開始','github.post':'コメント送信開始','github.delivery':'コメント送信結果','github.refresh':'GitHub 再取得','github.import':'GitHub 取込','github.failed':'GitHub 取得失敗','github.link':'GitHub 関連付け','regression.pin':'回帰テスト用に固定','regression.prepare':'回帰テスト版の作成','regression.result':'回帰テスト結果の判定','regression.notify':'再発候補の通知','compare.approve':'証跡比較で承認','compare.return':'証跡比較で差し戻し','client.issue':'連携キー発行','client.revoke':'連携キー失効','access.denied':'権限不足で拒否','audit.export':'監査記録を出力','issue.create':'課題作成','issue.edit':'課題更新',
   'agent.permissions':'AIの権限設定','agent.retire':'AI登録解除','agent.reset':'AIの権限リセット',
+  'pmo.wait':'PMOが依存先の解決を待機','pmo.complete':'PMOによる自動完了','constitution.amend':'プロジェクト憲法の制定・改正',
   'issue.authorize':'段階承認','workflow.save':'状態遷移図を保存','member.invite':'招待','member.accept':'参加','member.change':'権限変更','member.revoke':'所属解除',
   'recipe.draft':'手順案保存','recipe.publish':'手順確定','recipe.manual':'手動判定','queue.submit':'再生予約','queue.cancel':'取消要求',
   'ai.register':'AI登録','ai.unregister':'AI解除','ai.observe':'AIに観測を提供','ai.result':'AI応答',

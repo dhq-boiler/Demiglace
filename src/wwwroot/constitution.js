@@ -1,7 +1,7 @@
 'use strict'
 const charterDialog=el('constitution')
-const testNames={unit:'単体',integration:'結合',system:'システム',regression:'回帰',ux:'使いやすさ',
-  accessibility:'アクセシビリティ',performance:'性能',security:'セキュリティ',device:'実機'}
+const testNames={unit:'ユニットテスト',integration:'統合テスト',system:'システム検証テスト',regression:'回帰テスト',ux:'ユーザビリティテスト',
+  accessibility:'アクセシビリティテスト',performance:'性能テスト',security:'セキュリティテスト',device:'実機テスト'}
 let charterData, charterBusy=false
 function paintCharter(data){
   charterData=data
@@ -18,9 +18,9 @@ function paintCharter(data){
   const view=el('charterRead')
   view.replaceChildren(node('h3','基本方針・禁止事項・品質基準'),node('p',d.principles||'原則文書はまだありません。'),
     node('h3','要件の議決条件'),node('p','定足数 '+d.quorum+'人以上 ／ 必要賛成 '+d.requiredYes+'票以上'+(d.separateAuthor?' ／ 提案者は投票不可':'')),
-    node('h3','独立検証の必須試験'),node('p',tests(d.policy)),
+    node('h3','独立検証の必須テスト'),node('p',tests(d.policy)),
     node('h3','PMOによる自動完了'),node('p',d.autoComplete?'有効（正式合格・未解決事項なし・標準の完了経路）':'無効'))
-  if(data.policy.revision!==d.policy.revision)view.append(node('p','現在の必須試験　'+tests(data.policy)))
+  if(data.policy.revision!==d.policy.revision)view.append(node('p','現在の必須テスト　'+tests(data.policy)))
 }
 async function charterRequest(version,body){
   if(charterBusy)return
@@ -78,7 +78,7 @@ el('changeCharter').onclick=()=>{
 el('charterEdit').onsubmit=e=>{
   e.preventDefault()
   const mandatory=Array.from(el('testOptions').querySelectorAll(':checked'),x=>x.value).sort()
-  if(mandatory.length>charterData.policy.mandatory.length&&!confirm('追加した必須試験は解除できません。確定しますか？'))return
+  if(mandatory.length>charterData.policy.mandatory.length&&!confirm('追加した必須テストは解除できません。確定しますか？'))return
   const principles=el('principles').value.trim(),reason=el('charterReason').value.trim()
   if(!principles||!reason){el('charterMessage').textContent='文書と理由を入力してください。';return}
   charterRequest(null,{revision:charterData.latest,principles,reason,quorum:Number(el('minQuorum').value),

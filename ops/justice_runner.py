@@ -117,7 +117,7 @@ def finish(post,root,config,job,persist,recover):
                 except (ValueError,KeyError,TypeError,AttributeError,OSError,sp.TimeoutExpired):
                     combined=None
             if linked and not combined:
-                report='PRの検証対象を確認できません。課題版、PRの照合・順序、手元の承認済みツリーと試験一式を確認してください。'
+                report='PRの検証対象を確認できません。課題版、PRの照合・順序、手元の承認済みツリーとテスト一式を確認してください。'
                 outcome,artifact='inconclusive',config['sha256']
                 findings=[dict(key=c['key'],status=outcome,evidence=report) for c in job.get('criteria') or []]
             else:
@@ -128,7 +128,7 @@ def finish(post,root,config,job,persist,recover):
                 outcome='inconclusive'
                 observed={f['key']:f for f in findings if f['key']!='assessment'}
                 findings=[observed.get(k) or dict(key=k,status='inconclusive',
-                          evidence='対応する専用試験が未登録' if k.startswith('unmapped') else '対象版の検査未完了または審査計画の不一致')
+                          evidence='対応する専用テストが未登録' if k.startswith('unmapped') else '対象版の検査未完了または審査計画の不一致')
                           for k in keys]
         persist(dict(job,verifiedCombination=combined,result=[outcome,artifact,report],findings=findings))
     if not active():
