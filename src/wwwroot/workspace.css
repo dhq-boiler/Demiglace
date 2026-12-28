@@ -458,4 +458,6 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 #automationPanel.halted{border-color:#b65332;background:#fff3eb;color:#712c18}
 #automationPanel h3{margin:0}
 #automationState{font-weight:700}
+#pendingReplays{padding:.8rem;border:1px solid #b65332;border-radius:.5rem;background:#fff3eb;color:#712c18;overflow-wrap:anywhere}
+#pendingReplays ul{padding-inline-start:1.2rem;margin:.5rem 0}
 @media(prefers-reduced-motion:reduce){#automationPanel{transition:none}}

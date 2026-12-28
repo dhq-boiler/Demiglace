@@ -23,8 +23,9 @@ def compose(*args):
 
 
 def call(key,path,body=None,status=200,method=None):
-    req=Request(url+path, json.dumps(body).encode() if body is not None else None,
-                {'Authorization':'Bearer '+key,'Content-Type':'application/json'},method=method)
+    headers={'Content-Type':'application/json'}
+    if key:headers['Authorization']='Bearer '+key
+    req=Request(url+path, json.dumps(body).encode() if body is not None else None,headers,method=method)
     try:
         res=urlopen(req,context=tls,timeout=15)
     except HTTPError as e:
@@ -45,6 +46,55 @@ try:
     other=compose('exec','-T','web','dotnet','Demiglace.dll','user','create','other')
     call(owner,base+'/members/other',dict(roles=['read'],revision=1,sensitive=[]),204,'PUT')
     call(other,base+'/accept?revision=2',{},204)
+    if '--replay-stop' in sys.argv:
+        import time
+        from device_test import enroll
+        def api(token,path,method='GET',body=None,expect=200):
+            return call(token,path,body,expect,method)
+        device,sign=enroll(api,owner,base)
+        lease=str(uuid.uuid4())
+        run=str(uuid.UUID(int=0))
+        def send(action,sequence=0,**fields):
+            command=dict(action=action,lease=lease,run=run,sequence=sequence,**fields)
+            return call(None,'/runner/probe',sign('fixture',command=command))
+        agent=dict(id=str(uuid.uuid4()),model='local:test',digest='b'*64)
+        send('registerAI',agent=agent)
+        issue=call(owner,base+'/issues',dict(fields=dict(title='停止確認')))
+        recipes=base+'/issues/'+issue['id']+'/recipes'
+        call(owner,recipes+'/draft',dict(generation=0,recipe=call(owner,recipes+'/fixture')),method='PUT')
+        published=call(owner,recipes+'/publish',dict(generation=1))
+        batch=call(owner,recipes+'/1/queue',dict(requestId=str(uuid.uuid4()),count=1,
+                   digest=published['digest'],agentId=agent['id'],deviceId=device))
+        lease=str(uuid.uuid4())
+        job=send('claim',supportsAI=True)
+        run=job['run']['id']
+        control=base+'/automation'
+        assert call(owner,control)['pendingReplays']==[]
+        def screen(phase):
+            sp.run(['node','ops/issue_agents_ux.cjs'],input=json.dumps(dict(port=port,key=owner,request=phase)).encode(),
+                   env=dict(env,NODE_PATH=str(root/'artifacts/ui/node_modules')),check=True,timeout=45)
+        screen('stop')
+        assert 'pendingReplays' not in call(other,control)
+        admin=compose('exec','-T','web','dotnet','Demiglace.dll','user','create-admin','separate')
+        separate=call(admin,'',dict(name='Separate'))['id']
+        assert not call(admin,'/'+separate+'/automation')['pendingReplays']
+        compose('restart','web')
+        compose('up','--wait','--no-recreate','web')
+        until=time.monotonic()+45
+        while True:
+            snapshot=call(owner,control)
+            row,=snapshot['pendingReplays']
+            assert not snapshot['stopped'] and row['issueNumber']==issue['number'] and row['number']==batch['number']
+            assert row['deviceName']=='検査機' and row['version']==1
+            if row['state']=='blocked':break
+            assert time.monotonic()<until and row['state']=='stopping'
+            time.sleep(1)
+        screen('blocked')
+        assert send('released',1)['state']=='cancelled'
+        assert call(owner,control)['pendingReplays']==[]
+        screen('released')
+        print('PASS replay pending across resume, restart and lease expiry until signed release')
+        sys.exit(0)
     if '--display' in sys.argv:
         path=base+'/members/other'
         edit=dict(roles=['read'],revision=3,sensitive=[],displayName='表示')
