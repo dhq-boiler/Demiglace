@@ -127,6 +127,32 @@ def exercise():
     assert readiness(auditor)["requote"]==next_quote["id"] and not readiness().get("observationId")
     assert next_quote["selected"]=="X" and next_quote["capacityBasis"]["attempt"]==first["attempt"]
     print("PASS initial Azure replacement needs the monitor report, edited availability alone cannot switch",flush=True)
+    def reject_stale_replacement(quote, state):
+        binding, _ = candidate("aws",quote)
+        binding["replaces"] = first["attempt"]
+        stack.bind(name,binding)
+        try:
+            assert readiness()["state"]==state
+            api(ledger,hold(binding),409)
+            balance=api(ledger)
+            assert balance["own"]==initial and balance["balance"]["reserved"]==15
+            assert api(ledger+"/history")["total"]==1
+            assert api(prices+"/"+quote["id"],actor=auditor)==quote
+            api(ledger+"/"+binding["attempt"],expect=404)
+        finally:
+            stack.bind(name,first)
+        print("PASS",state,"observation cannot replace the reservation, old quote remains auditable",flush=True)
+        challenge=api("/recovery-ready",first_probe,200,old_token)
+        renewed=dict(no_space,observed=now().isoformat())
+        api("/recovery-ready",dict(first_probe,challenge=challenge["challenge"],observation=renewed),200,old_token)
+        refreshed=api(alt_path,dict(refresh=initial_refresh,observationId=readiness()["observationId"]))
+        assert refreshed["id"]!=quote["id"] and refreshed["selected"]=="X"
+        return refreshed
+    stack.compose(name,"restart","web")
+    stack.compose(name,"up","--wait","--no-recreate","web")
+    next_quote=reject_stale_replacement(next_quote,"restarted")
+    time.sleep(readiness()["remainingMs"]/1000+.2)
+    next_quote=reject_stale_replacement(next_quote,"expired")
     second, middle_token = candidate("aws",next_quote)
     second["replaces"] = first["attempt"]
     api(ledger,hold(second),409)

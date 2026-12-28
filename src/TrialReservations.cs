@@ -164,8 +164,7 @@ sealed partial class Store
             return previous;
         }
         var quote=ReadQuote(project,actor,input.Quote);
-        if(quote.CapacityBasis is {} basis && (input.Replaces!=basis.Attempt || basis.Observation.Checks==null ||
-            Load<MonitorResponse>(ProbeKey(basis.Attempt))?.Requote!=quote.Id))throw new Denied(409);
+        if(quote.CapacityBasis is {} basis && input.Replaces!=basis.Attempt)throw new Denied(409);
         var now=DateTimeOffset.UtcNow;
         var month=TrialMonth(now);
         var (offer,held)=CheckRehearsalQuote(quote,now);
@@ -179,7 +178,7 @@ sealed partial class Store
         {
             prior=ReadRehearsal(project,actor,replaced);
             if(prior.State!="held" || !prior.SimulationOnly || prior.MonitorRun.HasValue!=input.MonitorRun.HasValue ||
-                prior.MonitorRun!=null && quote.CapacityBasis==null ||
+                prior.MonitorRun.HasValue!=(quote.CapacityBasis!=null) ||
                 prior.Month!=month || prior.Deadline<=now || prior.HeldYen!=balance.Reserved ||
                 quote.Input.Previous!=prior.Quote || quote.At<prior.HeldAt || quote.Input.Demand.Manual!=null ||
                 !quote.Rows.Any(r=>r.Id==prior.Scope.Id && r.Excluded=="capacity"))
@@ -187,6 +186,7 @@ sealed partial class Store
             var original=ReadQuote(project,actor,prior.InitialQuote??prior.Quote);
             if(!original.Rows.Any(r=>r.Id==quote.Selected && r.Excluded==null) ||
                 !SameMachine(original,offer)) throw new Denied(409);
+            if(prior.MonitorRun!=null)RequireCapacityObservation(prior,quote);
             now=DateTimeOffset.UtcNow;
             if(TrialMonth(now)!=month || prior.Deadline<=now)throw new Denied(409);
             CheckRehearsalQuote(quote,now);
