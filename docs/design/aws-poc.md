@@ -1,5 +1,18 @@
 # AWS Windows 実証の準備
 
+## 2026-12-28 Windows の Spot 履歴を通常料金から分離（#58 / C03）
+
+[履歴の収集と集計](../../ops/aws_spot.py) は1地域・1ゾーン・1機種・1製品区分の参考資料を返す。実証で許可する購入方式は引き続き通常従量のみ。履歴に見積有効期限を付けず、`historicalOnly=true`、`eligibleForLaunch=false`、`quoteExpires=null` を記録する。起動、予約、再試行の処理は持たない。
+
+- `Window(region, zone, sku, product, start, end)` の日時はタイムゾーン必須。対象は通常料金で調査した4地域・6機種。[AWS の製品区分](https://docs.aws.amazon.com/cli/latest/reference/ec2/describe-spot-price-history.html) の `Windows` と `Windows (Amazon VPC)` は別々に照会する。別機種や別ゾーンの行、ゾーン ID の矛盾も拒否する。
+- `collect(window, account, credentials)` は呼出元が明示的に渡す一時認証情報3点と試験アカウントを使う。STS で専用照会ロールとセッション名が一致した場合だけ EC2 を照会する。実行時の認証情報取得、操作許可、実アカウントとの接続は未実証。[既存の照会ポリシー](aws-iam/preflight-policy.json) に `ec2:DescribeSpotPriceHistory` はなく、今回は変更していない。
+- [DescribeSpotPriceHistory の仕様](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeSpotPriceHistory.html) に沿って過去90日以内を照会し、開始時刻の変更を優先する。該当行がなければ開始直前の変更を使う。開始時単価が不明、同時刻に別の単価が存在、ページ欠落・循環、100ページ超、取得に30秒以上を要した場合は集計を返さない。
+- 区間は開始を含み終了を除く。価格が適用された区間の長さで時間単価を加重平均する。例として最初の45分が毎時0.12 USD、残り15分が毎時0.24 USDなら、平均は毎時0.15 USD。単価は過去の参考値で、Windows VM の総費用・中断率・将来の価格は示さない。
+
+[通常料金の収集と再計算](../../ops/aws_rates.py) と [Web の読込](../../src/PublicRates.cs) は新しい料金表の `purchase` に `OnDemand` を使用する。指定のない旧形式にも対応する。料金表・地域・機種・ディスクの各階層で、異なる購入方式や未知のフィールド、識別子が重複する JSON は受け付けない。更新時に項目を増やす場合は両方の読込仕様を更新する。手動指定した AWS の料金表が無効でも他社へ自動で切り替えない。
+
+検証には [SDK 模擬応答](../../ops/aws_spot_test.py)、[通常料金の回帰試験](../../ops/aws_rates_test.py)、[隔離 Web の試験](../../ops/public_rates_test.py) を使う。SDK 試験は boto3・botocore 1.45.8 の Stubber で STS と EC2 を置換する。実際の問い合わせは行わない。
+
 ## 2026-12-28 起動要求を作る前の照合（#58）
 
 [事前照合](../../experiments/aws-poc/LaunchCheck.cs) と [起動要求案](../../experiments/aws-poc/Ec2Probe.cs) は SDK の型を使ったオフライン検証用。実行は `dotnet run --project experiments/aws-poc -c Release --no-restore`。[合成試験](../../experiments/aws-poc/LaunchChecks.cs) と既存の回収試験を合わせて144項目通過。AWS クライアントは生成せず、照会も起動も送信しない。
@@ -9,7 +22,7 @@
 3. [AMI の属性](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_Image.html) は Amazon 公開の Windows Server 2022 English Full Base、x86_64、HVM、ENA、[Windows の課金区分](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/billing-info-fields.html) `RunInstances:0002` に限定した。ルート EBS 1枚、スナップショットあり、容量1～50 GiB、追加マッピングなしの場合に、見積と同じ50 GiBの暗号化 gp3 を指定する。期限までに非推奨となる AMI も除外する。
 4. 料金調査対象の4地域・6機種について、[機種の仕様](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_InstanceTypeInfo.html) と [ブートモード](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ami-boot.html)、通常従量の利用可否を確認する。サブネットは対象ゾーンで利用可能な IPv4 があり、IPv6 の自動付与なし、グループは同じ所有者・VPC に限る。起動要求案にゾーンと既定のテナンシーを明記する。
 
-実接続時には信頼できる収集側でアカウント・リージョン・照会時刻と応答を結び付け、最新の承認・台帳と単価の出典を照合する必要がある。[現在の照会権限案](aws-iam/preflight-policy.json) は東京の機種・提供場所のみ。AMI、サブネット、グループの照会権限は追加していない。実際の AMI との適合、容量の確保、通信経路・送信先の制約、Spot 履歴の別集計、実機回収は未確認。#56 の回収条件を含め実証の判断は保留。
+実接続時には信頼できる収集側でアカウント・リージョン・照会時刻と応答を結び付け、最新の承認・台帳と単価の出典を照合する必要がある。[現在の照会権限案](aws-iam/preflight-policy.json) は東京の機種・提供場所のみ。AMI、サブネット、グループの照会権限は追加していない。実際の AMI との適合、容量の確保、通信経路・送信先の制約、実機回収は未確認。#56 の回収条件を含め実証の判断は保留。
 
 ### 2026-12-28 合成セッションZIPの回収（#50）
 

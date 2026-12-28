@@ -163,6 +163,27 @@ def exercise(compose, base, source):
                     meter["effective"]="2020-01-01" if file==aws else "2020-01-01T00:00:00Z"
                     meter["end"]=None
             file.write_text(json.dumps(data))
+        original_aws=json.loads(aws.read_bytes())
+        marked=dict(original_aws,purchase="OnDemand")
+        aws.write_text(json.dumps(marked))
+        valid_aws=states()["aws"]
+        assert valid_aws in ("partial","available")
+        for level,extra in [("catalog",dict(purchase="Spot")),("area",dict(historicalOnly=True)),
+                            ("vm",dict(purchase="Spot")),("disk",dict(source="ec2:DescribeSpotPriceHistory")),
+                            ("vm",dict(intervals=[])),("vm",dict(MarketOption="Spot"))]:
+            altered=json.loads(json.dumps(marked))
+            region=altered["areas"][0]
+            target={"catalog":altered,"area":region,"vm":region["rates"]["m6i.large"],"disk":region["rates"]["gp3"]}[level]
+            target.update(extra)
+            aws.write_text(json.dumps(altered))
+            assert states()["aws"]=="invalid", (level,extra)
+            assert not api(path)["catalogs"][0]["rows"]
+            refused=api(estimates,"POST",dict(sample,selection="aws"))
+            assert not refused.get("selected") and refused["publicBasis"]["catalogStates"]["aws"]=="invalid"
+            assert {o["scope"]["provider"] for o in refused["input"]["offers"]}=={"azure"}
+        aws.write_text(json.dumps(original_aws))
+        assert states()["aws"]==valid_aws
+        print("PASS mixed Spot history rejected at catalog, region, instance and disk without fallback",flush=True)
         fixed=dict(sample,yenPerUsd=100,taxPercent=0,awsIp=.01,awsTransfer=0,azureTransfer=0,
                    videoStorage=0,other=3.98,usedYen=2000)
         fractional=api(estimates,"POST",dict(fixed,minutes=1,count=3,yenPerUsd=1,other=0,usedYen=0))

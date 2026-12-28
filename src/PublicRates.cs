@@ -94,6 +94,17 @@ sealed partial class Store
         _=>throw new InvalidDataException()
     };
 
+    static void RequireAwsOnDemand(JsonElement entry,params string[] allowed)
+    {
+        // Historical bulk files lack a purchase marker. Only their known fields may omit it.
+        foreach(var property in entry.EnumerateObject())
+        {
+            if(property.NameEquals("purchase") ? property.Value.GetString()!="OnDemand"
+                : !allowed.Contains(property.Name,StringComparer.Ordinal))
+                throw new InvalidDataException();
+        }
+    }
+
     static PublicCatalog ReadCatalog(string provider,string[] regions,string[] skus,DateTimeOffset now)
     {
         try
@@ -103,6 +114,7 @@ sealed partial class Store
             if(file.Length>256*1024) throw new InvalidDataException();
             using var json=JsonDocument.Parse(file,new JsonDocumentOptions { AllowDuplicateProperties=false });
             var root=json.RootElement;
+            if(aws) RequireAwsOnDemand(root,"version","retrieved","expires","areas");
             var at=root.GetProperty("retrieved").GetDateTimeOffset();
             var expires=at.AddMinutes(15);
             if(at>now || !aws && root.GetProperty("expires").GetDateTimeOffset()!=expires)
@@ -123,6 +135,7 @@ sealed partial class Store
                 }
                 if(aws)
                 {
+                    RequireAwsOnDemand(area,"region","url","rates");
                     var version=root.GetProperty("version").GetString()??"";
                     if(!Regex.IsMatch(version,@"\A[0-9]{14}\z") || area.GetProperty("url").GetString()!=
                         $"https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/{version}/{region}/index.csv")
@@ -136,6 +149,8 @@ sealed partial class Store
                         throw new InvalidDataException();
                 }
                 var prices=area.GetProperty("rates").EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value);
+                if(aws && prices.Keys.Any(key=>key!="gp3" && !skus.Contains(key)))
+                    throw new InvalidDataException();
                 foreach(var sku in skus.Concat(aws ? new[]{"gp3"} : new[]{"E10","IPv4"}))
                 {
                     bool extra=!skus.Contains(sku);
@@ -144,6 +159,7 @@ sealed partial class Store
                         if(!extra) rows.Add(new(region,sku,null,null,null));
                         continue;
                     }
+                    if(aws) RequireAwsOnDemand(meter,"usd","unit","rateCode","effective","end","vcpu","memory");
                     if(aws && !extra)
                     {
                         var shape=PublicShape(sku);
