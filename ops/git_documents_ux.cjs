@@ -48,7 +48,7 @@ const {port,project,owner,member,mode}=JSON.parse(require('node:fs').readFileSyn
         assert.equal(await current.locator('.docBody').evaluate(e=>getComputedStyle(e).animationName),width<500?'none':'reveal')
         await current.frameLocator('iframe').locator('#markdownPreview').getByText('注文の受付',{exact:true}).waitFor()
         await check(p)
-        await p.screenshot({path:'artifacts/107-'+width+'.png',animations:'disabled'})
+        if(!process.env.DG_TEST_UUID)await p.screenshot({path:'artifacts/107-'+width+'.png',animations:'disabled'})
         await toc.getByText('件数の上限').click()
         await current.frameLocator('iframe').locator('#markdownPreview').getByText('11件目は追加できません。').waitFor()
         await current.getByText('原文を見る',{exact:true}).click()
