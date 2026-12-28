@@ -27,10 +27,12 @@ def windows(command, **kwargs):
                                    stdin=subprocess.DEVNULL, timeout=100, **kwargs).decode("utf8").strip()
 
 
-def receive(stream, target):
+def receive(stream, target, *, check=None):
     digest = hashlib.sha256()
     with target.open("xb") as output:
         while chunk := stream.read(1024*1024):
+            if check:
+                check()
             if output.tell() + len(chunk) > SIZE:
                 raise ValueError("Oversized kit")
             digest.update(chunk)
@@ -39,7 +41,7 @@ def receive(stream, target):
             raise ValueError(f"Incomplete or changed kit ({output.tell()} bytes)")
 
 
-def extract(archive, root):
+def extract(archive, root, *, check=None):
     with ZipFile(archive) as package:
         names = package.namelist()
         expected = {}
@@ -51,6 +53,8 @@ def extract(archive, root):
         if sorted(names) != sorted([*expected, "SHA256SUMS"]):
             raise ValueError("Unexpected contents")
         for name, digest in expected.items():
+            if check:
+                check()
             if not re.fullmatch(r"[A-Za-z0-9_.+-]+(/[A-Za-z0-9_.+-]+)*", name) or ".." in name.split("/"):
                 raise ValueError("Invalid entry")
             path = Path(package.extract(name, root))

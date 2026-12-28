@@ -104,6 +104,10 @@ def recover():
     return recovered
 
 
+class CleanupPending(RuntimeError):
+    pass
+
+
 @contextmanager
 def workspace(attempt=None):
     base = trial_base()
@@ -116,25 +120,34 @@ def workspace(attempt=None):
             lock.write(_identity(root))
             lock.flush()
             os.fsync(lock.fileno())
+            pending = False
             try:
                 yield root, lock
+            except CleanupPending:
+                # A process may still be writing. Leave recovery to the next locked startup.
+                pending = True
+                raise
             finally:
-                _remove(root, lock)
+                if not pending:
+                    _remove(root, lock)
     finally:
         if not root.exists():
             marker.unlink(missing_ok=True)
 
 
-def run_child(lock, args, *, timeout, **options):
+def locked_process(lock, args, **options):
     # A child may outlive the runner. Keep the exclusive lease until its last handle closes.
     handle = msvcrt.get_osfhandle(lock.fileno())
     startup = subprocess.STARTUPINFO(lpAttributeList={"handle_list":[handle]})
     os.set_handle_inheritable(handle, True)
     try:
-        process = subprocess.Popen(args, startupinfo=startup, close_fds=True, **options)
+        return subprocess.Popen(args, startupinfo=startup, close_fds=True, **options)
     finally:
         os.set_handle_inheritable(handle, False)
-    with process:
+
+
+def run_child(lock, args, *, timeout, **options):
+    with locked_process(lock, args, **options) as process:
         try:
             stdout, _ = process.communicate(timeout=timeout)
         except BaseException:

@@ -4,14 +4,14 @@ from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
-import subprocess
 from urllib.error import HTTPError
-from windows_kit_workspace import available_bytes, recover, run_child, trial_base, workspace
+from windows_kit_capture import PlaybackStopped, check_playback, run_capture
+from windows_kit_workspace import available_bytes, recover, trial_base, workspace
 from uuid import UUID
 
 from aws_transfer import collect
 from windows_kit_receive import CAPTURE_BYTES, DIGEST, MIB, REPLAY_BYTES, SIZE, extract, receive
-from visual_studio import Lease, require_desktop, run_once
+from visual_studio import Lease, LeaseInactive, require_desktop, run_once
 from windows_kit_workspace import _exclusive, _plain
 from windows_probe import protect
 
@@ -72,11 +72,15 @@ def preflight(*, verify=False):
 
 
 def record(root, attempt, lease, lock, expected_build):
+    def check():
+        check_playback(lease.done)
+
+    check()
     require_space(root, REPLAY_BYTES)
     try:
         with ARCHIVE.open("rb") as source:
-            receive(source, root/"kit.zip")
-        extract(root/"kit.zip", root)
+            receive(source, root/"kit.zip", check=check)
+        extract(root/"kit.zip", root, check=check)
     except (OSError, ValueError) as error:
         raise KitPreflightError("Windows Kit の展開に失敗しました。配布版と空き容量を確認してください。") from error
     (root/"kit.zip").unlink()
@@ -91,11 +95,18 @@ def record(root, attempt, lease, lock, expected_build):
                DOTNET_ROOT_X64=str(root/"dotnet"), DOTNET_MULTILEVEL_LOOKUP="0",
                PATH=os.pathsep.join(map(str, (root/"python", root/"media", root/"dotnet",
                                               Path(os.environ["SystemRoot"])/"System32"))))
+    check()
     lease.guard()
     require_desktop()
-    lease.send("restored")
-    run_child(lock, [root/"python/python.exe", "-B", "-X", "utf8", "-c", CAPTURE, str(attempt)],
-                   env=env, cwd=root, timeout=50, stdin=subprocess.DEVNULL)
+    try:
+        lease.send("restored")
+    except HTTPError as error:
+        if error.code == 409 and lease.send("status")["state"] == "stopping":
+            raise PlaybackStopped() from error
+        raise
+    run_capture(lock, root/"python/python.exe", CAPTURE, attempt,
+                env=env, cwd=root, timeout=50, stop=lease.done)
+    check()
     return json.loads((root/"steps.json").read_bytes()), (root/"capture.mp4").read_bytes(), hashes
 
 
@@ -194,7 +205,9 @@ def execute(lease, job):
     path = pending_path(lease.state)
     lease.run = job["run"]["id"]
     attempt = UUID(lease.run)
+    lease.renew_seconds = 1
     lease.thread.start()
+    stopped = False
     try:
         env = job["version"]["recipe"]["environment"]
         if (env["fixtureHash"] != DIGEST or not env["recording"] or job.get("agent")
@@ -221,11 +234,18 @@ def execute(lease, job):
 
         collect(send, info, clip, attempt, "Original", hashes, env, verify)
         print("PASS Windows Kit", attempt, info["sha256"])
+    except (PlaybackStopped, LeaseInactive):
+        stopped = True
     finally:
         result = lease.finish(cleared(attempt))
         run = result["run"]
-        if run["id"] == lease.run and run["phase"] == "finished" and run["cleanup"] == "released":
+        released = run["id"] == lease.run and run["phase"] == "finished" and run["cleanup"] == "released"
+        if released:
             path.unlink()
+    if stopped:
+        if not released or result["state"] != "cancelled":
+            raise PlaybackStopped()
+        print("再生を取り消し、作業領域を回収しました。", flush=True)
     return result["state"]
 
 

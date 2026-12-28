@@ -2,7 +2,9 @@
 import json
 import os
 import subprocess
-from windows_kit_workspace import recover, run_child, workspace
+from threading import Event
+from windows_kit_workspace import CleanupPending, recover, run_child, workspace
+from windows_kit_capture import PlaybackStopped, run_capture
 from pathlib import Path
 import sys
 from uuid import UUID
@@ -25,7 +27,9 @@ def check_tools():
                    DOTNET_MULTILEVEL_LOOKUP="0", PATH=str(Path(os.environ["SystemRoot"])/"System32"))
         def run(tool,*args):
             return run_child(lock,[root/tool,*args],stdout=subprocess.PIPE,cwd=root,env=env,timeout=30,stdin=subprocess.DEVNULL)
-        run("python/python.exe","-B","-c","import aws_recorder; from PIL import Image, ImageChops")
+        run_capture(lock, root/"python/python.exe", "import aws_recorder; from PIL import Image, ImageChops",
+                    UUID(int=0), cwd=root, env=env, stop=Event(), timeout=30)
+        print("PASS portable recording job", flush=True)
         versions=run("dotnet/dotnet.exe","--list-runtimes")
         for runtime in ("NETCore","AspNetCore","WindowsDesktop"):
             if f"Microsoft.{runtime}.App 10.0.16 ".encode() not in versions:
@@ -73,6 +77,6 @@ def main():
 if __name__=="__main__":
     try:
         main()
-    except (KitPreflightError, KitReceiptError) as error:
+    except (KitPreflightError, KitReceiptError, PlaybackStopped, CleanupPending) as error:
         print(error, flush=True)
         raise SystemExit(20)

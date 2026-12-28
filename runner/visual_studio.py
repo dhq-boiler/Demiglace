@@ -304,11 +304,16 @@ class Studio:
                 self.info["StatePath"],"-TimeoutSeconds","20"],check=True,timeout=35)
 
 
+class LeaseInactive(RuntimeError):
+    pass
+
+
 class Lease:
     def __init__(self,client,state):
         import threading
         self.lock=threading.Lock()
         self.done=threading.Event()
+        self.renew_seconds=6
         self.thread=threading.Thread(target=self.renew,daemon=True)
         self.client=client
         self.state=state
@@ -328,11 +333,11 @@ class Lease:
             return reply
 
     def guard(self):
-        require(not self.done.is_set() and self.send("heartbeat")["state"]=="active",
-                "取消または実行権失効")
+        if self.done.is_set() or self.send("heartbeat")["state"]!="active":
+            raise LeaseInactive("取消または実行権失効")
 
     def renew(self):
-        while not self.done.wait(6):
+        while not self.done.wait(self.renew_seconds):
             try:
                 self.guard()
             except Exception:

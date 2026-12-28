@@ -79,6 +79,7 @@ class Preflight(unittest.TestCase):
         receipt.write_bytes(b"pending")
         lease = Mock(state=self.state)
         lease.finish.side_effect = TimeoutError()
+        lease.done.is_set.return_value = False
         job = dict(run=dict(id=str(uuid4())), version=dict(recipe=dict(environment=dict(
             fixtureHash=kit.DIGEST, buildHash="0"*64, recording=True, dpi=kit.ctypes.windll.user32.GetDpiForSystem()))))
         with patch.object(kit,"receive") as copy, self.assertRaises(TimeoutError):
@@ -88,8 +89,29 @@ class Preflight(unittest.TestCase):
         self.assertEqual(receipt.read_bytes(), b"pending")
         self.assertEqual(list(kit.trial_base().iterdir()), [])
 
+    def test_stop_during_copy_or_extraction_never_touches_the_desktop(self):
+        from zipfile import ZipFile
+        with (patch.object(kit,"require_desktop") as desktop, patch.object(kit,"run_capture") as capture):
+            lease = Mock()
+            lease.done.is_set.side_effect = [False, True]
+            with kit.workspace() as (root, lock), self.assertRaises(kit.PlaybackStopped):
+                kit.record(root, uuid4(), lease, lock, "unused")
+            with ZipFile(self.archive,"w") as package_file:
+                package_file.writestr("sample",b"abc")
+                package_file.writestr("SHA256SUMS",kit.DIGEST+"  sample\n")
+            lease.done.is_set.side_effect = [False, False, True]
+            with (patch.object(package,"SIZE",self.archive.stat().st_size),
+                  patch.object(package,"DIGEST",sha256(self.archive.read_bytes()).hexdigest()),
+                  kit.workspace() as (root, lock), self.assertRaises(kit.PlaybackStopped)):
+                kit.record(root, uuid4(), lease, lock, "unused")
+        desktop.assert_not_called()
+        capture.assert_not_called()
+        lease.send.assert_not_called()
+        self.assertEqual(list(kit.trial_base().iterdir()), [])
+
     def test_matching_build_and_exact_capacity_reach_the_recorder(self):
-        def unpack(archive, root):
+        def unpack(archive, root, *, check):
+            check()
             subject = root/"experiments/replay-poc/Fixture/bin/Release/net10.0-windows/publish"
             subject.mkdir(parents=True)
             (subject/"Fixture.dll").write_bytes(b"sample")
@@ -98,11 +120,12 @@ class Preflight(unittest.TestCase):
             (cwd/"steps.json").write_text("{}")
             (cwd/"capture.mp4").write_bytes(b"synthetic")
         lease = Mock()
+        lease.done.is_set.return_value = False
         self.free.side_effect = [kit.REPLAY_BYTES, kit.CAPTURE_BYTES]
         expected = sha256(b"sample").hexdigest()
         with (kit.workspace() as (root, lock), patch.object(package,"SIZE",3),
               patch.object(package,"DIGEST",kit.DIGEST), patch.object(kit,"extract",side_effect=unpack),
-              patch.object(kit,"require_desktop"), patch.object(kit,"run_child",side_effect=capture) as child):
+              patch.object(kit,"require_desktop"), patch.object(kit,"run_capture",side_effect=capture) as child):
             self.assertEqual(kit.record(root, uuid4(), lease, lock, expected),
                              ({}, b"synthetic", {"Fixture.dll": expected}))
         lease.send.assert_called_once_with("restored")

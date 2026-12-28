@@ -89,6 +89,52 @@ class Recovery(unittest.TestCase):
         self.client.send.assert_not_called()
         self.assertTrue(self.file.exists())
 
+    def test_lost_heartbeat_stops_playback_and_keeps_receipt_until_reconnected(self):
+        lease = kit.Lease(self.client,self.state)
+        lease.lease = self.data["lease"]
+        environment = dict(fixtureHash=kit.DIGEST, recording=True, buildHash="synthetic",
+                           dpi=kit.ctypes.windll.user32.GetDpiForSystem())
+        job = dict(self.status, version=dict(recipe=dict(environment=environment)))
+        interrupted = []
+        def capture(root, attempt, lease, lock, build):
+            lease.send("restored")
+            try:
+                kit.run_capture(lock, sys.executable, "import time; time.sleep(10)", attempt,
+                                cwd=root, env=dict(os.environ), stop=lease.done, timeout=4)
+            except kit.PlaybackStopped:
+                interrupted.append(attempt)
+                raise
+
+        self.client.send.side_effect = [{}, TimeoutError("renewal"), TimeoutError("status")]
+        with patch.object(kit, "record", side_effect=capture), self.assertRaisesRegex(TimeoutError, "status"):
+            kit.execute(lease, job)
+        self.assertTrue(lease.done.is_set())
+        self.assertEqual(interrupted, [self.attempt])
+        self.assertTrue(self.file.exists())
+        self.assertEqual(list(kit.trial_base().iterdir()), [])
+        self.client.send.side_effect = [self.status, {}, dict(self.finished,state="failed")]
+        kit.reconcile(self.client,self.state)
+        self.assertFalse(self.file.exists())
+        self.assertEqual([c.args[1]["action"] for c in self.client.send.call_args_list],
+                         ["restored","heartbeat","status","status","failed","released"])
+
+    def test_an_unconfirmed_tree_exit_blocks_release_until_recovery(self):
+        from windows_kit_workspace import CleanupPending
+        environment = dict(fixtureHash=kit.DIGEST, recording=True, buildHash="synthetic",
+                           dpi=kit.ctypes.windll.user32.GetDpiForSystem())
+        job = dict(self.status, version=dict(recipe=dict(environment=environment)))
+        held = dict(self.status,state="blocked",run=dict(self.run_data,phase="cleanup",cleanup="failed"))
+        self.client.send.side_effect = [self.status,{},held,held,self.finished]
+        with patch.object(kit,"record",side_effect=CleanupPending()), self.assertRaises(CleanupPending):
+            kit.execute(kit.Lease(self.client,self.state),job)
+        self.assertTrue(self.file.exists())
+        self.assertFalse(kit.cleared(self.attempt))
+        kit.reconcile(self.client,self.state)
+        self.assertTrue(kit.cleared(self.attempt))
+        self.assertFalse(self.file.exists())
+        self.assertEqual([c.args[1]["action"] for c in self.client.send.call_args_list],
+                         ["status","failed","cleanupFailed","status","released"])
+
     def test_wrong_endpoint_or_batch_preserves_receipt(self):
         self.client.server = "https://other.invalid"
         with self.assertRaises(ValueError):

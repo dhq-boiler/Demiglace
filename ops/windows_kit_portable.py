@@ -42,7 +42,8 @@ def build():
             backend = "_cffi_backend.cp311-win_amd64.pyd"
             out.write(site/backend,"python/"+backend)
             for name in ("runner/device.py","runner/visual_studio.py","runner/windows_probe.py",
-                         "ops/windows_kit_workspace.py","ops/windows_kit_receive.py","ops/windows_kit_runner.py","ops/aws_transfer.py",
+                         "ops/windows_kit_workspace.py","ops/windows_kit_receive.py","ops/windows_kit_runner.py",
+                         "ops/windows_kit_capture.py","ops/aws_transfer.py",
                          "runner/kit_start.py"):
                 out.write(BASE/name,name)
             out.write(source,"artifacts/"+source.name,compress_type=ZIP_STORED)

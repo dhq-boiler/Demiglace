@@ -33,7 +33,7 @@ def exercise_preflight(client, device, api, queue, batch, folder):
 
     with (patch.dict(os.environ, LOCALAPPDATA=str(folder)),
           patch.object(kit,"require_desktop",side_effect=AssertionError("Desktop requested")) as desktop,
-          patch.object(kit,"run_child",side_effect=AssertionError("Recorder started")) as recorder):
+          patch.object(kit,"run_capture",side_effect=AssertionError("Recorder started")) as recorder):
         pending = kit.pending_path(device)
         with patch.object(kit,"available_bytes",return_value=kit.REPLAY_BYTES-1):
             denied(lambda: kit.claim(Lease(client,device),None), "空き容量")
@@ -64,6 +64,56 @@ def exercise_preflight(client, device, api, queue, batch, folder):
             desktop.assert_not_called()
             recorder.assert_not_called()
             print("PASS preflight rejected before restored, no recording, release confirmed",reason,flush=True)
+
+
+def exercise_playback_cancel(client, device, api, queue, batch, folder):
+    from concurrent.futures import ThreadPoolExecutor
+    from time import monotonic, sleep
+    from unittest.mock import patch
+    import windows_kit_runner as kit
+
+    marker = folder/"child-active"
+    child = f"""import time
+with open("in-use", "xb"):
+    with open({str(marker)!r}, "xb"):
+        time.sleep(10)
+    open({str(folder/'too-late')!r}, "xb").close()
+"""
+    synthetic = f"""import subprocess, sys
+subprocess.run([sys.executable, "-B", "-c", {child!r}], check=True)
+"""
+    with (patch.dict(os.environ, LOCALAPPDATA=str(folder)),
+          patch.object(kit, "CAPTURE", synthetic), patch.object(kit, "require_desktop"),
+          patch.object(kit.ctypes.windll.user32, "GetDpiForSystem", return_value=96),
+          patch.object(kit, "collect", side_effect=AssertionError("Cancelled movie submitted")),
+          ThreadPoolExecutor(1) as worker):
+        lease = Lease(client, device)
+        job = kit.claim(lease, None)
+        assert job["batchId"] == batch["id"] and batch["request"]["count"] == 2
+        task = worker.submit(kit.execute, lease, job)
+        deadline = monotonic()+55
+        while not marker.exists():
+            if task.done():
+                raise AssertionError(task.result())
+            assert monotonic() < deadline, "Synthetic subprocess did not start"
+            sleep(.05)
+        start = monotonic()
+        assert api(queue+"/"+batch["id"]+"/cancel", "POST")["state"] == "stopping"
+        try:
+            outcome = task.result(timeout=20)
+        finally:
+            print(f"Cancellation to release {monotonic()-start:.2f}s", flush=True)
+        assert outcome == "cancelled" and monotonic()-start < 6
+        marker.unlink()
+        assert not (folder/"too-late").exists()
+        latest = api(queue)
+        run, = latest["batch"]["runs"]
+        assert latest["batch"]["state"] == "cancelled" and run["cleanup"] == "released"
+        assert [event["action"] for event in run["events"]] == ["claim","restored","stopped","released"]
+        assert latest["movies"] == [dict(id=run["id"],reason="absent",available=False)]
+        assert not kit.pending_path(device).exists() and not list(kit.trial_base().iterdir())
+        assert kit.claim(Lease(client,device),None)["idle"]
+        print("PASS cancelled inside recording, descendant closed, released once, no movie or repeat",flush=True)
 
 
 def exercise_vault_receipt(client, device, api, queue, digest, folder, compose, project, owner):
@@ -244,6 +294,9 @@ def exercise(compose, folder, stack):
     print("PASS explicit device and kit-only claims", flush=True)
     if os.getenv("DG_KIT_PREFLIGHT_ONLY")=="1":
         assert not PORTABLE
+        exercise_playback_cancel(client,state,api,queue,batch,folder)
+        batch = api(queue,"POST",dict(count=1,requestId=str(uuid4()),digest=batch["request"]["digest"],
+                                      deviceId=state["device"]))
         exercise_preflight(client,state,api,queue,batch,folder)
         exercise_vault_receipt(client,state,api,queue,batch["request"]["digest"],folder,compose,project,owner)
         exercise_claim_loss(client,other,enroll("Outsider"),api,queue,batch["request"]["digest"],folder)
