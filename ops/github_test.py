@@ -113,6 +113,34 @@ def exercise(compose,port,folder):
         reply=call("/mcp",denied,token=ro)["result"]
         assert reply["isError"] and json.loads(reply["content"][0]["text"])["status"]==status
     assert counts()["posts"]==0
+    pull=git+"/"+ident+"/pull"
+    def query(n):
+        return dict(url="https://github.com/demo/test/pull/"+str(n))
+    before=counts()
+    call(pull,query(4),403,reader)
+    call(pull,query(7),404)
+    call(pull,post,400)
+    call(pull,dict(url=query(4)["url"].replace("demo","other")),403)
+    assert counts()==before
+    assert call(pull,query(4))["head"]["sha"]=="b"*40
+    assert call(pull,query(4))["head"]["sha"]=="d"*40
+    call(pull,query(4),502)
+    if os.environ.get("DG_WORK_UI")=="1":
+        subprocess.run(["node","ops/github_ux.cjs"],check=True,timeout=80,
+            input=json.dumps(dict(port=port,key=owner,reader=reader,project=p[1:],number=item["item"]["number"])).encode(),
+            env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())))
+    for n,state in [(7,"merged"),(8,"withdrawn"),(9,"draft"),(12,"open"),(10,502),(11,422),(6,502)]:
+        call(git,dict(query(n),issue=ident))
+        if isinstance(state,int):
+            call(pull,query(n),state)
+            continue
+        observed=call(pull,query(n))
+        assert observed["state"]==state and observed["id"]==str(9007199254740993+n)
+        assert observed["mergedCommit"]==("c"*40 if n==7 else None)
+        assert "PRIVATE" not in str(observed) and "fixture" not in str(observed)
+    links=call(detail)["gitHub"]["links"]
+    assert call(detail)["item"]==item["item"] and counts()["posts"]==0
+    print("PASS #88 linked PR status, permissions, mismatch, no post or issue mutation")
     target=git+"/"+ident+"/comment"
     comment=dict(**post,revision=2,message=call(git)["message"],approved=True)
     call(target,comment,403)

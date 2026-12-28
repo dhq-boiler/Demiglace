@@ -7,6 +7,7 @@ class Handler(BaseHTTPRequestHandler):
     posts = 0
     attempts = 0
     gets = 0
+    polls = 0
 
     def reply(self, status, value):
         self.send_response(status)
@@ -27,6 +28,19 @@ class Handler(BaseHTTPRequestHandler):
             self.send_response(302)
             self.send_header("Location","/repos/demo/test/issues/1")
             return self.end_headers()
+        if self.path.startswith("/repos/demo/test/pulls/"):
+            if number==4:
+                Handler.polls+=1
+                if Handler.polls%3==0:
+                    return self.reply(503,{})
+            data=dict(id=9007199254740993+number,number=number,html_url=f"https://github.com/demo/test/pull/{number}",
+                      state="closed" if number in (7,8) else "open",merged=number==7,draft=number==9,
+                      merge_commit_sha="c"*40,body="PRIVATE PR DETAILS",
+                      base=dict(repo=dict(full_name="demo/test"),ref="main",sha="a"*40),
+                      head=dict(ref="feature/demo",sha=("d" if Handler.polls%3==2 else "b")*40))
+            if number==10:data["head"]["sha"]="invalid"
+            if number==11:data["base"]["repo"]["full_name"]="other/repo"
+            return self.reply(200,data)
         data=dict(id=9007199254740993+number,html_url=f"https://github.com/Demo/Test/issues/{number}",
                   title="保存に失敗する",body="<img src=x onerror=alert(1)>\nテスト用原文")
         if number==2:

@@ -13,6 +13,8 @@ static partial class AccessApi
                 canPost=grant.Allows("environment") && settings.AllowPost && !string.IsNullOrWhiteSpace(settings.Token)});
         });
         routes.MapPost("/",(HttpContext c,Guid id,GitHubInput input)=>Db(c).BeginGit(id,Actor(c),input));
+        routes.MapPost("/{issue:guid}/pull",(HttpContext c,Guid id,Guid issue,PullQuery input)=>
+            Db(c).BeginPull(id,Actor(c),issue,input.Url));
         routes.MapPost("/{issue:guid}/comment",(HttpContext c,Guid id,Guid issue,GitHubPost input)=>
             Db(c).BeginGit(id,Actor(c),new(input.Url,issue),input));
     }
@@ -25,7 +27,8 @@ sealed class GitHubJob(Guid project,Guid actor,Guid? issue,GitHubLink link,GitHu
         {BaseAddress=new("https://api.github.com/"),MaxResponseContentBufferSize=1024*1024};
     HttpRequestMessage Request(HttpMethod method,string suffix="")
     {
-        var req=new HttpRequestMessage(method,$"repos/{link.Repository}/issues/{link.Reference}{suffix}");
+        var resource=link.Kind=="pull"?"pulls":"issues";
+        var req=new HttpRequestMessage(method,$"repos/{link.Repository}/{resource}/{link.Reference}{suffix}");
         req.Headers.UserAgent.ParseAdd("Demiglace/1.0");
         req.Headers.Accept.ParseAdd("application/vnd.github+json");
         if(!string.IsNullOrWhiteSpace(settings.Token))
@@ -65,22 +68,30 @@ sealed class GitHubJob(Guid project,Guid actor,Guid? issue,GitHubLink link,GitHu
                 !string.Equals(json.GetProperty("html_url").GetString(),link.Url,StringComparison.OrdinalIgnoreCase))
                 throw new Denied(422);
             var id=json.GetProperty("id").GetInt64();
-            var title=json.GetProperty("title").GetString();
-            if(id<=0 || string.IsNullOrWhiteSpace(title))throw new Denied(502);
-            var source=new GitHubSnapshot(id.ToString(),title,json.GetProperty("body").GetString());
-            if(!post)
-                result=await Transaction(db=>db.ImportGit(project,User(db),issue,link,source));
+            if(link.Kind=="pull")
+            {
+                var pull=PullObservation.Parse(json,link);
+                result=await Transaction(db=>db.ObservePull(project,User(db),issue!.Value,link,settings,pull));
+            }
             else
             {
-                if(source.Id!=link.ExternalId)throw new Denied(409);
-                await Transaction(db=>{db.CheckPost(project,User(db),issue!.Value,link,settings);return true;});
-                using var comment=Request(HttpMethod.Post,"/comments");
-                comment.Content=JsonContent.Create(new {body=Store.GitMessage});
-                state="unknown";
-                using var sent=await Client.SendAsync(comment,token);
-                if(sent.StatusCode!=System.Net.HttpStatusCode.Created)throw new Denied(502);
-                state="sent";
-                result=new {state};
+                var title=json.GetProperty("title").GetString();
+                if(id<=0 || string.IsNullOrWhiteSpace(title))throw new Denied(502);
+                var source=new GitHubSnapshot(id.ToString(),title,json.GetProperty("body").GetString());
+                if(!post)
+                    result=await Transaction(db=>db.ImportGit(project,User(db),issue,link,source));
+                else
+                {
+                    if(source.Id!=link.ExternalId)throw new Denied(409);
+                    await Transaction(db=>{db.CheckPost(project,User(db),issue!.Value,link,settings);return true;});
+                    using var comment=Request(HttpMethod.Post,"/comments");
+                    comment.Content=JsonContent.Create(new {body=Store.GitMessage});
+                    state="unknown";
+                    using var sent=await Client.SendAsync(comment,token);
+                    if(sent.StatusCode!=System.Net.HttpStatusCode.Created)throw new Denied(502);
+                    state="sent";
+                    result=new {state};
+                }
             }
             status=200;
         }

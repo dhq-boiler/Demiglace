@@ -203,6 +203,10 @@ button.issueLink{font-weight:700;color:#174f41;font-size:1rem;text-align:left;pa
 #gitLinks .line,#gitSource,#gitDelivery:not(:empty){padding:.7rem 0;border-top:1px solid #b7cdc7;margin-top:.7rem}
 #gitText{white-space:pre-wrap;max-height:18rem;overflow:auto;overflow-wrap:anywhere}
 #gitPanel a{min-width:0}
+#gitLinks .line{margin-top:.75rem;flex-wrap:wrap}
+#gitLinks .pullResult{padding:.7rem .9rem;background:white;border-inline-start:3px solid #23776d;border-radius:.35rem;margin:.45rem 0 1rem;line-height:1.6}
+.pullResult code{display:block;overflow-wrap:anywhere;font-size:.9rem}
+@media(prefers-reduced-motion:no-preference){.pullResult strong{display:block;animation:reveal .15s ease-out}}
 #gitPanel input,#gitImport input{min-width:0;width:100%}
 @media(prefers-reduced-motion:no-preference){#gitPanel[open]>:not(summary),#gitImport[open]>:not(summary),#gitSource[open] pre{animation:reveal .15s ease-out}}
 .srOnly,#shortcuts a:not(:focus),#message:empty{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;padding:0}
