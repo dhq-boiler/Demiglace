@@ -100,11 +100,11 @@ def delegation():
 
 
 def inspections():
-    run('justice_scope.py','103',require=['I1 ','I2 ','I3 ','I4 ','tool UI inspection','review scope 103'])
+    run('justice_scope.py','103',require=['I1 ','I2 ','I3 ','I4 ','tool UI inspection ','tool UI inspectionFailed ','review scope 103'])
     observe(1,'合成の画像破棄課題の期待結果と要件定義・基本・詳細設計の3文書を指定。章、原文、版を照合し、別案件と閲覧専用の依頼を拒否。')
     observe(2,'矛盾、曖昧、記載漏れの3件。画面の非表示と登録前送信を分けたテスト例、決定事項を保持。原文外の引用を拒否。')
     observe(3,'既存規定の出典と誤検出の見送り、保留、採用理由を照合。PC・狭幅で発議の下書きに引継ぎ、課題と文書を維持。')
-    observe(4,'未設定・権限不足、分析失敗は未確認。改版後の回答は409、旧版と最新を区別し再起動後も採否と引用を保持。')
+    observe(4,'文書未取得・専用AI未設定時の状態値「未確認」を照合。権限不足は403で依頼数不変。分析失敗時に画面が「未確認・分析失敗」を表示し「指摘なし」を出さないことを確認。改版後の回答は409、旧版の採否・引用を再起動後も保持。')
 
 
 def procedures():

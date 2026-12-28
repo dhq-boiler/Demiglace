@@ -50,7 +50,7 @@ sealed partial class Store
         var digest=TextDigest(texts,commit);
         var run=number!=null || latest>0?InspectionAt(id,issue,number??latest):null;
         bool active=run!=null && run.Number==latest && InspectionCurrent(p,item,run,digest);
-        var status=run==null?"none":!active?"stale":block!=null || run.Failure!=null?"unknown":
+        var status=run==null?(block==null?"none":"unknown"):!active?"stale":block!=null || run.Failure!=null?"unknown":
             run.Findings!=null?"answered":run.Created.AddHours(1)<=DateTimeOffset.UtcNow?"expired":"pending";
         return new {item.Revision,latest,texts,commit,block,digest,run,status,agent=Inspector(id)?.Name,
             write=p.Members[user.Id].Allows("write")};

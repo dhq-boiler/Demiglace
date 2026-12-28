@@ -19,7 +19,13 @@ def exercise_inspections(call,external,project,other,owner,member,analyst,aid,re
     item=call(owner,project+"/issues","POST",dict(fields=fields))
     path=project+"/issues/"+item["id"]
     url=path+"/inspections"
-    assert call(owner,url)["block"]
+    blocked=call(owner,url)
+    assert blocked["status"]=="unknown" and "未設定" in blocked["block"] and blocked["run"] is None
+    bare=call(owner,other+"/issues","POST",dict(fields=fields))
+    empty_url=other+"/issues/"+bare["id"]+"/inspections"
+    empty=call(owner,empty_url)
+    assert empty["status"]=="unknown" and "承認済み文書" in empty["block"]
+    call(owner,empty_url,"POST",dict(revision=bare["revision"],latest=0,digest=empty["digest"],sources=["issue","d1"]),409)
     call(member,url.replace(project,other),expect=404)
     register=dict(owner=aid,name="inspect-bot",permissions=["inspect"],revision=call(owner,agents)["revision"])
     call(owner,agents,"PUT",dict(register,permissions=["inspect","read"]),400)
@@ -29,7 +35,9 @@ def exercise_inspections(call,external,project,other,owner,member,analyst,aid,re
     def ask():
         data=call(owner,url)
         q=dict(revision=item["revision"],digest=data["digest"],latest=data["latest"],sources=[t["id"] for t in data["texts"]])
+        assert call(member,url)["write"] is False
         call(member,url,"POST",q,403)
+        assert call(owner,url)["latest"]==data["latest"]
         call(owner,url,"POST",dict(q,digest="stale"),409)
         job=call(owner,url,"POST",q)["run"]
         call(owner,url,"POST",q,409)
@@ -81,7 +89,10 @@ def exercise_inspections(call,external,project,other,owner,member,analyst,aid,re
     print("PASS I3 adopt, defer, dismiss false positive, proposal draft and original issue unchanged")
     q=ask()
     post(dict(q,findings=[],failed=True))
-    assert call(owner,url)["status"]=="unknown" and call(owner,url+"?number=1")["status"]=="stale"
+    failed=call(owner,url)
+    assert failed["status"]=="unknown" and failed["run"]["failure"]=="分析失敗" and failed["run"]["findings"] is None
+    assert call(owner,url+"?number=1")["status"]=="stale"
+    screen(port,project,item["number"],owner,"inspectionFailed")
     q=ask()
     call(owner,path+"/transition","POST",dict(revision=item["revision"],action="start"))
     post(q,409)

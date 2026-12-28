@@ -11,7 +11,7 @@ const {port,project,number,owner,mode}=JSON.parse(require('node:fs').readFileSyn
       await p.goto('https://127.0.0.1:'+port+'/projects/'+project+'/issues/'+number)
       await p.fill('#key',owner)
       await p.press('#key','Enter')
-      const panel=p.locator('#'+mode+'Panel')
+      const panel=p.locator('#'+(mode==='inspectionFailed'?'inspection':mode)+'Panel')
       await panel.locator(':scope > summary').click()
       const click=name=>panel.getByRole('button',{name,exact:true}).click()
       await panel.getByText('最新の状態に更新',{exact:true}).waitFor()
@@ -41,6 +41,10 @@ const {port,project,number,owner,mode}=JSON.parse(require('node:fs').readFileSyn
       if(mode==='procedure'){
         await panel.getByText(/実測「2」/).waitFor()
         assert(!(await panel.innerText()).includes('実測「0」'))
+      }
+      if(mode==='inspectionFailed'){
+        assert.match(await panel.getByRole('status').innerText(),/未確認.*分析失敗/)
+        assert(!(await panel.innerText()).includes('指摘なし'))
       }
       if(mode==='inspection'){
         assert.equal(await panel.locator('article').count(),3)
