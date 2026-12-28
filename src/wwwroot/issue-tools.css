@@ -10,5 +10,7 @@
 .issueTool textarea {width:100%}
 .issueTool pre {white-space:pre-wrap;max-height:14rem;overflow:auto;overflow-wrap:anywhere}
 .issueTool blockquote {margin:.6rem 0;padding-left:.8rem;border-left:3px solid #479b96;white-space:pre-wrap}
+.translationPair {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,18rem),1fr));gap:.75rem}
+.translationPair pre {max-height:none;margin-block-end:0}
 .issueTool[open]>div:last-child {animation:reveal .16s ease-out}
 @media(prefers-reduced-motion:reduce){.issueTool[open]>div:last-child{animation:none}}

@@ -177,6 +177,9 @@ def exercise_review(number,compose,port,tls,key,call,archive=None):
     if number==123:
         from drill_test import exercise_drill
         after.append(exercise_drill(call,key,owner,port))
+    if number==130:
+        from translation_test import exercise_translation
+        after.append(exercise_translation(call,key,owner,port,tls))
     if number==125:
         from assignment_test import exercise_assignments
         exercise_assignments(call,owner,port,tls)

@@ -17,6 +17,19 @@ const {port,project,number,owner,mode}=JSON.parse(require('node:fs').readFileSyn
       await panel.getByText('最新の状態に更新',{exact:true}).waitFor()
       assert.equal(await panel.locator(':scope > div:last-child').evaluate(x=>getComputedStyle(x).animationName),width===360?'none':'reveal')
       assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      if(mode==='translation'){
+        const request=panel.getByRole('button',{name:/Request translation/})
+        await panel.getByText('10件まで登録可能',{exact:true}).first().waitFor()
+        await panel.getByText('Up to 10 items',{exact:true}).waitFor()
+        assert(await request.isDisabled())
+        await panel.getByRole('checkbox').check()
+        assert(await request.isEnabled())
+        await panel.getByLabel(/Translate to/).selectOption('fr')
+        assert(await request.isDisabled())
+        await panel.getByLabel(/Source/).selectOption('body')
+        assert(await panel.getByRole('checkbox').isChecked()===false)
+        assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      }
       if(mode==='drill'){
         await click('演習を開始')
         await click('検知を実行')

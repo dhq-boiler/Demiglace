@@ -307,6 +307,10 @@
 <div id="reviewLog" tabindex="-1" role="region" aria-label="判定履歴"></div>
 </details>
 </section></div>
+<details id="translationPanel" class="issueTool" hidden>
+<summary>AI翻訳 / Translate</summary>
+<div role="status"></div><div></div>
+</details>
 <details id="inspectionPanel" class="issueTool" hidden>
 <summary>着手前の要件インスペクション</summary>
 <div role="status"></div><div></div>
@@ -495,7 +499,7 @@
 <label>有効時間（分）<input id="clientMinutes" type="number" required min="1" max="1440" value="60"></label>
 </div>
 <small>連携名は小文字の英字で始め、英小文字・数字・ハイフン・下線で32文字以内。有効時間は最大1日です。</small>
-<label>利用目的<select id="clientMode"><option value="project">外部連携 ／ 課題・手順・実行の閲覧</option><option value="observe">調査用 AI ／ 1実行の観測のみ</option><option value="impact" disabled>文書の影響分析専用</option><option value="dispatch" disabled>担当課題の自動着手専用</option><option value="inspect" disabled>要件インスペクション専用</option><option value="explain" disabled>コードの説明専用</option><option value="govern" disabled>統治担当 ／ 1課題のみ</option></select></label>
+<label>利用目的<select id="clientMode"><option value="project">外部連携 ／ 課題・手順・実行の閲覧</option><option value="observe">調査用 AI ／ 1実行の観測のみ</option><option value="impact" disabled>文書の影響分析専用</option><option value="dispatch" disabled>担当課題の自動着手専用</option><option value="translate" disabled>翻訳専用</option><option value="inspect" disabled>要件インスペクション専用</option><option value="explain" disabled>コードの説明専用</option><option value="govern" disabled>統治担当 ／ 1課題のみ</option></select></label>
 <fieldset id="clientGovern" hidden disabled><legend>統治担当</legend>
 <label>課題 ID<input id="clientIssue" required></label><label>モデル名<input id="clientModel" required maxlength="80"></label></fieldset>
 <fieldset id="clientAccess">
@@ -819,6 +823,7 @@
 <script src="/work.js"></script>
 <script src="/delegation.js"></script>
 <script src="/issue-tools.js"></script>
+<script src="/translations.js"></script>
 <script src="/inspections.js"></script>
 <script src="/drills.js"></script>
 <script src="/effort.js"></script>
