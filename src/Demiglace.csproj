@@ -5,7 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <Content Remove="AzureMeters.json" />
+    <Content Remove="AzureMeters.json;GoogleSpot.json" />
+    <EmbeddedResource Include="GoogleSpot.json" LogicalName="Demiglace.GoogleSpot.json" />
     <EmbeddedResource Include="AzureMeters.json" LogicalName="Demiglace.AzureMeters.json" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.2.0" />
     <ProjectReference Include="../clients/dotnet/SilverHamu.Client/SilverHamu.Client.csproj" />

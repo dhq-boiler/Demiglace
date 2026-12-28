@@ -426,11 +426,17 @@ function publicRateGroups(catalog){
   const groups=new Map()
   for(const {sku,region,usdPerHour,until,reference} of catalog.rows){
     if(!groups.has(sku))groups.set(sku,[])
-    groups.get(sku).push({region,amount:usdPerHour,unit:'時間',until,reference})
+    const combined=catalog.provider==='gcp'
+    groups.get(sku).push({region,amount:usdPerHour,unit:'時間',until,combined,reference:combined?null:reference})
   }
-  if(catalog.provider==='azure' && catalog.rows.length){
+  const components={
+    azure:[['E10','E10 LRS ディスク','月'],['IPv4','標準固定 IPv4','時間']],
+    gcp:[['cpu','CPU','vCPU 時間'],['ram','メモリ','GiB 時間'],['windows','Windows ライセンス','vCPU 時間'],
+         ['disk','標準永続ディスク','GiB 月'],['ip','外部 IPv4','時間']]
+  }
+  if(components[catalog.provider] && catalog.rows.length){
     const regions=[...new Set(catalog.rows.map(r=>r.region))].sort()
-    for(const [key,label,unit] of [['E10','E10 LRS ディスク','月'],['IPv4','標準固定 IPv4','時間']]){
+    for(const [key,label,unit] of components[catalog.provider]){
       const rates=regions.map(region=>{
         const rate=catalog.extras?.[region+'/'+key]
         return {region,amount:rate?.usd,unit,until:rate?.until,reference:rate?.reference}
@@ -459,12 +465,14 @@ el('readRates').onclick=()=>run(async()=>{
     const card=node('article','')
     const groups=publicRateGroups(c)
     const at=Date.parse(data.at)
-    const detail=rateWarnings([...groups.values()].flat(),at)
+    const detail=rateWarnings([...groups.values()].flat().filter(r=>!r.combined),at)
     card.append(node('h4',quoteProviders[c.provider]),node('strong',detail||states[c.state]))
     if(c.retrieved)card.append(node('p','取得 '+quoteDate(c.retrieved)),node('p','参照期限 '+quoteDate(c.expires)))
+    if(c.provider==='gcp' && c.rows.length)
+      card.append(node('p','VM 単価は 2 vCPU・メモリ 8 GiB・Windows 2 vCPU 分の合計です。ディスクと外部 IPv4 は別途加算します。'))
     for(const [label,rows] of groups){
       const group=node('details','')
-      const warning=c.state==='partial'?rateWarnings(rows,at):''
+      const warning=c.state==='partial'?(rows[0]?.combined?'一部試算不可':rateWarnings(rows,at)):''
       const summary=node('summary',warning?label+'　'+warning:label)
       // Native focus scrolling can leave just the edge of a summary in view.
       summary.onfocus=()=>requestAnimationFrame(()=>{
@@ -473,10 +481,10 @@ el('readRates').onclick=()=>run(async()=>{
       })
       group.append(summary)
       for(const r of rows){
-        const amount=r.amount==null?'欠測':r.amount+' USD / '+r.unit
+        const amount=r.amount==null?(r.combined?'試算不可':'欠測'):r.amount+' USD / '+r.unit
         const line=node('div','','rateLine')
         line.append(node('span',r.region),node('b',amount))
-        if(r.until && Date.parse(r.until)<=at)line.append(node('small','期限切れ'))
+        if(!r.combined && r.until && Date.parse(r.until)<=at)line.append(node('small','期限切れ'))
         if(r.reference)line.append(node('small','料金 ID　'+r.reference))
         group.append(line)
       }

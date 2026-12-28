@@ -382,6 +382,16 @@ def exercise(compose, base, source):
         from gcp_rates_test import shared_sample
         (folder/"gcp.json").write_text(json.dumps(g.collect(*shared_sample())))
         assert states()["gcp"]=="available"
+        approval=g.web_ids(g.approved_uses(shared_sample()[1]))
+        mixed=g.collect(*shared_sample())
+        approval["asia-northeast1/cpu"]="8952-5D4F-2594"
+        mixed["areas"][0]["rates"]["cpu"]["meterId"]=approval["asia-northeast1/cpu"]
+        (folder/"gcp.json").write_text(json.dumps(mixed))
+        compose("up","-d","--no-deps","--wait","web",reviewed=json.dumps(approval))
+        assert states()["gcp"]=="invalid" and states()["azure"]!="invalid"
+        assert not timed(selection="gcp",gcpTransfer=0).get("selected")
+        print("PASS Spot CPU refused even when both regional approval and regular Google rate name its ID",flush=True)
+        (folder/"gcp.json").write_text(json.dumps(g.collect(*shared_sample())))
         compose("up","-d","--no-deps","--wait","web",reviewed="")
         assert states()["gcp"]=="invalid" and states()["aws"]!="invalid"
         assert not timed(selection="gcp",gcpTransfer=0).get("selected")

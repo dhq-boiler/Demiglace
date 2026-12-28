@@ -1,7 +1,7 @@
-"""Collect only reviewed on-demand Compute Engine SKU IDs. No credential discovery."""
+"""Publish reviewed Compute Engine rates or write a separate, non-executable Spot comparison."""
 import argparse
 from datetime import datetime, timedelta, timezone
-from decimal import Decimal
+from decimal import Decimal, ROUND_CEILING
 import json
 import os
 from pathlib import Path
@@ -59,6 +59,49 @@ def excluded_purchase(description):
     return bool(re.search(r"\b(spot|preemptible)\b",description,re.IGNORECASE))
 
 
+MARKETS = {"asia-northeast1":"Japan","asia-northeast2":"Osaka","us-east1":"Americas","us-west1":"Americas"}
+CATEGORIES = {"cpu":("Compute","CPU"),"ram":("Compute","RAM"),"windows":("License","Google"),
+              "disk":("Storage","PDStandard"),"ip":("Network","IpAddress")}
+SPOT = read_json(Path(__file__).resolve().parents[1]/"src"/"GoogleSpot.json")
+SPOT_IDS = {code for group in SPOT.values() for code in group.values()}
+
+
+def expected_description(region, component, spot=False):
+    market=MARKETS[region]
+    if component in ("cpu","ram"):
+        kind="Core" if component=="cpu" else "Ram"
+        return ("Spot Preemptible " if spot else "")+f"E2 Instance {kind} running in {market}"
+    if component=="ip":
+        return "External IP Charge on a Spot Preemptible VM" if spot else "External IP Charge on a Standard VM"
+    if component=="disk":
+        return "Storage PD Capacity"+("" if market=="Americas" else " in "+market)
+    raise ReviewError("Windows requires a separately selected licence")
+
+
+def check_product(region, component, description):
+    if not isinstance(description,str):
+        raise ReviewError("Missing SKU description")
+    if component=="windows":
+        edition=r"(?:Core|(?:version )?[0-9]{4}(?: R2)?(?: Datacenter Edition| Nano)?)"
+        if not re.fullmatch(r"Licensing Fee for Windows Server "+edition+r" \(CPU cost\)",description):
+            raise ReviewError("Expected a Windows Server per-CPU licence")
+    elif description!=expected_description(region,component):
+        raise ReviewError(f"Unexpected product: {region}/{component}")
+
+
+def check_category(item,component,spot):
+    category=item["category"]
+    family,group=CATEGORIES[component]
+    # The dedicated Spot IPv4 SKU can itself have OnDemand usage.
+    usage="Preemptible" if spot and component!="ip" else "OnDemand"
+    purchase="Spot" if spot else "OnDemand"
+    if (category.get("serviceDisplayName")!="Compute Engine" or category.get("resourceFamily")!=family or
+            category.get("resourceGroup")!=group or category.get("usageType")!=usage or
+            any(source.get("purchase",purchase)!=purchase or source.get("usageType",usage)!=usage
+                for source in (item,category))):
+        raise ReviewError(f"Unexpected SKU category: {component}")
+
+
 def approved_uses(approved):
     if set(approved)!=set(REGIONS):
         raise ReviewError("Expected one approval for each of the four regions")
@@ -67,15 +110,19 @@ def approved_uses(approved):
         if set(selection)!=set(UNITS):
             raise ReviewError(f"Expected cpu, ram, windows, disk and ip for {region}")
         for name,approval in selection.items():
+            if set(approval)!={"skuId","description"}:
+                raise ReviewError(f"Unexpected approval fields: {region}/{name}")
+            check_product(region,name,approval["description"])
             code = approval["skuId"]
             if (not re.fullmatch(r"[A-Z0-9]{4}(-[A-Z0-9]{4}){2}",code) or
-                not isinstance(approval["description"],str) or not approval["description"].strip() or
-                excluded_purchase(approval["description"])):
+                code in SPOT_IDS):
                 raise ReviewError(f"Invalid approval: {region}/{name}")
             uses=wanted.setdefault(code,[])
             if uses and uses[0][1]!=name:
                 raise ReviewError(f"One SKU assigned to different components: {region}/{name}")
             uses.append((region,name,approval["description"]))
+    if len({selection["windows"]["description"] for selection in approved.values()})!=1:
+        raise ReviewError("Windows licence must match across regions")
     return wanted
 
 
@@ -95,6 +142,7 @@ def check_review(choices, wanted):
             raise ReviewError("Invalid candidate regions")
         rule=PAID_TIERS.get(code)
         for region,name,desc in wanted[code]:
+            check_category(item,name,False)
             if rule and (rule[0]!=name or item.get("paidFrom")!=rule[3] or desc!=rule[1]):
                 raise ReviewError(f"Tier mismatch: {region}/{name}")
             if region not in regions or desc!=item["description"] or item["unit"]!=UNITS[name]:
@@ -134,16 +182,34 @@ def paid_tier(sku,info):
     return paid
 
 
-def collect(rows, approved, now):
+def spot_uses():
+    wanted={}
+    for region,market in MARKETS.items():
+        for component in ("cpu","ram","ip"):
+            code=SPOT["global" if component=="ip" else market][component]
+            wanted.setdefault(code,[]).append((region,component,expected_description(region,component,True)))
+    return wanted
+
+
+def collect(rows, approved, now, *, compare_spot=False):
     wanted=approved_uses(approved)
+    if compare_spot:
+        wanted.update(spot_uses())
     rates = {r:{} for r in REGIONS}
+    spot_rates = {r:{} for r in REGIONS}
     seen = set()
     for sku in rows:
         code = sku["skuId"]
         if code not in wanted:
             continue
-        if code in seen or sku["name"]!=f"services/{SERVICE}/skus/{code}" or sku["category"]["usageType"]!="OnDemand":
+        if code in seen or sku["name"]!=f"services/{SERVICE}/skus/{code}":
             raise ValueError("Ambiguous SKU")
+        spot=code in SPOT_IDS
+        check_category(sku,wanted[code][0][1],spot)
+        scope=sku["serviceRegions"]
+        if (not isinstance(scope,list) or not all(isinstance(s,str) for s in scope)
+                or len(scope)!=len(set(scope)) or "global" in scope and scope!=["global"]):
+            raise ReviewError("Ambiguous service regions")
         seen.add(code)
         info, = sku["pricingInfo"]
         start = datetime.fromisoformat(info["effectiveTime"])
@@ -153,7 +219,9 @@ def collect(rows, approved, now):
         nanos = money.get("nanos",0)
         units = money.get("units","0")
         rule=PAID_TIERS.get(code)
-        if (not start.tzinfo or start>now or (not rule and tier.get("startUsageAmount",0)!=0) or
+        conversion=info.get("currencyConversionRate",1)
+        if (not start.tzinfo or start>now or conversion!=1 or type(conversion)==bool or
+            type(tier.get("startUsageAmount"))==bool or (not rule and tier.get("startUsageAmount",0)!=0) or
             (rule and any(component!=rule[0] for _,component,_ in wanted[code])) or
             money["currencyCode"]!="USD" or type(nanos)!=int or not 0<=nanos<10**9 or
             not re.fullmatch(r"[0-9]{1,7}",units)):
@@ -163,17 +231,39 @@ def collect(rows, approved, now):
             raise ValueError("Out of range")
         for region,name,desc in wanted[code]:
             if (desc!=sku["description"] or expr["usageUnit"]!=UNITS[name] or
-                not isinstance(sku["serviceRegions"],list) or
-                not (region in sku["serviceRegions"] or sku["serviceRegions"]==["global"])):
+                not (region in scope or scope==["global"])):
                 raise ValueError("SKU does not match review")
-            rates[region][name]=dict(meterId=code,unit=UNITS[name],usd=format(amount,"f"),effective=start.isoformat())
-    return dict(retrieved=now.isoformat(),expires=(now+timedelta(minutes=15)).isoformat(),
+            target=spot_rates if spot else rates
+            target[region][name]=dict(meterId=code,unit=UNITS[name],usd=format(amount,"f"),
+                                      effective=start.isoformat(),purchase="Spot" if spot else "OnDemand")
+    if compare_spot:
+        return dict(retrieved=now.isoformat(),referenceUntil=(now+timedelta(minutes=15)).isoformat(),
+                    referenceOnly=True,purchase="Spot",sku="e2-standard-2",currency="USD",
+                    windowsLicense=approved[REGIONS[0]]["windows"]["description"],
+                    vcpu=2,memoryGiB=8,diskGiB=128,diskMonthHours=672,
+                    comparisons=[comparison(r,rates[r],spot_rates[r]) for r in REGIONS])
+    return dict(purchase="OnDemand",retrieved=now.isoformat(),expires=(now+timedelta(minutes=15)).isoformat(),
                 areas=[dict(region=r,url=URL,rates=rates[r]) for r in REGIONS])
+
+
+def comparison(region, regular, spot):
+    # Only CPU, RAM and external IPv4 have separate Spot prices. Never discount Windows.
+    missing=["onDemand/"+k for k in UNITS if k not in regular]
+    missing.extend("spot/"+k for k in ("cpu","ram","ip") if k not in spot)
+    result=dict(region=region,url=URL,onDemand=regular,spot=spot,missing=missing)
+    if not missing:
+        disk=(Decimal(regular["disk"]["usd"])*128/672).quantize(Decimal(".00000001"),rounding=ROUND_CEILING)
+        fixed=disk+2*Decimal(regular["windows"]["usd"])
+        def hourly(rates):
+            return format(fixed+2*Decimal(rates["cpu"]["usd"])+8*Decimal(rates["ram"]["usd"])
+                          +Decimal(rates["ip"]["usd"]),"f")
+        result["oneHourUsd"]=dict(onDemand=hourly(regular),spot=hourly(spot))
+    return result
 
 
 def candidates(rows):
     for sku in rows:
-        if sku["category"]["usageType"]!="OnDemand" or excluded_purchase(sku["description"]):
+        if sku["skuId"] in SPOT_IDS or sku["category"]["usageType"]!="OnDemand" or excluded_purchase(sku["description"]):
             continue
         scope=sku["serviceRegions"]
         if not isinstance(scope,list):
@@ -201,11 +291,16 @@ def main():
     parser.add_argument("--check-against",type=Path,metavar="CANDIDATES",
                         help="Check --approval offline without fetching or publishing prices")
     parser.add_argument("--directory",type=Path)
+    parser.add_argument("--spot-report",type=Path,
+                        help="Compare E2 Spot and regular rates without publishing a catalog")
     parser.add_argument("--capture",type=Path,
                         help="Save only matching public SKU rows for a local comparison, without publishing")
     parser.add_argument("--web-ids", action="store_true",
                         help="Output only reviewed region/component SKU IDs after --check-against")
     args=parser.parse_args()
+    if args.spot_report and (not args.approval or args.capture or args.check_against or args.directory or
+                             args.spot_report.name.lower() in ("azure.json","aws.json","gcp.json")):
+        parser.error("--spot-report requires --approval and a separate output outside the Web catalogs")
     if args.capture and (not args.approval or args.directory or args.check_against):
         parser.error("--capture requires --approval and excludes --directory and --check-against")
     if args.web_ids and not args.check_against:
@@ -220,7 +315,7 @@ def main():
             return
         print(f"Matched {len(REGIONS)*len(UNITS)} components across {len(wanted)} SKU IDs (offline only)")
         return
-    if args.approval and not args.directory and not args.capture:
+    if args.approval and not args.directory and not args.capture and not args.spot_report:
         parser.error("--directory required with --approval")
     if args.approval:
         approved=read_json(args.approval)
@@ -250,9 +345,13 @@ def main():
             with args.capture.open("x",encoding="utf8") as out:
                 json.dump(dict(start=start.isoformat(),rows=rows),out)
             return
-        catalog=collect(pages(session,key),approved,start)
+        catalog=collect(pages(session,key),approved,start,compare_spot=bool(args.spot_report))
     if datetime.now(timezone.utc)>=start+timedelta(minutes=15):
         raise ValueError("Expired before publication")
+    if args.spot_report:
+        with args.spot_report.open("x",encoding="utf8") as out:
+            json.dump(catalog,out,indent=2)
+        return
     out=NamedTemporaryFile(mode="w",dir=args.directory,encoding="utf8",delete=False)
     staged=Path(out.name)
     try:

@@ -127,7 +127,7 @@ sealed partial class Store
             using var json=JsonDocument.Parse(file,new JsonDocumentOptions { AllowDuplicateProperties=false });
             var root=json.RootElement;
             if(aws) RequireOnDemand(root,"version","retrieved","expires","areas");
-            if(provider=="azure") RequireOnDemand(root,"retrieved","expires","areas");
+            else RequireOnDemand(root,"retrieved","expires","areas");
             var at=root.GetProperty("retrieved").GetDateTimeOffset();
             var expires=at.AddMinutes(15);
             if(at>now || !aws && root.GetProperty("expires").GetDateTimeOffset()!=expires)
