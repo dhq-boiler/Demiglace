@@ -17,12 +17,29 @@ class CapacityHold(RuntimeError):
     pass
 
 
+class ReportedStop(ValueError):
+    exit_code = 20
+
+
+def watch_observer(child, config, started):
+    # A producer can be idle indefinitely, so waiting for its next write misses a dead observer.
+    if child.wait() in (0, ReportedStop.exit_code):
+        return
+    try:
+        _, post = recovery_client(config)
+        post("recovery-alerts", dict(at=datetime.now(timezone.utc).isoformat(),
+             elapsedSeconds=int(time.monotonic()-started), reason="monitor-unreachable", remaining=["Unknown"]))
+    except Exception:
+        print("Monitor loss alert not confirmed", file=sys.stderr, flush=True)
+
+
 @contextmanager
 def monitored_rehearsal(config, submit, check_capacity):
     """Start the loopback observer, submit once, then feed it synthetic inventory."""
     command = [sys.executable, "-I", str(Path(__file__).resolve())]
     with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as child:
         replies = Queue()
+        watcher = None
 
         def read_replies():
             for line in child.stdout:
@@ -47,6 +64,8 @@ def monitored_rehearsal(config, submit, check_capacity):
                 raise CapacityHold(answer)
             if answer!="ready" or child.poll() is not None:
                 raise RuntimeError("Monitor not ready")
+            observer_config = config.copy()
+            started = time.monotonic()
             # Never retry a submission whose response might have been lost.
             try:
                 try:
@@ -54,6 +73,10 @@ def monitored_rehearsal(config, submit, check_capacity):
                     state = "submitted"
                 except (OSError, http.client.HTTPException):
                     state = "unknown"
+                finally:
+                    # The server cannot accept a warning against an unsubmitted reservation.
+                    watcher = Thread(target=watch_observer, args=(child,observer_config,started), daemon=True)
+                    watcher.start()
                 yield exchange, state
             finally:
                 # Killing the observer here would discard its incomplete-inventory alert.
@@ -72,9 +95,11 @@ def monitored_rehearsal(config, submit, check_capacity):
                 child.kill()
                 child.wait(timeout=5)
             reader.join(timeout=2)
+            if watcher is not None:
+                watcher.join(timeout=16)
 
 
-def run(config, scans):
+def recovery_client(config):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
@@ -99,6 +124,11 @@ def run(config, scans):
         finally:
             connection.close()
 
+    return scope, post
+
+
+def run(config, scans):
+    scope, post = recovery_client(config)
     probe = dict(refresh=config["refresh"])
     challenge = post("recovery-ready",probe,200)
     print(json.dumps(challenge["scope"]), flush=True)
@@ -162,7 +192,7 @@ def observe_inventory(scope, scans, post):
             scan = None
         if isinstance(scan,dict) and any(k in scan and scan[k]!=v for k,v in scope.items()):
             post("recovery-alerts",dict(report,reason="invalid-input",remaining=["Unknown"]))
-            raise ValueError("Wrong trial")
+            raise ReportedStop("Wrong trial")
         stale = bool(alarms) or tick-previous >= 60
         previous = tick
         if stale:
@@ -192,11 +222,13 @@ def observe_inventory(scope, scans, post):
             post("recovery-alerts",dict(report,reason="closed",remaining=[],creationSettled=True,firstEmpty=first[1]))
             print("closed",flush=True)
             return
-    raise ValueError("Input stopped before confirmation")
+    raise ReportedStop("Input stopped before confirmation")
 
 
 if __name__=="__main__":
     try:
         run(json.loads(sys.stdin.readline()),sys.stdin)
+    except ReportedStop:
+        sys.exit(ReportedStop.exit_code)
     except Exception:
         sys.exit("Rehearsal monitor stopped without confirmation")

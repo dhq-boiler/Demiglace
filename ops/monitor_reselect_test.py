@@ -272,6 +272,39 @@ def exercise():
         submissions.append("sent")
         assert api(path,send)["state"]=="submitted"
         raise TimeoutError("lost response after commit")
+    if os.getenv("DG_MONITOR_KILL")=="1":
+        from subprocess import Popen
+        from unittest.mock import patch
+        children=[]
+        def tracked(*args,**kwargs):
+            child=Popen(*args,**kwargs)
+            children.append(child)
+            return child
+        try:
+            with patch("rehearsal_monitor.subprocess.Popen",side_effect=tracked):
+                with monitored_rehearsal(config,submit,available) as (scan,state):
+                    assert state=="unknown"
+                    assert scan(dict(scope,remaining=[],complete=True,creationSettled=True))=="observing"
+                    assert len(children)==1
+                    children[0].kill()
+                    children[0].wait(timeout=5)
+                    for _ in range(50):
+                        if api(path)["state"]=="blocked":
+                            break
+                        time.sleep(.1)
+                    else:
+                        raise AssertionError("monitor death lost its alert")
+        except RuntimeError as error:
+            assert str(error)=="Monitor did not confirm closure"
+        else:
+            raise AssertionError("monitor death confirmed closure")
+        assert submissions==["interrupted","sent"] and api(ledger)["busy"]
+        stack.compose(name,"restart","web")
+        stack.compose(name,"up","--wait","--no-recreate","web")
+        api(path,send,409)
+        assert api(path)["state"]=="blocked" and api(ledger)["busy"]
+        print("PASS killed monitor blocks without further scans, survives restart and prevents resend")
+        return
     if os.getenv("DG_MONITOR_ABORT")=="1":
         try:
             with monitored_rehearsal(config,submit,available) as (scan,state):

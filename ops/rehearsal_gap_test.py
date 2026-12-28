@@ -7,18 +7,37 @@ from subprocess import Popen
 import sys
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
-from rehearsal_monitor import monitored_rehearsal, observe_inventory
+from rehearsal_monitor import ReportedStop, monitored_rehearsal, observe_inventory, watch_observer
 
 
 class ProducerExit(unittest.TestCase):
+    def test_only_unreported_monitor_death_sends_one_fallback_alert(self):
+        for code in (0,ReportedStop.exit_code,1,-9):
+            with self.subTest(code=code), patch('rehearsal_monitor.recovery_client') as client:
+                child=Mock()
+                child.wait.return_value=code
+                post=Mock()
+                client.return_value=({},post)
+                with patch('rehearsal_monitor.time.monotonic',return_value=47):
+                    watch_observer(child,{},42)
+                if code in (0,ReportedStop.exit_code):
+                    client.assert_not_called()
+                    continue
+                post.assert_called_once()
+                route,body=post.call_args.args
+                self.assertEqual(route,'recovery-alerts')
+                self.assertEqual(body['reason'],'monitor-unreachable')
+                self.assertEqual(body['remaining'],['Unknown'])
+                self.assertEqual(body['elapsedSeconds'],5)
+
     def test_interruption_preserves_error_and_reports_incomplete_inventory(self):
         child_code="""
 from pathlib import Path
 import json,sys
 sys.path.insert(0,sys.argv[1])
-from rehearsal_monitor import observe_inventory
+from rehearsal_monitor import ReportedStop, observe_inventory
 next(sys.stdin)
 print('{}',flush=True)
 next(sys.stdin)
@@ -28,8 +47,8 @@ def record(route,body):
         print(json.dumps([route,body['reason'],body['remaining']]),file=out)
 try:
     observe_inventory({},sys.stdin,record)
-except ValueError:
-    sys.exit(1)
+except ReportedStop:
+    sys.exit(ReportedStop.exit_code)
 """
         for phase in ('submit','before_scan','after_scan','return_without_closure'):
             with self.subTest(phase=phase),TemporaryDirectory() as tmp:
