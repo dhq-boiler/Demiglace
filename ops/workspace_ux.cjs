@@ -12,8 +12,8 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
  try{
   const url='https://127.0.0.1:'+port
   const key=exec('dotnet','Demiglace.dll','user','create-admin','tester')
-  const api=async(path,data)=>{
-    const res=await b.request.post(url+'/api/projects'+path,{data,ignoreHTTPSErrors:true,headers:{Authorization:'Bearer '+key}})
+  const api=async(path,data,credential=key)=>{
+    const res=await b.request.post(url+'/api/projects'+path,{data,ignoreHTTPSErrors:true,headers:{Authorization:'Bearer '+credential}})
     assert(res.ok(),String(res.status()))
     return res.json()
   }
@@ -184,9 +184,17 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   console.log('PASS issue icons: distinct type symbols with text in list, kanban toggle, labelled detail tabs')
   const second='/'+(await api('',{name:'タブ別の案件'})).id
   const tabs=[]
+  const expire=async t=>{
+    const id=await t.evaluate(()=>JSON.parse(sessionStorage.getItem('demiglace.session')).id)
+    const end=await b.request.delete(url+'/api/projects/session',{ignoreHTTPSErrors:true,headers:{Authorization:'Session '+id}})
+    assert.equal(end.status(),204)
+    await t.goto(url+'/#issues')
+    await t.waitForSelector('#message.error')
+  }
   for(const id of [root,second]){
     const t=await b.newPage()
     t.setDefaultTimeout(7000)
+    t.on('pageerror',e=>errors.push(e.message))
     await t.goto(url+'/projects'+id+'/issues')
     await t.fill('#key',key)
     await t.press('#key','Enter')
@@ -198,12 +206,13 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
     await t.goto(url+'/#issues')
     await t.waitForSelector('#home:not([inert]) #issues')
     assert.equal(new URL(t.url()).pathname,path)
-    assert((await t.title()).startsWith(index?'タブ別の案件':'デミグラス開発チーム'))
-    const id=await t.evaluate(()=>JSON.parse(sessionStorage.getItem('demiglace.session')).id)
-    const end=await b.request.delete(url+'/api/projects/session',{ignoreHTTPSErrors:true,headers:{Authorization:'Session '+id}})
-    assert.equal(end.status(),204)
-    await t.goto(url+'/#issues')
-    await t.waitForSelector('#message.error')
+    const title=index?'タブ別の案件':'デミグラス開発チーム'
+    assert((await t.title()).startsWith(title))
+    await t.reload()
+    await t.waitForSelector('#home:not([inert]) #issues')
+    assert.equal(new URL(t.url()).pathname,path)
+    assert((await t.title()).startsWith(title))
+    await expire(t)
     await t.fill('#key',key)
     await t.press('#key','Enter')
     await t.waitForSelector('#home:not([inert]) #issues')
@@ -219,6 +228,21 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   await tabs[1].reload()
   await tabs[1].waitForSelector('#home:not([inert]) #issues')
   assert((await tabs[1].title()).startsWith('タブ別の案件'))
+  const other=exec('dotnet','Demiglace.dll','user','create-admin','another_tester')
+  const own=await api('',{name:'別利用者の案件'},other)
+  const active=tabs[1]
+  await expire(active)
+  assert.equal(await active.evaluate(()=>JSON.parse(sessionStorage.getItem('demiglace.tabProject')).user),'tester')
+  await active.fill('#key',other)
+  await active.press('#key','Enter')
+  await active.waitForSelector('#home:not([inert]) #issues')
+  assert.equal(new URL(active.url()).pathname,'/projects/'+own.id+'/issues')
+  assert((await active.title()).startsWith('別利用者の案件'))
+  assert.deepEqual(await active.evaluate(()=>JSON.parse(sessionStorage.getItem('demiglace.tabProject'))),
+    {user:'another_tester',project:own.id})
+  assert.equal(await active.locator('#projects [data-project]').count(),1)
+  assert.equal(await tabs[0].evaluate(()=>sessionStorage.getItem('demiglace.tabProject')),null)
+  console.log('PASS G3 expired selection belongs to the original user only')
   for(const t of tabs)await t.close()
   console.log('PASS G1 separate projects in two tabs, expiration, explicit route, logout and reload')
   const tab=await b.newPage()

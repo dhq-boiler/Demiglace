@@ -172,10 +172,11 @@ def passages():
 def tab_projects():
     run('ux_test.py','--workspace','--scope',require=[
         'G1 separate projects in two tabs, expiration, explicit route, logout and reload',
+        'G3 expired selection belongs to the original user only',
         'session reload, logout, key rotation','review scope 84'])
-    observe(1,'Chromeの同じプロファイルで2案件を別タブに開き、同じ一覧URLに移動後も各タブのパスとタイトルがそれぞれの案件と一致。')
+    observe(1,'Chromeの同じプロファイルで2案件を別タブに開き、同じ一覧URLへの移動と再読み込み後も各タブのパスとタイトルがそれぞれの案件と一致。')
     observe(2,'両タブで個別にセッションを失効させ、同じ利用者で再ログイン後に元のパスへ復帰。別案件への直接URLでは指定先のタイトルに切り替わった。')
-    observe(3,'片方でログアウトするとタブの選択記録が消え、他方は再読み込み後も選択を保持。認証キー交換後はセッションが消えログイン画面を表示。')
+    observe(3,'片方でログアウトするとタブの選択記録が消え、他方は再読み込み後も選択を保持。失効後の別利用者は自分の案件だけを表示し、選択の保存先も本人に切替。認証キー交換後はセッションが消えログイン画面を表示。')
 
 
 def version():
