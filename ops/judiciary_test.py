@@ -1,7 +1,7 @@
 """Independent G04/G05 judiciary black-box integration test across REST and MCP."""
 
 
-def exercise_judiciary(call, key, owner, port, tls):
+def exercise_judiciary(call, key, owner, port, tls, compose):
     import base64, hashlib, json, urllib.error, urllib.request, uuid
 
     casepath = '/' + call(owner, '', 'POST', dict(name='DG-005 judiciary'))['id']
@@ -103,8 +103,8 @@ def exercise_judiciary(call, key, owner, port, tls):
         raw = text.encode('utf-8')
         return base64.b64encode(raw).decode('ascii'), hashlib.sha256(raw).hexdigest()
 
-    def setup_working_v3(title):
-        issue_id = call(owner, casepath + '/issues', 'POST', dict(fields=dict(title=title)))['id']
+    def setup_working_v3(title, dependencies=None):
+        issue_id = call(owner, casepath + '/issues', 'POST', dict(fields=dict(title=title,dependencies=dependencies)))['id']
         path = f'{casepath}/issues/{issue_id}'
         b = new_client(accounts['jd_builder'], 'builder', issue_id)
         s = new_client(accounts['jd_supervisor'], 'supervisor', issue_id)
@@ -388,6 +388,46 @@ def exercise_judiciary(call, key, owner, port, tls):
     assert call(owner,missing)['current']['eligible']
     print('PASS PMO opt-in, automatic completion, unresolved supplement, resolution and replay denial')
 
+    def transition(target, action, revision):
+        call(owner,casepath+'/issues/'+target+'/transition','POST',
+             dict(action=action,revision=revision,reason='依存先の確認'))
+    dependencies=[call(owner,casepath+'/issues','POST',dict(fields=dict(title='依存先'+i)))['id'] for i in 'AB']
+    for target in dependencies:
+        transition(target,'unneeded',1)
+    def pending_dependency(label):
+        work_item=setup_working_v3(label, dependencies)
+        def check(action,**fields):
+            return judge(work_item['j'],dict(issue=work_item['issue'],action=action,**fields))
+        plan=check('lock',basis=check('basis')['basis'],checks=make_checks(required=('system',)))['id']
+        deliver_to_review(work_item,'public class Dependent {}')
+        artifact=check('inspect',plan=plan)['artifact']
+        check('record',plan=plan,artifact=artifact,category='system',trial=str(uuid.uuid4()),
+              environment='win-local',observation='合成試験',counterexample='境界値',
+              outcome='pass',evidence=ev,digest=dg)
+        return work_item,lambda:check('decide',plan=plan)
+    waiting,decide_waiting=pending_dependency('依存先の再開')
+    stale,decide_stale=pending_dependency('待機中の改版')
+    first,second=dependencies
+    for target in dependencies:
+        transition(target,'reopen',2)
+    held=decide_waiting()
+    assert held['status']=='合格' and decide_stale()['status']=='合格'
+    call(council[1],stale['mandate'],'PUT',dict(stale['proposal'],revision=1,body='待機中の変更'))
+    approve_bill(stale['mandate'],2)
+    transition(first,'unneeded',3)
+    assert call(owner,waiting['path'])['item']['state']=='review'
+    compose('restart','web')
+    compose('up','--wait','--no-recreate','web')
+    transition(first,'reopen',4)
+    transition(second,'unneeded',3)
+    assert call(owner,waiting['path'])['item']['state']=='review'
+    transition(first,'unneeded',5)
+    assert call(owner,waiting['path'])['item']['state']=='done', 'last dependency did not resume PMO'
+    assert call(owner,stale['path'])['item']['state']=='review'
+    assert call(owner,stale['path']+'/improvements')['current']['status']=='再審議'
+    assert [v['id'] for v in call(owner,waiting['path']+'/findings')['items']]==[held['id']]
+    print('PASS PMO rechecks all dependencies, reopens and revised mandates after restart without a second verdict')
+
     revision = call(owner, casepath + '/members')['revision']
     call(owner, casepath + '/members/jd_judge', 'PUT', dict(roles=['read'], sensitive=[], revision=revision), 204)
     for transport in (False, True):
@@ -396,7 +436,12 @@ def exercise_judiciary(call, key, owner, port, tls):
     export = call(auditor, casepath + '/journal/export', 'POST')
     entries = [r['entry'] for r in reversed(export['rows'])]
     completed=[e for e in entries if e['action']=='pmo.complete']
-    assert len(completed)==2 and all(e.get('actor') is None and e['name']=='system' for e in completed)
+    assert len(completed)==3 and all(e.get('actor') is None and e['name']=='system' for e in completed)
+    assert any(e['target']==waiting['issue'] and held['id'] in e['outcome'] and
+               'dependency='+first in e['outcome'] for e in completed)
+    waits=[e['outcome'].split('dependency=')[-1] for e in entries
+           if e['target']==waiting['issue'] and e['action']=='pmo.wait']
+    assert waits==[first,second,first],waits
     assert any(e['target']==ctx['issue'] and final['id'] in e['outcome'] for e in completed)
     assert not any(e['action'] == 'trace.release' for e in entries)
     decision, = [e for e in entries if e['action'] == 'court.decide' and e['target'] == verdict['id']]

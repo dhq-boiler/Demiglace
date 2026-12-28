@@ -6,8 +6,19 @@ sealed partial class Store
 {
     static string PmoKey(Guid project,Guid issue)=>$"pmo/{project}/{issue}";
 
-    // Only verdict and resolution events can invoke this action inside the current transaction.
-    void TryPmoCompletion(Project p,Guid issue)
+    static string WaitingKey(Guid project,Guid dependency)=>$"pmo/wait/{project}/{dependency}";
+
+    void ResumePmo(Project p,Guid dependency)
+    {
+        var key=WaitingKey(p.Id,dependency);
+        var waiting=Load<Dictionary<Guid,Guid>>(key);
+        if(waiting is not {Count:>0})return;
+        Save(key,new Dictionary<Guid,Guid>());
+        foreach(var (issue,finding) in waiting)
+            TryPmoCompletion(p,issue,finding,dependency);
+    }
+
+    void TryPmoCompletion(Project p,Guid issue,Guid? expected=null,Guid? trigger=null)
     {
         var charter=Charter(p.Id);
         if(!charter.AutoComplete)return;
@@ -16,13 +27,26 @@ sealed partial class Store
         var flow=Flow(p.Id);
         var result=CurrentFinding(p,item);
         if(!result.Eligible || result.Finding is not Guid finding ||
-           CompletionReason(p,item,result,flow)!="ready")return;
+           expected!=null && expected!=finding)return;
         var verdict=FindDecision(p.Id,issue,finding);
         if(charter.At is not {} since || verdict.At<since)return;
+        var gate=CompletionReason(p,item,result,flow,out var blockedBy);
+        if(blockedBy is Guid dependency)
+        {
+            // Wait on one prerequisite. Its resolution rechecks all others, including reopened ones.
+            var key=WaitingKey(p.Id,dependency);
+            var waiting=Load<Dictionary<Guid,Guid>>(key)??new();
+            waiting[issue]=finding;
+            Save(key,waiting);
+            Log(p.Id,null,"pmo.wait",issue,$"finding={finding} dependency={dependency}");
+            return;
+        }
+        if(gate!="ready")return;
         int revision=checked(item.Revision+1);
         var reason=$"PMO 自動完了 ／ 憲法 第{charter.Revision}版 ／ 合格判定 {finding}";
         Save(PmoKey(p.Id,issue),new PmoReceipt(revision,finding,charter.Revision,flow.Revision));
-        Log(p.Id,null,"pmo.complete",issue,$"v{revision} finding={finding} charter={charter.Revision} flow={flow.Revision}");
+        var source=trigger is Guid id?$" dependency={id}":"";
+        Log(p.Id,null,"pmo.complete",issue,$"v{revision} finding={finding} charter={charter.Revision} flow={flow.Revision}{source}");
         PersistIssue(p,null,item,item with {Revision=revision,State="done",Resolution="verified",
             Reason=reason,Fields=item.Fields with {RemainingHours=0}},"complete",reason);
     }
@@ -47,7 +71,7 @@ sealed partial class Store
                 var root=ReviewRoot(project,item.Id);
                 int n=Count(root);
                 var reference=n==0?null:ReviewState(item,Count($"entries/{project}/{item.Id}"),RequestAt(root,n));
-                var reason=CompletionReason(p,item,current,flow);
+                var reason=CompletionReason(p,item,current,flow,out _);
                 items.Add(new(item.Id,item.Number,item.Revision,item.Fields.Title,current.Finding,
                     current.Status,reason,reference,current.Eligible && reason=="ready"));
             }
@@ -55,8 +79,9 @@ sealed partial class Store
         return new {page,more=count>((long)page+1)*PageSize,flowRevision=flow.Revision,items};
     }
 
-    string CompletionReason(Project p,Issue item,CurrentResult current,IssueFlow flow)
+    string CompletionReason(Project p,Issue item,CurrentResult current,IssueFlow flow,out Guid? blockedBy)
     {
+        blockedBy=null;
         // A retrospective opinion cannot substitute for a verdict on a sealed submission.
         if(Governance(p.Id,item.Id)==null)return "formal_review_required";
         if(!current.Eligible)return current.Reason;
@@ -64,7 +89,12 @@ sealed partial class Store
            Load<TimelineVersion>($"versions/{p.Id}/{item.Id}/{item.Revision}")?.FlowRevision!=flow.Revision ||
            !flow.Edges.Contains(new FlowEdge("review","done")))
             return "workflow_review";
-        if((item.Fields.Dependencies??[]).Any(id=>GetIssue(p.Id,id).Resolution==null))return "dependency";
+        foreach(var dependency in item.Fields.Dependencies??[])
+        {
+            if(GetIssue(p.Id,dependency).Resolution!=null)continue;
+            blockedBy=dependency;
+            return "dependency";
+        }
         var cycle=CycleKey(p.Id,item.Id);
         for(int i=Count(cycle);i>0;i--)
         {

@@ -60,7 +60,7 @@ def exercise(compose, port, tls, review=None):
     check_roles=lifecycle(call,owner,key("g02super"),key("g02judge"),key("g02audit"),port,tls)
     check_findings=race(call,key,owner,port,tls,compose)
     exercise_work_orders(call,key,owner,port,tls)
-    exercise_judiciary(call,key,owner,port,tls)
+    exercise_judiciary(call,key,owner,port,tls,compose)
     check_trace=exercise_trace(call,key,owner,port,tls)
     exercise_dashboard(call,key,owner,port,tls)
     check_governance=exercise_governance(call,compose,owner,key("dg_reader"),key("dg_auditor"),key("dg_other"),port,tls)
@@ -166,7 +166,7 @@ def exercise_review(number,compose,port,tls,key,call):
         # This fixture builds the signed submission, court checks and appeal used by G04-G08.
         after.append(race(call,key,owner,port,tls,compose,fixture_only=number!=11))
     if number in (8,9,11):
-        exercise_judiciary(call,key,owner,port,tls)
+        exercise_judiciary(call,key,owner,port,tls,compose)
     if number in (10,11):
         exercise_dashboard(call,key,owner,port,tls)
     if number in (9,11):

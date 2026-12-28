@@ -107,7 +107,9 @@ sealed partial class Store
             string.IsNullOrWhiteSpace(reason))) throw new Denied(400);
         var next = old with { State=state, Resolution=state == "done" ? (compared?"verified":change.Action) : flow.End(state)?"closed":null,
             Reason=flow.End(state) || change.Action == "return" ? reason : null, Revision=old.Revision+1 };
-        return PersistIssue(p, actor, old, next, change.Action, reason);
+        var saved=PersistIssue(p, actor, old, next, change.Action, reason);
+        if(old.Resolution==null && saved.Resolution!=null)ResumePmo(p,id);
+        return saved;
     }
 
     public object Inbox(Guid project, Guid user, int? before)
