@@ -268,6 +268,25 @@ try:
         compose('up','-d','--force-recreate','--no-deps','--no-build','--wait','web')
         assert call(owner,path)['latest']==3 and call(owner,path+'?revision=1')['document']['reason']=='制定'
         print('PASS charter rules: quorum, votes, separation, pinned revision and restart')
+        history=path+'/history'
+        after=call(other,history)
+        assert [item['revision'] for item in after['items']]==[3,2,1]
+        assert after['items'][0]['previous']['quorum']==2 and after['items'][0]['terms']['quorum']==3
+        assert after['items'][1]['textChanged'] and 'principles' not in after['items'][1]
+        assert call(owner,'/'+foreign+'/constitution/history')['items']==[]
+        call(other,'/'+foreign+'/constitution/history',status=404)
+        for n in (0,-1,4):
+            call(owner,history+'?before='+str(n),status=400)
+        for n in range(3,12):
+            call(owner,path,dict(data,quorum=3,revision=n,reason='履歴 '+str(n)),method='PUT')
+        recent=call(other,history)
+        assert [row['revision'] for row in recent['items']]==list(range(12,2,-1))
+        assert not recent['items'][0]['textChanged'] and recent['before']==3
+        older=call(other,history+'?before=3')
+        assert [row['revision'] for row in older['items']]==[2,1] and not older.get('before')
+        print('PASS #104 charter history: membership, cursor, previous settings, restart and 12 entries in two pages')
+        sp.run(['node','ops/constitution_ux.cjs'],input=json.dumps(dict(port=port,key=owner,project=project,paging=True)).encode(),
+               env=dict(env,NODE_PATH=str(root/'artifacts/ui/node_modules')),check=True,timeout=45)
         if '--terms' in sys.argv:
             from terminology_test import check_terms
             check_terms()

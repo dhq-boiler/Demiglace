@@ -22,6 +22,31 @@ sealed partial class Store
             policy=PolicyFor(project),canEdit=member.Allows("manage"),canSetTests=member.Allows("environment")};
     }
 
+    public object CharterHistory(Guid project,Human actor,int? before)
+    {
+        Find(project,actor.Id);
+        var latest=Count(CharterKey(project));
+        if(before.HasValue && (before.Value<1 || before.Value>latest))throw new Denied(400);
+        var first=before.HasValue?before.Value-1:latest;
+        var end=Math.Max(0,first-10);
+        var items=new List<object>();
+        static object Terms(ProjectCharter c)=>new {
+            c.Quorum,c.RequiredYes,c.SeparateAuthor,c.Policy.Mandatory,c.AutoComplete,c.PmoAcceptance
+        };
+        // Compare the saved policies. The active test policy may have changed between amendments.
+        var entry=first>0?Charter(project,first):null;
+        for(var version=first;version>end;version--)
+        {
+            if(entry==null || entry.Revision!=version)throw new Denied(409);
+            var previous=version>1?Charter(project,version-1):null;
+            items.Add(new {entry.Revision,entry.Author,entry.At,entry.Reason,
+                textChanged=previous?.Principles!=entry.Principles,
+                terms=Terms(entry),previous=previous==null?null:Terms(previous)});
+            entry=previous;
+        }
+        return new {latest,items,before=end>0?(int?)(end+1):null};
+    }
+
     public object AmendCharter(Guid project,Human actor,CharterInput input)
     {
         Require(project,actor.Id,"manage");

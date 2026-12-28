@@ -78,8 +78,9 @@
 </section>
 <section id="charterRules" class="charterPart" aria-labelledby="charterRulesHeading" hidden>
 <div class="line"><h3 id="charterRulesHeading">プロジェクト憲法</h3><span class="charterVersion" id="currentCharterVersion"></span>
-<button id="openCharter" type="button" aria-haspopup="dialog">本文と改正履歴</button></div>
-<p id="currentPrinciples" class="charterCaption"></p>
+<button id="openCharter" type="button" aria-haspopup="dialog">改正履歴</button>
+<button id="editCurrentCharter" type="button" aria-haspopup="dialog" hidden></button></div>
+<div id="currentPrinciples" class="charterBody"></div>
 <dl id="charterTerms"></dl>
 </section>
 </section>
@@ -757,13 +758,20 @@
 </dialog>
 <dialog id="constitution" aria-labelledby="charterTitle">
 <div class="line"><h2 id="charterTitle">プロジェクト憲法</h2><button type="button" id="closeCharter">閉じる</button></div>
+<section id="amendments" hidden>
+<p id="historyState" role="status"></p>
+<ol id="amendmentList" aria-label="制定・改正のタイムライン"></ol>
+<button id="earlierAmendments" type="button" hidden>以前の履歴を表示</button>
+</section>
+<div id="charterDetail">
+<button id="backToAmendments" type="button" hidden>改正履歴に戻る</button>
 <p>プロジェクト全体の原則です。要件審議では、ここで決めた最低条件を下げられません。</p>
 <div class="line"><button id="olderCharter">前の版</button><strong id="charterVersion"></strong><button id="newerCharter">次の版</button><button id="changeCharter">改正する</button></div>
 <p id="charterMeta"></p>
 <article id="charterRead"></article>
 <form id="charterEdit" hidden>
 <label>基本方針・禁止事項・品質基準<textarea id="principles" required rows="6" maxlength="8000" placeholder="例　顧客情報をテストに使わない。変更には再現手順を添える。"></textarea></label>
-<small>文書は人間と担当AIが参照します。システムが強制する条件は以下の設定です。</small>
+<small>見出しや箇条書きは Markdown で記入できます。文書は人間と担当AIが参照します。システムが強制する条件は以下の設定です。</small>
 <fieldset><legend>新規・改版する要件の議決</legend>
 <div class="line"><label>定足数の下限（人）<input id="minQuorum" type="number" required min="2" max="32"></label>
 <label>必要賛成数の下限（票）<input id="minYes" type="number" required min="1" max="32"></label></div>
@@ -779,10 +787,12 @@
 <div class="line"><button class="primary">この内容で確定</button><button type="button" id="cancelCharter">編集をやめる</button></div>
 </form>
 <p>統治課題の実装・監督・独立検証はそれぞれ別の責任者が担当します。この分離は解除できません。</p>
+</div>
 <p id="charterMessage" role="status"></p>
 </dialog>
 <script src="/members.js"></script>
 <script src="/constitution.js"></script>
+<script src="/charter-history.js"></script>
 <script src="/legislation.js"></script>
 <script src="/work.js"></script>
 <script src="/issue-markdown.js"></script>

@@ -351,7 +351,22 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 .charterPart h3{font-size:1.1rem;margin:0}
 .charterVersion{margin-right:auto;font-weight:600;padding:.1rem .65rem;background:#e3f4ee;color:#0a6453;border-radius:1rem;font-size:.82rem}
 .charterCaption{justify-content:space-between;gap:.2rem;color:var(--muted);margin:.55rem 0 .9rem;white-space:pre-wrap}
-#currentPrinciples{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+.charterBody{min-width:0;margin:1rem 0;overflow-wrap:anywhere;white-space:pre-wrap}
+.charterBody iframe{display:block;width:100%;border:0;height:4.5rem}
+#historyState,.amendmentMeta{color:var(--muted);font-size:.9rem}
+#amendmentList{list-style:none;padding:0;margin:1.1rem 0 .4rem}
+#amendmentList>li{position:relative;padding:0 0 1.55rem 1.4rem;margin-left:.5rem}
+#amendmentList>li:not(:last-child)::before{content:"";position:absolute;top:1.25rem;bottom:-1.25rem;left:0;border-left:2px solid #c8ddd7}
+#amendmentList>li::after{content:"";position:absolute;top:.82rem;left:-.37rem;width:.62rem;height:.62rem;border:2px solid #667f7b;border-radius:50%;background:white;box-shadow:0 0 0 3px white}
+#amendmentList>li.latestAmendment::after{background:#08735f;border-color:#08735f}
+#amendmentList .line{gap:.35rem .65rem}
+#amendmentList .line button{margin-left:auto}
+#amendmentList .charterVersion{margin:0}
+.amendmentMeta{display:flex;flex-wrap:wrap;gap:.15rem .9rem;margin-top:.2rem}
+#amendmentList p{white-space:pre-wrap;margin:.45rem 0;font-weight:600}
+.amendmentChanges{background:#f1f7f5;border-radius:.6rem;padding:.58rem .85rem .58rem 1.85rem;font-size:.92rem}
+.amendmentChanges li::marker{color:#177565}
+@media(prefers-reduced-motion:no-preference){#amendmentList>li,#charterRead:not([hidden]){animation:reveal .16s ease-out}}
 #charterTerms{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr));gap:.85rem;margin:0;border-top:1px solid var(--line);padding-top:.9rem}
 #charterTerms dt{font-size:.82rem;color:var(--muted)}
 #charterTerms dd{margin:.15rem 0 0;font-weight:600}
@@ -396,7 +411,7 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 .flowCanvas .flowState.endNode{border:3px double #216656}
 @media(prefers-reduced-motion:no-preference){#edgeList .line{animation:reveal .16s ease-out}}
 
-#openCharter{margin-bottom:1rem}
+
 :is(#constitution,#projectHistory,#shortcutDialog){width:min(44rem,94vw);max-height:90dvh;box-sizing:border-box;color:inherit;border:1px solid var(--line);border-radius:1rem;padding:clamp(.8rem,3vw,1.6rem);overflow-wrap:anywhere}
 :is(#constitution,#projectHistory,#shortcutDialog)::backdrop{background:#102e307a}
 :is(#constitution,#projectHistory,#shortcutDialog) h2{margin:0 auto 0 0}

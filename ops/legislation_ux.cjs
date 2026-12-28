@@ -88,7 +88,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   await a.click('#billSend')
   await a.waitForSelector('#billDetail strong:text("決定待ち")')
   await a.getByRole('button',{name:'適用した憲法 第1版'}).click()
-  await a.waitForSelector('#charterRead p:text("履歴を保存")')
+  await a.frameLocator('#charterRead iframe').locator('#markdownPreview').filter({hasText:'履歴を保存'}).waitFor()
   await a.click('#closeCharter')
   await a.locator('#billDetail').getByText('前の版',{exact:true}).click()
   await a.waitForSelector('#billDetail strong:text("旧版")')

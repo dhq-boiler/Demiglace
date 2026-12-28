@@ -162,14 +162,18 @@ function createMarkdown(comment=false,reader=null){
             return content
           }
           doc.getElementById('toolbar-preview-btn')?.style.setProperty('display','none')
-          output.setAttribute('aria-label',label+'のプレビュー')
+          output.setAttribute('aria-label',reader?.title||label+'のプレビュー')
           input.setAttribute('aria-label',label)
           editor.setText(s.source.value)
           editor.setPreview(preview)
           s.editor=editor
           updateMarkdown(s)
           if(reader){
-            const resize=()=>{if(active())frame.style.height=Math.min(640,Math.max(72,output.scrollHeight+42))+'px'}
+            const resize=()=>{
+              if(!active()||!output.getClientRects().length)return
+              const height=output.scrollHeight
+              frame.style.height=(reader.fullText?height+4:Math.min(640,Math.max(72,height+42)))+'px'
+            }
             s.observer=new win.ResizeObserver(resize)
             s.observer.observe(output)
             resize()

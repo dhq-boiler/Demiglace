@@ -2,11 +2,22 @@
 const charterDialog=el('constitution')
 const testNames={unit:'ユニットテスト',integration:'統合テスト',system:'システム検証テスト',regression:'回帰テスト',ux:'ユーザビリティテスト',
   accessibility:'アクセシビリティテスト',performance:'性能テスト',security:'セキュリティテスト',device:'実機テスト'}
-let charterData, charterBusy=false
+let charterData,amendmentOrigin=null,charterBusy=false
 const canViewFlow=roles=>roles.some(r=>['manage','read','write','run','approve','audit'].includes(r))
 const mandatoryTests=policy=>policy.mandatory.map(k=>testNames[k]).join('・')
-let charterGeneration=0,charterLoaded=false
+let charterGeneration=0,charterLoaded=false,principlesReader,revisionReader
+function renderPrinciples(host,text,title){
+  host.replaceChildren()
+  if(!text){
+    host.textContent='標準の議決条件と必須テストを適用しています。'
+    return
+  }
+  const view=createMarkdown(true,{host,text,title,fullText:true})
+  view.mountMarkdown([])
+  return view
+}
 function resetCharterPage(){
+  principlesReader?.clearMarkdown()
   charterGeneration++
   charterLoaded=false
   el('charterRules').hidden=el('charterFlow').hidden=el('configureFlow').hidden=true
@@ -14,9 +25,12 @@ function resetCharterPage(){
   for(const id of ['charterStatus','currentCharterVersion','currentPrinciples','charterTerms','currentFlowVersion',
     'flowCaptionText','charterGraph','charterEdges'])el(id).replaceChildren()
 }
-function showCharterRules({document:d,policy}){
+function showCharterRules({document:d,policy,canEdit}){
   el('currentCharterVersion').textContent=d.revision?'第'+d.revision+'版':'未制定'
-  el('currentPrinciples').textContent=d.principles||'標準の議決条件と必須テストを適用しています。'
+  el('editCurrentCharter').hidden=!canEdit||!dutyRoles.includes('manage')
+  el('editCurrentCharter').textContent=d.revision?'改正する':'制定する'
+  principlesReader?.clearMarkdown()
+  principlesReader=renderPrinciples(el('currentPrinciples'),d.principles,'プロジェクト憲法の現行版')
   const terms=el('charterTerms')
   terms.replaceChildren()
   for(const [label,value] of [
@@ -68,6 +82,8 @@ async function loadCharterPage(){
 el('reloadCharter').onclick=loadCharterPage
 function paintCharter(data){
   charterData=data
+  el('charterTitle').textContent='プロジェクト憲法'
+  el('backToAmendments').hidden=!amendmentOrigin
   const d=data.document, current=d.revision===data.latest
   el('charterEdit').hidden=true
   el('charterRead').hidden=false
@@ -78,14 +94,17 @@ function paintCharter(data){
   el('charterVersion').textContent=d.revision?'第'+d.revision+'版'+(current?'（現行）':'（旧版）'):'未制定'
   el('charterMeta').textContent=d.revision?d.author+' ／ '+new Date(d.at).toLocaleString('ja-JP')+' ／ '+d.reason:'標準の条件が適用されています。'
   const view=el('charterRead')
-  view.replaceChildren(node('h3','基本方針・禁止事項・品質基準'),node('p',d.principles||'原則文書はまだありません。'),
+  revisionReader?.clearMarkdown()
+  const principles=node('div','','charterBody')
+  view.replaceChildren(node('h3','基本方針・禁止事項・品質基準'),principles,
     node('h3','要件の議決条件'),node('p','定足数 '+d.quorum+'人以上 ／ 必要賛成 '+d.requiredYes+'票以上'+(d.separateAuthor?' ／ 提案者は投票不可':'')),
     node('h3','独立検証の必須テスト'),node('p',mandatoryTests(d.policy)),
     node('h3','PMOによる自動完了'),node('p',d.autoComplete?'有効（正式合格・未解決事項なし・標準の完了経路）':'無効'),
     node('h3','通常課題の受入れ'),node('p',d.pmoAcceptance?'PMOが依頼し、司法AIの全項目合格と証拠を確認して完了':'無効'))
+  revisionReader=renderPrinciples(principles,d.principles,'プロジェクト憲法 第'+d.revision+'版')
   if(data.policy.revision!==d.policy.revision)view.append(node('p','現在の必須テスト　'+mandatoryTests(data.policy)))
 }
-async function charterRequest(version,body){
+async function charterRequest(version,body,edit=false){
   if(charterBusy)return
   charterBusy=true
   const project=selected
@@ -95,28 +114,43 @@ async function charterRequest(version,body){
     const data=await api('/'+project+'/constitution'+(version?'?revision='+version:''),body?'PUT':'GET',body)
     if(!charterDialog.open||project!==selected)return
     paintCharter(data)
+    charterDialog.scrollTop=0
+    if(edit&&!el('changeCharter').hidden)editCharter()
     if(page==='charter'&&data.document.revision===data.latest)showCharterRules(data)
     el('charterMessage').textContent=body?'第'+data.latest+'版を保存しました。':''
   }catch(error){el('charterMessage').textContent=error.message}
-  finally{charterBusy=false;charterDialog.inert=false}
+  finally{
+    charterBusy=false
+    charterDialog.inert=false
+    if(edit&&!el('charterEdit').hidden)el('principles').focus()
+  }
 }
-function openConstitution(version){
+function openConstitution(version,edit=false,origin=null){
+  amendmentOrigin=origin
   charterData=null
+  el('charterTitle').textContent='プロジェクト憲法'
+  el('amendments').hidden=true
+  el('charterDetail').hidden=false
+  el('backToAmendments').hidden=!origin
   for(const id of ['charterEdit','charterRead','changeCharter'])el(id).hidden=true
   for(const id of ['charterVersion','charterMeta','charterRead'])el(id).replaceChildren()
   el('olderCharter').disabled=el('newerCharter').disabled=true
-  charterDialog.showModal()
-  charterRequest(version)
+  if(!charterDialog.open)charterDialog.showModal()
+  if(origin)el('backToAmendments').focus()
+  charterRequest(version,undefined,edit)
 }
-el('openCharter').onclick=()=>openConstitution()
+el('editCurrentCharter').onclick=()=>openConstitution(null,true)
 el('olderCharter').onclick=()=>charterRequest(charterData.document.revision-1)
 el('newerCharter').onclick=()=>charterRequest(charterData.document.revision+1)
 const canLeaveCharter=()=>!charterBusy&&(el('charterEdit').hidden||confirm('編集中の憲法を破棄しますか？'))
 el('closeCharter').onclick=()=>{if(canLeaveCharter())charterDialog.close()}
 charterDialog.oncancel=e=>{if(!canLeaveCharter())e.preventDefault()}
 el('cancelCharter').onclick=()=>{paintCharter(charterData);el('charterMessage').textContent=''}
-el('changeCharter').onclick=()=>{
+el('changeCharter').onclick=editCharter
+function editCharter(){
   const {document:d,policy,canSetTests}=charterData
+  el('charterTitle').textContent=d.revision?'プロジェクト憲法の改正':'プロジェクト憲法の制定'
+  el('backToAmendments').hidden=true
   el('charterRead').hidden=el('changeCharter').hidden=true
   el('olderCharter').disabled=true
   el('charterMessage').textContent=''
@@ -138,7 +172,7 @@ el('changeCharter').onclick=()=>{
     label.append(box,title)
     el('testOptions').append(label)
   }
-  el('principles').focus()
+  if(!charterBusy)el('principles').focus()
 }
 el('charterEdit').onsubmit=e=>{
   e.preventDefault()

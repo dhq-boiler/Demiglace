@@ -163,6 +163,7 @@ static partial class AccessApi
 {
     static void MapLegislation(RouteGroupBuilder group)
     {
+        group.MapGet("/{id:guid}/constitution/history",(HttpContext c,Guid id,int? before)=>Results.Ok(Db(c).CharterHistory(id,Actor(c),before)));
         group.MapGet("/{id:guid}/constitution",(HttpContext c,Guid id,int? revision)=>Results.Ok(Db(c).ReadCharter(id,Actor(c),revision)));
         group.MapPut("/{id:guid}/constitution",(HttpContext c,Guid id,CharterInput body)=>Results.Ok(Db(c).AmendCharter(id,Actor(c),body)));
         var r=group.MapGroup("/{id:guid}/requirements");

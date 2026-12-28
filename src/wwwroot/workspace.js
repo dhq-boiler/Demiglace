@@ -53,7 +53,7 @@ function workspaceIcon(key){
 }
 const actionIcons={
   openShortcuts:'keyboard',renameProject:'edit',openProjectTimeline:'timeline',
-  menuToggle:'menu',projectOverview:'dashboard',openCharter:'charter',manageTags:'tagManager',
+  menuToggle:'menu',projectOverview:'dashboard',openCharter:'timeline',manageTags:'tagManager',
   configureFlow:'flow',reloadCharter:'refresh',listView:'list',boardView:'board',newReview:'check',
   quickSave:'save',saveIssue:'save',refresh:'refresh',decisionRefresh:'refresh',loadIssues:'refresh',
   tagReload:'refresh',viewRefresh:'refresh',refreshTimeline:'refresh',refreshAudit:'refresh'
