@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Security.Cryptography;
 using System.Text;
 
 record MovieInput(byte[]? Data=null,string? Reason=null,int DurationMs=0,int? StepMs=null);
@@ -7,6 +8,31 @@ record Movie(Guid? File,string? Reason,int DurationMs,int? StepMs);
 sealed partial class Store
 {
     static string MovieKey(Guid run)=>$"movie/{run}";
+
+    record KitMovieReceipt(Guid Run,string Sha256,long Bytes,int DurationMs,int StepMs);
+
+    static bool StorageError(Exception error) =>
+        error is IOException or InvalidDataException or UnauthorizedAccessException or CryptographicException;
+
+    static bool ReadBack(Guid project,Guid file,Attachment meta)
+    {
+        try
+        {
+            var data=Vault.Open(project,file,meta);
+            return data.Length==meta.Bytes && Hash(data)==meta.Digest;
+        }
+        catch(Exception error) when(StorageError(error)) { return false; }
+    }
+
+    KitMovieReceipt? ReadKitMovie(Guid project,Guid run,Movie? movie)
+    {
+        if(movie is not {File:Guid file,Reason:null,StepMs:int step}) return null;
+        var meta=Load<Attachment>($"file/{project}/{file}");
+        if(meta is not {Kind:"video",DeleteReason:null,DeletedAt:null,Expired:false,Bytes:>0 and <=1048576})
+            return null;
+        if(!ReadBack(project,file,meta) || meta.Expired) return null;
+        return new(run,meta.Digest.ToLowerInvariant(),meta.Bytes,movie.DurationMs,step);
+    }
 
     static bool SilentMp4(byte[] bytes)
     {
@@ -76,9 +102,12 @@ sealed partial class Store
         var meta=Meta(project,file);
         bool permitted=grant.CanRead("video");
         bool blocked=meta.Expired || meta.DeleteReason!=null;
+        // Avoid decrypting every completed recording when the queue is polled.
+        bool unreadable=permitted && !blocked && (!File.Exists(Vault.PathFor(project,file)) ||
+            (run.Collection=="missing" && !ReadBack(project,file,meta)));
         return new {run.Id,movie.DurationMs,movie.StepMs,movie.Reason,meta.Expires,meta.ProtectUntil,
             meta.DeletedAt,meta.Expired,deleted=meta.DeleteReason!=null,
-            deletionReason=permitted?meta.DeleteReason:null,available=permitted && !blocked,
+            deletionReason=permitted?meta.DeleteReason:null,unreadable,available=permitted && !blocked && !unreadable,
             file=permitted || grant.Allows("environment")?(Guid?)file:null};
     }
 
@@ -88,6 +117,7 @@ sealed partial class Store
         var b=Batch(batch);
         if(b.Project!=project || b.Issue!=issue || b.Version!=version || b.Runs.All(r=>r.Id!=run) ||
             Load<Movie>(MovieKey(run))?.File is not Guid file) throw new Denied(404);
-        return Download(project,actor,file);
+        try { return Download(project,actor,file); }
+        catch(Exception error) when(StorageError(error)) { throw new Denied(503); }
     }
 }

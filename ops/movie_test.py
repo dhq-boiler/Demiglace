@@ -5,9 +5,10 @@ import uuid
 import time
 
 from device_test import enroll
+from kit_receipt_test import exercise_kit_receipts
 
 
-def exercise_movies(call,owner,guest):
+def exercise_movies(call,owner,guest,compose):
     project="/"+call(owner,"","POST",dict(name="録画試験"))["id"]
     path=project+"/members/"
     roles=call(owner,project+"/members")["members"]
@@ -57,6 +58,7 @@ def exercise_movies(call,owner,guest):
     assert send("released",6)["run"]["verdict"]=="reproduced"
     assert call(owner,queue)["movies"][0]["reason"]=="quota"
     quota(1048576)
+    check_kit=exercise_kit_receipts(call,compose,owner,guest,project,device,signed,clip,movie)
     partial=start()
     send("recording",2,movie=dict(movie,reason="interrupted"))
     send("failed",3)
@@ -201,6 +203,7 @@ def exercise_movies(call,owner,guest):
     assert call(owner,expiring)==clip
     print("PASS variant capability, fixed result without exception trace",flush=True)
     def persisted():
+        check_kit()
         time.sleep(max(0,expires-time.monotonic()))
         call(owner,expiring,expect=410)
         assert call(owner,fixed_queue)["movies"][0]["expired"]

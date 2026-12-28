@@ -8,7 +8,7 @@ import sys
 from uuid import UUID
 
 from device import Runner
-from windows_kit_runner import ARCHIVE, KitPreflightError, preflight, run_kit
+from windows_kit_runner import ARCHIVE, KitPreflightError, KitReceiptError, preflight, run_kit
 from windows_kit_receive import extract, receive
 import windows_probe as win
 
@@ -73,6 +73,6 @@ def main():
 if __name__=="__main__":
     try:
         main()
-    except KitPreflightError as error:
+    except (KitPreflightError, KitReceiptError) as error:
         print(error, flush=True)
         raise SystemExit(20)

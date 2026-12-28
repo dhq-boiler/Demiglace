@@ -1,6 +1,6 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
-const {url,key,device,starter}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+const {url,key,device,starter,playback}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
 assert.equal(new URL(url).hostname,'127.0.0.1')
 ;(async()=>{
   const browser=await chromium.launch({channel:'chrome'})
@@ -27,6 +27,35 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
     }
     await p.click('#railNav a[data-page="issues"]')
     await p.click('#results .issueLink')
+    if(playback){
+      await p.click('#issueNav a[data-target="playVersion"]')
+      await p.click('#latestBatch')
+      const panel=p.locator('#batchInfo .movie')
+      await panel.waitFor()
+      const open=panel.getByRole('button',{name:'録画を見る',exact:true})
+      if(playback==='missing'){
+        await panel.getByText('録画の原本を確認できません',{exact:true}).waitFor()
+        assert.match(await panel.innerText(),/管理者に証跡 ID を伝え/)
+        assert.doesNotMatch(await panel.innerText(),/閲覧許可|録画済み/)
+        assert.equal(await open.count(),0)
+        for(const width of [375,1360]){
+          await p.emulateMedia({reducedMotion:width===375?'reduce':'no-preference'})
+          await p.setViewportSize({width,height:850})
+          await panel.scrollIntoViewIfNeeded()
+          const bounds=await panel.boundingBox()
+          assert(bounds.x>=0 && bounds.x+bounds.width<=width+1)
+          assert(await panel.evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+        }
+        console.log('PASS missing original shows recovery guidance without playback at 375 and 1360')
+      }else{
+        assert.equal(playback,'restored')
+        await open.click()
+        await p.waitForFunction(()=>document.querySelector('#batchInfo video')?.readyState>=2)
+        assert.equal(await panel.locator('video').getAttribute('data-step-ms'),'125')
+        console.log('PASS restored MP4 plays with its step time without replay')
+      }
+      return
+    }
     await p.click('#issueNav a[data-target="recipeSummary"]')
     await p.click('#kitRecipe')
     await p.waitForSelector('#fixedEnv input[name=fixtureHash]')

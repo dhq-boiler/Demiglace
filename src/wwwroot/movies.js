@@ -23,7 +23,7 @@ function moviePanel(batch,m){
     return panel
   }
   const state=m.deletedAt?'削除済み':m.expired?'保存期限切れ':m.deleted?'削除待ち':
-    reason?'部分録画 ／ '+reason:'録画済み'
+    m.unreadable?'録画の原本を確認できません':reason?'部分録画 ／ '+reason:'録画済み'
   panel.append(node('strong',state))
   if(m.deletionReason)panel.append(node('p','削除理由　'+m.deletionReason))
   const protectedNow=m.protectUntil && Date.parse(m.protectUntil)>Date.now()
@@ -32,7 +32,8 @@ function moviePanel(batch,m){
     (protectedNow?' ／ 保護期限 '+localDate(m.protectUntil):'')))
   if(m.file)panel.append(node('small','証跡 ID　'+m.file))
   if(!m.available){
-    if(!m.deleted&&!m.expired)panel.append(node('p','視聴には機密録画の閲覧許可が必要です。'))
+    if(m.unreadable)panel.append(node('p','管理者に証跡 ID を伝え、保管先の確認を依頼してください。'))
+    else if(!m.deleted&&!m.expired)panel.append(node('p','視聴には機密録画の閲覧許可が必要です。'))
     return panel
   }
   const path=queuePath()+'/'+batch+'/runs/'+m.id+'/video'

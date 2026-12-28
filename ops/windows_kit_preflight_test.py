@@ -109,5 +109,32 @@ class Preflight(unittest.TestCase):
         child.assert_called_once()
 
 
+class VaultReceipts(unittest.TestCase):
+    def test_only_the_same_run_device_batch_and_movie_confirm_collection(self):
+        lease = Mock(state=dict(device=str(uuid4())), run=str(uuid4()))
+        batch = str(uuid4())
+        digest = sha256(b"sample").hexdigest()
+        movie = dict(durationMs=900, stepMs=0)
+        receipt = dict(run=lease.run, sha256=digest, bytes=6, **movie)
+        run = dict(id=lease.run, deviceId=lease.state["device"], phase="collecting")
+        status = dict(state="active", batchId=batch, recordingStored=True, recordingReceipt=receipt, run=run)
+        lease.send.return_value = status
+        kit.verify_vault(lease, batch, movie, digest, 6)
+        lease.send.assert_called_once_with("status", windowsKit=True)
+        mismatches = [
+            dict(recordingStored=False), dict(recordingStored=1), dict(state="stopping"),
+            dict(batchId=str(uuid4())), dict(run=None), dict(run=dict(run, id=str(uuid4()))),
+            dict(run=dict(run, deviceId=str(uuid4()))), dict(run=dict(run, phase="cleanup")),
+            dict(recordingReceipt=None), dict(recordingReceipt={}),
+        ]
+        for key, value in (("run",str(uuid4())),("bytes",5),("sha256","0"*64),("durationMs",899),
+                           ("stepMs",1),("stepMs",False),("bytes",6.0)):
+            mismatches.append(dict(recordingReceipt={**receipt,key:value}))
+        for change in mismatches:
+            with self.subTest(change=change), self.assertRaises(kit.KitReceiptError):
+                lease.send.return_value = {**status, **change}
+                kit.verify_vault(lease, batch, movie, digest, 6)
+
+
 if __name__ == "__main__":
     unittest.main()

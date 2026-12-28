@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from aws_transfer_test import setup_project
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"runner"))
@@ -64,6 +64,82 @@ def exercise_preflight(client, device, api, queue, batch, folder):
             desktop.assert_not_called()
             recorder.assert_not_called()
             print("PASS preflight rejected before restored, no recording, release confirmed",reason,flush=True)
+
+
+def exercise_vault_receipt(client, device, api, queue, digest, folder, compose, project, owner):
+    from unittest.mock import patch
+    import windows_kit_runner as kit
+
+    clip = subprocess.check_output(["ffmpeg","-nostdin","-v","error","-f","lavfi","-i",
+        "testsrc2=s=360x180:r=8","-t","1","-an","-c:v","libx264","-bf","0","-movflags",
+        "frag_keyframe+empty_moov+default_base_moof","-f","mp4","pipe:1"],timeout=20)
+    movie_digest = sha256(clip).hexdigest()
+
+    def check_player(mode):
+        subprocess.run(["node","ops/windows_kit_ux.cjs"],check=True,timeout=45,
+            env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())),
+            input=json.dumps(dict(url=client.server,key=owner,playback=mode)).encode())
+
+    def recording(root, attempt, lease, lock, expected_build):
+        lease.send("restored")
+        hashes = {"Fixture.dll":expected_build}
+        agent = dict(attempt=str(attempt),transport="named-pipe",actions=["ResetFixture","SaveFixture"],exitCode=0)
+        info = dict(attempt=str(attempt),agent=agent,hashes=hashes,variant="Original",exitCode=0,
+                    outcome="保存失敗  ·  Draft title is empty.",sha256=movie_digest,epoch="2026-01-01T00:00:00Z",
+                    firstFrameMs=0,invokeMs=125,observedMs=250,endMs=1000,durationMs=1000)
+        return info, clip, hashes
+
+    with (patch.dict(os.environ,LOCALAPPDATA=str(folder)), patch.object(kit,"record",side_effect=recording),
+          patch.object(kit.ctypes.windll.user32,"GetDpiForSystem",return_value=96)):
+        previous = None
+        for scenario in ("match","previous","omitted","altered"):
+            batch = api(queue,"POST",dict(count=1,requestId=str(uuid4()),digest=digest,deviceId=device["device"]))
+            lease = Lease(client,device)
+            job = kit.claim(lease,None)
+            send = lease.send
+            messages = []
+            def dispatch(action, **options):
+                nonlocal previous
+                reply = send(action,**options)
+                if action=="collected":
+                    messages.append(options)
+                if action=="status" and options.get("windowsKit"):
+                    if scenario=="match":
+                        previous = reply["recordingReceipt"]
+                    elif scenario=="previous":
+                        assert previous["run"]!=lease.run
+                        reply["recordingReceipt"] = previous
+                    elif scenario=="omitted":
+                        del reply["recordingReceipt"]
+                    else:
+                        reply["recordingReceipt"]["sha256"] = "0"*64
+                return reply
+            with patch.object(lease,"send",side_effect=dispatch):
+                try:
+                    assert kit.execute(lease,job)=="completed" and scenario=="match"
+                except kit.KitReceiptError:
+                    assert scenario!="match"
+            current = api(queue)["batch"]
+            run, = current["runs"]
+            assert current["id"]==batch["id"] and run["id"]==lease.run and run["cleanup"]=="released"
+            assert run["verdict"]=="reproduced" and not kit.pending_path(device).exists()
+            assert not list(kit.trial_base().iterdir())
+            if scenario=="match":
+                assert messages==[dict(windowsKit=True,recordingDigest=movie_digest)]
+                assert run["collection"]=="collected" and current["state"]=="completed"
+                assert api(f"{queue}/{batch['id']}/runs/{lease.run}/video")==clip
+                meta, = api(queue)["movies"]
+                path = f"/attachments/{UUID(project[1:])}-{UUID(meta['file'])}"
+                compose("exec","-T","web","mv","--",path,path+".away")
+                try:
+                    check_player("missing")
+                finally:
+                    compose("exec","-T","web","mv","--",path+".away",path)
+                check_player("restored")
+                assert api(queue)["batch"]==current
+            else:
+                assert not messages and run["collection"]=="missing" and current["state"]=="failed"
+            print("PASS Kit device vault receipt",scenario,"with confirmed release",flush=True)
 
 
 def exercise_claim_loss(client, device, outsider, api, queue, digest, folder):
@@ -169,6 +245,7 @@ def exercise(compose, folder, stack):
     if os.getenv("DG_KIT_PREFLIGHT_ONLY")=="1":
         assert not PORTABLE
         exercise_preflight(client,state,api,queue,batch,folder)
+        exercise_vault_receipt(client,state,api,queue,batch["request"]["digest"],folder,compose,project,owner)
         exercise_claim_loss(client,other,enroll("Outsider"),api,queue,batch["request"]["digest"],folder)
         web.close()
         return

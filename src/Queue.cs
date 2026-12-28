@@ -12,7 +12,9 @@ record Dispatch(string Action,Guid Lease,Guid Run=default,int Sequence=0,ManualT
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
     bool SupportsVariants=false,
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
-    bool WindowsKit=false);
+    bool WindowsKit=false,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? RecordingDigest=null);
 record DispatchReceipt(string Digest);
 record QueueIndex(List<Guid> Active);
 

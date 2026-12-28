@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+from urllib.error import HTTPError
 from windows_kit_workspace import available_bytes, recover, run_child, trial_base, workspace
 from uuid import UUID
 
@@ -25,6 +26,25 @@ record(Path.cwd(),35,attempt=UUID(argv[1]),variant="Original",agent=True)
 
 class KitPreflightError(RuntimeError):
     pass
+
+
+class KitReceiptError(RuntimeError):
+    def __init__(self):
+        super().__init__("録画と保管先の原本を照合できません。試行履歴で録画の保存状況とサーバーの対応版を確認してください。")
+
+
+def verify_vault(lease, batch, movie, digest, size):
+    status = lease.send("status", windowsKit=True)
+    run = status.get("run")
+    if (status.get("recordingStored") is not True or status.get("state") != "active"
+            or status.get("batchId") != batch or not isinstance(run, dict) or run.get("id") != lease.run
+            or run.get("deviceId") != lease.state["device"] or run.get("phase") != "collecting"):
+        raise KitReceiptError()
+    receipt = status.get("recordingReceipt")
+    expected = dict(run=lease.run, sha256=digest, bytes=size, durationMs=movie["durationMs"], stepMs=movie["stepMs"])
+    if not isinstance(receipt, dict) or any(type(receipt.get(k)) is not type(v) or receipt[k] != v
+                                           for k, v in expected.items()):
+        raise KitReceiptError()
 
 
 def require_space(path, required):
@@ -187,11 +207,17 @@ def execute(lease, job):
         def send(action, sequence, **fields):
             if sequence != lease.sequence+1:
                 raise ValueError("Dispatch out of order")
-            lease.send(action, **fields)
+            if action != "collected":
+                return lease.send(action, **fields)
+            try:
+                return lease.send(action, windowsKit=True, recordingDigest=info["sha256"])
+            except HTTPError as error:
+                if error.code == 409:
+                    raise KitReceiptError() from error
+                raise
 
         def verify(movie, digest):
-            if not lease.send("status").get("recordingStored"):
-                raise ValueError("Video unavailable in vault")
+            verify_vault(lease, job["batchId"], movie, digest, len(clip))
 
         collect(send, info, clip, attempt, "Original", hashes, env, verify)
         print("PASS Windows Kit", attempt, info["sha256"])

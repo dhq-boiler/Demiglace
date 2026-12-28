@@ -53,8 +53,19 @@ sealed partial class Store
         if(link==null || link.Device!=terminal?.Id) throw new Denied(403);
         var b=Batch(link.Batch);
         var r=b.Runs.Single(x=>x.Id==link.Run);
-        object Status()=>new {run=r,batchId=b.Id,state=b.State,
-            recordingStored=Load<Movie>(MovieKey(r.Id))?.File!=null};
+        bool Kit()=>SaveFixture.IsKit(Published(RecipeKey(b.Project,b.Issue),b.Version).Recipe);
+        object Status()
+        {
+            var movie=Load<Movie>(MovieKey(r.Id));
+            if(input.Action=="status" && r.Phase=="collecting" && Kit())
+            {
+                if(input.Run!=r.Id) throw new Denied(409);
+                var verified=ReadKitMovie(b.Project,r.Id,movie);
+                return new {run=r,batchId=b.Id,state=b.State,recordingStored=verified!=null,
+                    recordingReceipt=input.WindowsKit && terminal!=null && b.State=="active"?verified:null};
+            }
+            return new {run=r,batchId=b.Id,state=b.State,recordingStored=movie?.File!=null};
+        }
         if(input.Action is "claim" or "status" or "resolveClaim") return Status();
         if(input.Run!=r.Id) throw new Denied(409);
         var receipt=$"queue/event/{r.Id}/{input.Sequence}";
@@ -112,8 +123,13 @@ sealed partial class Store
                     ?r.Execution:b.State=="stopping"?"cancelled":r.Phase=="preparing"?"restoreFailed":"failed"};
                 break;
             case "collected" or "missing" when r.Phase=="collecting" && (b.Agent==null || r.Report!=null):
-                if(input.Action=="collected" && SaveFixture.IsKit(Published(RecipeKey(b.Project,b.Issue),b.Version).Recipe)
-                    && Load<Movie>(MovieKey(r.Id))?.File==null) throw new Denied(409);
+                if(input.Action=="collected" && Kit())
+                {
+                    // Deletion can race the receipt. Older kits omit the digest, so always recheck the vault.
+                    var verified=ReadKitMovie(b.Project,r.Id,Load<Movie>(MovieKey(r.Id)));
+                    if(verified==null || ((input.WindowsKit || input.RecordingDigest!=null) &&
+                        input.RecordingDigest!=verified.Sha256)) throw new Denied(409);
+                }
                 r=r with {Phase="cleanup",Collection=input.Action};
                 break;
             case "cleanupFailed" when r.Phase=="cleanup" && b.State!="blocked":

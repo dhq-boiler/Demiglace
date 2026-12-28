@@ -54,7 +54,7 @@ def exercise(compose, port, tls, review=None, *, archive=None):
     a, b = ["/" + call(owner, "", "POST", {"name": name})["id"] for name in ["開発", "B"]]
     audit_project="/"+call(owner,"","POST",{"name":"監査"})["id"]
     exercise_journal(call,owner,key("reviewer"),audit_project,a)
-    check_movies=exercise_movies(call,owner,key("movieguest"))
+    check_movies=exercise_movies(call,owner,key("movieguest"),compose)
     check_quotes=exercise_cloud_quotes(call,key,owner,port,tls)
     exercise_integration(call,compose,owner,key("api_reader"),key("api_auditor"),audit_project,port,tls)
     check_roles=lifecycle(call,owner,key("g02super"),key("g02judge"),key("g02audit"),port,tls)
