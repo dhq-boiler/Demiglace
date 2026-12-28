@@ -54,7 +54,7 @@ static partial class AccessApi
         routes.MapPost("/{issue:guid}/progress", (HttpContext c, Guid id, Guid issue, IssueProgress input) =>
             Results.Ok(Db(c).ReportProgress(id,Actor(c),issue,input)));
         routes.MapPost("/{issue:guid}/comments", (HttpContext c, Guid id, Guid issue, NoteInput input) =>
-            Results.Ok(new { id = Db(c).Append(id, Actor(c), issue, input.Text, null) }));
+            Results.Ok(new { id = Db(c).Comment(id, Actor(c), issue, input) }));
         routes.MapPost("/{issue:guid}/attachments", (HttpContext c, Guid id, Guid issue, FileInput input) =>
             Results.Ok(new { id = Db(c).Append(id, Actor(c), issue, input.Name, input) }));
     }

@@ -399,7 +399,19 @@
 <button type="button" id="newAttachment">添付ファイルの添付</button>
 </div>
 </div>
-<form id="addNote" hidden><label>コメント<textarea id="note" maxlength="4000" required></textarea></label><button>コメントを追加</button>
+<form id="addNote" hidden>
+<div class="wide" id="commentMarkdown">
+<div class="line"><strong>コメント</strong><span id="noteMdCount"></span>
+<label>ツールバー<select id="noteMdMode"><option value="auto">自動</option><option value="classic">クラシック</option></select></label>
+<button type="button" id="noteMdImage">画像を挿入</button>
+<button type="button" id="noteMdPreview">プレビュー</button></div>
+<small id="noteMdHelp">画像は貼り付け、またはファイルから挿入できます。保存時に通常添付として閲覧者に共有します（追加分は合計 1 MiB・12枚まで）。</small>
+<input type="file" hidden id="noteMdPicker" accept="image/png,image/jpeg,image/webp">
+<div id="noteMdHost"></div>
+<textarea id="note" aria-label="コメントの Markdown 原文" maxlength="4000" rows="8"></textarea>
+<p id="noteMdStatus" role="status"></p>
+</div>
+<button>コメントを追加</button>
 <button type="button" id="cancelNote">キャンセル</button></form>
 <form id="addFile" hidden><label>添付（1ファイル 1 MiB まで）<input type="file" id="file" required></label>
 <label>公開範囲<select id="kind"><option value="normal">通常（課題の閲覧者）</option><option value="log">機密ログ</option><option value="video">機密録画</option><option value="file">機密ファイル</option></select></label>

@@ -21,7 +21,7 @@ function clearIssues(){
   timelineGeneration++
   clearTimeout(timelineTimer)
   el('timelineStatus').textContent=''
-  timelineImages.disconnect()
+  releaseComments();timelineImages.disconnect()
   delete el('entries').dataset.path
   el('rechecks').replaceChildren()
   el('rechecks').hidden=true
@@ -81,7 +81,7 @@ const eventLabels={authorize:'承認',step:'状態を変更',created:'課題を�
   published:'再現手順を公開',manual:'手動試行を記録',resolved:'改善を解決',finding:'正式な司法判定',
   order:'作業を委託',claimed:'作業を開始',submitted:'成果物を提出',
   decision:'意思決定を依頼',decided:'意思決定が確定',proposal:'要件を提案',vote:'要件に投票'}
-function timelineRow(event){
+function timelineRow(event,files){
   const item=node('li','','eventRow')
   item.dataset.kind=event.kind
   item.tabIndex=-1
@@ -89,7 +89,13 @@ function timelineRow(event){
   when.dateTime=event.at
   const header=node('div','','line')
   header.append(node('strong',eventLabels[event.kind]||actions[event.kind]||event.kind),node('span',event.actor||'旧メンバー'),when)
-  item.append(header,node('p',event.text))
+  item.append(header)
+  if(event.kind==='comment'&&event.entry?.markdown){
+    const host=node('div',event.text,'commentView')
+    host.comment={host,text:event.text,files}
+    item.append(host)
+    commentViews.observe(host)
+  }else item.append(node('p',event.text))
   const e=event.entry
   if(e?.kind){
     item.append(node('small',(e.kind==='normal'?'通常':'機密'+kinds[e.kind])+' ／ '+e.id+' ／ '+
@@ -119,7 +125,7 @@ async function loadTimeline(auto=false){
   const path=issueRoot()+'/'+current.id+'/timeline'
   const list=el('entries'),status=el('timelineStatus')
   if(list.dataset.path!==path){
-    timelineImages.disconnect()
+    releaseComments();timelineImages.disconnect()
     list.replaceChildren()
     list.dataset.path=path
     status.textContent='履歴を読み込み中…'
@@ -131,15 +137,17 @@ async function loadTimeline(auto=false){
       if(!valid())return
       syncTimelineActions(data)
       const rows=data.items
+      const files=rows.filter(e=>e.entry?.kind).map(e=>e.entry)
       {
         const first=rows.findIndex((e,i)=>list.children[i]?.timelineKey!==JSON.stringify(e))
         const keep=first<0?rows.length:first
         while(list.childElementCount>keep){
+          releaseComment(list.lastElementChild)
           timelineImages.unobserve(list.lastElementChild)
           list.lastElementChild.remove()
         }
         for(const event of rows.slice(keep)){
-          const item=timelineRow(event)
+          const item=timelineRow(event,files)
           item.timelineKey=JSON.stringify(event)
           list.append(item)
         }
@@ -148,7 +156,7 @@ async function loadTimeline(auto=false){
     }
   }catch{
     if(!valid())return
-    timelineImages.disconnect()
+    releaseComments();timelineImages.disconnect()
     syncTimelineActions(null)
     list.replaceChildren()
     status.textContent='履歴を取得できません。権限と接続を確認し、履歴を更新してください。'
@@ -214,7 +222,7 @@ async function openReport(id,keepActivity=false,scroll=true){
   dirty = false
   el('report').reset()
   chooseTags(f?.tags||[])
-  if(!keepActivity) for(const name of ['addNote','addFile']) el(name).reset()
+  if(!keepActivity) for(const name of ['addNote','addFile']) closeComposer(name)
   el('reportTop').hidden = el('report').hidden = false
   el('activity').hidden = !id
   el('issueHeading').textContent = id ? '#'+current.number+'　'+f.title : '課題を登録'
@@ -299,7 +307,10 @@ async function append(path,body){
   moveFocus(el('entries').lastElementChild||el('note'))
 }
 form('addNote',async()=>{
-  await append('/comments',{text:el('note').value})
+  const text=el('note').value
+  if(!text.trim())throw Error('コメントを入力してください。')
+  const images=await noteEditor.markdownImages()
+  await append('/comments',{text,markdown:true,images})
   closeComposer('addNote')
   return 'コメントを追加しました。'
 })

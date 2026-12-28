@@ -19,6 +19,10 @@ sealed partial class Store
     {
         ReviewCriterion[] tests=number switch {
             1 or 2 or 3 => [new("offline","DG-001 独立試験26件と境界回帰4件")],
+            89 => [
+                new("comment markdown preview, reload and reader","詳細と同じエディタで見出し・強調・画像をプレビューし、投稿後に再読込して閲覧者も表示できる"),
+                new("comment markdown rights and compatibility","閲覧者の投稿、不正画像、空欄と文字数超過を拒否し、従来のコメント形式を維持する"),
+                new("markdown attachment persistence and access","Web再起動後もコメント、添付画像の参照と詳細を保持する")],
             87 => [
                 new("shortcut modes","EnterとCtrl+Enterを選択でき、再読込後も設定を保持し、変換中と連打で誤送信しない"),
                 new("shortcut markdown","Markdownから保存でき、設定に応じて改行と送信を区別できる")],

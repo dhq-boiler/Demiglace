@@ -55,6 +55,10 @@ try:
     item=detail['item']
     files=[e['id'] for e in detail['entries'] if e['kind']=='normal']
     body=item['fields']['body']
+    assert len(files)==3
+    comment=detail['entries'][-1]
+    assert comment['markdown'] and '](/issue-images/'+files[-1]+')' in comment['text']
+    files=files[:2]
     assert len(files)==2 and all('](/issue-images/'+i+')' in body for i in files) and 'base64' not in body
     bad=dict(fields=item['fields'],revision=item['revision'],images=[dict(id=files[0],data='YWJj')])
     call(owner,route,bad,400,'PUT')
@@ -67,6 +71,17 @@ try:
     call(owner,route,dict(bad,images=[dict(img,id=str(uuid.uuid4()))]),400,'PUT')
     large=data[:-12]+bytes(1048576)+data[-12:]
     call(owner,route,dict(bad,images=[dict(img,data=base64.b64encode(large).decode())]),413,'PUT')
+    post=route+'/comments'
+    payload=dict(text='![x](/issue-images/'+files[0]+')',markdown=True,images=[img])
+    call(other,post,payload,403)
+    call(owner,post,dict(payload,images=[img,img]),400)
+    call(owner,post,dict(payload,markdown=False),400)
+    for text in [' ', 'a'*4001]:
+        call(owner,post,dict(text=text,markdown=True),400)
+    call(owner,post,dict(text='**legacy**'))
+    detail=call(other,route)
+    assert len(detail['entries'])==5 and not detail['entries'][-1].get('markdown')
+    print('PASS comment markdown rights and compatibility')
     compose('up','-d','--no-deps','--force-recreate','--wait','web')
     after=call(other,route)
     assert after['item']==item and after['entries']==detail['entries']
@@ -82,4 +97,4 @@ try:
         print('PASS review handoff and permission, reader denied, writer accepted, duplicate denied')
 finally:
     compose('down','-v','--rmi','local')
-if '--scope' in sys.argv:print('PASS review scope',74 if '--navigation' in sys.argv else 73)
+if '--scope' in sys.argv:print('PASS review scope',89 if '--comments' in sys.argv else 74 if '--navigation' in sys.argv else 73)

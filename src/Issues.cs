@@ -21,9 +21,9 @@ record IssueRef(Guid Id, int Number, string Title, int Revision, string State, s
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AgentName = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AgentActive = null);
 record IssueCount(int Value);
-record NoteInput(string Text);
+record NoteInput(string Text,bool Markdown=false,IssueImage[]? Images=null);
 record FileInput(string Name, string Kind, byte[] Data, string? Category=null);
-record Entry(Guid Id, Guid Author, string Name, DateTimeOffset At, string Text, string? Kind, DateTimeOffset? Expires=null, DateTimeOffset? ProtectUntil=null, string? Unavailable=null, Guid? RunId=null);
+record Entry(Guid Id, Guid Author, string Name, DateTimeOffset At, string Text, string? Kind, DateTimeOffset? Expires=null, DateTimeOffset? ProtectUntil=null, string? Unavailable=null, Guid? RunId=null,bool Markdown=false);
 
 sealed partial class Store
 {
@@ -160,10 +160,18 @@ sealed partial class Store
         var item = new Issue(issue, number, old?.Reporter ?? actor.Id, old?.ReporterName ?? actor.Name,
             old?.Created ?? DateTimeOffset.UtcNow, input.Revision+1, f with {Title=f.Title.Trim()},
             old?.State ?? "open", old?.Resolution, old?.Reason);
-        var images=input.Images??[];
+        var (body,attached)=StoreImages(project,actor,f.Body,input.Images??[]);
+        item=item with {Fields=item.Fields with {Body=body}};
+        var result=PersistIssue(p, actor, old, item, "edit");
+        foreach(var file in attached)RecordEntry(project,actor,issue,$"image-{file}.png","normal",file,null);
+        return result;
+    }
+
+    (string? Text,List<Guid> Files) StoreImages(Guid project,Human actor,string? text,IssueImage[] images)
+    {
         if(images.Length>12 || images.Any(x=>x==null || x.Id==Guid.Empty || x.Data==null ||
             !ValidImageHeader(x.Data) ||
-            f.Body?.Contains($"](/issue-images/{x.Id})")!=true) ||
+            text?.Contains($"](/issue-images/{x.Id})")!=true) ||
             images.DistinctBy(x=>x.Id).Count()!=images.Length)throw new Denied(400);
         var attached=new List<Guid>();
         if(images.Length>0)
@@ -173,14 +181,27 @@ sealed partial class Store
             foreach(var image in images)
             {
                 var file=Attach(project,actor.Id,"normal",image.Data);
-                item=item with {Fields=item.Fields with {Body=item.Fields.Body!.Replace(
-                    $"](/issue-images/{image.Id})",$"](/issue-images/{file})")}};
+                text=text!.Replace(
+                    $"](/issue-images/{image.Id})",$"](/issue-images/{file})");
                 attached.Add(file);
             }
         }
-        var result=PersistIssue(p, actor, old, item, "edit");
-        foreach(var file in attached)RecordEntry(project,actor,issue,$"image-{file}.png","normal",file,null);
-        return result;
+        return (text,attached);
+    }
+
+    public Guid Comment(Guid project,Human actor,Guid issue,NoteInput input)
+    {
+        if(!input.Markdown)
+        {
+            if(input.Images is {Length:>0})throw new Denied(400);
+            return Append(project,actor,issue,input.Text,null);
+        }
+        Require(project,actor.Id,"write");
+        GetIssue(project,issue);
+        if(string.IsNullOrWhiteSpace(input.Text)||input.Text.Length>4000)throw new Denied(400);
+        var (text,files)=StoreImages(project,actor,input.Text,input.Images??[]);
+        foreach(var file in files)RecordEntry(project,actor,issue,$"image-{file}.png","normal",file,null);
+        return RecordEntry(project,actor,issue,text!,null,Guid.NewGuid(),null,true);
     }
 
     static bool ValidImageHeader(ReadOnlySpan<byte> data)
@@ -203,11 +224,11 @@ sealed partial class Store
         return RecordEntry(project,actor,issue,text,file?.Kind,id,runId);
     }
 
-    Guid RecordEntry(Guid project,Human actor,Guid issue,string text,string? kind,Guid id,Guid? runId)
+    Guid RecordEntry(Guid project,Human actor,Guid issue,string text,string? kind,Guid id,Guid? runId,bool markdown=false)
     {
         var key = $"entries/{project}/{issue}";
         int n = checked(Count(key)+1);
-        Save($"{key}/{n}", new Entry(id, actor.Id, actor.Name, DateTimeOffset.UtcNow, text.Trim(), kind, RunId:runId));
+        Save($"{key}/{n}", new Entry(id, actor.Id, actor.Name, DateTimeOffset.UtcNow, markdown?text:text.Trim(), kind, RunId:runId,Markdown:markdown));
         Save(key, new IssueCount(n));
         var target=kind==null?IndexNode(project,RefOf("minutes",id),n.ToString()):
             IndexNode(project,RefOf("evidence",id),Meta(project,id).Digest,file:id);

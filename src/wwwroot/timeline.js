@@ -10,6 +10,7 @@ function timelinePopup(open){
   }
 }
 function closeComposer(id){
+  if(id==='addNote')noteEditor.clearMarkdown()
   el(id).reset()
   el(id).hidden=true
   el('timelineActions').hidden=!writable||!timelineSnapshot
@@ -44,7 +45,8 @@ for(const [name,formId,control] of [['Comment','addNote','note'],['Attachment','
     timelinePopup(false)
     el('timelineActions').hidden=true
     el(formId).hidden=false
-    moveFocus(el(control))
+    if(formId==='addNote')noteEditor.mountMarkdown(evidenceOptions)
+    else moveFocus(el(control))
   }
   el(control==='note'?'cancelNote':'cancelFile').onclick=()=>{
     closeComposer(formId)

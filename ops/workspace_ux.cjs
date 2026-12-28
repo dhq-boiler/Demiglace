@@ -112,7 +112,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
     await p.click('#issueNav a[data-target="comments"]')
     await p.click('#timelinePlus')
     await p.click('#newComment')
-    assert(await p.isVisible('#note'))
+    await p.frameLocator('#noteMdHost iframe').locator('#editor_content').waitFor()
     await p.click('#cancelNote')
     assert(!await p.isVisible('#report'))
     await p.goBack()
