@@ -6,10 +6,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
-from windows_kit_receive import DIGEST
+from windows_kit_receive import DIGEST, EXPANDED, REPLAY_BYTES, SIZE
 
 BASE = Path(__file__).resolve().parents[1]
-DIST = BASE/"artifacts/distribution/windows-kit.zip"
+DIST = Path(os.environ.get("DG_KIT_DISTRIBUTION", BASE/"artifacts/distribution")).resolve()/"windows-kit.zip"
 
 def build():
     source = BASE/"artifacts"/f"windows-kit-{DIGEST[:12]}.zip"
@@ -18,10 +18,12 @@ def build():
     with TemporaryDirectory(dir=DIST.parent) as temp:
         staged = Path(temp)/DIST.name
         with source.open("rb") as data, ZipFile(staged,"x",ZIP_DEFLATED,compresslevel=1) as out:
-            if file_digest(data,"sha256").hexdigest()!=DIGEST:
+            if source.stat().st_size!=SIZE or file_digest(data,"sha256").hexdigest()!=DIGEST:
                 raise ValueError("Kit digest mismatch")
             data.seek(0)
             with ZipFile(data) as kit:
+                if sum(i.file_size for i in kit.infolist() if i.filename!="SHA256SUMS")!=EXPANDED:
+                    raise ValueError("Kit expansion size mismatch")
                 for name in kit.namelist():
                     if name.startswith("python/") and not name.startswith("python/PIL/") and not name.endswith("._pth"):
                         out.writestr(name,kit.read(name))
@@ -52,7 +54,8 @@ def build():
     output = BASE/"artifacts/kit-starter-build"
     subprocess.run(["cargo","build","--release","--locked","--manifest-path",BASE/"ops/kit-starter/Cargo.toml"],
                    check=True,env=dict(os.environ,CARGO_TARGET_DIR=str(output),
-                                       KIT_DIGEST=digest,KIT_SIZE=str(DIST.stat().st_size),KIT_EXPANDED=str(expanded)))
+                                       KIT_DIGEST=digest,KIT_SIZE=str(DIST.stat().st_size),KIT_EXPANDED=str(expanded),
+                                       KIT_REPLAY=str(REPLAY_BYTES)))
     starter = (output/"release/Start-Demiglace.exe").read_bytes()
     (DIST.parent/"Start-Demiglace.exe").write_bytes(starter)
     print("Starter SHA256",sha256(starter).hexdigest())

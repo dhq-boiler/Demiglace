@@ -14,6 +14,7 @@ import windows_kit_runner as kit
 
 class Recovery(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(kit,"preflight"))
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         profile = patch.dict(os.environ, LOCALAPPDATA=directory.name)

@@ -8,7 +8,7 @@ import sys
 from uuid import UUID
 
 from device import Runner
-from windows_kit_runner import ARCHIVE, run_kit
+from windows_kit_runner import ARCHIVE, KitPreflightError, preflight, run_kit
 from windows_kit_receive import extract, receive
 import windows_probe as win
 
@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def check_tools():
+    preflight()
     with workspace() as (root, lock):
         with ARCHIVE.open("rb") as source:
             receive(source,root/"kit.zip")
@@ -70,4 +71,8 @@ def main():
 
 
 if __name__=="__main__":
-    main()
+    try:
+        main()
+    except KitPreflightError as error:
+        print(error, flush=True)
+        raise SystemExit(20)

@@ -29,11 +29,14 @@ fn runner(root: &Path) -> Command {
     cmd
 }
 
-fn check_space(available: u64, archive: u64, expanded: u64) -> Result<()> {
+fn check_space(available: u64, archive: u64, expanded: u64, replay: u64) -> Result<()> {
     const MIB: u64 = 1024 * 1024;
+    if archive == 0 || expanded == 0 || replay == 0 {
+        return Err("配布サイズが不正です。".into());
+    }
     let required = archive
         .checked_add(expanded)
-        .and_then(|bytes| bytes.checked_add(1024 * MIB))
+        .and_then(|bytes| bytes.checked_add(replay))
         .ok_or("配布サイズが不正です。")?;
     if available < required {
         return Err(format!(
@@ -69,7 +72,12 @@ fn preflight(parent: &Path, system: &Path) -> Result<()> {
     {
         return Err(io::Error::last_os_error().into());
     }
-    check_space(free, SIZE.parse()?, env!("KIT_EXPANDED").parse()?)
+    check_space(
+        free,
+        SIZE.parse()?,
+        env!("KIT_EXPANDED").parse()?,
+        env!("KIT_REPLAY").parse()?,
+    )
 }
 
 fn install(source: &Path, target: &Path) -> Result<()> {
@@ -247,11 +255,13 @@ fn start() -> Result<()> {
 
 #[test]
 fn reserve_playback_space_before_download() {
-    let exact = (1_u64 << 30) + 300;
-    assert!(check_space(exact, 100, 200).is_ok());
-    assert!(check_space(exact - 1, 100, 200).is_err());
-    assert!(check_space(u64::MAX, u64::MAX, 1).is_err());
-    assert!(check_space(u64::MAX, 0, u64::MAX).is_err());
+    let replay: u64 = env!("KIT_REPLAY").parse().unwrap();
+    let exact = replay + 300;
+    assert!(check_space(exact, 100, 200, replay).is_ok());
+    assert!(check_space(exact - 1, 100, 200, replay).is_err());
+    assert!(check_space(u64::MAX, u64::MAX, 1, replay).is_err());
+    assert!(check_space(u64::MAX, 1, 2, u64::MAX).is_err());
+    assert!(check_space(u64::MAX, 1, 2, 0).is_err());
 }
 
 fn main() {

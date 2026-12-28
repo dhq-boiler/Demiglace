@@ -1,16 +1,15 @@
 """Device-side, fixed Windows Kit only. No server-supplied commands or paths."""
 import ctypes
-from hashlib import sha256
+from hashlib import file_digest, sha256
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
-from windows_kit_workspace import recover, run_child, trial_base, workspace
+from windows_kit_workspace import available_bytes, recover, run_child, trial_base, workspace
 from uuid import UUID
 
 from aws_transfer import collect
-from windows_kit_receive import DIGEST, extract, receive
+from windows_kit_receive import CAPTURE_BYTES, DIGEST, MIB, REPLAY_BYTES, SIZE, extract, receive
 from visual_studio import Lease, require_desktop, run_once
 from windows_kit_workspace import _exclusive, _plain
 from windows_probe import protect
@@ -24,13 +23,48 @@ record(Path.cwd(),35,attempt=UUID(argv[1]),variant="Original",agent=True)
 """
 
 
-def record(root, attempt, lease, lock):
-    with ARCHIVE.open("rb") as source:
-        receive(source, root/"kit.zip")
-    extract(root/"kit.zip", root)
+class KitPreflightError(RuntimeError):
+    pass
+
+
+def require_space(path, required):
+    try:
+        available = available_bytes(path)
+    except OSError as error:
+        raise KitPreflightError("作業先の空き容量を確認できません。保存先のアクセス権を確認してください。") from error
+    if available < required:
+        raise KitPreflightError(
+            f"作業先の空き容量が不足しています。必要 {(required + MIB - 1) // MIB} MiB、"
+            f"空き {available // MIB} MiB。空き容量を確保してから再実行してください。")
+
+
+def preflight(*, verify=False):
+    require_space(trial_base(), REPLAY_BYTES)
+    try:
+        if _plain(ARCHIVE, False).st_size != SIZE:
+            raise ValueError("Wrong size")
+        if verify:
+            with ARCHIVE.open("rb") as source:
+                if file_digest(source, "sha256").hexdigest() != DIGEST:
+                    raise ValueError("Wrong digest")
+    except (OSError, ValueError) as error:
+        raise KitPreflightError("Windows Kit を照合できません。配布版のファイルを確認してください。") from error
+
+
+def record(root, attempt, lease, lock, expected_build):
+    require_space(root, REPLAY_BYTES)
+    try:
+        with ARCHIVE.open("rb") as source:
+            receive(source, root/"kit.zip")
+        extract(root/"kit.zip", root)
+    except (OSError, ValueError) as error:
+        raise KitPreflightError("Windows Kit の展開に失敗しました。配布版と空き容量を確認してください。") from error
     (root/"kit.zip").unlink()
     subject = root/"experiments/replay-poc/Fixture/bin/Release/net10.0-windows/publish"
     hashes = {path.name: sha256(path.read_bytes()).hexdigest() for path in subject.iterdir()}
+    if not expected_build or expected_build != hashes.get("Fixture.dll"):
+        raise KitPreflightError("検体のビルドが再生手順と一致しません。手順の版と配布版を確認してください。")
+    require_space(root, CAPTURE_BYTES)
     env = {k:v for k,v in os.environ.items() if k.upper() in (
         "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SYSTEMDRIVE", "COMSPEC")}
     env.update(TMP=str(root), TEMP=str(root), DOTNET_ROOT=str(root/"dotnet"),
@@ -124,6 +158,7 @@ def persist(path, data, *, replace=False):
 
 
 def claim(lease, batch):
+    preflight()
     path = pending_path(lease.state)
     data = dict(server=lease.client.server, device=lease.state["device"], lease=lease.lease)
     persist(path, dict(data, claiming=True, continueBatch=batch))
@@ -137,25 +172,16 @@ def claim(lease, batch):
 
 def execute(lease, job):
     path = pending_path(lease.state)
-    result = run_trial(lease, job)
-    if result["run"]["phase"] == "finished" and result["run"]["cleanup"] == "released":
-        path.unlink()
-    return result["state"]
-
-
-def run_trial(lease, job):
     lease.run = job["run"]["id"]
-    lease.thread.start()
     attempt = UUID(lease.run)
+    lease.thread.start()
     try:
         env = job["version"]["recipe"]["environment"]
         if (env["fixtureHash"] != DIGEST or not env["recording"] or job.get("agent")
                 or env["dpi"] != ctypes.windll.user32.GetDpiForSystem()):
-            raise ValueError("Kit environment mismatch")
+            raise KitPreflightError("再生条件が一致しません。Windows Kit の版、録画設定と画面の拡大率を確認してください。")
         with workspace(attempt) as (root, lock):
-            info, clip, hashes = record(root, attempt, lease, lock)
-        if env["buildHash"] != hashes["Fixture.dll"]:
-            raise ValueError("Wrong build")
+            info, clip, hashes = record(root, attempt, lease, lock, env["buildHash"])
         lease.guard()
 
         def send(action, sequence, **fields):
@@ -171,7 +197,10 @@ def run_trial(lease, job):
         print("PASS Windows Kit", attempt, info["sha256"])
     finally:
         result = lease.finish(cleared(attempt))
-    return result
+        run = result["run"]
+        if run["id"] == lease.run and run["phase"] == "finished" and run["cleanup"] == "released":
+            path.unlink()
+    return result["state"]
 
 
 def run_kit(client, state, wait):
@@ -183,6 +212,5 @@ def run_kit(client, state, wait):
         lock = _exclusive(guard, False)
     with lock:
         reconcile(client, state)
-        if not ARCHIVE.is_file() or shutil.disk_usage(trial_base()).free < 1024**3:
-            raise ValueError("Kit missing or insufficient space")
+        preflight(verify=True)
         return run_once(client, state, wait, kit=execute, kit_claim=claim)

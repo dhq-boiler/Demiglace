@@ -19,6 +19,53 @@ from windows_kit_runner import run_kit
 PORTABLE = os.getenv("DG_KIT_BOOTSTRAP")=="1"
 
 
+def exercise_preflight(client, device, api, queue, batch, folder):
+    from unittest.mock import patch
+    import windows_kit_runner as kit
+
+    def denied(action, message):
+        try:
+            action()
+        except kit.KitPreflightError as error:
+            assert message in str(error), str(error)
+        else:
+            raise AssertionError("Unexpected playback")
+
+    with (patch.dict(os.environ, LOCALAPPDATA=str(folder)),
+          patch.object(kit,"require_desktop",side_effect=AssertionError("Desktop requested")) as desktop,
+          patch.object(kit,"run_child",side_effect=AssertionError("Recorder started")) as recorder):
+        pending = kit.pending_path(device)
+        with patch.object(kit,"available_bytes",return_value=kit.REPLAY_BYTES-1):
+            denied(lambda: kit.claim(Lease(client,device),None), "空き容量")
+        assert api(queue)["batch"]==batch and not pending.exists()
+        print("PASS low quota preserves untouched queue and device",flush=True)
+        for reason in ("ビルド","空き容量"):
+            if reason=="空き容量":
+                batch = api(queue,"POST",dict(count=1,requestId=str(uuid4()),digest=batch["request"]["digest"],
+                                              deviceId=device["device"]))
+            lease = Lease(client,device)
+            job = kit.claim(lease,None)
+            assert pending.exists() and job["batchId"]==batch["id"]
+            environment = job["version"]["recipe"]["environment"]
+            environment["dpi"] = kit.ctypes.windll.user32.GetDpiForSystem()
+            if reason=="ビルド":
+                environment["buildHash"] = "0"*64
+                denied(lambda: kit.execute(lease, job), reason)
+            else:
+                with patch.object(kit,"available_bytes",side_effect=[kit.REPLAY_BYTES,kit.CAPTURE_BYTES-1]):
+                    denied(lambda: kit.execute(lease, job), reason)
+            after = api(queue)
+            run, = after["batch"]["runs"]
+            assert after["batch"]["id"]==batch["id"] and after["batch"]["state"]=="failed"
+            assert run["cleanup"]=="released" and run["verdict"]=="inconclusive"
+            assert [e["action"] for e in run["events"]]==["claim","failed","released"]
+            assert after["movies"]==[dict(id=run["id"],reason="absent",available=False)]
+            assert not pending.exists() and not list(kit.trial_base().iterdir())
+            desktop.assert_not_called()
+            recorder.assert_not_called()
+            print("PASS preflight rejected before restored, no recording, release confirmed",reason,flush=True)
+
+
 def exercise_claim_loss(client, device, outsider, api, queue, digest, folder):
     from unittest.mock import patch
     from urllib.error import HTTPError
@@ -119,6 +166,12 @@ def exercise(compose, folder, stack):
     if not PORTABLE:
         assert Lease(client,state).send("claim",supportsVariants=True)["idle"]
     print("PASS explicit device and kit-only claims", flush=True)
+    if os.getenv("DG_KIT_PREFLIGHT_ONLY")=="1":
+        assert not PORTABLE
+        exercise_preflight(client,state,api,queue,batch,folder)
+        exercise_claim_loss(client,other,enroll("Outsider"),api,queue,batch["request"]["digest"],folder)
+        web.close()
+        return
     if PORTABLE and transport=="native" and os.getenv("DG_KIT_LOCKED")=="1":
         import windows_probe
         assert not windows_probe.desktop(), "This test requires an unavailable desktop"

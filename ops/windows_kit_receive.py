@@ -12,6 +12,12 @@ from zipfile import ZipFile
 
 DIGEST = "e1c317586b073c0b6169fa1571dfe3920e0bfb7cf7630ba5727ddc3cdfebbd96"
 SIZE = 217638488
+EXPANDED = 521106791
+MIB = 1 << 20
+# Capture.cs keeps the raw frames and both PNG sets until decoding finishes.
+CAPTURE_BYTES = 256 * (1600 * 1000 * 4 + 7 * MIB) + 257 * 7 * MIB + (128 + 16) * MIB
+# The temporary archive is removed before starting the recorder.
+REPLAY_BYTES = EXPANDED + max(SIZE, CAPTURE_BYTES)
 POWERSHELL = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
 
 
@@ -99,8 +105,8 @@ def replay(folder):
 
 def main():
     base = desktop()
-    if shutil.disk_usage(base).free < 1024**3:
-        raise RuntimeError("Less than 1 GiB free")
+    if shutil.disk_usage(base).free < REPLAY_BYTES:
+        raise RuntimeError(f"Replay requires {(REPLAY_BYTES + MIB - 1) // MIB} MiB free")
     print("PASS Windows desktop owner and space", flush=True)
     try:
         with tempfile.TemporaryDirectory(prefix="dg-inject-", dir=base) as tmp:
@@ -109,6 +115,8 @@ def main():
             receive(sys.stdin.buffer, archive)
             extract(archive, folder)
             archive.unlink()
+            if shutil.disk_usage(folder).free < CAPTURE_BYTES:
+                raise RuntimeError("Insufficient space for recording after extraction")
             replay(folder)
     finally:
         if 'folder' in locals() and not folder.exists():

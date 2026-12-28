@@ -1,0 +1,113 @@
+"""Windows Kit preflight with a disposable local profile and synthetic payloads."""
+from hashlib import sha256
+import os
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from unittest.mock import Mock, patch
+from uuid import uuid4
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]/"runner"))
+import windows_kit_receive as package
+import windows_kit_runner as kit
+
+
+class Preflight(unittest.TestCase):
+    def setUp(self):
+        profile = Path(self.enterContext(TemporaryDirectory()))
+        self.enterContext(patch.dict(os.environ, LOCALAPPDATA=str(profile)))
+        self.state = dict(device=str(uuid4()))
+        self.archive = profile/"kit.zip"
+        self.archive.write_bytes(b"abc")
+        self.enterContext(patch.object(kit, "ARCHIVE", self.archive))
+        self.enterContext(patch.object(kit, "SIZE", 3))
+        self.enterContext(patch.object(kit, "DIGEST", sha256(b"abc").hexdigest()))
+        self.free = self.enterContext(patch.object(kit, "available_bytes", return_value=kit.REPLAY_BYTES))
+
+    def test_quota_is_for_current_user_and_includes_extracted_files_and_all_frames(self):
+        self.assertEqual(kit.CAPTURE_BYTES, 5_554_831_360)
+        self.assertEqual(kit.REPLAY_BYTES, 6_075_938_151)
+        kit.preflight(verify=True)
+        self.free.assert_called_once_with(kit.trial_base())
+        self.free.return_value -= 1
+        with self.assertRaisesRegex(kit.KitPreflightError, "必要 .* MiB、空き .* MiB"):
+            kit.preflight()
+
+    def test_unreadable_quota_never_dispatches_or_persists_a_claim(self):
+        self.free.side_effect = PermissionError("private path")
+        lease = Mock(state=self.state)
+        with self.assertRaisesRegex(kit.KitPreflightError, "確認できません") as error:
+            kit.claim(lease, None)
+        self.assertNotIn("private", str(error.exception))
+        lease.send.assert_not_called()
+        self.assertFalse(kit.pending_path(self.state).exists())
+
+    def test_every_poll_including_continuations_checks_space_again(self):
+        lease = Mock(state=self.state, lease=str(uuid4()), client=Mock(server="https://test.invalid"))
+        lease.send.return_value = dict(idle=True)
+        self.assertEqual(kit.claim(lease, None), dict(idle=True))
+        self.free.return_value = 1 << 30
+        for batch in (None, str(uuid4())):
+            with self.assertRaises(kit.KitPreflightError):
+                kit.claim(lease, batch)
+        self.assertEqual(lease.send.call_count, 1)
+        self.assertFalse(kit.pending_path(self.state).exists())
+
+    def test_missing_truncated_or_substituted_archive_never_starts_polling(self):
+        with patch.object(kit,"run_once") as poll:
+            for value in (None, b"ab", b"xyz"):
+                with self.subTest(value=value):
+                    self.archive.unlink(missing_ok=True)
+                    if value is not None:
+                        self.archive.write_bytes(value)
+                    with self.assertRaisesRegex(kit.KitPreflightError, "照合"):
+                        kit.run_kit(Mock(), self.state, 0)
+            poll.assert_not_called()
+
+    def test_low_quota_does_not_block_reconciliation_of_previous_run(self):
+        self.free.return_value = 0
+        with patch.object(kit,"reconcile") as recover, patch.object(kit,"run_once") as poll:
+            with self.assertRaises(kit.KitPreflightError):
+                kit.run_kit(Mock(), self.state, 0)
+            recover.assert_called_once()
+            poll.assert_not_called()
+
+    def test_capacity_lost_after_claim_does_not_copy_archive_and_retains_unconfirmed_receipt(self):
+        self.free.return_value = kit.REPLAY_BYTES - 1
+        receipt = kit.pending_path(self.state)
+        receipt.write_bytes(b"pending")
+        lease = Mock(state=self.state)
+        lease.finish.side_effect = TimeoutError()
+        job = dict(run=dict(id=str(uuid4())), version=dict(recipe=dict(environment=dict(
+            fixtureHash=kit.DIGEST, buildHash="0"*64, recording=True, dpi=kit.ctypes.windll.user32.GetDpiForSystem()))))
+        with patch.object(kit,"receive") as copy, self.assertRaises(TimeoutError):
+            kit.execute(lease, job)
+        copy.assert_not_called()
+        lease.finish.assert_called_once_with(True)
+        self.assertEqual(receipt.read_bytes(), b"pending")
+        self.assertEqual(list(kit.trial_base().iterdir()), [])
+
+    def test_matching_build_and_exact_capacity_reach_the_recorder(self):
+        def unpack(archive, root):
+            subject = root/"experiments/replay-poc/Fixture/bin/Release/net10.0-windows/publish"
+            subject.mkdir(parents=True)
+            (subject/"Fixture.dll").write_bytes(b"sample")
+        def capture(*args, cwd, **kwargs):
+            self.assertFalse((cwd/"kit.zip").exists())
+            (cwd/"steps.json").write_text("{}")
+            (cwd/"capture.mp4").write_bytes(b"synthetic")
+        lease = Mock()
+        self.free.side_effect = [kit.REPLAY_BYTES, kit.CAPTURE_BYTES]
+        expected = sha256(b"sample").hexdigest()
+        with (kit.workspace() as (root, lock), patch.object(package,"SIZE",3),
+              patch.object(package,"DIGEST",kit.DIGEST), patch.object(kit,"extract",side_effect=unpack),
+              patch.object(kit,"require_desktop"), patch.object(kit,"run_child",side_effect=capture) as child):
+            self.assertEqual(kit.record(root, uuid4(), lease, lock, expected),
+                             ({}, b"synthetic", {"Fixture.dll": expected}))
+        lease.send.assert_called_once_with("restored")
+        child.assert_called_once()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -14,6 +14,17 @@ from uuid import uuid4
 _create = c.WinDLL("kernel32", use_last_error=True).CreateFileW
 _create.argtypes = [w.LPCWSTR,w.DWORD,w.DWORD,w.LPVOID,w.DWORD,w.DWORD,w.HANDLE]
 _create.restype = w.HANDLE
+_free = c.WinDLL("kernel32", use_last_error=True).GetDiskFreeSpaceExW
+_free.argtypes = [w.LPCWSTR, c.POINTER(c.c_ulonglong), c.POINTER(c.c_ulonglong), c.POINTER(c.c_ulonglong)]
+_free.restype = w.BOOL
+
+
+def available_bytes(path):
+    # Total free space can exceed the caller's quota.
+    available = c.c_ulonglong()
+    if not _free(str(path), c.byref(available), None, None):
+        raise c.WinError(c.get_last_error())
+    return available.value
 
 
 def _plain(path, directory):
