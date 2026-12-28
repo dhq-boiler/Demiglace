@@ -78,6 +78,8 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     if(path.endsWith('/logo')&&response.status===409)throw Error('別の人がロゴを変更しました。設定を開き直してください。')
     if(path.endsWith('/name')&&response.status===409)throw Error('別の人が名前を変更しました。入力を控えてから開き直してください。')
     if(path.endsWith('/name')&&response.status===400)throw Error('現在と異なる名前を1〜80文字で入力してください。')
+    if(path.includes('/documents/git')&&[400,409].includes(response.status))
+      throw Error(response.status===409?'Git の内容または発議が更新されました。最新の状態を取得して確認してください。':'全ての文書に章があり、現行版と異なる変更があるか確認してください。')
     if(path.includes('/documents/explanations')&&[400,409].includes(response.status))
       throw Error(response.status===409?'版、担当、受付状態が変わりました。入力を控え、説明の状況を更新してください。':'対象の版と入力内容・文字数を確認してください。')
     if(path.includes('/documents')&&[400,409].includes(response.status))

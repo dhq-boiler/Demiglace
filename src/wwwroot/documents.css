@@ -74,12 +74,37 @@
 .traceRow dt,.traceRow dd{margin:0;padding:.4rem .5rem;border-top:1px solid var(--line);white-space:pre-wrap}
 .traceRow dt{color:#31555b;background:var(--paper);font-weight:600}
 .traceRow>details{border-top:1px solid var(--line)}
+.gitStatus{margin:.75rem 0;padding:.9rem 1rem;gap:.65rem;border:1px solid #c3ded4;border-radius:.75rem;background:#eff8f5;color:#184d44}
+.gitStatus>div{flex:1 1 19rem;min-width:0}
+.gitStatus>div>div,.gitPin,.gitFile{font-size:.88rem;line-height:1.7}
+.gitStatus.gitOffline{background:#fff6e4;color:#714509;border-color:#e8c995}
+.gitPin,.gitPreview,.gitSettings{margin:.75rem 0;overflow-wrap:anywhere}
+.gitPin summary,.gitDiff summary{color:#21565a;cursor:pointer;padding:.35rem 0}
+.gitPin>div{padding:.25rem .65rem;background:var(--paper)}
+.gitReader{display:grid;grid-template-columns:minmax(10rem,26%) minmax(0,1fr);gap:1.2rem;margin-top:1.15rem;align-items:start}
+.gitToc{display:grid;gap:.3rem;max-height:min(60vh,35rem);overflow:auto;background:#f3f7f7;border:1px solid var(--line);border-radius:.8rem;padding:.6rem}
+.gitToc strong{padding:.3rem .5rem;font-size:.9rem}
+.gitToc button{font-size:.92rem;border:1px solid transparent;min-width:0;line-height:1.5;text-align:left;display:block;padding:.55rem .65rem;background:transparent;white-space:normal;overflow-wrap:anywhere}
+.gitToc small{display:block;margin-top:.2rem}
+.gitToc button:hover{background:#fff}
+.gitToc button[aria-current=page]{background:#fff;color:#0f574a;font-weight:650;border-color:#a6cec4;box-shadow:inset .2rem 0 #24796a}
+.gitPage,.gitToc{min-width:0}
+.gitFile{color:#345561;font-family:ui-monospace,monospace}
+.gitPage .docBody{margin-top:.45rem}
+.gitPreview>strong{display:block;margin-top:1rem}
+.gitSettings select,#docInputs>label select{display:block;max-width:100%;width:100%;margin:.35rem 0 .8rem}
+.gitPreview .docCompare pre{max-height:17rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(prefers-reduced-motion:no-preference){
+  .gitPage .docBody,.gitPreview>details,.gitPin[open]>div{animation:reveal .16s ease-out}
+  .gitToc button{transition:background-color .15s ease-out,border-color .15s ease-out}
   .codeExplain[open]>div,.explainQuiz[open] p,.explainSource[open] pre{animation:reveal .16s ease-out}
   .docTrace[open]>.traceBody,.traceRow[open]>dl,.traceSources[open]>dl,.traceCheck details[open]>p{animation:reveal .16s ease-out}
   #docDialog[open],.docSheet,.docReview details[open] .docCompare,.docField label:not([hidden]){animation:reveal .16s ease-out}
 }
 @media(max-width:42rem){
+  .gitReader{grid-template-columns:minmax(0,1fr);gap:.7rem}
+  .gitToc{max-height:13rem}
+  .gitStatus button{width:100%}
   .explainFlow li{grid-template-columns:2rem minmax(0,1fr)}
   .explainFlow button{grid-column:2;justify-self:start}
   .docTrace,.traceRow{padding-inline:.65rem}
@@ -87,7 +112,7 @@
   .traceRow dd{border-top:0}
   .traceRow summary span{display:block;margin:.35rem 0 0}
   .docCompare{grid-template-columns:minmax(0,1fr)}
-  .docHead button,.docVote span,.docHistory strong{width:100%}
+  .docHead button:not(.gitJump),.docVote span,.docHistory strong{width:100%}
   .docVote button{flex:1 1 9rem}
   #docForm .line:last-child button{flex:1 1 auto}
 }

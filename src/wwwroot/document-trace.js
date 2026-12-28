@@ -12,7 +12,7 @@ const documentTrace=(()=>{
   const missing=value=>!value||/^(未記入|未定|要確認|TBD)$/i.test(value)
   function read(docs){
     const records=new Map()
-    for(const {kind,body} of docs){
+    for(const {kind,body,path} of docs.flatMap(d=>d.chapters?d.chapters.map(c=>({...c,kind:d.kind})):[d])){
       let block,fence
       for(const [i,line] of body.split(/\r\n?|\n/).entries()){
         if(fence){
@@ -29,7 +29,7 @@ const documentTrace=(()=>{
           const id=line.match(/^### 要求 (R-[0-9]{3,6})\s*$/)?.[1]
           if(!id)continue
           if(!records.has(id))records.set(id,{})
-          block={line:i+1,values:new Map(),duplicates:new Set(),lines:[]}
+          block={path,line:i+1,values:new Map(),duplicates:new Set(),lines:[]}
           const row=records.get(id)
           row[kind]??=[]
           row[kind].push(block)
@@ -54,7 +54,7 @@ const documentTrace=(()=>{
       const issues=[],changed=[]
       for(const kind of kinds){
         const blocks=current?.[kind],label=documentTitles[kind]
-        const signature=list=>list?.map(b=>b.lines.join('\n').trim())
+        const signature=list=>list?.map(b=>[b.path,b.lines.join('\n').trim()])
         if(changes&&JSON.stringify(signature(prior?.[kind]))!==JSON.stringify(signature(blocks)))
           changed.push(label+(!blocks?'を削除':prior?.[kind]?'を変更':'を追加'))
         if(!current)continue
@@ -100,7 +100,7 @@ const documentTrace=(()=>{
   function describe(parent,record){
     for(const kind of kinds){
       for(const block of record?.[kind]??[]){
-        parent.append(node('strong',documentTitles[kind]+'　'+block.line+'行目'))
+        parent.append(node('strong',[documentTitles[kind],block.path,block.line+'行目'].filter(Boolean).join('　')))
         const list=node('dl')
         const names=new Set([...columns[kind],...block.values.keys()])
         for(const name of names){

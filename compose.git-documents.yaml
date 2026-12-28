@@ -1,0 +1,9 @@
+services:
+  web:
+    volumes:
+      - type: bind
+        source: ${DEMIGLACE_GIT_DOCUMENTS:?Set DEMIGLACE_GIT_DOCUMENTS to the private snapshot directory}
+        target: /git-documents
+        read_only: true
+        bind:
+          create_host_path: false
