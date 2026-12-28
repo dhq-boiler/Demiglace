@@ -9,9 +9,9 @@ record CombinedReport(CombinedBasis Basis,string Tree);
 sealed partial class Store
 {
     CombinedBasis? Combination(Guid project,Guid issue,ReviewRequest request,
-        GitHubLink[] links,GitHubSettings settings,Dictionary<string,PullPlan> plans)
+        GitHubLink[] links,GitHubSettings settings,Dictionary<string,PullPlan> plans,bool allowSingle=false)
     {
-        if(links.Length is <2 or >16)return null;
+        if(links.Length<(allowSingle?1:2) || links.Length>16)return null;
         var parts=new List<CombinedPart>();
         foreach(var link in links)
         {
@@ -20,11 +20,12 @@ sealed partial class Store
             var p=Load<PullPoll>(PollKey(project,link))?.Observation;
             var plan=plans.GetValueOrDefault(link.Url);
             if(p is not {State:"open",Tree:not null,HeadRepository:not null} ||
-               plan?.Rank==null || p.Id!=plan.Id || p.Target.Branch!=plan.Target ||
-               plan.Assignment is {} a && (!SameBranch(a,p) || a.Stopped && a.Commit!=p.Head.Sha) ||
+               links.Length>1 && plan?.Rank==null ||
+               plan!=null && (p.Id!=plan.Id || p.Target.Branch!=plan.Target) ||
+               plan?.Assignment is {} a && (!SameBranch(a,p) || a.Stopped && a.Commit!=p.Head.Sha) ||
                parts.Any(x=>x.Pin.Target!=p.Target || x.Pin.Head.Sha==p.Head.Sha || x.Pin.Id==p.Id))return null;
-            parts.Add(new(new(link.Url,p.Id,p.Target,p.Head,p.Tree),plan.Rank.Value,
-                plan.Revision,plan.After,p.HeadRepository));
+            parts.Add(new(new(link.Url,p.Id,p.Target,p.Head,p.Tree),plan?.Rank??1,
+                plan?.Revision??0,plan?.After,p.HeadRepository));
         }
         var sorted=parts.OrderBy(x=>x.Rank).ThenBy(x=>long.Parse(x.Pin.Url.Split('/')[^1])).ToArray();
         var included=new HashSet<string>();

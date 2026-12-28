@@ -3,7 +3,7 @@ using System.Text;
 
 record RunnerCommand(string Action,Guid RequestId,Guid Issue,string? Outcome,string? Artifact,string? Report,ReviewFinding[]? Findings=null,CombinedAnswer? Combined=null);
 record ReviewJob(Guid Issue,Guid Request);
-record ReviewLease(Guid Client,DateTimeOffset Until,bool Multiple=false,string? CombinationId=null);
+record ReviewLease(Guid Client,DateTimeOffset Until,bool Multiple=false,string? CombinationId=null,bool Single=false);
 record RunnerHeartbeat(DateTimeOffset At);
 
 static partial class AccessApi
@@ -70,32 +70,42 @@ sealed partial class Store
                 Save(root+"/cursor",new IssueCount(++cursor));
                 continue;
             }
+            if(cmd.Action=="claim" && request.Lease!=null) return new {available=false};
+            if(cmd.Action!="claim" && (cmd.RequestId!=job.Request || cmd.Issue!=issue || request.Lease==null))
+                throw new Denied(409);
+            var links=GitData(project,issue).Links.Where(l=>l.Kind=="pull").ToArray();
+            var single=links.Length==1;
+            var multiple=links.Length>=2;
+            var combination=links.Length==0?null:Combination(project,issue,request,links,
+                GitHubSettings.Read(project),PullPlans(project),allowSingle:true);
             if(cmd.Action=="claim")
             {
-                if(request.Lease!=null) return new {available=false};
-                var multiple=GitData(project,issue).Links.Count(l=>l.Kind=="pull")>=2;
-                var combination=multiple?CurrentCombination(project,issue,request):null;
-                var lease=new ReviewLease(Guid.NewGuid(),now.AddMinutes(20),multiple,combination?.Id);
+                var lease=new ReviewLease(Guid.NewGuid(),now.AddMinutes(20),multiple,combination?.Id,single);
                 Save($"{key}/{request.Sequence}",request with { Lease=lease });
                 Log(project,actor,"recheck.claim",issue,$"{job.Request} {lease.Client}");
-                return new {available=true,issue,requestId=job.Request,item.Number,item.Revision,request.Criteria,lease.Until,request.Entries,multiple,combination};
+                return new {available=true,issue,requestId=job.Request,item.Number,item.Revision,request.Criteria,lease.Until,request.Entries,single,multiple,combination};
             }
-            if(cmd.RequestId!=job.Request || cmd.Issue!=issue || request.Lease==null) throw new Denied(409);
-            var multipleNow=GitData(project,issue).Links.Count(l=>l.Kind=="pull")>=2;
-            var changed=multipleNow!=request.Lease.Multiple || multipleNow &&
-                CurrentCombination(project,issue,request)?.Id!=request.Lease.CombinationId;
+            var claimed=request.Lease??throw new Denied(409);
+            var changed=multiple!=claimed.Multiple || single!=claimed.Single || combination?.Id!=claimed.CombinationId;
             if(cmd.Action=="check")return new {active=true,changed};
-            if(cmd.Combined!=null && (!request.Lease.Multiple || cmd.Combined.CombinationId!=request.Lease.CombinationId))
+            if(cmd.Combined!=null && (claimed.CombinationId==null || cmd.Combined.CombinationId!=claimed.CombinationId))
                 throw new Denied(409);
-            if(changed || multipleNow && cmd.Combined==null && cmd.Outcome!="inconclusive")
+            if(changed || links.Length>0 && cmd.Combined==null && cmd.Outcome!="inconclusive")
             {
-                const string reason="組合せの変更または検証記録の不足により判定を保留しました。再照合してください。";
+                const string reason="PRの変更または検証記録の不足により判定を保留しました。再照合してください。";
                 cmd=cmd with {Outcome="inconclusive",Combined=null,Report=reason,
                     Findings=request.Criteria?.Select(c=>new ReviewFinding(c.Key,"inconclusive",reason)).ToArray()};
             }
             if(cmd.Report is not {Length:>0 and <=4000}) throw new Denied(400);
-            var receipt=RecordOpinion(project,item,request,actor,"demiglace-justice",request.Lease.Client,
-                "gpt-6.2-sol",cmd.Outcome,cmd.Artifact,cmd.Report,cmd.Findings,combined:cmd.Combined);
+            PullProof? proof=null;
+            if(single && cmd.Combined!=null)
+            {
+                var pin=combination!.Parts[0].Pin;
+                if(cmd.Combined.CombinedTree!=pin.Tree) throw new Denied(409);
+                proof=new(pin.Url,pin.Target.Sha,pin.Head.Sha,pin.Tree);
+            }
+            var receipt=RecordOpinion(project,item,request,actor,"demiglace-justice",claimed.Client,
+                "gpt-6.2-sol",cmd.Outcome,cmd.Artifact,cmd.Report,cmd.Findings,proof,multiple?cmd.Combined:null);
             Save(root+"/cursor",new IssueCount(cursor+1));
             return receipt;
         }

@@ -59,7 +59,7 @@ def match_candidate(root, config, job, active):
         raise ValueError('unapproved candidate')
     with tempfile.TemporaryDirectory() as tmp:
         dest=Path(tmp)/'candidate'
-        proof=build(source,dest,dict(job,id=job['requestId']),active=active)
+        proof=build(source,dest,dict(job,id=job['requestId']),active=active,single=job.get('single') is True)
         if proof['combinedTree']!=oid(approved['tree']):
             raise ValueError('unapproved tree')
         objects={}
@@ -110,13 +110,14 @@ def finish(post,root,config,job,persist,recover):
             proof=save_proof(evidence,data+b'\ninterrupted: runner restarted\n')
             outcome,artifact,report='inconclusive',config['sha256'],'常駐処理が中断されました。検証ログ SHA-256 '+proof
         else:
-            if job.get('multiple') and number:
+            linked=job.get('multiple') or job.get('single')
+            if linked and number:
                 try:
                     combined=match_candidate(root,config,job,active)
                 except (ValueError,KeyError,TypeError,AttributeError,OSError,sp.TimeoutExpired):
                     combined=None
-            if job.get('multiple') and not combined:
-                report='組合せを確認できません。課題版、PRの照合・順序、手元の承認済みツリーと試験一式を確認してください。'
+            if linked and not combined:
+                report='PRの検証対象を確認できません。課題版、PRの照合・順序、手元の承認済みツリーと試験一式を確認してください。'
                 outcome,artifact='inconclusive',config['sha256']
                 findings=[dict(key=c['key'],status=outcome,evidence=report) for c in job.get('criteria') or []]
             else:

@@ -21,7 +21,7 @@ def fixture(folder):
     base=git(root,"commit-tree",git(root,"mktree",data=entry.encode()),"-m","base")
     git(root,"update-ref","refs/heads/main",base)
     responses={}
-    for n in [21,22,23]:
+    for n in [21,22,23,24]:
         blob=git(root,"hash-object","-w","--stdin",data=str(n).encode())
         tree=git(root,"mktree",data=(entry+f"100644 blob {blob}\tpart{n}\n").encode())
         head=git(root,"commit-tree",tree,"-p",base,"-m",str(n))
@@ -117,8 +117,8 @@ def exercise_runner(call,compose,folder):
     def post(body):
         return call(p+"/review-runner",body,token=token)
     assert not post(dict(action="claim"))["available"]
-    for n in (1,2):
-        issue=call(p+"/issues",dict(fields=dict(title=f"Offline {n}")))["id"]
+    other=call(p+"/issues",dict(fields=dict(title="Other")))["id"]
+    issue=call(p+"/issues",dict(fields=dict(title="Offline 2")))["id"]
     detail=p+"/issues/"+issue
     path=p+"/github"
     def order(n,rank):
@@ -169,3 +169,52 @@ def exercise_runner(call,compose,folder):
                           artifact=config["sha256"],report="legacy runner"))
         assert receipt["outcome"]=="inconclusive"
         print("PASS #88 automatic result held on order change or missing legacy receipt")
+
+        issue=call(p+"/issues",dict(fields=dict(title="Single PR")))["id"]
+        detail=p+"/issues/"+issue
+        reviews=detail+"/rechecks"
+        first="https://github.com/demo/test/pull/24"
+        call(path,dict(issue=other,url=first))
+        call(path,dict(issue=issue,url=first))
+        call(path+"/"+issue+"/pull",dict(url=first))
+        assert all(not r["plan"] or not r["plan"].get("rank")
+                   for r in call(path+"/queue")["rows"] if r["link"]["url"]==first)
+        for revision,action in enumerate(("start","review"),1):
+            call(detail+"/transition",dict(revision=revision,action=action))
+        config["versions"][issue]=[3,3]
+        single_tree=git(folder/"origin","rev-parse","p24^{tree}")
+        config["combinations"][issue]=dict(pin,tree=single_tree)
+        model.reset_mock()
+        request(0)
+        valid=config["combinations"].pop(issue)
+        assert once(post,work,config)=="inconclusive"
+        model.assert_not_called()
+        config["combinations"][issue]=valid
+        request(1)
+        assert once(post,work,config)=="pass"
+        model.assert_called_once()
+        result=call(reviews)["request"]["response"]
+        assert not result.get("combination") and result["pull"]["tree"]==single_tree
+        assert result["pull"]["url"]==first
+        rows=[r for r in call(path+"/queue")["rows"] if r["link"]["url"]==first]
+        assert len(rows)==2 and sorted(r["reason"] for r in rows)==["matched","noProof"]
+        print("PASS #88 single PR automatic proof without explicit rank, same URL on other issue unaffected")
+
+        request(2)
+        job=post(dict(action="claim"))
+        assert job["single"] and not job["multiple"]
+        body=dict(action="answer",issue=issue,requestId=job["requestId"],outcome="pass",
+                  artifact=config["sha256"],report="legacy runner")
+        call(p+"/review-runner",dict(body,combined=dict(combinationId=job["combination"]["id"],
+             combinedTree="f"*40)),409,token=token)
+        assert post(body)["outcome"]=="inconclusive"
+        request(3)
+        def add_second(body):
+            if body["action"]=="answer":
+                call(path,dict(issue=issue,url="https://github.com/demo/test/pull/22"))
+            return post(body)
+        assert once(add_second,work,config)=="inconclusive"
+        result=call(reviews)["request"]["response"]
+        assert not result.get("pull") and not result.get("combination")
+        assert all(f["status"]=="inconclusive" for f in result["findings"])
+        print("PASS #88 wrong single tree rejected, missing proof and second PR during review held")

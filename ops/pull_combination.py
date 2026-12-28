@@ -31,7 +31,7 @@ def oid(value):
     return value
 
 
-def build(source, destination, request, active=lambda:True):
+def build(source, destination, request, active=lambda:True, *, single=False):
     basis=request["combination"]
     raw=basis["manifest"].encode()
     manifest=json.loads(raw)
@@ -40,7 +40,7 @@ def build(source, destination, request, active=lambda:True):
             or manifest["revision"]!=request["revision"] or manifest["entries"]!=request["entries"]
             or parts!=basis["parts"]):
         raise ValueError("candidate manifest mismatch")
-    if not re.fullmatch("[0-9a-f]{64}",basis["id"]) or not 2<=len(parts)<=16:
+    if not re.fullmatch("[0-9a-f]{64}",basis["id"]) or not (len(parts)==1 if single else 2<=len(parts)<=16):
         raise ValueError("invalid combination")
     objects=Path(git(source,"rev-parse","--path-format=absolute","--git-path","objects")).resolve(strict=True)
     if any(c in str(objects) for c in "\r\n"):
