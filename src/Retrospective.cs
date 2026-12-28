@@ -34,7 +34,8 @@ sealed partial class Store
         if(sequence.HasValue && (n<1 || n>total)) throw new Denied(404);
         var request=n==0 ? null : RequestAt(root,n);
         var governed=Governance(project,issue)!=null;
-        return new {total,entries,request,legacyChecks=LegacyObservations(project,item,request),state=request==null?"none":ReviewState(project,item,entries,request),
+        var waitingFor=n==total?AcceptanceDependency(project,item,request):null;
+        return new {total,entries,request,waitingFor,legacyChecks=LegacyObservations(project,item,request),state=request==null?"none":ReviewState(project,item,entries,request),
             stopped=Control(project).Stopped,automatic=AutomaticReview(project,out _),
             online=Load<RunnerHeartbeat>(RunnerRoot(project)+"/pulse")?.At>DateTimeOffset.UtcNow.AddSeconds(-100),
             revision=item.Revision,governed,eligible=item.State=="review" && !governed,
@@ -115,15 +116,21 @@ sealed partial class Store
         if(proof!=null && combined!=null)throw new Denied(400);
         var group=combined==null?null:PinCombination(project,issue,request,combined);
         var pin=proof==null?null:PinPull(project,issue,proof,reviewer);
-        object payload=group!=null?new {request.Id,request.Criteria,findings,outcome,artifact,report,group}:
-            pin==null?new {request.Id,request.Criteria,findings,outcome,artifact,report}:
-            new {request.Id,request.Criteria,findings,outcome,artifact,report,pin};
-        var content=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(payload);
-        var digest=Convert.ToHexStringLower(SHA256.HashData(content));
+        var digest=OpinionDigest(request,findings,outcome,artifact,report,pin,group);
         var result=new ReviewResponse(reviewer,name,client,model,outcome,artifact,report,digest,DateTimeOffset.UtcNow,findings,pin,group);
         Save($"{ReviewRoot(project,issue)}/{request.Sequence}",request with {Response=result});
         Log(project,reviewer,"recheck.answer",issue,$"{request.Id} {client} {outcome} {artifact} {digest}");
         PushNotice(project,request.Requester,new(issue,item.Number,item.Revision,"rechecked",name,result.At));
         return new {request.Id,result.Digest,result.Outcome};
+    }
+
+    static string OpinionDigest(ReviewRequest request,ReviewFinding[]? findings,string outcome,string artifact,
+        string report,PullPin? pin=null,CombinedReport? group=null)
+    {
+        object payload=group!=null?new {request.Id,request.Criteria,findings,outcome,artifact,report,group}:
+            pin==null?new {request.Id,request.Criteria,findings,outcome,artifact,report}:
+            new {request.Id,request.Criteria,findings,outcome,artifact,report,pin};
+        var content=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(payload);
+        return Convert.ToHexStringLower(SHA256.HashData(content));
     }
 }

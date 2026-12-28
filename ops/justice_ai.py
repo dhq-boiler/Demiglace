@@ -13,6 +13,11 @@ from justice_env import child_env
 
 MODEL = 'gpt-6.2-sol'
 SUITES = {
+    99: ('通常課題の独立受入れ。合成の課題と模擬AI回答でPMOの依頼、照合、保留、完了を検証。実運用や正式な三権判定は対象外',
+         ['missing, duplicate, swapped','PMO excludes answered','scoped authentication','partial checklist',
+          'opt-in, old answers','failure, inconclusive','comments, charter amendment','a pre-registered review',
+          'PMO self-assignment','replay from another request','independent offline tests','PMO mobile receipt',
+          'PMO dependency chain','PMO stale waits','PMO candidate pins']),
     95: ('AIの委任・独立判定・実行環境・監査復元。隔離した合成案件と模擬機密のみ。本番への攻撃、外部保管・実請求の検証は対象外',
          ['REST and MCP scopes','G02 three-branch','G02 expired peer','A17 alternate clients',
           'PMO reference pass','PMO rechecks all dependencies','emergency stop excludes PMO',
@@ -214,6 +219,34 @@ def offline_results(root, code, log):
     return complete,facts,'\n'.join(cases)
 
 
+def integration_summary(count, hits):
+    return f'Docker統合テスト PASS {count}行。確認項目 '+', '.join(hits)
+
+
+def terminology_observations(passes, markers):
+    shared = {
+        'PASS charter screen: adoption, amendment, mobile read-only history and escaped text',
+        'PASS charter permissions: writer isolation, concurrent edits, protected tests and projects',
+        'PASS charter rules: quorum, votes, separation, pinned revision and restart',
+    }
+    end='PASS review scope 93'
+    details=[]
+    common=checks=unknown=0
+    for line in passes:
+        if any(line.startswith('PASS '+key+': ') for key in markers):
+            checks+=1
+        elif line in shared:
+            common+=1
+        elif line!=end:
+            # Unclassified console output may include local identifiers.
+            unknown+=1
+            line='PASS 未分類（内容非送信）'
+        details.append(line[:195])
+    facts=(integration_summary(len(details), markers)+f'。必須{len(markers)}項目の成功記録{checks}行、'
+           f'共通テスト{common}行、終了記録{passes.count(end)}行、未分類{unknown}行')
+    return facts, '\n'.join(details)
+
+
 def pull_observations(passes,markers):
     checks=[]
     common=[]
@@ -264,7 +297,7 @@ def cleanup_review(root,env,number):
                 override=Path(env['DG_PULL_FIXTURE'])/'mock.yaml'
                 if override.is_file():
                     cleanup.extend(['-f','compose.yaml','-f',str(override)])
-            docker(*cleanup,'down','-v','--rmi','local',check=number in (4,88,95,97,98))
+            docker(*cleanup,'down','-v','--rmi','local',check=number in (4,88,95,97,98,99))
 
 
 def evaluate_scope(root, expected, number, active, partial, findings=None):
@@ -328,6 +361,8 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
         tests=['ops/timeline_test.py','--scope']
     if number==68:
         tests=['ops/justice_test.py','--ui','--scope']
+    if number==99:
+        tests=['ops/justice_test.py','--acceptance','--scope']
     args=[str(python),'-u','-B','-X','utf8']+(
         ['-m','unittest','discover','-s','experiments/governance','-v'] if offline else tests)
     env=dict(child_env(),DG_WORK_UI='1',PYTHONDONTWRITEBYTECODE='1',PYTHONNOUSERSITE='1')
@@ -360,19 +395,23 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
     else:
         hits=[m for m in markers if any(line.startswith('PASS '+m) for line in passes)]
         complete=bool(markers) and code==0 and hits==markers and f'PASS review scope {number}' in passes
-        if 66<=number<=98:
+        if 66<=number<=99:
             complete=complete and all(sum(line.startswith('PASS '+m) for line in passes)==1 for m in markers)
         if number==88:
             complete=complete and passes.count('PASS review scope 88')==1
             facts,detail=pull_observations(passes,markers)
-        elif 95<=number<=98:
+        elif number==93:
+            complete=complete and passes.count('PASS review scope 93')==1 and passes[-1]=='PASS review scope 93'
+            complete=complete and all(any(line.startswith('PASS '+m+': ') for line in passes) for m in markers)
+            facts,detail=terminology_observations(passes,markers)
+        elif 95<=number<=99:
             end=f'PASS review scope {number}'
             complete=complete and passes.count(end)==1 and passes[-1]==end
             evidence=[line[:195] for line in passes if any(line.startswith('PASS '+m) for m in markers)]
             facts=f'専用の必須検査{len(markers)}項目。該当する成功記録{len(evidence)}行。終了記録{passes.count(end)}行'
             detail='\n'.join(evidence+[end]*passes.count(end))
         else:
-            facts=f'Docker統合テスト PASS {len(passes)}行。確認項目 '+', '.join(hits)
+            facts=integration_summary(len(passes),hits)
             detail='\n'.join(line[:195] for line in passes if any(line.startswith('PASS '+m) for m in hits))
             if 66<=number<=94:
                 detail+='\n'+f'PASS review scope {number}' if complete else '\n検査の欠落・重複または異常終了'

@@ -224,7 +224,8 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 .reviewChecks .fail {background:#ffe9e7;color:#982c26}
 .reviewChecks summary {cursor:pointer;padding:3px 0}
 .reviewChecks details {padding:0;border:0;margin:0;background:none;min-width:0}
-@media(prefers-reduced-motion:no-preference){.reviewChecks details[open] p{animation:reveal .16s ease-out}}
+#rechecks .acceptanceWait {border-left:3px solid #95701c;padding:8px 12px;background:#fff8df;color:#5b491a}
+@media(prefers-reduced-motion:no-preference){.reviewChecks details[open] p,#rechecks .acceptanceWait{animation:reveal .16s ease-out}}
 #rechecks .line {margin:10px 0;flex-wrap:wrap}
 #rechecks button:active {transform:translateY(1px)}
 @media(prefers-reduced-motion:reduce){#rechecks button:active{transform:none}}

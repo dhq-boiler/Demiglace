@@ -28,7 +28,11 @@ def check_terms():
         assert phrase in (WEB/filename).read_text(encoding='utf-8'),filename
     ai=(ROOT/'ops/justice_ai.py').read_text(encoding='utf-8')
     assert 'Docker統合テスト PASS ' in ai and '入力検証の回帰テスト' in ai
-    print('PASS IPA vocabulary: interface, audit labels and new review templates')
+    from justice_ai import integration_summary
+    expected='Docker統合テスト PASS 1行。確認項目 合成'
+    actual=integration_summary(1,['合成'])
+    assert actual==expected
+    print(f'PASS IPA vocabulary: 禁止表記0件、画面と監査の定型句9件一致。報告の期待「{expected}」、出力「{actual}」')
 
 
 if __name__=='__main__':

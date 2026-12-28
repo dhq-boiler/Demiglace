@@ -18,6 +18,22 @@ sealed partial class Store
     static ReviewCriterion[] AutomatedPlan(int number,string[] lines)
     {
         ReviewCriterion[] tests=number switch {
+            99 => [
+                new("missing, duplicate, swapped","必須項目の欠落・重複・順序変更・対象外項目を拒否する"),
+                new("PMO excludes answered","過去の参考回答だけでは正式な自動完了の対象にならない"),
+                new("scoped authentication","専用認証・取消・排他取得・自動回答で権限と対象を分離する"),
+                new("partial checklist","不合格・保留を扱い、以前の回答を保持する"),
+                new("opt-in, old answers","憲法の許可・管理権限・専用テストを確認し、版違いを含む一括登録を拒否する"),
+                new("failure, inconclusive","未達・証拠不足・検証一式の不一致で完了しない"),
+                new("comments, charter amendment","追記・憲法改正・緊急停止後に古い依頼を処理しない"),
+                new("a pre-registered review","レビュー待ちで一度だけ依頼し、未完了の先行課題は保留、完了時は残工数を0にする"),
+                new("PMO self-assignment","PMO自身が担当の課題を除外し、事前登録後に変更された課題を依頼しない"),
+                new("replay from another request","別の依頼・課題や変更されたログを受け付けない"),
+                new("independent offline tests","独立した検証結果を元にPMOの完了と監査履歴を照合する"),
+                new("PMO mobile receipt","狭い画面の受入れ結果とPCの完了履歴を確認する"),
+                new("PMO dependency chain","再起動と先行課題の再開後も待機先を更新し、新たなAI依頼なしで後続課題を一度ずつ完了する"),
+                new("PMO stale waits","待機中の追記・憲法改正・緊急停止・新しい依頼・担当設定やメンバーの変更で自動完了を見送る"),
+                new("PMO candidate pins","レビュー待ちの現行版または明示した対応中の次版だけを配布対象にする")],
             1 or 2 or 3 => [new("offline","DG-001 独立テスト26件と入力検証の回帰テスト4件")],
             95 => [
                 new("REST and MCP scopes","RESTとMCPで委任範囲、別案件の分離、証拠の重複防止と失効を確認する"),

@@ -145,7 +145,8 @@ async function refreshRechecks(sequence){
     clearTimeout(reviewTimer)
     const labels={none:'未依頼',pending:data.automatic?'自動チェック待ち':'回答待ち',running:'独立したAIが検証中',expired:'時間切れ・再依頼可能',answered:'回答あり',outdated:'旧版・条件変更あり',cancelled:'取消済み',accepted:'PMO受入れ完了'}
     const controls=node('div','','line')
-    box.replaceChildren(node('strong','要件適合チェック　'+labels[state]),controls)
+    const status=data.waitingFor?'先行課題 #'+data.waitingFor+' の解決待ち':labels[state]
+    box.replaceChildren(node('strong','要件適合チェック　'+status),controls)
     const add=(text,fn,style='')=>{
       const b=button(text,()=>run(fn),style)
       b.type='button'
@@ -154,6 +155,7 @@ async function refreshRechecks(sequence){
     const change=async action=>{
       if(dirty||el('note').value||el('file').value)throw Error('先に編集中の課題やコメント、添付を保存してください。')
       if(current.revision!==revision)throw Error('課題を開き直してください。')
+      if(action==='request'&&data.waitingFor&&!confirm('参考チェックを依頼すると、現在の回答によるPMOの自動完了は止まります。依頼しますか？'))return
       const result=await api(path,'POST',{action,revision,entries,sequence:total})
       render(result)
       moveFocus(box)
@@ -179,10 +181,16 @@ async function refreshRechecks(sequence){
       box.append(node('p','第'+r.sequence+'回 ／ 課題版 '+r.revision+' ／ '+r.name+' が依頼　'+new Date(r.requested).toLocaleString('ja-JP')))
       if(r.acceptance){
         const result={accepted:'全項目の充足と検証ログを確認して完了',fail:'未達の項目があります',inconclusive:'証拠が不足しているか、検証対象が一致しません',
-          dependency:'先行課題が未完了です',improvement:'未解決の改善依頼があります',workflow_review:'状態遷移の確認が必要です'}
+          dependency:data.waitingFor?'全項目の充足と検証ログを確認済み':'先行課題で保留した回答です。この回答では自動完了しません。',
+          improvement:'未解決の改善依頼があります',workflow_review:'状態遷移の確認が必要です'}
         const note=r.result?result[r.result.state]||'完了条件を確認できません':state==='pending'||state==='running'?
           '司法AIが検証し、PMOが証拠と完了条件を確認します。':'この依頼では自動完了しません。'
         box.append(node('strong','通常課題の受入れ ／ '+note),node('p','憲法 第'+r.acceptance.charter+'版 ／ 状態遷移図 第'+r.acceptance.flow+'版'))
+        if(data.waitingFor){
+          const hint=node('p','再依頼は不要です。先行課題が解決すると、PMOが証拠と完了条件を再確認します。','acceptanceWait')
+          hint.setAttribute('role','status')
+          box.append(hint)
+        }
       }
       const a=r.response
       if(a){
@@ -196,7 +204,7 @@ async function refreshRechecks(sequence){
       if(r.sequence<total)add('次の依頼',()=>refreshRechecks(r.sequence+1))
     }
     if(eligible&&(!r||r.sequence===total)){
-      if(state==='pending'||state==='running'){
+      if(state==='pending'||state==='running'||data.waitingFor){
         if(data.automatic){
           const poll=async()=>{
             if(!current||path!==issueRoot()+'/'+current.id+'/rechecks'||box.hidden||!controls.isConnected)return
@@ -210,7 +218,7 @@ async function refreshRechecks(sequence){
                   if(current?.id===id&&controls.isConnected&&!dirty&&!el('note').value&&!el('file').value)await openReport(id,true,false)
                   return
                 }
-                if(next.state!==state||next.total!==total||next.online!==data.online){
+                if(next.state!==state||next.total!==total||(!data.waitingFor&&next.online!==data.online)||next.waitingFor!==data.waitingFor){
                   const focused=box.contains(document.activeElement)
                   render(next)
                   if(focused)moveFocus(box)
@@ -222,6 +230,8 @@ async function refreshRechecks(sequence){
           }
           reviewTimer=setTimeout(poll,10000)
         }
+      }
+      if(state==='pending'||state==='running'){
         box.append(node('small','依頼 ID　'+r.id+' ／ 課題 ID　'+current.id))
         add('回答を確認',()=>refreshRechecks())
         add('依頼票を保存',()=>{
@@ -234,9 +244,10 @@ async function refreshRechecks(sequence){
           return '担当者への引き渡し用に、本文と認証情報を含まない依頼票を保存しました。'
         })
         if(data.canCancel && (writable || boardRoles.includes('manage')))add('依頼を取り消す',()=>change('cancel'))
-      }else if(writable && data.canRequest)add(r?.acceptance?'参考チェックを依頼':total?'要件適合チェックを再依頼':'要件適合チェックを依頼',()=>change('request'),'primary')
+      }else if(writable && data.canRequest)add(r?.acceptance?'参考チェックを依頼':total?'要件適合チェックを再依頼':'要件適合チェックを依頼',()=>change('request'),data.waitingFor?'':'primary')
     }
-    if(data.automatic&&!data.stopped)box.append(node('p',data.online?'検証AI 接続中。依頼順にこのPCでテストとCodexの検証を実行し、結果を自動登録します。':'検証AIの接続待ち。実行PCのログオン後に自動で処理します。'))
+    if(data.waitingFor)box.append(controls)
+    else if(data.automatic&&!data.stopped)box.append(node('p',data.online?'検証AI 接続中。依頼順にこのPCでテストとCodexの検証を実行し、結果を自動登録します。':'検証AIの接続待ち。実行PCのログオン後に自動で処理します。'))
     if(!r?.acceptance)box.append(node('p','要件ごとに証拠を照合する参考チェックです。正式な合格判定や課題の完了は行いません。'))
   }
   render(await api(path+(sequence?'?sequence='+sequence:'')))
