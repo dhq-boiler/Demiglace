@@ -347,7 +347,16 @@
 <details id="recipes">
 <summary id="recipeSummary">再現手順の編集・手動判定</summary>
 <p>確定した版は変更できません。手動試行の記録と、端末での再生予約を選べます。</p>
-<div class="line"><button id="recipeLoad">手順を取得</button><button id="recipeNew">新しい手順案</button><button id="fixtureRecipe">保存例外のサンプル</button><button id="kitRecipe">Windows 録画サンプル</button></div>
+<div class="line"><button id="recipeLoad">手順を取得</button><button id="recipeNew">新しい手順案</button><button id="fixtureRecipe">保存例外のサンプル</button></div>
+<div id="kitSamples" hidden>
+<div class="line">
+<label>Windows 録画サンプル<select id="kitVariant" aria-describedby="kitHint">
+<option value="Original">不具合版</option><option value="Fixed">修正版</option><option value="Exit">異常終了版</option>
+</select></label>
+<button id="kitRecipe" type="button">サンプルから手順案を作成</button>
+</div>
+<small id="kitHint" role="status"></small>
+</div>
 <div id="recipePanel" hidden>
 <div class="line"><label>手順版<select id="recipePick"></select></label><button id="recipeOpen">表示</button>
 <button id="recipeCopy">この版から新しい案を作る</button></div>

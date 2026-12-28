@@ -122,7 +122,11 @@ static partial class AccessApi
             Results.Ok(Db(c).Reviews(id,issue,Actor(c).Id,number)));
         routes.MapGet("/fixture",(HttpContext c,Guid id,Guid issue)=>{
             Db(c).Require(id,Actor(c).Id,"write");
-            return Results.Ok(c.Request.Query["kit"]=="1"?SaveFixture.Kit:SaveFixture.Template);
+            var query=c.Request.Query;
+            if(query["kit"]=="1")
+                return Results.Ok(SaveFixture.KitFor(query.ContainsKey("variant")?query["variant"].ToString():"Original"));
+            if(query.ContainsKey("variant")) throw new Denied(400);
+            return Results.Ok(SaveFixture.Template);
         });
         routes.MapGet("/",(HttpContext c,Guid id,Guid issue)=>
             Results.Ok(Db(c).GetRecipes(id,issue,Actor(c).Id)));

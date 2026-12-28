@@ -47,7 +47,7 @@ function updateControls(){
       'ビルドだけを変更した確定版を選んでください。手順やテスト条件の変更は比較できません。'):'AIへの送信なし。'
   const seen=d?(d.seen?'最終通信 '+localDate(d.seen):'通信未確認'):devices.length?'端末指定なし':'端末登録待ち'
   el('capability').textContent=r.environment.process+' ／ 必要な能力 '+r.capabilities+' ／ '+seen
-  el('agentNote').textContent=(playConfig.kit?'指定端末で合成アプリの保存操作を実行し、結果と対象窓の無音MP4を返します。Windows Kit 専用ランナーが必要です。':fixture?'保存テストの'+playConfig.sample+'を操作し、判定・取得できたスタック'+(r.environment.recording?'・対象窓の無音MP4':'')+'をサーバに返します。':
+  el('agentNote').textContent=(playConfig.kit?'Windows Kit ／ '+playConfig.sample+'。'+kitHints[playConfig.kitVariant||'Original']+'指定端末で対象ウィンドウだけを無音MP4に録画します。':fixture?'保存テストの'+playConfig.sample+'を操作し、判定・取得できたスタック'+(r.environment.recording?'・対象窓の無音MP4':'')+'をサーバに返します。':
     'Windows端末では事前検査まで。ビルドとデータのハッシュを端末に渡し、検査結果を受け取ります。自動操作・録画は未対応です。')+note
   el('enqueue').textContent=ai?'▶ 再生してAIで調査':verify?'▶ 修正を検証':'▶ 再生を予約'
   el('enqueue').disabled=!!((playConfig.kit&&!d)||(ai&&!agent)||(verify&&!compatible)||(activeBatch(shownBatch)&&shownBatch.actor===el('user').textContent))
@@ -69,7 +69,7 @@ async function openPlayback(version){
     if(n<target.version)el('baseline').add(new Option('確定版 '+n,n))
   }
   el('playVersion').value=target.version
-  el('playBuild').textContent='ビルド '+r.environment.buildHash.slice(0,12)
+  el('playBuild').textContent=(config.kit?config.sample+' ／ ':'')+'ビルド '+r.environment.buildHash.slice(0,12)
   el('playBuild').title=r.environment.buildHash
   el('queueEntry').hidden=el('enqueue').hidden=el('refreshAgents').hidden=el('scopeBox').hidden=!canRun()
   el('playMode').value='play'
@@ -158,7 +158,7 @@ function trackBatch(batch,active,waitingFor){
     offline:'直近2分に端末からの応答がありません。ランナーを確認してください。'
   }
   const detail={
-    waiting:reason[waitingFor]||(playConfig.kit?'指定した端末で windows-kit ランナーを起動してください。':playConfig.fixture?'対応端末の取得待ちです。指定先で save-demo が待機中か確認してください。':
+    waiting:reason[waitingFor]||(playConfig.kit?'指定した端末で'+playConfig.sample+'に対応した Windows Kit ランナーを起動してください。':playConfig.fixture?'対応端末の取得待ちです。指定先で save-demo が待機中か確認してください。':
       '事前検査のみ対応しています。検査後も自動実行待ちのままです。'),
     preparing:'初期状態を復元しています。',
     playing:r.steps.length===1?'手順 1 / 1　'+actionNames[step.action]+' ／ '+step.target:'全 '+r.steps.length+' 手順 ／ 現在の番号は未報告です。',

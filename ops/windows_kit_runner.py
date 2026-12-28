@@ -16,11 +16,13 @@ from windows_kit_workspace import _exclusive, _plain
 from windows_probe import protect
 
 ARCHIVE = Path(__file__).resolve().parents[1]/"artifacts"/f"windows-kit-{DIGEST[:12]}.zip"
-CAPTURE = """from pathlib import Path
+VARIANTS = {"ResetFixture / "+name: name for name in ("Original", "Fixed", "Exit")}
+CAPTURE = """from os import environ
+from pathlib import Path
 from uuid import UUID
 from sys import argv
 from aws_recorder import record
-record(Path.cwd(),35,attempt=UUID(argv[1]),variant="Original",agent=True)
+record(Path.cwd(),35,attempt=UUID(argv[1]),variant=environ["DG_KIT_VARIANT"],agent=True)
 """
 
 
@@ -42,8 +44,8 @@ def verify_vault(lease, batch, movie, digest, size):
         raise KitReceiptError()
     receipt = status.get("recordingReceipt")
     expected = dict(run=lease.run, sha256=digest, bytes=size, durationMs=movie["durationMs"], stepMs=movie["stepMs"])
-    if not isinstance(receipt, dict) or any(type(receipt.get(k)) is not type(v) or receipt[k] != v
-                                           for k, v in expected.items()):
+    if (not isinstance(receipt, dict) or receipt.get("reason")!=movie.get("reason")
+            or any(type(receipt.get(k)) is not type(v) or receipt[k] != v for k, v in expected.items())):
         raise KitReceiptError()
 
 
@@ -71,7 +73,7 @@ def preflight(*, verify=False):
         raise KitPreflightError("Windows Kit を照合できません。配布版のファイルを確認してください。") from error
 
 
-def record(root, attempt, lease, lock, expected_build):
+def record(root, attempt, lease, lock, expected_build, variant):
     def check():
         check_playback(lease.done)
 
@@ -91,7 +93,7 @@ def record(root, attempt, lease, lock, expected_build):
     require_space(root, CAPTURE_BYTES)
     env = {k:v for k,v in os.environ.items() if k.upper() in (
         "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SYSTEMDRIVE", "COMSPEC")}
-    env.update(TMP=str(root), TEMP=str(root), DOTNET_ROOT=str(root/"dotnet"),
+    env.update(DG_KIT_VARIANT=variant, TMP=str(root), TEMP=str(root), DOTNET_ROOT=str(root/"dotnet"),
                DOTNET_ROOT_X64=str(root/"dotnet"), DOTNET_MULTILEVEL_LOOKUP="0",
                PATH=os.pathsep.join(map(str, (root/"python", root/"media", root/"dotnet",
                                               Path(os.environ["SystemRoot"])/"System32"))))
@@ -193,7 +195,7 @@ def claim(lease, batch):
     path = pending_path(lease.state)
     data = dict(server=lease.client.server, device=lease.state["device"], lease=lease.lease)
     persist(path, dict(data, claiming=True, continueBatch=batch))
-    job = lease.send("claim", continueBatch=batch, windowsKit=True)
+    job = lease.send("claim", continueBatch=batch, windowsKit=True, supportsVariants=True)
     if job.get("idle") is True:
         path.unlink()
     else:
@@ -209,12 +211,16 @@ def execute(lease, job):
     lease.thread.start()
     stopped = False
     try:
-        env = job["version"]["recipe"]["environment"]
+        recipe = job["version"]["recipe"]
+        variant = VARIANTS.get(recipe.get("restore"))
+        if variant is None:
+            raise KitPreflightError("Windows Kit の録画サンプルを確認してください。")
+        env = recipe["environment"]
         if (env["fixtureHash"] != DIGEST or not env["recording"] or job.get("agent")
                 or env["dpi"] != ctypes.windll.user32.GetDpiForSystem()):
             raise KitPreflightError("再生条件が一致しません。Windows Kit の版、録画設定と画面の拡大率を確認してください。")
         with workspace(attempt) as (root, lock):
-            info, clip, hashes = record(root, attempt, lease, lock, env["buildHash"])
+            info, clip, hashes = record(root, attempt, lease, lock, env["buildHash"], variant)
         lease.guard()
 
         def send(action, sequence, **fields):
@@ -232,7 +238,7 @@ def execute(lease, job):
         def verify(movie, digest):
             verify_vault(lease, job["batchId"], movie, digest, len(clip))
 
-        collect(send, info, clip, attempt, "Original", hashes, env, verify)
+        collect(send, info, clip, attempt, variant, hashes, env, verify, collect_partial=True)
         print("PASS Windows Kit", attempt, info["sha256"])
     except (PlaybackStopped, LeaseInactive):
         stopped = True

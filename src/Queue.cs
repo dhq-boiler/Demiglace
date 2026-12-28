@@ -49,7 +49,8 @@ sealed partial class Store
         }
         var published=Published(RecipeKey(project,issue),version);
         var recipe=published.Recipe;
-        if(SaveFixture.IsKit(recipe) && (input.DeviceId==null || input.Baseline!=null)) throw new Denied(400);
+        if(recipe.Capabilities==SaveFixture.Kit.Capabilities &&
+            (!SaveFixture.IsKit(recipe) || input.DeviceId==null || input.Baseline!=null)) throw new Denied(400);
         Terminal? device=null;
         if(input.AgentId is Guid agent)
         {

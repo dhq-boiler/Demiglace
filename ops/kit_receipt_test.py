@@ -123,6 +123,54 @@ def exercise_kit_receipts(call, compose, owner, guest, project, device, signed, 
         saved[run] = url
     print("PASS Kit receipt bound to each of two signed runs, mismatches refused, collection idempotent",flush=True)
 
+    assert call(owner, base+"/fixture?kit=1&variant=Original")==recipe
+    for query in ("variant=Exit","kit=1&variant=","kit=1&variant=Other","kit=1&variant=Exit&variant=Fixed"):
+        call(owner, base+"/fixture?"+query, expect=400)
+    for version,variant in ((2,"Fixed"),(3,"Exit")):
+        template = call(owner, base+"/fixture?kit=1&variant="+variant)
+        assert template==dict(recipe,restore="ResetFixture / "+variant,safeRepeat=variant!="Exit")
+        book = call(owner,base+"/draft","PUT",dict(generation=2*version-2,recipe=template))
+        target = call(owner,base+"/publish","POST",dict(generation=book["generation"]))
+        assert target["digest"]!=published["digest"]
+        path_for_version = base+f"/{version}/queue"
+        args = dict(requestId=str(uuid4()),deviceId=device,count=1,digest=target["digest"])
+        call(owner,path_for_version,"POST",dict(args,digest=published["digest"]),409)
+        if variant=="Exit":
+            call(owner,path_for_version,"POST",dict(args,count=2),400)
+        batch = call(owner,path_for_version,"POST",args)["id"]
+        for options in ({"windowsKit":True},{"supportsVariants":True}):
+            lease = str(uuid4())
+            assert send("claim",**options)["idle"]
+        lease,run = str(uuid4()),str(UUID(int=0))
+        job = send("claim",windowsKit=True,supportsVariants=True)
+        assert job["batchId"]==batch and job["version"]["recipe"]==template
+        run = job["run"]["id"]
+        send("restored",1)
+        if variant=="Fixed":
+            send("played",2)
+            send("diagnosed",3,400,trial=trial)
+            observed = dict(trial["observations"][0],actual=template["steps"][0]["expected"])
+            send("diagnosed",3,trial=dict(trial,observations=[observed]))
+            send("recording",4,movie=movie)
+            index = 5
+            assert status()["recordingReceipt"].get("reason") is None
+        else:
+            send("played",2,409)
+            send("recording",2,409,movie=movie)
+            send("recording",2,409,movie=dict(movie,reason="interrupted",stepMs=None))
+            send("recording",2,movie=dict(movie,reason="interrupted"))
+            index = 3
+            assert status()["recordingReceipt"]["reason"]=="interrupted"
+        send("collected",index,409)
+        send("collected",index,409,windowsKit=True,recordingDigest="0"*64)
+        send("collected",index,windowsKit=True,recordingDigest=digest)
+        result = send("released",index+1)
+        observed = result["run"]
+        assert observed["collection"]=="collected" and observed["cleanup"]=="released"
+        expected = ("failed","failed","inconclusive") if variant=="Exit" else ("completed","completed","notReproduced")
+        assert (result["state"],observed["execution"],observed["verdict"])==expected
+        print("PASS Kit",variant,"fixed template, legacy exclusion, strict result and verified receipt",flush=True)
+
     def persisted():
         before = call(owner, queue)
         assert [row["id"] for row in before["batch"]["runs"]]==list(saved)

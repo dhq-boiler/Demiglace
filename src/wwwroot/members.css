@@ -101,6 +101,12 @@ button.issueLink{font-weight:700;color:#174f41;font-size:1rem;text-align:left;pa
 #trialHistory{background:white;border-radius:.7rem;padding:1rem;white-space:pre-wrap}
 #trialHistory strong{display:block;font-size:1.1rem}
 #recipeMeta{font-size:.9rem}
+#kitSamples{margin-top:1rem;padding-top:.8rem;border-top:1px solid #bfcdc5}
+#kitSamples .line{align-items:end;flex-wrap:wrap}
+#kitSamples label{min-width:0;max-width:100%}
+#kitSamples button{max-width:100%;white-space:normal}
+#kitHint{display:block;margin-top:.45rem;color:#36564e}
+@media(prefers-reduced-motion:no-preference){#kitHint span{display:block;animation:reveal .16s ease-out}}
 #recipes input[type=checkbox]{margin-right:.5rem}
 @media(max-width:600px){.recipeGrid{grid-template-columns:minmax(0,1fr)}#recipes{padding:.7rem}#recipes form{padding:.8rem}}
 @media(prefers-reduced-motion:no-preference){#recipes[open]>div,#recipeSteps fieldset,#trialHistory strong{animation:reveal .16s ease-out}}

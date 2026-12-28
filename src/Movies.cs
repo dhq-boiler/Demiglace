@@ -9,7 +9,9 @@ sealed partial class Store
 {
     static string MovieKey(Guid run)=>$"movie/{run}";
 
-    record KitMovieReceipt(Guid Run,string Sha256,long Bytes,int DurationMs,int StepMs);
+    record KitMovieReceipt(Guid Run,string Sha256,long Bytes,int DurationMs,int StepMs,
+        [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+        string? Reason);
 
     static bool StorageError(Exception error) =>
         error is IOException or InvalidDataException or UnauthorizedAccessException or CryptographicException;
@@ -24,14 +26,14 @@ sealed partial class Store
         catch(Exception error) when(StorageError(error)) { return false; }
     }
 
-    KitMovieReceipt? ReadKitMovie(Guid project,Guid run,Movie? movie)
+    KitMovieReceipt? ReadKitMovie(Guid project,Guid run,Movie? movie,string variant)
     {
-        if(movie is not {File:Guid file,Reason:null,StepMs:int step}) return null;
+        if(movie is not {File:Guid file,StepMs:int step} || movie.Reason!=(variant=="Exit"?"interrupted":null)) return null;
         var meta=Load<Attachment>($"file/{project}/{file}");
         if(meta is not {Kind:"video",DeleteReason:null,DeletedAt:null,Expired:false,Bytes:>0 and <=1048576})
             return null;
         if(!ReadBack(project,file,meta) || meta.Expired) return null;
-        return new(run,meta.Digest.ToLowerInvariant(),meta.Bytes,movie.DurationMs,step);
+        return new(run,meta.Digest.ToLowerInvariant(),meta.Bytes,movie.DurationMs,step,movie.Reason);
     }
 
     static bool SilentMp4(byte[] bytes)

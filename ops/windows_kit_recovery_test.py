@@ -94,9 +94,9 @@ class Recovery(unittest.TestCase):
         lease.lease = self.data["lease"]
         environment = dict(fixtureHash=kit.DIGEST, recording=True, buildHash="synthetic",
                            dpi=kit.ctypes.windll.user32.GetDpiForSystem())
-        job = dict(self.status, version=dict(recipe=dict(environment=environment)))
+        job = dict(self.status, version=dict(recipe=dict(restore="ResetFixture / Original",environment=environment)))
         interrupted = []
-        def capture(root, attempt, lease, lock, build):
+        def capture(root, attempt, lease, lock, build, variant):
             lease.send("restored")
             try:
                 kit.run_capture(lock, sys.executable, "import time; time.sleep(10)", attempt,
@@ -122,7 +122,7 @@ class Recovery(unittest.TestCase):
         from windows_kit_workspace import CleanupPending
         environment = dict(fixtureHash=kit.DIGEST, recording=True, buildHash="synthetic",
                            dpi=kit.ctypes.windll.user32.GetDpiForSystem())
-        job = dict(self.status, version=dict(recipe=dict(environment=environment)))
+        job = dict(self.status, version=dict(recipe=dict(restore="ResetFixture / Original",environment=environment)))
         held = dict(self.status,state="blocked",run=dict(self.run_data,phase="cleanup",cleanup="failed"))
         self.client.send.side_effect = [self.status,{},held,held,self.finished]
         with patch.object(kit,"record",side_effect=CleanupPending()), self.assertRaises(CleanupPending):

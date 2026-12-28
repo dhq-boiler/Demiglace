@@ -80,7 +80,7 @@ class Preflight(unittest.TestCase):
         lease = Mock(state=self.state)
         lease.finish.side_effect = TimeoutError()
         lease.done.is_set.return_value = False
-        job = dict(run=dict(id=str(uuid4())), version=dict(recipe=dict(environment=dict(
+        job = dict(run=dict(id=str(uuid4())), version=dict(recipe=dict(restore="ResetFixture / Original", environment=dict(
             fixtureHash=kit.DIGEST, buildHash="0"*64, recording=True, dpi=kit.ctypes.windll.user32.GetDpiForSystem()))))
         with patch.object(kit,"receive") as copy, self.assertRaises(TimeoutError):
             kit.execute(lease, job)
@@ -89,13 +89,27 @@ class Preflight(unittest.TestCase):
         self.assertEqual(receipt.read_bytes(), b"pending")
         self.assertEqual(list(kit.trial_base().iterdir()), [])
 
+    def test_only_exact_kit_restore_variants_can_reach_the_recorder(self):
+        for restore in (None, "", "Fixed", "ResetFixture / fixed", "ResetFixture / Exit "):
+            with self.subTest(restore=restore), patch.object(kit,"workspace") as workspace:
+                run = str(uuid4())
+                lease = Mock(state=self.state)
+                kit.pending_path(self.state).write_bytes(b"pending")
+                lease.finish.return_value = dict(run=dict(id=run,phase="finished",cleanup="released"),state="failed")
+                job = dict(run=dict(id=run),version=dict(recipe=dict(restore=restore)))
+                with self.assertRaisesRegex(kit.KitPreflightError, "録画サンプル"):
+                    kit.execute(lease, job)
+                workspace.assert_not_called()
+                lease.finish.assert_called_once_with(True)
+                self.assertFalse(kit.pending_path(self.state).exists())
+
     def test_stop_during_copy_or_extraction_never_touches_the_desktop(self):
         from zipfile import ZipFile
         with (patch.object(kit,"require_desktop") as desktop, patch.object(kit,"run_capture") as capture):
             lease = Mock()
             lease.done.is_set.side_effect = [False, True]
             with kit.workspace() as (root, lock), self.assertRaises(kit.PlaybackStopped):
-                kit.record(root, uuid4(), lease, lock, "unused")
+                kit.record(root, uuid4(), lease, lock, "unused", "Original")
             with ZipFile(self.archive,"w") as package_file:
                 package_file.writestr("sample",b"abc")
                 package_file.writestr("SHA256SUMS",kit.DIGEST+"  sample\n")
@@ -103,7 +117,7 @@ class Preflight(unittest.TestCase):
             with (patch.object(package,"SIZE",self.archive.stat().st_size),
                   patch.object(package,"DIGEST",sha256(self.archive.read_bytes()).hexdigest()),
                   kit.workspace() as (root, lock), self.assertRaises(kit.PlaybackStopped)):
-                kit.record(root, uuid4(), lease, lock, "unused")
+                kit.record(root, uuid4(), lease, lock, "unused", "Original")
         desktop.assert_not_called()
         capture.assert_not_called()
         lease.send.assert_not_called()
@@ -126,10 +140,11 @@ class Preflight(unittest.TestCase):
         with (kit.workspace() as (root, lock), patch.object(package,"SIZE",3),
               patch.object(package,"DIGEST",kit.DIGEST), patch.object(kit,"extract",side_effect=unpack),
               patch.object(kit,"require_desktop"), patch.object(kit,"run_capture",side_effect=capture) as child):
-            self.assertEqual(kit.record(root, uuid4(), lease, lock, expected),
+            self.assertEqual(kit.record(root, uuid4(), lease, lock, expected, "Fixed"),
                              ({}, b"synthetic", {"Fixture.dll": expected}))
         lease.send.assert_called_once_with("restored")
         child.assert_called_once()
+        self.assertEqual(child.call_args.kwargs["env"]["DG_KIT_VARIANT"], "Fixed")
 
 
 class VaultReceipts(unittest.TestCase):
@@ -151,12 +166,19 @@ class VaultReceipts(unittest.TestCase):
             dict(recordingReceipt=None), dict(recordingReceipt={}),
         ]
         for key, value in (("run",str(uuid4())),("bytes",5),("sha256","0"*64),("durationMs",899),
-                           ("stepMs",1),("stepMs",False),("bytes",6.0)):
+                           ("stepMs",1),("stepMs",False),("bytes",6.0),("reason","interrupted")):
             mismatches.append(dict(recordingReceipt={**receipt,key:value}))
         for change in mismatches:
             with self.subTest(change=change), self.assertRaises(kit.KitReceiptError):
                 lease.send.return_value = {**status, **change}
                 kit.verify_vault(lease, batch, movie, digest, 6)
+        partial = dict(movie,reason="interrupted")
+        for reason in (None,"gap","limit"):
+            lease.send.return_value = dict(status,recordingReceipt=dict(receipt,reason=reason))
+            with self.subTest(reason=reason), self.assertRaises(kit.KitReceiptError):
+                kit.verify_vault(lease, batch, partial, digest, 6)
+        lease.send.return_value = dict(status,recordingReceipt=dict(receipt,reason="interrupted"))
+        kit.verify_vault(lease, batch, partial, digest, 6)
 
 
 if __name__ == "__main__":

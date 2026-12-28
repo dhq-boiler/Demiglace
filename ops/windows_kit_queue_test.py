@@ -130,7 +130,8 @@ def exercise_vault_receipt(client, device, api, queue, digest, folder, compose, 
             env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())),
             input=json.dumps(dict(url=client.server,key=owner,playback=mode)).encode())
 
-    def recording(root, attempt, lease, lock, expected_build):
+    def recording(root, attempt, lease, lock, expected_build, variant):
+        assert variant=="Original"
         lease.send("restored")
         hashes = {"Fixture.dll":expected_build}
         agent = dict(attempt=str(attempt),transport="named-pipe",actions=["ResetFixture","SaveFixture"],exitCode=0)
@@ -190,6 +191,71 @@ def exercise_vault_receipt(client, device, api, queue, digest, folder, compose, 
             else:
                 assert not messages and run["collection"]=="missing" and current["state"]=="failed"
             print("PASS Kit device vault receipt",scenario,"with confirmed release",flush=True)
+
+
+def exercise_variants(client, device, api, base, folder, compose, owner, reader):
+    from unittest.mock import patch
+    import windows_kit_runner as kit
+
+    def browser(**options):
+        subprocess.run(["node","ops/windows_kit_ux.cjs"],check=True,timeout=50,
+            env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())),
+            input=json.dumps(dict(url=client.server,key=owner,device=device["device"],**options)).encode())
+
+    def capture(lock, python, script, attempt, *, cwd, env, **options):
+        assert env["DG_KIT_VARIANT"]==variant and script==kit.CAPTURE
+        code = 73 if variant=="Exit" else 0
+        subject = cwd/"experiments/replay-poc/Fixture/bin/Release/net10.0-windows/publish"
+        hashes = {file.name:sha256(file.read_bytes()).hexdigest() for file in subject.iterdir()}
+        agent = dict(attempt=str(attempt),transport="named-pipe",actions=["ResetFixture","SaveFixture"],exitCode=code)
+        info = dict(attempt=str(attempt),agent=agent,hashes=hashes,variant=variant,exitCode=code,
+                    outcome=None if code else "保存完了  ·  無題",sha256=sha256(clip).hexdigest(),
+                    epoch="2026-01-01T00:00:00Z",firstFrameMs=0,invokeMs=125,observedMs=250,endMs=1000,durationMs=1000)
+        (cwd/"steps.json").write_text(json.dumps(info),encoding="utf-8")
+        (cwd/"capture.mp4").write_bytes(clip)
+
+    saved = []
+    with (patch.dict(os.environ,LOCALAPPDATA=str(folder)),patch.object(kit,"require_desktop"),
+          patch.object(kit.ctypes.windll.user32,"GetDpiForSystem",return_value=96),
+          patch.object(kit,"run_capture",side_effect=capture) as recorder):
+        for version,variant,color in ((2,"Fixed","green"),(3,"Exit","orange")):
+            clip = subprocess.check_output(["ffmpeg","-nostdin","-v","error","-f","lavfi","-i",
+                f"color=c={color}:s=360x180:r=8","-t","1","-an","-c:v","libx264","-bf","0","-movflags",
+                "frag_keyframe+empty_moov+default_base_moof","-f","mp4","pipe:1"],timeout=20)
+            browser(variant=variant,version=version)
+            queue = base+f"/{version}/queue"
+            batch = api(queue)["batch"]
+            assert batch["request"]["count"]==1
+            assert Lease(client,device).send("claim",windowsKit=True)["idle"]
+            lease = Lease(client,device)
+            job = kit.claim(lease,None)
+            assert job["batchId"]==batch["id"] and job["version"]["recipe"]["restore"]=="ResetFixture / "+variant
+            result = kit.execute(lease,job)
+            current = api(queue)
+            run, = current["batch"]["runs"]
+            movie, = current["movies"]
+            assert movie["id"]==run["id"]==lease.run and movie["available"] and movie["stepMs"]==125
+            assert run["cleanup"]=="released" and run["collection"]=="collected"
+            if variant=="Exit":
+                assert (result,run["execution"],run["verdict"])==("failed","failed","inconclusive")
+                assert movie["reason"]=="interrupted" and all(e["action"]!="diagnosed" for e in run["events"])
+            else:
+                assert (result,run["execution"],run["verdict"])==("completed","completed","notReproduced")
+                assert movie.get("reason") is None
+            assert not kit.pending_path(device).exists() and not list(kit.trial_base().iterdir())
+            saved.append((queue,version,variant,f"{queue}/{batch['id']}/runs/{lease.run}/video",clip,current["batch"]))
+        assert recorder.call_count==2
+    compose("up","-d","--no-deps","--force-recreate","--wait","web")
+    for queue,version,variant,url,clip,batch in saved:
+        api(url,expect=403,user=reader)
+        assert api(url,partial=True,expect=206)==clip[16:48]
+        data = api(url)
+        assert data==clip
+        subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-i","pipe:0","-f","null","-"],
+                       input=data,check=True,timeout=10)
+        browser(variant=variant,version=version,playback="restored")
+        assert api(queue)["batch"]==batch and api(queue)["total"]==1
+        print("PASS",variant,"synthetic recording after restart, permission, Range, decode and no rerun",flush=True)
 
 
 def exercise_claim_loss(client, device, outsider, api, queue, digest, folder):
@@ -300,6 +366,7 @@ def exercise(compose, folder, stack):
         exercise_preflight(client,state,api,queue,batch,folder)
         exercise_vault_receipt(client,state,api,queue,batch["request"]["digest"],folder,compose,project,owner)
         exercise_claim_loss(client,other,enroll("Outsider"),api,queue,batch["request"]["digest"],folder)
+        exercise_variants(client,state,api,base,folder,compose,owner,reader)
         web.close()
         return
     if PORTABLE and transport=="native" and os.getenv("DG_KIT_LOCKED")=="1":

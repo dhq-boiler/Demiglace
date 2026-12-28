@@ -10,7 +10,21 @@ static class SaveFixture
         "ResetFixture / Original","Windows Kit",180,1,0,
         [new("invoke","automationId","SaveFixture","enabled",30,"保存完了  ·  無題","保存失敗  ·  Draft title is empty.",false)],
         SafeRepeat:true);
-    public static bool IsKit(Recipe recipe)=>JsonSerializer.Serialize(recipe)==JsonSerializer.Serialize(Kit);
+    public static Recipe KitFor(string variant)=>variant switch {
+        "Original"=>Kit,
+        "Fixed" or "Exit"=>Kit with {Restore="ResetFixture / "+variant,SafeRepeat=variant!="Exit"},
+        _=>throw new Denied(400)
+    };
+    public static string? KitVariant(Recipe recipe)
+    {
+        if(recipe.Capabilities!=Kit.Capabilities) return null;
+        var variant=recipe.Restore switch {
+            "ResetFixture / Original"=>"Original","ResetFixture / Fixed"=>"Fixed","ResetFixture / Exit"=>"Exit",_=>null
+        };
+        return variant!=null && JsonSerializer.Serialize(recipe)==JsonSerializer.Serialize(KitFor(variant))?variant:null;
+    }
+    public static bool IsKit(Recipe recipe,bool variants=true)=>
+        KitVariant(recipe) is string mode && (variants || mode=="Original");
     public static readonly Recipe Template=new(
         new Conditions("cf0db4ff4db9d9c057f35d92754c98f4594c0ece91bad1f6f9b1a402a85b8296","Debug",
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","Windows","ja-JP",
@@ -31,9 +45,11 @@ static class SaveFixture
     public static void Validate(Dispatch input,Recipe recipe)
     {
         if(input.Action!="diagnosed") return;
-        if(IsKit(recipe))
+        if(KitVariant(recipe) is string variant)
         {
-            if(input.Trace!=null || input.Trial?.Observations is not [{Evidence:null,Actual:"保存失敗  ·  Draft title is empty." or "保存完了  ·  無題"}])
+            var step=Kit.Steps[0];
+            if(variant=="Exit" || input.Trace!=null || input.Trial?.Observations is not [{Evidence:null} observed] ||
+                observed.Actual!=(variant=="Fixed"?step.Expected:step.Symptom))
                 throw new Denied(400);
             return;
         }

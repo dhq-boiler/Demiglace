@@ -43,7 +43,7 @@ def validate(info, clip, attempt, variant, hashes):
                 reason="interrupted" if code else None)
 
 
-def collect(send, info, clip, attempt, variant, hashes, environment, verify):
+def collect(send, info, clip, attempt, variant, hashes, environment, verify, *, collect_partial=False):
     movie = validate(info,clip,attempt,variant,hashes)
     interrupted = movie["reason"]=="interrupted"
     index = 2
@@ -59,5 +59,5 @@ def collect(send, info, clip, attempt, variant, hashes, environment, verify):
     send("recording",index,movie=movie)
     # A successful dispatch can still mean the storage quota rejected the file.
     verify(movie,info["sha256"])
-    send("failed" if interrupted else "collected",index+1)
+    send("failed" if interrupted and not collect_partial else "collected",index+1)
     return index+2

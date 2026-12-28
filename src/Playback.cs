@@ -36,17 +36,20 @@ sealed partial class Store
         }
         var key=RecipeKey(project,issue);
         var target=Published(key,version.Value);
-        var kit=SaveFixture.IsKit(target.Recipe);
+        var kitVariant=SaveFixture.KitVariant(target.Recipe);
+        var kit=kitVariant!=null;
         var fixture=kit || SaveFixture.Matches(target.Recipe);
         var supportsAgent=fixture && SaveFixture.SupportsAgent(target.Recipe);
-        var sample=fixture?target.Recipe.Environment.BuildHash switch {
+        var sample=kit?kitVariant switch {
+            "Fixed"=>"修正版","Exit"=>"異常終了版",_=>"不具合版"
+        }:fixture?target.Recipe.Environment.BuildHash switch {
             SaveFixture.Fixed=>"修正版",SaveFixture.Recurrence=>"再発版（例外後に対象アプリを終了）",_=>"不具合版"
         }:null;
         var prior=baseline is >0 && baseline<version ? Published(key,baseline.Value).Recipe : null;
         var devices=grant.Allows("run") ? Devices(project).Ids.Select(Device)
             .Where(t=>t.Revoked==null)
             .Select(t=>new {t.Id,t.Name,t.Seen,agent=supportsAgent?t.Agent:null}).ToArray() : [];
-        return new {latest,target,devices,fixture,kit,sample,supportsAgent,baselineHash=prior?.Environment.BuildHash,
+        return new {latest,target,devices,fixture,kit,kitVariant,sample,supportsAgent,baselineHash=prior?.Environment.BuildHash,
             compatible=prior!=null && OnlyBuildChanged(prior,target.Recipe)};
     }
 }
