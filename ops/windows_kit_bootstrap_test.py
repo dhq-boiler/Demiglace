@@ -245,16 +245,21 @@ def exercise_install_recovery(script, env, folder, api, project):
     print("PASS signed probe confirmed by Web for the same recovered device identity",flush=True)
 
 
-def install(server, cert, api, project, folder):
-    profile = folder/"empty local data"
-    profile.mkdir()
+def portable_environment(profile):
     system = Path(os.environ["SystemRoot"])/"System32"
     shell = system/"WindowsPowerShell/v1.0/powershell.exe"
     env = dict(os.environ, LOCALAPPDATA=str(profile), PSModulePath=str(shell.parent/"Modules"),
                PATH=os.pathsep.join(map(str,(system,system.parent,shell.parent))))
     for key in list(env):
-        if key.upper().startswith(("PYTHON","DOTNET_","VIRTUAL_ENV")):
+        if key.upper().startswith(("PYTHON","DOTNET_","VIRTUAL_ENV","CARGO","RUST")):
             del env[key]
+    return env
+
+
+def install(server, cert, api, project, folder):
+    profile = folder/"empty local data"
+    profile.mkdir()
+    env = portable_environment(profile)
     with ZipFile(folder/"Start-Demiglace.zip") as archive:
         assert sorted(archive.namelist())==["Start-Demiglace.exe","port.txt","server.pem"]
         assert ssl.PEM_cert_to_DER_cert(archive.read("server.pem").decode())==ssl.PEM_cert_to_DER_cert(cert.read_text())

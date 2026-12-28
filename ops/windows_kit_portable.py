@@ -8,6 +8,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 import guest_fixture_build
+import guest_runtime
 from windows_kit_receive import DIGEST, EXPANDED, MIB, REPLAY_BYTES, SIZE
 
 BASE = Path(__file__).resolve().parents[1]
@@ -39,6 +40,8 @@ def build():
     with TemporaryDirectory(dir=DIST.parent) as temp:
         diagnostic = Path(temp)/"kit-diagnostics"
         guest_fixture_build.build(diagnostic)
+        binary = Path(temp)/"layout"
+        guest_runtime.build(binary, diagnostic)
         staged = Path(temp)/DIST.name
         with source.open("rb") as data, ZipFile(staged,"x",ZIP_DEFLATED,compresslevel=1) as out:
             if source.stat().st_size!=SIZE or file_digest(data,"sha256").hexdigest()!=DIGEST:
@@ -48,7 +51,7 @@ def build():
                 if sum(i.file_size for i in kit.infolist() if i.filename!="SHA256SUMS")!=EXPANDED:
                     raise ValueError("Kit expansion size mismatch")
                 for name in kit.namelist():
-                    if name.startswith("python/") and not name.startswith("python/PIL/") and not name.endswith("._pth"):
+                    if name.startswith("python/") and not name.endswith("._pth"):
                         out.writestr(name,kit.read(name))
             out.writestr("python/python311._pth", ".\nDLLs\nLib\n..\\runner\n..\\ops\n")
             for module,version in (("cryptography","46.0.3"),("psutil","7.2.2"),("cffi","2.1.1")):
@@ -67,10 +70,11 @@ def build():
             for name in ("runner/device.py","runner/visual_studio.py","runner/windows_probe.py",
                          "ops/windows_kit_workspace.py","ops/windows_kit_receive.py","ops/windows_kit_runner.py",
                          "ops/windows_kit_capture.py","ops/aws_transfer.py","ops/aws_recorder.py","ops/guest_fixture.py",
-                         "ops/guest_render.py","runner/kit_start.py"):
+                         "ops/guest_render.py","ops/guest_runtime.py","ops/guest_vault.py","runner/kit_start.py"):
                 out.write(BASE/name,name)
             for name in ("Fixture.zip","Fixture.pdb"):
                 out.write(diagnostic/name,"artifacts/kit-diagnostics/"+name)
+            out.write(binary/guest_runtime.EXE, "artifacts/"+guest_runtime.EXE)
             out.write(source,"artifacts/"+source.name,compress_type=ZIP_STORED)
         staged.replace(DIST)
     with DIST.open("rb") as stream, TemporaryDirectory(dir=DIST.parent) as temp:

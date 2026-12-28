@@ -95,6 +95,12 @@ def main():
         print("PASS Windows Kit verification", flush=True)
         return
     client = Runner(server,str(ROOT/"server.pem"))
+    if sys.argv[1:] in (["layout"], ["layout-once"]):
+        from guest_vault import run_portable
+        wait = 600 if sys.argv[1] == "layout" else 0
+        print("合成 WPF の画面外描画を検証します。デスクトップは録画しません。", flush=True)
+        run_portable(client, state, wait)
+        return
     if sys.argv[1:] == ["check"]:
         recover()
         response = client.send("probe",client.sign(state,"fixture",[]))

@@ -224,6 +224,7 @@ fn start() -> Result<()> {
         (_, None)
         | (false, Some("--pair-only" | "--resume-install" | "--confirm-install"))
         | (true, Some("--verify-only" | "--check" | "--once")) => (),
+        (true, Some("--layout" | "--layout-once")) if env::args_os().len() == 2 => (),
         _ => return Err("起動オプションと導入先を確認してください。".into()),
     }
     job::contain_children()?;
@@ -244,6 +245,12 @@ fn start() -> Result<()> {
         }
         Some("--once") => {
             command.arg("once");
+        }
+        Some("--layout") => {
+            command.arg("layout");
+        }
+        Some("--layout-once") => {
+            command.arg("layout-once");
         }
         None => (),
         _ => return Err("起動オプションを確認してください。".into()),

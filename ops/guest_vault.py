@@ -10,27 +10,28 @@ import sys
 import time
 from urllib.parse import urlsplit
 from uuid import UUID
+from zipfile import BadZipFile, ZipFile
 
 import guest_fixture as fixture
-import guest_fixture_build
 import guest_runtime as runtime
 
 sys.path.insert(0, str(runtime.BASE/"runner"))
 from device import Runner
 from visual_studio import Lease, LeaseInactive
 import windows_kit_runner as kit
+from windows_kit_receive import EXPANDED, MIB
 from windows_probe import LOCAL, protect
 
 CAPABILITIES = dict(windowsKit=True, supportsVariants=True, kitSymbols=fixture.SYMBOLS,
                     layoutImage=runtime.IMAGE_SHA256)
 
 
-def announce(client, state, release, pins):
+def announce(client, state, release, pins, *, media=None):
     if urlsplit(client.server).hostname != "127.0.0.1":
         raise ValueError("Local trial only")
     if runtime.inventory(release) != pins or pins[runtime.DATA] != runtime.IMAGE_SHA256:
         raise ValueError("Controller release changed")
-    runtime.controller_media()
+    runtime.controller_media(media)
     command = dict(action="registerLayout", **CAPABILITIES)
     result = client.send("probe", client.sign(state, "fixture", [], command=command))
     if result != dict(id=state["device"], image=runtime.IMAGE_SHA256):
@@ -80,8 +81,8 @@ def run_once(client, state, release, pins, batch=None, *, wait=0):
         return run_locked(client, state, release, pins, batch, wait)
 
 
-def run_locked(client, state, release, pins, batch, wait):
-    announce(client, state, release, pins)
+def run_locked(client, state, release, pins, batch, wait, *, media=None):
+    announce(client, state, release, pins, media=media)
     scratch = kit.trial_base()
     needed = (release/runtime.DATA).stat().st_size*2 + 64*1024**2
     deadline = time.monotonic()+wait
@@ -116,7 +117,7 @@ def run_locked(client, state, release, pins, batch, wait):
             lease.send("restored")
             raw = runtime.execute(target, pins, attempt, variant, cancelled=lease.done.is_set, lock=lock)
             lease.guard()
-            info = runtime.receive(raw, attempt, variant, root/"evidence", lock=lock)
+            info = runtime.receive(raw, attempt, variant, root/"evidence", lock=lock, media=media)
             clip = fixture.read_file(root/"evidence/capture.mp4", 1048576)
             collect(lease, job["batchId"], env, info, clip)
         settled = True
@@ -153,14 +154,54 @@ def main(args):
         run_batch(client, state, args.wait)
 
 
-def run_batch(client, state, wait):
-    with kit.workspace() as (work, _):
-        guest_fixture_build.build(work/"fixture")
+def prepare_portable(work):
+    kit.require_space(work, 3*EXPANDED + 64*MIB)
+    try:
+        subject = work/"subject"
+        fixture.stage(subject, *kit.diagnostic_files())
         release = work/"release"
-        pins = runtime.build(release, work/"fixture")
+        release.mkdir()
+        runtime.assemble(release/runtime.DATA, subject)
+        # Run.exe holds the installed files against its embedded manifest until exit.
+        launcher = fixture.read_file(runtime.BASE/"artifacts"/runtime.EXE, 8*MIB)
+        (release/runtime.EXE).write_bytes(launcher)
+        pins = {runtime.EXE: sha256(launcher).hexdigest(), runtime.DATA: runtime.IMAGE_SHA256}
+        media = work/"media"
+        media.mkdir()
+        with ZipFile(runtime.KIT) as archive:
+            for name in runtime.MEDIA:
+                with archive.open("media/"+name) as src, (media/name).open("xb") as dest:
+                    shutil.copyfileobj(src, dest)
+        runtime.controller_media(media)
+        return release, pins, media
+    except (OSError, ValueError, KeyError, BadZipFile) as error:
+        raise kit.KitPreflightError(
+            "画面外描画の実行環境を準備できません。空き容量と Windows Kit の配布物を確認してください。") from error
+
+
+def run_portable(client, state, wait):
+    if urlsplit(client.server).hostname != "127.0.0.1" or state["server"] != client.server:
+        raise kit.KitPreflightError("画面外描画は 127.0.0.1 の合成試験専用です。予約は取得していません。")
+    with kit.device_lock(state):
+        if recover(client, state):
+            print("復旧処理を終了しました。新しい予約は取得していません。")
+            return
+        run_batch(client, state, wait, portable=True)
+
+
+def run_batch(client, state, wait, *, portable=False):
+    with kit.workspace() as (work, _):
+        if portable:
+            release, pins, media = prepare_portable(work)
+        else:
+            import guest_fixture_build
+            guest_fixture_build.build(work/"fixture")
+            release = work/"release"
+            pins = runtime.build(release, work/"fixture")
+            media = None
         batch = None
         while True:
-            result = run_locked(client, state, release, pins, batch, wait)
+            result = run_locked(client, state, release, pins, batch, wait, media=media)
             if result is None:
                 print("予約なし")
                 return

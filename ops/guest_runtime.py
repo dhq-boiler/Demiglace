@@ -15,7 +15,6 @@ from zipfile import ZipFile
 
 from aws_recorder import check_frame
 import guest_fixture as guest
-import guest_fixture_build
 import guest_render
 from windows_kit_receive import DIGEST, SIZE
 
@@ -49,12 +48,18 @@ def runtime_files(source):
 
 
 def package(target, fixture):
-    files = []
-    with TemporaryDirectory() as tmp, target.open("xb") as out:
+    import guest_fixture_build
+    with TemporaryDirectory() as tmp:
         staged = Path(tmp)/"subject"
         guest.stage(staged, *guest.load(fixture))
         guest_fixture_build.inspect(staged)
+        return assemble(target, staged)
 
+
+def assemble(target, staged):
+    guest.verify(staged)
+    files = []
+    with target.open("xb") as out:
         def append(name, data):
             files.append(f"{sha256(data).hexdigest()} {len(data)} {name}\n")
             out.write(data)
@@ -171,11 +176,12 @@ def execute(folder, pins, attempt, variant, *, cancelled=None, lock=None):
         return stdout
 
 
-def controller_media():
-    encoder = shutil.which("ffmpeg.exe")
-    if not encoder:
-        raise ValueError("Missing controller encoder")
-    media = Path(encoder).resolve().parent
+def controller_media(media=None):
+    if media is None:
+        encoder = shutil.which("ffmpeg.exe")
+        if not encoder:
+            raise ValueError("Missing controller encoder")
+        media = Path(encoder).resolve().parent
     for name, digest in MEDIA.items():
         with (media/name).open("rb") as handle:
             if file_digest(handle, "sha256").hexdigest() != digest:
@@ -183,7 +189,7 @@ def controller_media():
     return media
 
 
-def receive(reply, attempt, variant, output, *, lock=None):
+def receive(reply, attempt, variant, output, *, lock=None, media=None):
     check_trial(attempt, variant)
     if not 32 < len(reply) <= 2**21 or sha256(reply[:-32]).digest() != reply[-32:]:
         raise ValueError("Incomplete or changed guest response")
@@ -203,7 +209,7 @@ def receive(reply, attempt, variant, output, *, lock=None):
         raise ValueError("WPF result mismatch")
     trace = json.loads(read(1024)) if variant == "Original" else None
     guest.validate_trace(trace, attempt, variant)
-    media = controller_media()
+    media = controller_media(media)
     with TemporaryDirectory(dir=output.parent) as tmp:
         frames = Path(tmp)
         for index in range(13):
@@ -223,6 +229,7 @@ def receive(reply, attempt, variant, output, *, lock=None):
 
 
 def exercise(output):
+    import guest_fixture_build
     output.mkdir()
     with TemporaryDirectory(dir=output) as tmp:
         root = Path(tmp)

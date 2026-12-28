@@ -400,7 +400,22 @@ python -B -X utf8 ops/guest_runtime_test.py -v
 
 #### #54　課題から画面外描画を予約して動画を保管する
 
-[画面外描画ランナー](../../ops/guest_vault.py) はローカルの HTTPS と専用の登録端末で使う。通常の Windows Kit と同じ署名付きの実行権、保管庫、閲覧権限を使い、デスクトップの操作・録画と区別する。既存の配布用 Windows Kit にこのランナーは含まれない。
+[画面外描画ランナー](../../ops/guest_vault.py) はローカルの HTTPS と専用の登録端末で使う。通常の Windows Kit と同じ署名付きの実行権、保管庫、閲覧権限を使い、デスクトップの操作・録画と区別する。このブランチでビルドする配布候補では、端末を登録した後に `Run.exe` からも実行できる。従来の配布済みキットは変わらない。
+
+**登録済みの配布候補から実行する場合**
+
+接続先は登録時の証明書と一致する `https://127.0.0.1:ポート番号` の試験用 Web に限る。別の端末や本番向けの予約には使わない。
+
+```powershell
+$runner = Join-Path $env:LOCALAPPDATA 'Demiglace/WindowsKit/Run.exe'
+& $runner --layout
+```
+
+- `--layout` は準備完了後、画面外描画の予約を最大10分待つ。`--layout-once` は待機せず、予約がなければ対応版を申告して終了する。どちらも処理するのは1予約分。未処理の試行があれば復旧だけで終了する。`--check` は従来どおり予約を取得しない。
+- 開発機で検体とシンボル、実行用のプログラムを作成する。端末では既存のキットから .NET と動画変換ツールを取り出し、合成検体と合わせて作業領域に展開する。実行用のイメージ全体と動画変換ツールが所定の SHA-256 に一致した場合だけ申告する。端末で Docker、Rust、.NET SDK、別途導入した Python や FFmpeg は使わない。
+- 起動時に導入先と登録情報を照合する。作業領域の空き容量不足や配布物の不一致があれば取得前に停止する。試行ごとに実行用ファイルを複製し、終了時に一時領域を撤去する。配布元の信頼設定と端末の管理は別途必要になる。
+
+**開発機から直接実行する場合**
 
 - 試験用 Web の端末登録で発行したコードを `runner/device.py pair` で登録する。次の例では `$origin` に `https://127.0.0.1:ポート番号`、`$cert` にそのサーバーの公開証明書のパス、`$device` に登録済みの端末 ID を指定する。実データがある接続先には向けない。
 - 手順案で「Windows 録画サンプル」から「不具合版（画面外描画）」または「修正版（画面外描画）」を選び保存・確定する。「再現と検証」で該当の版を選ぶ。専用ランナーが起動してから端末一覧を更新して予約する。登録済みの表示は過去に対応版を申告したことを表し、現在の待機は最終通信で確認する。
@@ -420,6 +435,22 @@ python -B -X utf8 ops/guest_vault.py --server $origin --cert $cert --device $dev
 $env:DG_KIT_GUEST_VAULT='1'
 python -B -X utf8 -u ops/windows_kit_queue_test.py
 ```
+
+#### #54　配布候補だけで画面外描画を検証する
+
+[配布候補の結合試験](../../ops/guest_portable_test.py) は開発機のローカル HTTPS、使い捨ての署名鍵と空の導入先を使う。前節と同じ開発環境で、配布用の鍵や既存のキット設定を渡さずに新しい PowerShell から実行する。
+
+```powershell
+$env:DG_KIT_DISTRIBUTION = Join-Path $PWD 'artifacts/portable-layout-local'
+if (Test-Path -LiteralPath $env:DG_KIT_DISTRIBUTION) { throw '別の出力先を指定' }
+python -B -X utf8 ops/windows_kit_portable.py
+if ($LASTEXITCODE -ne 0) { throw '配布候補の作成失敗' }
+$env:DG_KIT_BOOTSTRAP = '1'
+$env:DG_KIT_PORTABLE_LAYOUT = '1'
+python -B -X utf8 -u ops/windows_kit_queue_test.py
+```
+
+端末側プロセスの検索先を Windows の標準ディレクトリに限定する。検体実行ファイルや制御処理の変更時に予約が残ること、不具合版の発生行、修正版の正常終了、デスクトップ録画の予約を取得しないことを確認する。試験用の導入先を削除して Web を再作成し、2本の動画のハッシュ、デコード、部分取得、閲覧権限を再確認する。実際に開発ツールが入っていない別の物理端末や VM での試験は別途必要になる。
 
 #### #54　画面外描画のランナーを強制終了した場合
 

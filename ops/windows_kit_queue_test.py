@@ -17,6 +17,7 @@ from visual_studio import Lease
 from windows_kit_runner import run_kit
 
 PORTABLE = os.getenv("DG_KIT_BOOTSTRAP")=="1"
+LAYOUT = os.getenv("DG_KIT_PORTABLE_LAYOUT")=="1"
 
 
 def exercise_preflight(client, device, api, queue, batch, folder):
@@ -338,6 +339,13 @@ def exercise(compose, folder, stack):
         subprocess.run(["node","ops/windows_kit_ux.cjs"],check=True,
             env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())),
             input=json.dumps(dict(url=client.server,key=owner,starter=str(folder/"Start-Demiglace.zip"))).encode())
+        if LAYOUT:
+            from guest_portable_test import exercise_portable
+            try:
+                exercise_portable(compose, folder, client.server, cert, api, project, reader)
+            finally:
+                web.close()
+            return
         transport = os.getenv("DG_KIT_TRANSPORT", "native")
         if transport in ("ssh","wsl"):
             from windows_kit_remote import remote_install
@@ -464,6 +472,11 @@ def exercise(compose, folder, stack):
 if __name__=="__main__":
     if not __debug__:
         raise RuntimeError("Assertions required")
+    if LAYOUT and (not PORTABLE or not os.getenv("DG_KIT_DISTRIBUTION")
+                   or os.getenv("DG_KIT_TRANSPORT", "native") != "native"
+                   or any(k in os.environ for k in ("DG_KIT_RELEASE", "DG_KIT_TRUST",
+                                                      "DG_KIT_NATIVE_DIAGNOSTICS", "DG_KIT_PAIR_RECOVERY"))):
+        raise SystemExit("Portable layout requires a dedicated local test distribution and synthetic signing")
     if os.getenv("DG_KIT_PAIR_RECOVERY")=="1":
         from windows_kit_enrollment_test import require_enrollment_test
         require_enrollment_test()
