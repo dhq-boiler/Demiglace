@@ -118,6 +118,6 @@ sealed partial class Store
         Save($"{ReviewRoot(project,issue)}/{request.Sequence}",request with {Response=result});
         Log(project,reviewer,"recheck.answer",issue,$"{request.Id} {client} {outcome} {artifact} {digest}");
         PushNotice(project,request.Requester,new(issue,item.Number,item.Revision,"rechecked",name,result.At));
-        return new {request.Id,result.Digest};
+        return new {request.Id,result.Digest,result.Outcome};
     }
 }

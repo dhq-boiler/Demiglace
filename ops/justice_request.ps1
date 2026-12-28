@@ -9,5 +9,5 @@ $body=[Console]::In.ReadToEnd()
 $result=Invoke-RestMethod $uri -Method Post -Certificate $cert -Authentication Bearer -Token $token -MaximumRedirection 0 -TimeoutSec 18 -ContentType 'application/json' -Body $body -SkipHttpErrorCheck -StatusCodeVariable status
 if ($status -eq 409) { exit 9 }
 if ($status -ne 200) { exit 1 }
-$result | ConvertTo-Json -Depth 8 -Compress -EscapeHandling EscapeNonAscii
+$result | ConvertTo-Json -Depth 16 -Compress -EscapeHandling EscapeNonAscii
 

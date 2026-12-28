@@ -6,6 +6,8 @@ import subprocess as sp
 import time
 import uuid
 import msvcrt
+import hashlib
+import tempfile
 
 from justice_ai import evaluate, fingerprint, save_proof
 
@@ -45,6 +47,43 @@ def once(post,root,config):
     return finish(post,root,config,job,persist,False)
 
 
+def match_candidate(root, config, job, active):
+    from pull_combination import build, git, oid
+    basis=job['combination']
+    approved=config['combinations'][job['issue']]
+    prefix='https://github.com/'+approved['repository']+'/pull/'
+    source=Path(approved['source'])
+    if (not source.is_absolute() or str(source).startswith(('\\','//'))
+            or not all(part['pin']['url'].startswith(prefix) for part in basis['parts'])
+            or approved['suite']!=config['sha256'] or fingerprint(root)!=config['sha256']):
+        raise ValueError('unapproved candidate')
+    with tempfile.TemporaryDirectory() as tmp:
+        dest=Path(tmp)/'candidate'
+        proof=build(source,dest,dict(job,id=job['requestId']),active=active)
+        if proof['combinedTree']!=oid(approved['tree']):
+            raise ValueError('unapproved tree')
+        objects={}
+        for entry in git(dest,'ls-tree','-rz','HEAD').rstrip('\0').split('\0'):
+            fields,path=entry.split('\t',1)
+            mode,kind,sha=fields.split()
+            objects[path]=(mode,kind,sha)
+        # Never execute files supplied by a PR. Only the preinstalled suite can run.
+        checked=set()
+        for file in root.rglob('*'):
+            name=file.relative_to(root).as_posix()
+            if not file.is_file() or '__pycache__' in file.parts or name.startswith('artifacts/ui/node_modules/'):
+                continue
+            data=file.read_bytes()
+            digest=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
+            mode,kind,sha=objects[name]
+            if mode not in ('100644','100755') or kind!='blob' or digest!=sha:
+                raise ValueError('suite content mismatch')
+            checked.add(name)
+        if not checked or any(n not in checked for n in objects if n.startswith(('src/','experiments/governance/'))):
+            raise ValueError('suite coverage mismatch')
+        return proof
+
+
 def finish(post,root,config,job,persist,recover):
     ticket={k:str(uuid.UUID(job[k])) for k in ['issue','requestId']}
     evidence=root.parent/'evidence'
@@ -61,6 +100,7 @@ def finish(post,root,config,job,persist,recover):
         return 'cancelled'
     number=job['number'] if config['versions'].get(job['issue'])==[job['number'],job['revision']] else 0
     findings=job.get('findings',[])
+    combined=job.get('verifiedCombination')
     if 'result' in job:
         outcome,artifact,report=job['result']
     else:
@@ -70,7 +110,17 @@ def finish(post,root,config,job,persist,recover):
             proof=save_proof(evidence,data+b'\ninterrupted: runner restarted\n')
             outcome,artifact,report='inconclusive',config['sha256'],'常駐処理が中断されました。検証ログ SHA-256 '+proof
         else:
-            outcome,artifact,report=evaluate(root,config['sha256'],number,active,ticket['requestId'],findings)
+            if job.get('multiple') and number:
+                try:
+                    combined=match_candidate(root,config,job,active)
+                except (ValueError,KeyError,TypeError,AttributeError,OSError,sp.TimeoutExpired):
+                    combined=None
+            if job.get('multiple') and not combined:
+                report='組合せを確認できません。課題版、PRの照合・順序、手元の承認済みツリーと試験一式を確認してください。'
+                outcome,artifact='inconclusive',config['sha256']
+                findings=[dict(key=c['key'],status=outcome,evidence=report) for c in job.get('criteria') or []]
+            else:
+                outcome,artifact,report=evaluate(root,config['sha256'],number,active,ticket['requestId'],findings)
         if 'criteria' in job:
             keys=[c['key'] for c in job['criteria'] or []]
             if not keys or keys!=[f['key'] for f in findings]:
@@ -79,14 +129,17 @@ def finish(post,root,config,job,persist,recover):
                 findings=[observed.get(k) or dict(key=k,status='inconclusive',
                           evidence='対応する専用試験が未登録' if k.startswith('unmapped') else '対象版の検査未完了または審査計画の不一致')
                           for k in keys]
-        persist(dict(job,result=[outcome,artifact,report],findings=findings))
+        persist(dict(job,verifiedCombination=combined,result=[outcome,artifact,report],findings=findings))
     if not active():
         pending.unlink(missing_ok=True)
         return 'cancelled'
     # Retry only the same receipt on transient transport loss. Never repeat AI execution.
     for attempt in range(3):
         try:
-            receipt=post(dict(ticket,action='answer',outcome=outcome,artifact=artifact,report=report,findings=findings or None))
+            payload=dict(ticket,action='answer',outcome=outcome,artifact=artifact,report=report,findings=findings or None)
+            if combined:
+                payload['combined']=combined
+            receipt=post(payload)
             break
         except (ConnectionError,sp.TimeoutExpired):
             if attempt==2:
@@ -96,7 +149,7 @@ def finish(post,root,config,job,persist,recover):
         raise RuntimeError()
     pending.unlink(missing_ok=True)
     (evidence/(ticket['requestId']+'.partial')).unlink(missing_ok=True)
-    return outcome
+    return receipt.get("outcome",outcome)
 
 
 def serve():

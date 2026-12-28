@@ -2,7 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $folder = Join-Path $env:LOCALAPPDATA 'Demiglace\justice'
 $entry = Join-Path $folder 'justice_runner.py'
-foreach ($name in 'justice_runner.py','justice_request.ps1','justice_ai.py','runner.dpapi','suite.json','suite\ops\verify.py') {
+foreach ($name in 'justice_runner.py','pull_combination.py','justice_request.ps1','justice_ai.py','runner.dpapi','suite.json','suite\ops\verify.py') {
     if (!(Test-Path -LiteralPath (Join-Path $folder $name) -PathType Leaf)) { throw "Missing $name" }
 }
 $exe = (Get-Command pythonw.exe -CommandType Application | Select-Object -First 1).Source

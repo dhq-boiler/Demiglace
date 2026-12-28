@@ -1,9 +1,9 @@
 using System.Security.Cryptography;
 using System.Text;
 
-record RunnerCommand(string Action,Guid RequestId,Guid Issue,string? Outcome,string? Artifact,string? Report,ReviewFinding[]? Findings=null);
+record RunnerCommand(string Action,Guid RequestId,Guid Issue,string? Outcome,string? Artifact,string? Report,ReviewFinding[]? Findings=null,CombinedAnswer? Combined=null);
 record ReviewJob(Guid Issue,Guid Request);
-record ReviewLease(Guid Client,DateTimeOffset Until);
+record ReviewLease(Guid Client,DateTimeOffset Until,bool Multiple=false,string? CombinationId=null);
 record RunnerHeartbeat(DateTimeOffset At);
 
 static partial class AccessApi
@@ -73,16 +73,29 @@ sealed partial class Store
             if(cmd.Action=="claim")
             {
                 if(request.Lease!=null) return new {available=false};
-                var lease=new ReviewLease(Guid.NewGuid(),now.AddMinutes(20));
+                var multiple=GitData(project,issue).Links.Count(l=>l.Kind=="pull")>=2;
+                var combination=multiple?CurrentCombination(project,issue,request):null;
+                var lease=new ReviewLease(Guid.NewGuid(),now.AddMinutes(20),multiple,combination?.Id);
                 Save($"{key}/{request.Sequence}",request with { Lease=lease });
                 Log(project,actor,"recheck.claim",issue,$"{job.Request} {lease.Client}");
-                return new {available=true,issue,requestId=job.Request,item.Number,item.Revision,request.Criteria,lease.Until};
+                return new {available=true,issue,requestId=job.Request,item.Number,item.Revision,request.Criteria,lease.Until,request.Entries,multiple,combination};
             }
             if(cmd.RequestId!=job.Request || cmd.Issue!=issue || request.Lease==null) throw new Denied(409);
-            if(cmd.Action=="check")return new {active=true};
+            var multipleNow=GitData(project,issue).Links.Count(l=>l.Kind=="pull")>=2;
+            var changed=multipleNow!=request.Lease.Multiple || multipleNow &&
+                CurrentCombination(project,issue,request)?.Id!=request.Lease.CombinationId;
+            if(cmd.Action=="check")return new {active=true,changed};
+            if(cmd.Combined!=null && (!request.Lease.Multiple || cmd.Combined.CombinationId!=request.Lease.CombinationId))
+                throw new Denied(409);
+            if(changed || multipleNow && cmd.Combined==null && cmd.Outcome!="inconclusive")
+            {
+                const string reason="組合せの変更または検証記録の不足により判定を保留しました。再照合してください。";
+                cmd=cmd with {Outcome="inconclusive",Combined=null,Report=reason,
+                    Findings=request.Criteria?.Select(c=>new ReviewFinding(c.Key,"inconclusive",reason)).ToArray()};
+            }
             if(cmd.Report is not {Length:>0 and <=4000}) throw new Denied(400);
             var receipt=RecordOpinion(project,item,request,actor,"demiglace-justice",request.Lease.Client,
-                "gpt-6.2-sol",cmd.Outcome,cmd.Artifact,cmd.Report,cmd.Findings);
+                "gpt-6.2-sol",cmd.Outcome,cmd.Artifact,cmd.Report,cmd.Findings,combined:cmd.Combined);
             Save(root+"/cursor",new IssueCount(cursor+1));
             return receipt;
         }

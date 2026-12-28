@@ -1,6 +1,6 @@
 """Run from the repository root with Docker Compose, Python and OpenSSL."""
 import json
-from pull_combination_test import exercise_combination, fixture
+from pull_combination_test import exercise_combination, exercise_runner, fixture
 import os
 from pathlib import Path
 import socket
@@ -267,6 +267,8 @@ def exercise(compose,port,folder):
     former=call(p+"/clients",dict(name="former",minutes=30,scopes=["govern"],model="demo-v1",issue=ident),token=judge)["token"]
     call("/api/integration/rechecks/get",dict(issue=ident),403,former)
     print("PASS #88 owner-only stop and former worker cannot review after role change")
+    if os.name=="nt":
+        exercise_runner(call,compose,folder)
     print("PASS A11",ident,"zero automatic posts, one approved, one ambiguous without retry")
     print("PASS GitHub import, permissions, external ID, MCP, links, failures, posting controls and restart")
 

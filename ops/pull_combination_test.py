@@ -2,6 +2,7 @@ import hashlib
 import json
 import subprocess
 import sys
+from pathlib import Path
 from pull_combination import git
 
 
@@ -9,12 +10,20 @@ def fixture(folder):
     root=folder/"origin"
     root.mkdir()
     git(root,"init","--bare","--template=","--object-format=sha1","-b","main")
-    base=git(root,"commit-tree",git(root,"mktree"),"-m","base")
+    files=[]
+    for f in sorted(Path("experiments/governance").iterdir()):
+        if f.is_file():
+            obj=git(root,"hash-object","-w","--stdin",data=f.read_bytes())
+            files.append(f"100644 blob {obj}\t{f.name}\n")
+    gov=git(root,"mktree",data="".join(files).encode())
+    exp=git(root,"mktree",data=f"040000 tree {gov}\tgovernance\n".encode())
+    entry=f"040000 tree {exp}\texperiments\n"
+    base=git(root,"commit-tree",git(root,"mktree",data=entry.encode()),"-m","base")
     git(root,"update-ref","refs/heads/main",base)
     responses={}
     for n in [21,22,23]:
         blob=git(root,"hash-object","-w","--stdin",data=str(n).encode())
-        tree=git(root,"mktree",data=f"100644 blob {blob}\tpart{n}\n".encode())
+        tree=git(root,"mktree",data=(entry+f"100644 blob {blob}\tpart{n}\n").encode())
         head=git(root,"commit-tree",tree,"-p",base,"-m",str(n))
         git(root,"update-ref",f"refs/heads/p{n}",head)
         merge=git(root,"commit-tree",tree,"-p",base,"-p",head,"-m","preview")
@@ -87,3 +96,76 @@ def exercise_combination(call,p,judge,folder):
     assert call(detail)["item"]["state"]=="review"
     print("PASS #88 real Git three-PR candidate, unchanged refs, order pin even for identical trees, separate proof")
     return row,order
+
+
+def exercise_runner(call,compose,folder):
+    import secrets
+    import shutil
+    import uuid
+    from unittest.mock import patch
+    from justice_runner import once, fingerprint
+
+    p="/"+call("",dict(name="Automatic"))["id"]
+    (folder/"config"/(p[1:]+".json")).write_text(json.dumps(dict(repositories=["demo/test"],token="fixture")))
+    token="dj1."+secrets.token_hex(32)
+    mock=folder/"mock.yaml"
+    env=dict(DG_JUDGE_PROJECT=p[1:],DG_JUDGE_DIGEST=hashlib.sha256(token.encode()).hexdigest(),
+             DG_JUDGE_ACTOR=str(uuid.uuid4()))
+    marker="      SSL_CERT_FILE:"
+    mock.write_text(mock.read_text().replace(marker,"".join(f"      {k}: {v}\n" for k,v in env.items())+marker))
+    compose("up","-d","--no-deps","--no-build","--wait","web")
+    def post(body):
+        return call(p+"/review-runner",body,token=token)
+    assert not post(dict(action="claim"))["available"]
+    for n in (1,2):
+        issue=call(p+"/issues",dict(fields=dict(title=f"Offline {n}")))["id"]
+    detail=p+"/issues/"+issue
+    path=p+"/github"
+    def order(n,rank):
+        r=next(x for x in call(path+"/queue")["rows"] if x["link"]["reference"]==str(n))
+        call(path+"/"+issue+"/plan",dict(action="order",url=r["link"]["url"],poll=r["poll"],
+             revision=(r["plan"] or {}).get("revision",0),rank=rank),method="PUT")
+    for n in (21,22,23):
+        url=f"https://github.com/demo/test/pull/{n}"
+        call(path,dict(issue=issue,url=url))
+        call(path+"/"+issue+"/pull",dict(url=url))
+        order(n,n)
+    for revision,action in enumerate(("start","review"),1):
+        call(detail+"/transition",dict(revision=revision,action=action))
+    reviews=detail+"/rechecks"
+    def request(seq):
+        assert call(reviews,dict(action="request",revision=3,sequence=seq,entries=0))["automatic"]
+    work=folder/"auto"/"suite"
+    shutil.copytree("experiments/governance",work/"experiments/governance",ignore=shutil.ignore_patterns("__pycache__"))
+    tree=git(folder/"second","rev-parse","HEAD^{tree}")
+    config=dict(versions={issue:[2,3]},sha256=fingerprint(work))
+    with patch("justice_ai.codex",return_value=dict(outcome="pass",summary="simulation")) as model:
+        request(0)
+        assert once(post,work,config)=="inconclusive"
+        pin=dict(repository="demo/test",source=str(folder/"origin"),tree="0"*40,suite=config["sha256"])
+        config["combinations"]={issue:pin}
+        request(1)
+        assert once(post,work,config)=="inconclusive"
+        model.assert_not_called()
+        pin["tree"]=tree
+        request(2)
+        assert once(post,work,config)=="pass"
+        model.assert_called_once()
+        result=call(reviews)["request"]["response"]
+        assert result["combination"]["tree"]==tree and "26件成功" in result["report"]
+        assert all(r["combination"]["state"]=="matched" for r in call(path+"/queue")["rows"])
+        print("PASS #88 approved Git tree and pinned offline suite, missing and wrong pins skip AI")
+        request(3)
+        def reorder(body):
+            if body["action"]=="answer":
+                order(23,20)
+            return post(body)
+        assert once(reorder,work,config)=="inconclusive"
+        result=call(reviews)["request"]["response"]
+        assert not result.get("combination") and all(f["status"]=="inconclusive" for f in result["findings"])
+        request(4)
+        job=post(dict(action="claim"))
+        receipt=post(dict(action="answer",issue=issue,requestId=job["requestId"],outcome="pass",
+                          artifact=config["sha256"],report="legacy runner"))
+        assert receipt["outcome"]=="inconclusive"
+        print("PASS #88 automatic result held on order change or missing legacy receipt")

@@ -14,7 +14,8 @@ def git(root, *args, data=b""):
     env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_ALLOW_PROTOCOL="",
                GIT_AUTHOR_NAME="Demiglace", GIT_AUTHOR_EMAIL="trial@example.invalid",
                GIT_COMMITTER_NAME="Demiglace", GIT_COMMITTER_EMAIL="trial@example.invalid")
-    result = subprocess.run(["git", *args], cwd=root, env=env, input=data, capture_output=True, timeout=60)
+    result = subprocess.run(["git", *args], cwd=root, env=env, input=data, capture_output=True, timeout=60,
+                            creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
     if result.returncode:
         if args[0]=="cat-file":
             raise ValueError("commit unavailable")
@@ -30,7 +31,7 @@ def oid(value):
     return value
 
 
-def build(source, destination, request):
+def build(source, destination, request, active=lambda:True):
     basis=request["combination"]
     raw=basis["manifest"].encode()
     manifest=json.loads(raw)
@@ -54,6 +55,8 @@ def build(source, destination, request):
     last=git(destination,"rev-parse",base+"^{tree}")
     seen=set()
     for part in parts:
+        if not active():
+            raise InterruptedError()
         pin=part["pin"]
         head=oid(pin["head"]["sha"])
         if pin["target"]!=parts[0]["pin"]["target"] or pin["url"] in seen or (
