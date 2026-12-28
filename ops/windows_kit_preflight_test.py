@@ -14,6 +14,15 @@ import windows_kit_runner as kit
 
 
 class Preflight(unittest.TestCase):
+    def test_bundled_tools_ignore_inherited_runtime_and_profiler_configuration(self):
+        hooks = dict(DOTNET_STARTUP_HOOKS="ignore",CORECLR_ENABLE_PROFILING="1",DOTNET_ROOT="outside",
+                     PYTHONPATH="outside",PATH="outside",DG_KIT_VARIANT="Exit")
+        with patch.dict(os.environ,hooks):
+            env = kit.capture_environment(self.archive.parent)
+        self.assertEqual(env["DOTNET_ROOT"],str(self.archive.parent/"dotnet"))
+        self.assertNotIn("outside",env["PATH"].split(os.pathsep))
+        self.assertFalse({"DOTNET_STARTUP_HOOKS","CORECLR_ENABLE_PROFILING","PYTHONPATH","DG_KIT_VARIANT"} & env.keys())
+
     def setUp(self):
         profile = Path(self.enterContext(TemporaryDirectory()))
         self.enterContext(patch.dict(os.environ, LOCALAPPDATA=str(profile)))

@@ -88,7 +88,8 @@ def stage_diagnostics(root):
         payload.mkdir()
         # The original kit remains byte-identical for previously published recipes.
         files = {payload/"Fixture.zip": archive, payload/"Fixture.pdb": symbols}
-        for source, dest in (("aws_recorder.py","guest_recorder.py"),("guest_fixture.py","guest_fixture.py")):
+        for source, dest in (("aws_recorder.py","guest_recorder.py"),("guest_fixture.py","guest_fixture.py"),
+                             ("guest_render.py","guest_render.py")):
             files[root/"ops"/dest] = guest_fixture.read_file(Path(__file__).with_name(source),64*1024)
         for file, data in files.items():
             with file.open("xb") as stream:
@@ -118,6 +119,16 @@ def preflight(*, verify=False):
     return symbols
 
 
+def capture_environment(root):
+    env = {k:v for k,v in os.environ.items() if k.upper() in (
+        "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SYSTEMDRIVE", "COMSPEC")}
+    env.update(TMP=str(root), TEMP=str(root), DOTNET_ROOT=str(root/"dotnet"),
+               DOTNET_ROOT_X64=str(root/"dotnet"), DOTNET_MULTILEVEL_LOOKUP="0", DOTNET_CLI_TELEMETRY_OPTOUT="1",
+               PATH=os.pathsep.join(map(str, (root/"python", root/"media", root/"dotnet",
+                                              Path(os.environ["SystemRoot"])/"System32"))))
+    return env
+
+
 def record(root, attempt, lease, lock, expected_build, variant, *, diagnostics=False):
     def check():
         check_playback(lease.done)
@@ -141,12 +152,7 @@ def record(root, attempt, lease, lock, expected_build, variant, *, diagnostics=F
     if not expected_build or expected_build != hashes.get("Fixture.dll"):
         raise KitPreflightError("検体のビルドが再生手順と一致しません。手順の版と配布版を確認してください。")
     require_space(root, CAPTURE_BYTES + extra)
-    env = {k:v for k,v in os.environ.items() if k.upper() in (
-        "SYSTEMROOT", "WINDIR", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "SYSTEMDRIVE", "COMSPEC")}
-    env.update(DG_KIT_VARIANT=variant, TMP=str(root), TEMP=str(root), DOTNET_ROOT=str(root/"dotnet"),
-               DOTNET_ROOT_X64=str(root/"dotnet"), DOTNET_MULTILEVEL_LOOKUP="0",
-               PATH=os.pathsep.join(map(str, (root/"python", root/"media", root/"dotnet",
-                                              Path(os.environ["SystemRoot"])/"System32"))))
+    env = dict(capture_environment(root), DG_KIT_VARIANT=variant)
     check()
     lease.guard()
     require_desktop()

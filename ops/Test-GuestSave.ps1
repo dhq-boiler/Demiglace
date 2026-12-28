@@ -4,8 +4,8 @@ param([Parameter(Mandatory)][string] $Directory, [Parameter(Mandatory)][guid] $A
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $path = Join-Path $Directory 'Fixture.dll'
-if ((Get-FileHash -LiteralPath $path).Hash -ne '1d19cf760819c3c9ef29b4d0191f9469f4524b37c81affa64ed4887871b2308d' -or
-    (Get-FileHash -LiteralPath (Join-Path $Directory 'Fixture.pdb')).Hash -ne 'f93660b6e5c394553946bf17725f39a1220b263d679a6925f75d29a36ea9c9e5') {
+if ((Get-FileHash -LiteralPath $path).Hash -ne '7d5a210e34d40b948ee30e0921bf41e0761dafef0795b89bbc8a095e261b59a1' -or
+    (Get-FileHash -LiteralPath (Join-Path $Directory 'Fixture.pdb')).Hash -ne 'ef28b38450b9920ae787adeef03096665e8f35820397578053f541ebbffdbf03') {
     throw 'Unapproved synthetic fixture'
 }
 $assembly = [Reflection.Assembly]::LoadFrom($path)

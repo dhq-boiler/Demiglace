@@ -57,9 +57,9 @@ static class SaveFixture
         return JsonSerializer.Serialize(standard)==JsonSerializer.Serialize(Template);
     }
     public static bool SupportsAgent(Recipe recipe)=>Matches(recipe,false);
-    const string GuestBuild="1d19cf760819c3c9ef29b4d0191f9469f4524b37c81affa64ed4887871b2308d";
-    const string GuestPackage="749e3fd8343b77247eb9140aba8fcceac96ce7b73093bb589abc301f971f5dba";
-    const string GuestSymbols="f93660b6e5c394553946bf17725f39a1220b263d679a6925f75d29a36ea9c9e5";
+    const string GuestBuild="7d5a210e34d40b948ee30e0921bf41e0761dafef0795b89bbc8a095e261b59a1";
+    const string GuestPackage="26a9db94d07d8fbff6eacaaa3257bf88f1ce61bdf6a70f4bdca912d85b86eb2b";
+    const string GuestSymbols="ef28b38450b9920ae787adeef03096665e8f35820397578053f541ebbffdbf03";
     static void ValidateGuest(Dispatch input,Recipe recipe)
     {
         if(recipe.Environment.BuildHash!=GuestBuild)

@@ -7,14 +7,14 @@ from pathlib import Path
 import stat
 from zipfile import ZipFile
 
-ARTIFACT = "749e3fd8343b77247eb9140aba8fcceac96ce7b73093bb589abc301f971f5dba"
-SYMBOLS = "f93660b6e5c394553946bf17725f39a1220b263d679a6925f75d29a36ea9c9e5"
-ARCHIVE_SIZE = 178042
-PDB_SIZE = 14404
+ARTIFACT = "26a9db94d07d8fbff6eacaaa3257bf88f1ce61bdf6a70f4bdca912d85b86eb2b"
+SYMBOLS = "ef28b38450b9920ae787adeef03096665e8f35820397578053f541ebbffdbf03"
+ARCHIVE_SIZE = 187770
+PDB_SIZE = 15880
 MIME = "application/vnd.demiglace.guest-fixture-v1"
 FILES = {
     "Fixture.exe": "57789f34508ecb545c72aaaf1c363b8d052512364e6aecc7fe1b219b15e7ec51",
-    "Fixture.dll": "1d19cf760819c3c9ef29b4d0191f9469f4524b37c81affa64ed4887871b2308d",
+    "Fixture.dll": "7d5a210e34d40b948ee30e0921bf41e0761dafef0795b89bbc8a095e261b59a1",
     "Fixture.deps.json": "c944782237d8c0da3db2801458a4f4bf24d4245ec1d7bc230cd6f88a68e30dcf",
     "Fixture.runtimeconfig.json": "30d0dc491056efaaa5e3816f68a688b28e32ff6ca4d3bc85c148c1708d23a453",
     "Fixture.pdb": SYMBOLS,

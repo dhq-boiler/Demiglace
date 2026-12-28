@@ -2,7 +2,6 @@
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -14,28 +13,20 @@ import windows_kit_runner as kit
 from visual_studio import Lease
 from windows_kit_portable import DIST
 
-# Only the UI, pipe receipt, timing and movie are synthetic. Use the shipped Python,
-# real preparation, actual DLL and symbols, and the same post-save checks as the recorder.
-SYNTHETIC = """
-import json, os, subprocess, guest_recorder, guest_fixture
-from hashlib import sha256
+# Only this isolated loopback test supplies a simulated external agent receipt.
+OFFSCREEN = """
+import json, guest_render
 def save(folder,timeout,*,attempt,variant,agent,payload):
-    assert agent and variant in ("Original","Fixed")
-    subject = folder/"subject"
-    hashes = guest_recorder.prepare_subject(subject,attempt,variant,payload)
-    subprocess.run([os.environ["TEST_PWSH"],"-NoProfile","-NonInteractive","-File",os.environ["TEST_SAVE"],
-                    "-Directory",subject,"-Attempt",str(attempt),"-Variant",variant],check=True,timeout=15)
-    trace = guest_fixture.observation(subject,attempt,variant)
-    video = folder/"capture.mp4"
-    color = "orange" if trace else "green"
-    subprocess.run(["ffmpeg","-nostdin","-v","error","-f","lavfi","-i","color=c="+color+":s=360x180:r=8",
-                    "-t","1","-an","-c:v","libx264","-bf","0","-movflags","+faststart",video],check=True,timeout=10)
-    receipt = dict(attempt=str(attempt),transport="named-pipe",actions=["ResetFixture","SaveFixture"],exitCode=0)
-    info = dict(attempt=str(attempt),variant=variant,agent=receipt,hashes=hashes,exitCode=0,exception=trace,
-                sha256=sha256(video.read_bytes()).hexdigest(),epoch="2026-01-01T00:00:00Z",
-                firstFrameMs=0,invokeMs=125,observedMs=250,endMs=1000,durationMs=1000,
-                outcome="保存失敗  ·  Draft title is empty." if trace else "保存完了  ·  無題")
+    assert agent
+    data = guest_render.render(folder,attempt,variant,payload)
+    assert data["mode"]=="offscreen"
+    receipt = dict(attempt=str(attempt),transport="named-pipe",actions=data["actions"],exitCode=0)
+    info = dict(attempt=str(attempt),variant=variant,agent=receipt,hashes=data["hashes"],exitCode=0,
+                exception=data["exception"],sha256=data["sha256"],epoch=data["epoch"],firstFrameMs=0,
+                invokeMs=data["invoked"],observedMs=data["observed"],endMs=data["durationMs"],
+                durationMs=data["durationMs"],outcome=data["outcome"])
     (folder/"steps.json").write_text(json.dumps(info),encoding="utf-8")
+import guest_recorder
 guest_recorder.record = save
 """
 
@@ -46,7 +37,7 @@ def exercise_diagnostics(client, device, other, api, base, folder, compose, owne
     with ZipFile(DIST) as package:
         for filename in ("Fixture.zip","Fixture.pdb"):
             (payload/filename).write_bytes(package.read("artifacts/kit-diagnostics/"+filename))
-        for filename in ("aws_recorder.py","guest_fixture.py","windows_kit_runner.py","aws_transfer.py"):
+        for filename in ("aws_recorder.py","guest_fixture.py","guest_render.py","windows_kit_runner.py","aws_transfer.py"):
             assert package.read("ops/"+filename)==Path(__file__).with_name(filename).read_bytes()
     guest.check_package(*guest.load(payload))
 
@@ -59,9 +50,9 @@ def exercise_diagnostics(client, device, other, api, base, folder, compose, owne
     def simulate(lock, python, script, attempt, *, cwd, env, **options):
         assert script==kit.DIAGNOSTIC_CAPTURE and env["DG_KIT_VARIANT"]==variant
         assert guest.load(cwd/"diagnostics")==guest.load(payload)
-        env.update(TEST_PWSH=shutil.which("pwsh.exe"),TEST_SAVE=str(Path(__file__).with_name("Test-GuestSave.ps1")))
-        capture(lock,python,SYNTHETIC+script,attempt,cwd=cwd,env=env,**options)
+        capture(lock,python,OFFSCREEN+script,attempt,cwd=cwd,env=env,**options)
         movies[str(attempt)] = (cwd/"capture.mp4").read_bytes()
+        seeks[str(attempt)] = json.loads((cwd/"subject/layout.json").read_bytes())["times"][1]
 
     def rejected_kit_claims():
         for candidate, flags in ((other,dict(windowsKit=True,supportsVariants=True,kitSymbols=guest.SYMBOLS)),
@@ -110,7 +101,7 @@ def exercise_diagnostics(client, device, other, api, base, folder, compose, owne
         finally:
             pdb.write_bytes(good)
 
-    saved, movies = [], {}
+    saved, movies, seeks = [], {}, {}
     with (patch.dict(os.environ,LOCALAPPDATA=str(folder)),patch.object(kit,"DIAGNOSTICS",payload),
           patch.object(kit.ctypes.windll.user32,"GetDpiForSystem",return_value=96),
           patch.object(kit,"require_desktop") as desktop, patch.object(kit,"run_capture",side_effect=simulate) as recorder):
@@ -165,14 +156,17 @@ def exercise_diagnostics(client, device, other, api, base, folder, compose, owne
             else:
                 assert run["verdict"]=="notReproduced" and run.get("trace") is None
             saved.append((queue,version,sample,current,f"{queue}/{batch['id']}/runs/{lease.run}/video",movies[lease.run]))
-            print("PASS signed Kit",sample,"real .NET Save, synthetic video, incorrect evidence refused",flush=True)
+            print("PASS signed Kit",sample,"offscreen WPF Save and MP4, incorrect evidence refused",flush=True)
         assert recorder.call_count==desktop.call_count==len(movies)==2
         assert len(set(movies.values()))==2
     compose("up","-d","--no-deps","--force-recreate","--wait","web")
     for queue,version,sample,current,url,clip in saved:
         api(url,expect=403,user=reader)
         assert api(url,partial=True,expect=206)==clip[16:48] and api(url)==clip
-        browser(variant=sample,version=version,playback="restored")
+        movie, = current["movies"]
+        assert movie["id"]==current["batch"]["runs"][0]["id"] and 300<=movie["stepMs"]<movie["durationMs"]
+        assert movie["stepMs"]==seeks[movie["id"]]
+        browser(variant=sample,version=version,playback="restored",stepMs=movie["stepMs"])
         after = api(queue)
         assert after["batch"]==current["batch"] and after["total"]==current["total"]
         print("PASS",sample,"restart, movie grant, seek, trial-specific diagnosis and no repetition",flush=True)

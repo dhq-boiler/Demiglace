@@ -18,6 +18,31 @@ from aws_recorder import prepare_subject
 from aws_transfer import collect
 import guest_fixture as guest
 import guest_fixture_build as builder
+import guest_render
+
+
+class OffscreenResults(unittest.TestCase):
+    def setUp(self):
+        self.attempt = uuid4()
+        self.data = dict(attempt=str(self.attempt),mode="offscreen",variant="Original",
+                         actions=["ResetFixture","SaveFixture"],epoch="2026-01-01T00:00:00+00:00",
+                         times=[0,*range(350,1051,70),1058],invoked=350,observed=1058,
+                         outcome="保存失敗  ·  Draft title is empty.")
+
+    def test_offscreen_report_is_bound_to_its_trial_and_cannot_claim_a_desktop_receipt(self):
+        guest_render.validate_layout(self.data,self.attempt,"Original")
+        for key,value in (("attempt",str(uuid4())),("variant","Fixed"),("mode","desktop"),("agent",{}),
+                          ("actions",["SaveFixture"]),("outcome","保存完了  ·  無題"),("epoch","2000-01-01")):
+            with self.subTest(field=key), self.assertRaises(ValueError):
+                guest_render.validate_layout({**self.data,key:value},self.attempt,"Original")
+
+    def test_incomplete_or_inconsistent_frame_times_cannot_be_used_for_seeking(self):
+        times = self.data["times"]
+        for key,value in (("observed",1057),("invoked",125),("times",[False,*times[1:]]),
+                          ("times",times[:-1]),("times",[0,350,350,*times[3:]]),
+                          ("times",[0,350,370,*times[3:]]),("times",[0,350,430.0,*times[3:]])):
+            with self.subTest(field=key, value=value), self.assertRaises(ValueError):
+                guest_render.validate_layout({**self.data,key:value},self.attempt,"Original")
 
 
 def headless(folder, attempt, variant, payload):
@@ -53,6 +78,27 @@ class GuestFixture(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.subject = self.root/"subject"
+
+    def test_offscreen_entry_rejects_extra_arguments_invalid_trials_and_reused_results(self):
+        attempt = uuid4()
+        prepare_subject(self.subject,attempt,"Fixed",self.payload)
+        trial = self.subject/"trial.txt"
+        result = self.subject/(attempt.hex+".txt")
+        for args,body,code in ((["--check-layout","extra"],f"{attempt}\nFixed",2),
+                               (["--unknown"],f"{attempt}\nFixed",2),
+                               (["--check-layout"],f"{attempt}\nExit",4),
+                               (["--check-layout"],f"{attempt}\nFixed\nextra",4),
+                               (["--check-layout"],f"{attempt}\nFixed",4)):
+            with self.subTest(args=args,body=body):
+                trial.write_text(body,encoding="ascii")
+                if code==4 and body==f"{attempt}\nFixed":
+                    result.write_text("previous",encoding="ascii")
+                app = subprocess.run([self.subject/"Fixture.exe",*args],cwd=self.subject,
+                                     stdin=subprocess.DEVNULL,timeout=15)
+                self.assertEqual(app.returncode,code)
+                self.assertFalse((self.subject/"layout.json").exists())
+                self.assertFalse(list(self.subject.glob("frame*.png")))
+        self.assertEqual(result.read_text(encoding="ascii"),"previous")
 
     def test_unknown_or_truncated_payload_stops_before_creating_a_subject(self):
         package, pdb = self.payload

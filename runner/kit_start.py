@@ -1,7 +1,6 @@
 """Pair the portable runner once, or wait for a single Windows Kit batch."""
 import json
 from hashlib import sha256
-import os
 import subprocess
 from threading import Event
 from windows_kit_workspace import CleanupPending, recover, run_child, workspace
@@ -11,7 +10,8 @@ import sys
 from uuid import UUID
 
 from device import Runner
-from windows_kit_runner import ARCHIVE, KitPreflightError, KitReceiptError, preflight, run_kit, stage_diagnostics
+from windows_kit_runner import (ARCHIVE, KitPreflightError, KitReceiptError, capture_environment,
+                                preflight, run_kit, stage_diagnostics)
 from windows_kit_receive import extract, receive
 import windows_probe as win
 
@@ -24,34 +24,20 @@ def check_tools():
         with ARCHIVE.open("rb") as source:
             receive(source,root/"kit.zip")
         extract(root/"kit.zip",root)
-        env = dict(os.environ, DOTNET_ROOT=str(root/"dotnet"), DOTNET_ROOT_X64=str(root/"dotnet"),
-                   DOTNET_MULTILEVEL_LOOKUP="0", PATH=str(Path(os.environ["SystemRoot"])/"System32"))
+        env = capture_environment(root)
         def run(tool,*args):
             return run_child(lock,[root/tool,*args],stdout=subprocess.PIPE,cwd=root,env=env,timeout=30,stdin=subprocess.DEVNULL)
         run_capture(lock, root/"python/python.exe", "import aws_recorder; from PIL import Image, ImageChops",
                     UUID(int=0), cwd=root, env=env, stop=Event(), timeout=30)
         print("PASS portable recording job", flush=True)
-        stage_diagnostics(root)
-        run_capture(lock, root/"python/python.exe", """
-from pathlib import Path
-from uuid import UUID
-from sys import argv
-import guest_fixture
-from guest_recorder import prepare_subject
-subject = Path.cwd()/"subject"
-prepare_subject(subject,UUID(argv[1]),"Fixed",guest_fixture.load(Path.cwd()/"diagnostics"))
-guest_fixture.observation(subject,UUID(argv[1]),"Fixed")
-""", UUID(int=1), cwd=root, env=env, stop=Event(), timeout=30)
-        print("PASS portable diagnostic fixture and symbols", flush=True)
         versions=run("dotnet/dotnet.exe","--list-runtimes")
         for runtime in ("NETCore","AspNetCore","WindowsDesktop"):
             if f"Microsoft.{runtime}.App 10.0.16 ".encode() not in versions:
                 raise RuntimeError("Missing .NET runtime")
-        run("media/ffmpeg.exe","-nostdin","-v","error","-f","lavfi","-i","color=size=64x64:rate=2:duration=1",
-            "-c:v","libx264","probe.mp4")
-        codec=run("media/ffprobe.exe","-v","error","-show_entries","stream=codec_name","-of","csv=p=0","probe.mp4")
-        if codec.strip()!=b"h264":
-            raise RuntimeError("Unexpected output")
+        stage_diagnostics(root)
+        run_capture(lock, root/"python/python.exe", "from guest_render import check; check()",
+                    UUID(int=0), cwd=root, env=env, stop=Event(), timeout=75)
+        print("PASS offscreen WPF Original and Fixed, symbols, MP4 encoding and decoding", flush=True)
     print("PASS bundled Python, Pillow, .NET and H264",flush=True)
 
 

@@ -1,6 +1,6 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
-const {url,key,device,starter,playback,variant='Original',version=1}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+const {url,key,device,starter,playback,variant='Original',version=1,stepMs=125}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
 const labels={Original:'不具合版',Fixed:'修正版',Exit:'異常終了版',OriginalTrace:'不具合版（発生行を記録）',FixedTrace:'修正版（例外を確認）'}
 const label=labels[variant]
 assert.equal(new URL(url).hostname,'127.0.0.1')
@@ -78,10 +78,10 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
         }
         await open.click()
         await p.waitForFunction(()=>document.querySelector('#batchInfo video')?.readyState>=2)
-        assert.equal(await panel.locator('video').getAttribute('data-step-ms'),'125')
+        assert.equal(await panel.locator('video').getAttribute('data-step-ms'),String(stepMs))
         await panel.locator('video').evaluate(video=>video.pause())
         await panel.getByRole('button',{name:/保存へ移動/}).click()
-        await p.waitForFunction(()=>Math.abs(document.querySelector('#batchInfo video').currentTime-.125)<.01)
+        await p.waitForFunction(ms=>Math.abs(document.querySelector('#batchInfo video').currentTime-ms/1000)<.01,stepMs)
         console.log('PASS',variant,'restored MP4 plays and seeks to its step without replay')
       }
       return

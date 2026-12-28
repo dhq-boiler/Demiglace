@@ -16,7 +16,8 @@ PACK_VERSION = "10.0.16"
 SOURCES = {
     "replay-guest/Fixture.csproj": "551439f26e774b7a7948529f6f5b925ddf46af3bdfd5fe5556ee765decd6b037",
     "replay-guest/SaveObservation.cs": "43645a70d9f89fe9e6b6cd2eac76a25e9ceff6215eb4be887f6e55c17c5d6ef3",
-    "replay-poc/Fixture/Program.cs": "c5ac1e4a2659ab66aeadf647204e896d8d13b0eff471eef3d27cd62f13f72e3b",
+    "replay-guest/LayoutCheck.cs": "afd4e34f398ea896c95b025eefe10b56cc83580b5cf4b1d7d6bb8ff3c2c18f08",
+    "replay-poc/Fixture/Program.cs": "b4985c7278128541df593faa22e7fa434e3de55137a9477f6379eabda3b89391",
     "replay-poc/Fixed/Draft.cs": "eab127f8ab2d94bd1fa50f2d98a4224bb64ebbec142cc722f1bdba15a7c6d976",
     "replay-poc/Original/Draft.cs": "6d6174a84cc15d67a5e57b02cf0028be673e666ac6ae30e32e17b1aa6fcd0710",
     "replay-poc/Regression/Draft.cs": "c61ee11b126692658496af0f06475a926e2184aeccfbcf879cdd203609609b7b",

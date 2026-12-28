@@ -67,7 +67,7 @@ def build():
             for name in ("runner/device.py","runner/visual_studio.py","runner/windows_probe.py",
                          "ops/windows_kit_workspace.py","ops/windows_kit_receive.py","ops/windows_kit_runner.py",
                          "ops/windows_kit_capture.py","ops/aws_transfer.py","ops/aws_recorder.py","ops/guest_fixture.py",
-                         "runner/kit_start.py"):
+                         "ops/guest_render.py","runner/kit_start.py"):
                 out.write(BASE/name,name)
             for name in ("Fixture.zip","Fixture.pdb"):
                 out.write(diagnostic/name,"artifacts/kit-diagnostics/"+name)
