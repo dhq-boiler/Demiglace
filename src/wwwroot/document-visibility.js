@@ -42,6 +42,7 @@ window.guestBooks = (() => {
     document.body.append(dialog)
     dialog.showModal()
 
+    let settings
     function screen(message, ...children) {
       status.textContent = message
       content.replaceChildren(...children)
@@ -62,15 +63,21 @@ window.guestBooks = (() => {
       } catch(e) {
         if (!current()) return
         const message = {
-          422:t('連絡先、秘密情報、URLや画像などを含む文書は公開できません。原本を確認してください。','Review the source for contact information, secrets, URLs or images.'),
+          422:t('公開できない記述があります。原本の連絡先、認証情報、内部リンク、画像やURLを確認してください。','Check the original for contact details, credentials, internal links, images or URLs before publishing.'),
           409:t('文書または公開設定が変わったか、確認期限が切れました。','The document or settings changed, or the preview expired.'),
           413:t('公開できるデータ量を超えています。','The publication is too large.'),
           403:t('現在の管理権限を確認してください。','Check your current permissions.')
         }[e.status]
+        if (suffix.endsWith('/preview') && e.status===422 && settings) {
+          show(settings)
+          status.textContent=message
+          return
+        }
         screen(message || t('設定を確認できませんでした。','Could not verify settings.'),button(t('再読み込み','Reload'),()=>run()))
       } finally { if (current()) close.disabled=false }
     }
     function show(snapshot) {
+      settings=snapshot
       const message = snapshot.live
         ? t('確認した版だけを公開します。改訂後も、再確認までは現在の公開版が表示されます。',
           'Only reviewed revisions are public. A newer revision stays private until you review it.')

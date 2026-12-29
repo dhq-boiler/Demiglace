@@ -96,6 +96,9 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     body:JSON.stringify(body),signal:AbortSignal.timeout(10000)
   })
   if (!response.ok) {
+    // Publication paths also match the proposal and requirements handlers below.
+    if(response.status!==401 && /^\/[^/]+\/guest\/documents(?:[/?]|$)/.test(path))
+      throw Object.assign(new Error(),{status:response.status})
     if(response.status===422&&/\/issues(?:\/[^/]+(?:\/comments)?)?$/.test(path))
       throw Error(document.documentElement.lang==='ja'?'親課題・依存先・担当・タグ、秘密情報の形式、公開できないURL・画像・連絡先を確認してください。':'Check the parent, dependencies, assignee, tags, secrets, links, images and contact information.')
     if(path.includes('/pulls')&&[400,403,404,409,413].includes(response.status))
@@ -159,7 +162,7 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
       if(!expired||authorization==='Session '+token) logout(expired)
       if(expired)throw Error(dgText('ログインの有効期限が切れました。個人用キーを再入力してください。'))
     }
-    if(path.endsWith('/guest/preview')||path.includes('/guest/documents')||path.includes('/limited/'))throw Object.assign(new Error(),{status:response.status})
+    if(path.endsWith('/guest/preview')||path.includes('/limited/'))throw Object.assign(new Error(),{status:response.status})
     if(/\/(join-requests|join-gate|publication)(\/|\?|$)/.test(path))throw Error(({
       400:dgText('選択と期限を確認してください。承認や公開には有効な期限が必要です。'),
       403:dgText('操作に必要な役割、付与できる権限の範囲、期限を確認してください。'),

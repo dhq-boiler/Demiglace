@@ -131,6 +131,32 @@ async function main(){
     await page.press('#key','Enter')
     await page.click('#documentVisibility')
     const box=page.locator('#documentVisibilityDialog')
+    for(const kind of ['requirements','basic','detailed']){
+      for(const status of [422,409,403]){
+        await page.route('**/guest/documents/'+kind+'/preview',route=>route.fulfill({status}),{times:1})
+        assert.equal(await page.evaluate(async k=>{
+          try { await api('/'+selected+'/guest/documents/'+k+'/preview','POST',{revision:0}) }
+          catch(e){ return e.status }
+        },kind),status)
+      }
+    }
+    const basic=box.locator('[data-kind="basic"] button').first()
+    await page.route('**/guest/documents/basic/preview',route=>route.fulfill({status:422}),{times:1})
+    await basic.click()
+    await box.locator('.bookStatus').filter({hasText:'連絡先'}).waitFor()
+    assert.equal(await box.locator('[data-kind]').count(),4)
+    assert.equal(await box.locator('iframe').count(),0)
+    await basic.click()
+    await box.frameLocator('iframe').locator('#guestDocText .guestMarkdown').first().waitFor()
+    assert(await box.locator('button.primary').isDisabled())
+    await box.getByRole('button',{name:'戻る',exact:true}).click()
+    await page.route('**/guest/documents/basic/preview',route=>route.fulfill({status:409}),{times:1})
+    await basic.click()
+    await box.locator('.bookStatus').filter({hasText:'確認期限'}).waitFor()
+    assert.equal(await box.locator('iframe').count(),0)
+    await box.getByRole('button',{name:'再読み込み',exact:true}).click()
+    await basic.waitFor()
+    console.log('PASS #159 G3 explain 422, retry preview, reload stale settings on 409 without publishing')
     const row=box.locator('[data-kind="charter"]')
     await row.locator('button').first().click()
     const frame=box.frameLocator('iframe')

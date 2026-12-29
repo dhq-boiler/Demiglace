@@ -156,6 +156,38 @@ def exercise(temp):
     preview('requirements',422)
     assert read()['requirements']['chapters'][0].startswith('## Project goals')
     print('PASS D2 proposals excluded, pinned internal version retained, contact details rejected')
+    examples={
+        'requirements':'手順 `/api/integration/moderation/*`',
+        'basic':'`/projects/*` と `GET/PUT /api/projects/{id}/pmo/catalog`、`POST /api/projects/session`：説明。経路：`GET /api/projects/{id}/guest/documents`',
+        'detailed':'状態 `http://127.0.0.1:8080/health`、`127.0.0.1:8080/api/projects/dispatch`、'
+                   '`POST /api/projects/{id}/accept?revision={n}`、`GET / PUT /api/projects/{id}/issue-flow`。'
+                   '例 `www.`, `/issue-images/`, `/api/`, `/projects/`, `t3-thread:`, `file:`, `![`, `<img`, '
+                   '`"https://" + Host == DG_PUBLIC_POSTING_ORIGIN`'}
+    change=call(owner,doc,'POST',dict(latest=call(owner,doc)['latest'],origin='basic',reason='PRIVATE_REASON',
+            changes=[dict(kind=k,body=text) for k,text in examples.items()]))['change']
+    approve(change)
+    for kind,text in examples.items():
+        proof=preview(kind)
+        payload=json.loads(re.search(r'<script id="guest-data" type="application/json">(.*?)</script>',proof['html'],re.S)[1])
+        assert len(payload['documents'])==1 and payload['documents'][0]['chapters']==[text]
+        accept(kind,proof['token'])
+        assert read()[kind]==payload['documents'][0]
+    hide('basic')
+    hide('detailed')
+    print('PASS #159 G1 exact previews and published text for all three kinds, technical literals only')
+    pinned=read()
+    stale=preview('requirements')['token']
+    for unsafe in ['`/api/projects/customer-data/issues/123`','`GET /api/projects/{id}/issues?token=private`',
+                   '`https://example.invalid/private`','`http://127.0.0.1:8080/health?token=secret`',
+                   '`/issue-images/file.png`','`<img src=x>`','`client_secret=synthetic-example`',
+                   '`owner@example.invalid`','`／ｐｒｏｊｅｃｔｓ／real`','`/api/`customer','`/api/`ｃustomer',
+                   '`/api/projects/00000000-0000-0000-0000-000000000001`']:
+        approve(proposed(examples['requirements']+'\n'+unsafe))
+        preview('requirements',422)
+        assert read()==pinned
+    accept('requirements',stale,409)
+    assert read()==pinned
+    print('PASS #159 G2 real values denied inside code, previous publications retained')
     config=dict(project=base[1:],repository=str(repo),label='PRIVATE_REPO',target='main',
                 paths=dict(requirements='docs/requirements',basic='docs/basic.md',detailed='docs/design'))
     tree=publish(config,feed)['trees'][0]

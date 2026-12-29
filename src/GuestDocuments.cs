@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 record GuestDocument(string Kind,int Revision,string[] Chapters);
 record GuestDocumentPin(string Kind,int Revision,int Source,bool Git,string Digest);
@@ -33,6 +34,57 @@ sealed partial class Store
         return DocumentIndex(project).Current.Single(v=>v.Kind==kind);
     }
 
+    static readonly Regex InlineExample=new(@"`([^`\r\n]+)`",RegexOptions.NonBacktracking);
+    static readonly Regex ExampleMethods=new(
+        @"\A(?:GET|POST|PUT|DELETE|PATCH)(?: ?/ ?(?:GET|POST|PUT|DELETE|PATCH))* ",RegexOptions.NonBacktracking);
+    static readonly Regex LocalExample=new(
+        @"\A(?:https?://)?(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?/(?:health|api/(?:status|projects/dispatch))\z",
+        RegexOptions.NonBacktracking);
+
+    static bool IsDocumentExample(string code)
+    {
+        if(code is "http://" or "https://" or "www." or "/issue-images/" or "/api/" or "/projects/" or
+            "t3-thread:" or "file:" or "![" or "<img" or "\"https://\" + Host == DG_PUBLIC_POSTING_ORIGIN")return true;
+        var route=ExampleMethods.Replace(code,"");
+        const string project="/api/projects/{id}/", integration="/api/integration/";
+        // Published revisions must not depend on the set of live endpoints or accept concrete routing values.
+        if(route.StartsWith(project,StringComparison.Ordinal))
+            return route[project.Length..] is "accept?revision={n}" or "members" or "members/{name}" or
+                "permissions/{action}" or "views/{view}" or "issues" or "issues/{issue}" or "issues/{issue}/tags" or
+                "attachments" or "attachments/{file}" or "tags" or "issue-flow" or "dashboard" or
+                "pmo/catalog" or "pmo/completions" or "pmo/intake" or "review-runner" or "cloud/quotes" or
+                "cloud/quotes/{quote}" or "cloud/quotes/{quote}/billing" or "cloud/rates" or "cloud/reference-quotes" or
+                "cloud/rehearsals" or "automation" or "clients" or "clients/{client}" or "pulls" or "moderation" or
+                "audit/{revision}" or "guest/documents" or "documents" or "constitution";
+        if(route.StartsWith(integration,StringComparison.Ordinal))
+            return route[integration.Length..] is "*" or "constitution" or "document-impact" or "explanation" or
+                "governance" or "work" or "judiciary" or "rechecks/(get|answer)" or "observation" or "replays" or
+                "replays/{batch}/cancel" or "evidence" or "moderation/*" or "moderation/status" or "moderation/ban" or
+                "moderation/unban" or "moderation/(status|ban|unban)";
+        return route is "/projects/*" or "/api/status" or "/api/projects" or "/api/projects/*" or
+            "/api/projects/catalog" or "/api/projects/session" or "/api/projects/dispatch" or
+            "/api/projects/recovery-alerts" || LocalExample.IsMatch(route);
+    }
+
+    static void CheckDevelopmentText(string text)
+    {
+        // Never exempt a code span from secret scanning. Match examples before NFKC folds Japanese
+        // punctuation into URL delimiters, then inspect all remaining text with the normal link policy.
+        CheckPostText(text);
+        static bool Adjacent(char c)
+        {
+            if(c=='：')return false;
+            if(!char.IsAscii(c) && !char.IsSurrogate(c))c=c.ToString().Normalize(System.Text.NormalizationForm.FormKC)[0];
+            return char.IsAsciiLetterOrDigit(c)||"`_./:@?=&%#-\\".Contains(c);
+        }
+        var checkedText=InlineExample.Replace(text,m=>{
+            int end=m.Index+m.Length;
+            if(m.Index>0&&Adjacent(text[m.Index-1]) || end<text.Length&&Adjacent(text[end]))return m.Value;
+            return IsDocumentExample(m.Groups[1].Value) ? " " : m.Value;
+        });
+        if(PrivateReference.IsMatch(checkedText.Normalize(System.Text.NormalizationForm.FormKC)))throw new Denied(422);
+    }
+
     // Resolve immutable approved sources locally. A newer Git head must never change a public revision.
     GuestDocument GuestDocumentAt(Guid id,DocumentVersion version)
     {
@@ -54,7 +106,9 @@ sealed partial class Store
             chapters=git?ChaptersAt(id,source,kind).Select(ch=>ch.Body).ToArray():[SourceAt(id,source,kind)];
         }
         if(chapters.Length==0 || chapters.All(string.IsNullOrWhiteSpace))throw new Denied(422);
-        foreach(var text in chapters)CheckGuestText(text);
+        foreach(var text in chapters)
+            if(kind=="charter")CheckGuestText(text);
+            else CheckDevelopmentText(text);
         return new(kind,revision,chapters);
     }
 
