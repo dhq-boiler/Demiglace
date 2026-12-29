@@ -5,6 +5,7 @@ static partial class AccessApi
     static void MapGuestAdmin(RouteGroupBuilder group)
     {
         var settings=group.MapGroup("/{id:guid}/guest");
+        MapGuestDocuments(settings);
         settings.MapGet("/",(HttpContext c,Guid id)=>Results.Ok(Db(c).GuestSettings(id,Actor(c))));
         settings.MapGet("/candidates",(HttpContext c,Guid id)=>Results.Ok(Db(c).GuestSettings(id,Actor(c),true)));
         settings.MapPost("/restrict/{issue:guid}",(HttpContext c,Guid id,Guid issue,GuestConfirm input)=>

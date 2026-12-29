@@ -68,6 +68,16 @@ To close the project, the PO or a project manager with read access selects **Pub
 - The page embeds its own assets. The serialized public data is limited to 4,000,000 characters. Reduce the selection if it exceeds the limit. The publication and the ordinary issue update commit together.
 - The globe changes the interface language between Japanese and English. The sun and moon change the theme. No issue content is sent for translation by the page. Explicit preferences apply to this browser and origin.
 
+## Share a reviewed document revision
+
+Open **Document visibility** from the issue list as a project manager with read access. The project must be configured as a public workspace and made Public by the PO. All four document types start private. Each type has its own setting.
+
+1. Select a project charter, requirements, basic design or detailed design revision. The charter preview includes only the principles. The other previews include approved chapter text, with Git changes available after integration. Drafts, repository details, attachments and approval records stay out of the public view.
+2. Review the exact public rendering, confirm the checkbox and publish within 15 minutes. Screening can reject contact information, internal links, secrets or images. Review the entire text for other sensitive details. A change to the source, membership or publication settings can require a fresh preview.
+3. Readers can open the selected revision from the public navigation or a fragment such as `#/documents/requirements`. The current public revision remains pinned across edits. Repeat the preview to replace it, or withdraw that document separately. Switching to Private stops publication and clears the selections. Making the project Public again requires a fresh review for each document.
+
+Run `python -B -X utf8 ops/guest_documents_test.py` with Docker, Chrome and Playwright to check permissions, source revisions, withdrawal, restart and private-to-public transitions using synthetic data.
+
 ## Enable external submissions
 
 Set `DG_PUBLIC_POSTING_ORIGIN` on Web to the exact canonical HTTPS origin without a trailing slash. Leave it unset to keep browsing read-only. In [the posting proxy example](../ops/public-posting.nginx.conf), add the first commented rule to the existing client certificate map, the second to the HTTP context and the location to the HTTPS server. Adapt the slug and upstream to the deployment. Keep the default certificate requirement for every other route. To stop new submissions immediately, close the public action route at the proxy.

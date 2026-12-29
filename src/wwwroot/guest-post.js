@@ -25,6 +25,8 @@ const postScope=(()=>{
     access=report=draft=publicIssues=restrictedIssues=null
     guestAdmin.reset()
     moderation.reset()
+    guestBooks.reset()
+    el('documentVisibility').hidden=true
     el('openModeration').hidden=true
     limitedDesk.reset()
     for(const id of ['limitedIssues','limitedNotes','projectVisibility','guestSettings','guestLink','reportScope','commentScope'])el(id).hidden=true
@@ -32,6 +34,8 @@ const postScope=(()=>{
   }
   function init(data){
     access=data
+    el('documentVisibility').hidden=!data?.canManageDocuments
+    el('documentVisibility').textContent=t('文書の公開設定','Document visibility')
     el('openModeration').hidden=!data?.canModerate
     el('openModeration').textContent=t('外部投稿管理','Moderation')
     publicIssues=new Map(data?.published.map(row=>[row.id,row]))
@@ -159,5 +163,8 @@ const postScope=(()=>{
   }
   const reason=value=>value==='外部AIへの送信は未承認'?
     t('外部AIへの送信には公開設定でPOの許可が必要です。','The product owner must allow external AI processing in Public access.'):value
-  return {init,reset,bind,note,badge,badgeFor,project,issueLevel,payload,images,isPublic,reason,lockBody:()=>report?.locked&&report.public}
+  function documentRevision(before,next) {
+    if(access?.revision===before) access.revision=next
+  }
+  return {documentRevision,init,reset,bind,note,badge,badgeFor,project,issueLevel,payload,images,isPublic,reason,lockBody:()=>report?.locked&&report.public}
 })()

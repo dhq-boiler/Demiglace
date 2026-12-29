@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/dashboard.css">
 <link rel="stylesheet" href="/workspace.css">
 <link rel="stylesheet" href="/guest-admin.css">
+<link rel="stylesheet" href="/document-visibility.css">
 <link rel="stylesheet" href="/moderation.css">
 <link rel="stylesheet" href="/public-directory.css">
 <link rel="stylesheet" href="/limited.css">
@@ -67,7 +68,7 @@
 <section id="panel" hidden>
 <div class="projectTitle"><div><div class="eyebrow" id="projectRole"></div><div class="projectIdentity"><canvas id="projectLogo" class="projectLogo" width="96" height="96" hidden aria-hidden="true"></canvas><h1 id="heading" tabindex="-1"></h1>
 <span class="visibilityBadge" id="projectVisibility" hidden></span>
-<button class="visibilityBadge" type="button" id="guestSettings" aria-haspopup="dialog" hidden></button><button type="button" id="openModeration" aria-haspopup="dialog" hidden></button></div><a id="projectOverview">ダッシュボード</a></div>
+<button class="visibilityBadge" type="button" id="guestSettings" aria-haspopup="dialog" hidden></button><button type="button" id="documentVisibility" aria-haspopup="dialog" hidden></button><button type="button" id="openModeration" aria-haspopup="dialog" hidden></button></div><a id="projectOverview">ダッシュボード</a></div>
 <div class="dutyChoice"><label id="dutyPicker" hidden>担当を切り替える<select id="duty"></select></label>
 <button type="button" id="openShortcuts" aria-haspopup="dialog">実行キー<span id="currentShortcut"></span></button>
 <details id="myRoles"><summary>自分の権限</summary><p id="mine"></p>
@@ -884,6 +885,7 @@
 <script src="/github.js"></script>
 <script src="/board.js"></script>
 <script src="/guest-admin.js"></script>
+<script src="/document-visibility.js"></script>
 <script src="/moderation.js"></script>
 <script src="/limited.js"></script>
 <script src="/guest-post.js"></script>

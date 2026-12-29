@@ -20,6 +20,7 @@
       <a id="navIssues" href="#/issues">課題一覧</a>
       <a id="navBoard" href="#/board">カンバン</a>
       <a id="navFlow" href="#/flow">状態遷移図</a>
+      <div id="publicBooks" hidden></div>
     </nav>
   </header>
   <div class="content">
@@ -70,6 +71,11 @@
             <ol id="entries"></ol>
             <p id="noEvents" hidden></p>
           </section>
+        </section>
+        <section id="guestDocument" class="guestPanel" hidden>
+          <h2 id="guestDocTitle" tabindex="-1"></h2>
+          <p id="guestDocRevision"></p>
+          <div id="guestDocText"></div>
         </section>
         <section id="diagram" class="guestPanel" hidden>
           <h2 id="flowTitle" tabindex="-1"></h2>

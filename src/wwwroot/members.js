@@ -159,7 +159,7 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
       if(!expired||authorization==='Session '+token) logout(expired)
       if(expired)throw Error(dgText('ログインの有効期限が切れました。個人用キーを再入力してください。'))
     }
-    if(path.endsWith('/guest/preview')||path.includes('/limited/'))throw Object.assign(new Error(),{status:response.status})
+    if(path.endsWith('/guest/preview')||path.includes('/guest/documents')||path.includes('/limited/'))throw Object.assign(new Error(),{status:response.status})
     if(/\/(join-requests|join-gate|publication)(\/|\?|$)/.test(path))throw Error(({
       400:dgText('選択と期限を確認してください。承認や公開には有効な期限が必要です。'),
       403:dgText('操作に必要な役割、付与できる権限の範囲、期限を確認してください。'),

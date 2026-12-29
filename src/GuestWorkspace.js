@@ -42,7 +42,26 @@
     /^\/public\/[a-z][a-z0-9-]{0,39}$/.test(location.pathname)
   const preview = location.href === 'about:srcdoc'
   const limits = new Map()
-  let previewHash = '#/'
+  let previewHash = preview && document.body.dataset.document ? '#/documents/' + document.body.dataset.document : '#/'
+  const bookLabels = {
+    charter: ['プロジェクト憲章','Project charter'], requirements: ['要件定義書','Requirements'],
+    basic: ['基本設計書','Basic design'], detailed: ['詳細設計書','Detailed design']
+  }
+  function bookTitle(kind) { return text(...bookLabels[kind]) }
+  function drawBooks() {
+    const nav = el('publicBooks')
+    nav.replaceChildren()
+    nav.hidden = !data?.documents?.length
+    if (nav.hidden) return
+    nav.append(node('span',text('ドキュメント','Documents')))
+    for (const doc of data.documents)
+      nav.append(link('#/documents/' + doc.kind, bookTitle(doc.kind), 'details'))
+  }
+  function showBook(doc) {
+    el('guestDocTitle').textContent = doc ? bookTitle(doc.kind) : text('この文書は公開されていません','This document is not public')
+    el('guestDocRevision').textContent = doc ? text('公開版 · 第' + doc.revision + '版','Published revision · ' + doc.revision) : ''
+    el('guestDocText').replaceChildren(...(doc?.chapters ?? []).map(guestMarkdown))
+  }
   let returnTo = '#/issues'
   let returnIssue
   let data, source, request
@@ -342,9 +361,15 @@
   function route(focus = false) {
     const hash = routeHash()
     const detail = /^#\/issues\/(\d+)(\/timeline)?$/.exec(hash)
-    const view = detail ? 'reportTop' : hash === '#/flow' ? 'diagram' :
+    const book = /^#\/documents\/([a-z]+)$/.exec(hash)
+    if (book && data) showBook(data?.documents?.find(d => d.kind === book[1]))
+    for (const a of el('publicBooks').querySelectorAll('a')) {
+      if (a.getAttribute('href') === hash) a.setAttribute('aria-current', 'page')
+      else a.removeAttribute('aria-current')
+    }
+    const view = book ? 'guestDocument' : detail ? 'reportTop' : hash === '#/flow' ? 'diagram' :
       hash === '#/issues' || hash === '#/board' ? 'issues' : 'overview'
-    for (const section of ['overview', 'issues', 'reportTop', 'diagram']) el(section).hidden = !data || view !== section
+    for (const section of ['overview', 'issues', 'reportTop', 'diagram', 'guestDocument']) el(section).hidden = !data || view !== section
     for (const [id, href] of routes) {
       const active = href === hash || detail && href === (returnIssue === Number(detail[1]) ? returnTo : '#/issues') ||
         view === 'overview' && href === '#/'
@@ -412,6 +437,7 @@
   }
 
   function drawData() {
+    drawBooks()
     window.guestPosting(live && data?.posting === true ? data.name : null)
     el('heading').textContent = data?.name || 'Demiglace'
     el('publicBadge').hidden = !data
@@ -472,6 +498,9 @@
       }
       events.sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
     }
+    if (value.documents !== undefined && (!Array.isArray(value.documents) ||
+        value.documents.some(d => !Object.hasOwn(bookLabels,d.kind) || !Number.isInteger(d.revision) || d.revision < 1 ||
+          !Array.isArray(d.chapters) || !d.chapters.every(string)))) throw new Error('Invalid document')
     items.sort((a, b) => b.number - a.number)
     return value
   }
@@ -491,7 +520,7 @@
     availableTypes = [...new Set(data?.items.map(issue => issue.type))].sort()
     if (!states.has(selectedState)) selectedState = undefined
     for (const lane of limits.keys()) if (lane !== undefined && !states.has(lane)) limits.delete(lane)
-    for (const id of ['results', 'meta', 'issueHeading', 'issueNav', 'info', 'entries', 'graph', 'charterEdges'])
+    for (const id of ['results', 'meta', 'issueHeading', 'issueNav', 'info', 'entries', 'graph', 'charterEdges', 'guestDocTitle', 'guestDocText', 'guestDocRevision'])
       el(id).replaceChildren()
     el('matches').textContent = ''
     drawData()

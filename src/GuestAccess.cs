@@ -16,7 +16,8 @@ record GuestTagUpdate(TagHistoryPosition Position,GuestEvent Event);
 record GuestRecord(int Number,GuestTicket? Ticket,bool History,Guid[] Comments,string? Ai,bool? ResumeBody=null,
     GuestTagUpdate[]? LiveTagUpdates=null);
 record GuestBook(int Revision,Guid Owner,Guid Term,string Name,int Flow,int Last,Dictionary<Guid,Guid> Publishers,
-    Dictionary<Guid,GuestRecord> Items,string? PublicPath=null);
+    Dictionary<Guid,GuestRecord> Items,string? PublicPath=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GuestDocumentPin[]? Documents=null);
 record GuestPreview(Guid Id,DateTimeOffset Created,GuestPlan Plan,string Stamp);
 
 sealed partial class Store
@@ -120,7 +121,7 @@ sealed partial class Store
         var book=GuestAt(p.Id);
         var live=GuestLive(p,book);
         return new {path=GuestPaths[p.Id],revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
-            canModerate=CanModerate(p,actor),canManage=IsGuestOwner(p,actor),canStop=p.Members[actor].Allows("manage")||IsGuestOwner(p,actor),
+            canManageDocuments=p.Members[actor].Allows("manage"),canModerate=CanModerate(p,actor),canManage=IsGuestOwner(p,actor),canStop=p.Members[actor].Allows("manage")||IsGuestOwner(p,actor),
             canPost=live&&GuestWriter(p,actor,book),
             restricted=book?.Items.Where(x=>x.Value.Ticket==null && x.Value.ResumeBody==null).Select(x=>x.Key).ToArray()??[],
             published=live?book!.Items.Where(x=>x.Value.Ticket!=null).Select(x=>new {
@@ -155,27 +156,26 @@ sealed partial class Store
             publishers=live?members.Where(m=>GuestWriter(p,m.id,book)).Select(m=>m.id).ToArray():[],items};
     }
 
-    // Only explicit fields from guest tickets may enter anonymous HTML.
-    static string GuestJson(IssueFlow flow,GuestBook book)
+    // Member DTOs contain account names and revision metadata that cannot enter anonymous HTML.
+    string GuestJson(Guid project,IssueFlow flow,GuestBook book)
     {
         foreach(var node in flow.Nodes)CheckGuestText(node.Label);
         CheckGuestText(book.Name);
         bool populated=book.Items.Values.Any(row=>row.Ticket!=null);
         var names=flow.Nodes.Select((node,index)=>(node.Id,Key:node.Id is "open" or "working" or "review" or "done"
             ?node.Id:$"state{index}")).ToDictionary(x=>x.Id,x=>x.Key);
-        var json=JsonSerializer.Serialize(new {
-            book.Name,posting=!string.IsNullOrEmpty(AccessApi.PostingOrigin),flow=new {
+        var json=JsonSerializer.Serialize(new GuestPayload(
+            book.Name,!string.IsNullOrEmpty(AccessApi.PostingOrigin),new {
                 nodes=flow.Nodes.Where(_=>populated).Select(n=>new {id=names[n.Id],n.Label,n.Terminal}),
                 edges=flow.Edges.Where(_=>populated).Select(e=>new {from=names[e.From],to=names[e.To]})
             },
-            items=book.Items.Values.Where(r=>r.Ticket!=null).OrderByDescending(r=>r.Number)
+            book.Items.Values.Where(r=>r.Ticket!=null).OrderByDescending(r=>r.Number)
                 .Select(r=>r.Ticket! with {
                     State=names[r.Ticket!.State],
                     Events=r.LiveTagUpdates is {Length:>0} updates
                         ? r.Ticket.Events.Concat(updates.Select(u=>u.Event)).OrderBy(e=>e.Time).ToArray()
                         : r.Ticket.Events
-                })
-        },JsonSerializerOptions.Web);
+                }),PublishedDocuments(project,book)),JsonSerializerOptions.Web);
         if(json.Length>4_000_000)throw new Denied(413);
         return json;
     }
@@ -185,7 +185,7 @@ sealed partial class Store
         var p=Load<Project>("project/"+project)??throw new Denied(404);
         var book=GuestAt(project);
         if(!GuestLive(p,book))throw new Denied(404);
-        return GuestJson(Flow(project),book!);
+        return GuestJson(project,Flow(project),book!);
     }
 
     static GuestEvent? GuestTags(Project p,DateTimeOffset at,IssueTagDelta delta)
@@ -212,7 +212,7 @@ sealed partial class Store
         if(book?.Items.GetValueOrDefault(issue) is not {Ticket:not null} row || !GuestLive(p,book) ||
             GuestTags(p,at,delta) is not {} change)return;
         book.Items[issue]=row with {LiveTagUpdates=[.. (row.LiveTagUpdates??[]),new(position,change)]};
-        GuestJson(Flow(project),book);
+        GuestJson(project,Flow(project),book);
         WriteGuest(GuestRoot(project),book);
     }
 
@@ -314,8 +314,8 @@ sealed partial class Store
         }
         if(choices.Count!=0)throw new Denied(409);
         var book=new GuestBook(checked(plan.Revision+1),actor.Id,TermFor(id,actor.Id,"access-owner"),
-            p.Name,flow.Revision,last,grants,records,GuestPaths[id]);
-        var json=GuestJson(flow,book);
+            p.Name,flow.Revision,last,grants,records,GuestPaths[id],live?old!.Documents:null);
+        var json=GuestJson(id,flow,book);
         var stamp=Hash(JsonSerializer.SerializeToUtf8Bytes(new {book,counts,p.Revision,json}));
         return (book,json,stamp);
     }
@@ -409,7 +409,7 @@ sealed partial class Store
     void SaveGuestChange(Project p,GuestBook book,Guid? actor,Guid issue,string action)
     {
         var next=book with {Revision=checked(book.Revision+1)};
-        if(GuestLive(p,next))GuestJson(Flow(p.Id),next);
+        if(GuestLive(p,next))GuestJson(p.Id,Flow(p.Id),next);
         WriteGuest(GuestRoot(p.Id),next);
         Log(p.Id,actor,action,issue,$"v{next.Revision}");
     }

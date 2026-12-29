@@ -8,6 +8,15 @@
 }
 #guestStatus { color: var(--muted); }
 #guestStatus:empty { margin: 0; }
+#publicBooks:not([hidden]) { display:grid; gap:.2rem; width:100%; margin-top:.5rem; }
+#publicBooks > span { padding:.65rem .7rem .3rem; font-size:.78rem; font-weight:700; color:#b3d3cc; }
+#guestDocRevision { color:var(--muted); }
+#guestDocText { max-width:60rem; }
+#guestDocText .guestMarkdown + .guestMarkdown { border-top:1px solid var(--line); margin-top:2rem; padding-top:1rem; }
+@media(max-width:900px) {
+  #publicBooks:not([hidden]) { display:flex; flex-wrap:wrap; }
+  #publicBooks > span { width:100%; }
+}
 #overviewLinks { margin: .95rem 0; }
 #overviewLinks a { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
 #overviewLinks a > svg { grid-row: 1 / 3; align-self: center; }
@@ -52,8 +61,8 @@ html:not([data-keyboard]) #issueHeading:focus-visible { outline: none; }
 #entries .eventRow > p, #entries .guestMarkdown { margin: .55rem 0 0; }
 #info .guestMarkdown { max-width: 60rem; }
 .guestMarkdown { line-height: 1.8; overflow-wrap: anywhere; }
-:is(#info, #entries) .guestMarkdown :is(p, blockquote, ul, ol, pre, .guestTable) { margin: .85em 0; }
-:is(#info, #entries) .guestMarkdown p { white-space: pre-line; }
+:is(#info, #entries, #guestDocText) .guestMarkdown :is(p, blockquote, ul, ol, pre, .guestTable) { margin: .85em 0; }
+:is(#info, #entries, #guestDocText) .guestMarkdown p { white-space: pre-line; }
 .guestMarkdown :is(h3, h4, h5, h6) { margin: 1.4em 0 .5em; line-height: 1.5; font-size: 1em; }
 .guestMarkdown h3 { font-size: 1.22em; }
 .guestMarkdown h4 { font-size: 1.1em; }
@@ -91,8 +100,8 @@ html:not([data-keyboard]) #issueHeading:focus-visible { outline: none; }
 .guestTable th { background: var(--dark-raised, var(--paper)); }
 .guestTable [data-align=right] { text-align: right; }
 .guestTable [data-align=center] { text-align: center; }
-:is(#info, #entries) .guestMarkdown :is(p, blockquote, ul, ol, pre, .guestTable, h3, h4, h5, h6):first-child { margin-top: 0; }
-:is(#info, #entries) .guestMarkdown :is(p, blockquote, ul, ol, pre, .guestTable):last-child { margin-bottom: 0; }
+:is(#info, #entries, #guestDocText) .guestMarkdown :is(p, blockquote, ul, ol, pre, .guestTable, h3, h4, h5, h6):first-child { margin-top: 0; }
+:is(#info, #entries, #guestDocText) .guestMarkdown :is(p, blockquote, ul, ol, pre, .guestTable):last-child { margin-bottom: 0; }
 #entries .line { justify-content: space-between; }
 #entries time { color: var(--muted); font-size: .85rem; }
 #reportTop { margin-top: 0; }
