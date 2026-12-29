@@ -56,6 +56,7 @@ sealed partial class Store
             row = row with { Tags = tags, TagRevision = next };
             refs[(item.Number-1)%PageSize] = row;
             Save(key, refs);
+            ChangeList(project);
             Save(TagHistory(project, issue, next), new IssueTagChange(item.Revision, at,
                 actor.Id, tags, delta.MemberText(), delta));
             PublishTagChange(project, issue, new(item.Revision, next), at, delta);
@@ -108,6 +109,7 @@ sealed partial class Store
         if (index >= 0 && Load<TagCatalog>(LegacyTagCatalog(project)) == null)
             Save(LegacyTagCatalog(project),catalog);
         Save($"tags/{project}", next);
+        ChangeList(project);
         Log(project, actor.Id, input.Remove ? "tag.delete" : index < 0 ? "tag.create" : "tag.edit", id, $"v{next.Revision}");
         return next;
     }

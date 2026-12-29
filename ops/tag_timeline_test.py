@@ -181,6 +181,12 @@ def exercise(compose, override):
         env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())))
 
 
+    subprocess.run(['node','ops/live_list_ux.cjs'],check=True,timeout=90,
+        input=json.dumps(dict(url=url,owner=owner,po=po,project=project[1:],other=other[1:],person=person,
+                              tag=b,catalogRevision=catalog['revision'])).encode(),
+        env=dict(os.environ,NODE_PATH=str(Path('artifacts/ui/node_modules').resolve())))
+
+
 if __name__=="__main__":
     name="dgtest"+UUID(os.environ["DG_TEST_UUID"]).hex if "DG_TEST_UUID" in os.environ else "dgtags"+uuid4().hex
     env=dict(os.environ,DEMIGLACE_PORT="0")

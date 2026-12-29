@@ -32,6 +32,7 @@ sealed partial class Store
             refs[index] = Summary(item) with { TagRevision = previous.TagRevision };
         }
         Save(key, refs);
+        ChangeList(project);
         Save($"issues/{project}/{item.Id}", item);
         IndexNode(project,IssueRefOf(item.Id),item.Revision.ToString(),item.Fields.Title);
         Log(project,actor?.Id,"issue."+(old==null?"create":action),item.Id,$"v{item.Revision} {item.State}");

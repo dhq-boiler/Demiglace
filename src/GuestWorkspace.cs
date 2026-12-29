@@ -44,9 +44,13 @@ static partial class AccessApi
             });
     });
 
+    internal static string PublicStamp(string json) =>
+        Convert.ToHexString(SHA256.HashData(System.Runtime.InteropServices.MemoryMarshal.AsBytes(json.AsSpan())));
+
     static string GuestHtml(string json, string nonce) =>
-        Regex.Replace(GuestTemplate.Value, @"\{\{(nonce|data|engine|hash)\}\}", token => token.Groups[1].Value switch
+        Regex.Replace(GuestTemplate.Value, @"\{\{(nonce|data|engine|hash|stamp)\}\}", token => token.Groups[1].Value switch
         {
+            "stamp" => PublicStamp(json),
             "nonce" => nonce,
             "data" => json,
             "hash" => GuestEngine.Value.Hash,

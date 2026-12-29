@@ -72,6 +72,7 @@
   }
   let returnTo = '#/issues'
   let returnIssue
+  let listStamp = root.dataset.listStamp
   let data, source, request
   let status = 'loading'
   let states = new Map()
@@ -519,6 +520,8 @@
     const focusedLink = focused.closest('a')?.getAttribute('href')
     const focusSection = focused.closest('section[id]')
     const flowScroll = el('flowRegion').scrollLeft
+    const positions = [...el('results').querySelectorAll('a.issueLink')].map(a =>
+      [a.getAttribute('href'), a.getBoundingClientRect()]).filter(([,r]) => r.top < innerHeight && r.bottom > 0)
     data = next
     source = raw
     status = nextStatus
@@ -534,6 +537,13 @@
     drawStatus()
     route()
     el('flowRegion').scrollLeft = flowScroll
+    if (scrollY > 0) for (const [href, rect] of positions) {
+      const row = el('results').querySelector('a[href="' + href + '"]')
+      if (row) {
+        window.scrollBy(0, row.getBoundingClientRect().top - rect.top)
+        break
+      }
+    }
     if (focused === document.body || (focused.isConnected && (!focusSection || !focusSection.closest('[hidden]')))) return
     const pickIndex = focusedPick === 0 ? 0 : [...states.keys()].indexOf(focusedState) + 1
     const replacement = focusedPick >= 0 ? el('statePicks').children[pickIndex] :
@@ -542,16 +552,22 @@
     destination?.focus({ preventScroll: true })
   }
 
-  async function refresh() {
+  async function refresh(check = false) {
     if (document.hidden || request) return
     const active = new AbortController()
     request = active
     const timeout = setTimeout(() => active.abort(), 10000)
     try {
-      const response = await fetch(location.pathname, {
+      const options = {
         credentials: 'omit', cache: 'no-store', mode: 'same-origin', redirect: 'error',
         referrerPolicy: 'no-referrer', signal: active.signal
-      })
+      }
+      let response
+      if (check === true && data && listStamp) {
+        response = await fetch(location.pathname, { ...options, method: 'HEAD' })
+        if (request !== active || (response.ok && response.headers.get('X-Demiglace-List') === listStamp)) return
+      }
+      if (!response || response.ok) response = await fetch(location.pathname, options)
       if (request !== active) return
       if (!response.ok) {
         replaceData(undefined, undefined, [401, 403, 404, 410].includes(response.status) ? 'unavailable' : 'failed')
@@ -562,6 +578,7 @@
       // Parsing the response as a document could load subresources from its markup.
       const payload = /<script id="guest-data" type="application\/json">([^<]*)<\/script>/.exec(html)
       if (!payload) throw new Error('Missing public workspace data')
+      listStamp = /data-list-stamp="([A-F0-9]{64})"/.exec(html)?.[1]
       if (payload[1] !== source) {
         guestDiagrams.receive(html)
         replaceData(readData(payload[1]), payload[1], 'ready')
@@ -644,6 +661,9 @@
       request = undefined
       replaceData(undefined, undefined, 'loading')
     })
-    setInterval(refresh, 60000)
+    const watching = () => ['#/issues', '#/board'].includes(routeHash()) && !!listStamp
+    setInterval(() => { if (watching()) refresh(true) }, 2000)
+    setInterval(() => { if (!watching()) refresh() }, 60000)
+    addEventListener('online', () => refresh(true))
   }
 })()

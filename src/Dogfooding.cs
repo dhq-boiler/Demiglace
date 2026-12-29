@@ -55,7 +55,13 @@ static partial class AccessApi
                     {
                         using var store=new Store();
                         store.BeginAccess();
-                        if(project is Guid id)workspace=store.PublicWorkspace(id);
+                        if(project is Guid id && HttpMethods.IsHead(c.Request.Method))
+                        {
+                            headers["X-Demiglace-List"]=store.PublicListStamp(id);
+                            store.FinishAccess();
+                            return Results.Content("","text/html; charset=utf-8");
+                        }
+                        if(project is Guid workspaceId)workspace=store.PublicWorkspace(workspaceId);
                         else cards=store.PublicProjects();
                         store.FinishAccess();
                     }

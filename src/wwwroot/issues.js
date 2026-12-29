@@ -18,6 +18,9 @@ window.addEventListener('beforeunload',event=>{
   }
 })
 function clearIssues(){
+  listGeneration++
+  listStamp=null
+  observeIssues()
   postScope.reset()
   resetTimelineActions()
   clearMarkdown()
@@ -66,25 +69,70 @@ async function initIssues(roles){
   if(!el('issues').hidden){ await loadRefs(); await loadInbox() }
   else if(roles.includes('manage'))await reloadTags()
 }
-async function loadRefs(){
+let listStamp,listGeneration=0,watchTimer,watchController
+function observeIssues(stamp=listStamp,delay=0){
+  clearTimeout(watchTimer)
+  watchController?.abort()
+  listStamp=stamp
+  if(!stamp||page!=='issues'||document.hidden||!token||!selected)return
+  watchTimer=setTimeout(checkIssues,delay)
+}
+async function checkIssues(){
+  if(busy||document.querySelector('dialog[open]'))return observeIssues(listStamp,500)
+  const control=watchController=new AbortController()
+  const project=selected,session=token,summary=usesReader('issues'),generation=readerGeneration
+  const valid=()=>!control.signal.aborted&&session===token&&selected===project&&page==='issues'&&!document.hidden
+  let retry=100
+  try{
+    const response=await fetch('/api/projects'+issueRoot()+'/updates?since='+encodeURIComponent(listStamp)+'&summary='+summary,{
+      headers:{Authorization:'Session '+session},cache:'no-store',signal:AbortSignal.any([control.signal,AbortSignal.timeout(10000)])
+    })
+    if(!valid())return
+    if([401,403,404].includes(response.status)){logout(true);return}
+    if(!response.ok)throw new Error()
+    if(!await response.json()||!valid()||busy)return
+    if(summary){
+      const data=await api('/'+project+'/views/issues?page='+readerPage)
+      if(!valid()||generation!==readerGeneration||busy)return
+      renderView('issues',data)
+      el('viewMore').hidden=!data.more
+      el('viewPage').textContent=readerPage||data.more?(readerPage+1)+dgText(' ページ'):''
+      listStamp=data.listStamp
+    }else await loadRefs(valid)
+  }catch{retry=3000}
+  finally{if(valid())observeIssues(listStamp,retry)}
+}
+for(const event of ['online','pageshow'])window.addEventListener(event,()=>observeIssues())
+document.addEventListener('visibilitychange',()=>observeIssues())
+window.addEventListener('pagehide',()=>{clearTimeout(watchTimer);watchController?.abort()})
+
+async function loadRefs(live){
+  const generation=++listGeneration,root=issueRoot(),session=token
+  const currentPage=()=>generation===listGeneration&&session===token&&issueRoot()===root&&
+    (!live||(live()&&!busy&&!document.querySelector('dialog[open]')))
+  let first
   const all = []
-  let catalog
   const pages=25
   for(let page = 0;;page+=pages){
-    const data = await api(issueRoot()+'?page='+page+'&pages='+pages)
-    if(!page){
-      applyIssueFlow(data.flow,data.viewer)
-      postScope.init(data.guest)
-      candidates=data.candidates
-      issueAgents=data.agents||[]
-      catalog=data.tags
+    const data = await api(root+'?page='+page+'&pages='+pages)
+    if(!currentPage())return
+    if(!page)first=data
+    else if(data.listStamp!==first.listStamp){
+      if(live)return
+      throw Error(dgText('接続を確認して、最新の情報に更新してください。'))
     }
     all.push(...data.items)
     if(!data.more) break
   }
+  const restore=live&&rememberBoard()
+  if(!live||first.flow.revision!==issueFlow.revision)applyIssueFlow(first.flow,first.viewer)
+  postScope.init(first.guest)
+  candidates=first.candidates
+  issueAgents=first.agents||[]
   refs = all.reverse()
-  displayTags(catalog)
-  drawBoard()
+  displayTags(first.tags)
+  drawBoard(restore)
+  observeIssues(first.listStamp)
 }
 function showEntries(entries){
   evidenceOptions=entries.filter(e=>e.kind && !e.unavailable)

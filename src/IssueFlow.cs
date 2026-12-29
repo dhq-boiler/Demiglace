@@ -121,6 +121,7 @@ sealed partial class Store
         }
         var next=input with {Revision=checked(input.Revision+1)};
         Save(FlowPath(project),next);
+        ChangeList(project);
         Save($"{FlowPath(project)}/{next.Revision}",next);
         Log(project,actor,"workflow.save",project,$"v{next.Revision} "+Hash(JsonSerializer.SerializeToUtf8Bytes(next,JsonSerializerOptions.Web)));
         return next;
