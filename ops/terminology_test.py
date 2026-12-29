@@ -20,8 +20,8 @@ def check_terms():
                 errors.append(f'{path.name}:{number} {match[0]}')
     assert not errors,errors
     for filename,phrase in [('comparison.js','回帰テスト用に固定'),('journal.js','回帰テスト結果の判定'),
-                            ('journal.js',"'pmo.wait':'PMOが依存先の解決を待機'"),
-                            ('journal.js',"'pmo.complete':'PMOによる自動完了'"),
+                            ('journal.js',"'pmo.wait':dgText('PMOが依存先の解決を待機')"),
+                            ('journal.js',"'pmo.complete':dgText('PMOによる自動完了')"),
                             ('regressions.js','回帰テスト v'),('legislation.js','受入れ基準'),
                             ('board.js','テスト範囲で充足'),('dashboard.js','必須テスト'),
                             ('trial-budget.js','ネットワークインタフェース')]:

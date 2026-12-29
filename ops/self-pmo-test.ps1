@@ -10,6 +10,11 @@ try {
     foreach ($name in 'self-pmo.ps1','justice_ai.py','justice_env.py') {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $work
     }
+    New-Item -ItemType Directory -Path "$work/suite/src","$work/justice/suite/src" | Out-Null
+    foreach ($folder in "$work/suite/src","$work/justice/suite/src"){
+        Copy-Item -LiteralPath "$PSScriptRoot/../src/ReviewCatalog.json" -Destination $folder
+    }
+    $catalogHash=(Get-FileHash -LiteralPath "$work/justice/suite/src/ReviewCatalog.json").Hash.ToLowerInvariant()
     $id = [guid]::NewGuid().ToString()
     $last = [guid]::NewGuid()
     $i = @{id=$id;number=93;state='review';revision=3}
@@ -18,7 +23,7 @@ try {
     $submissions = [System.Collections.Generic.List[object]]::new()
     @{
         versions=@{$id=@(93,3)}
-        sha256=[Convert]::ToHexStringLower([Security.Cryptography.SHA256]::HashData([byte[]]::new(0)))
+        sha256=python -B -I -c "import sys,pathlib; sys.path.insert(0,sys.argv[1]); from justice_ai import fingerprint; print(fingerprint(pathlib.Path(sys.argv[2])))" $work.FullName "$work/justice/suite"
     } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $config
     @'
 $dgFolder = $PSScriptRoot
@@ -31,6 +36,7 @@ function Invoke-SelfProject($path,$body) {
         'issue-flow' { @{revision=0} }
         "issues/$id/rechecks" { $review }
         "issues/$id" { @{item=@{fields=@{body=$bodyText}}} }
+        'pmo/catalog' { @{sha256=$catalogHash} }
         'pmo/intake' { $submissions.Add($body) }
         default { throw 'unexpected route' }
     }
@@ -44,6 +50,10 @@ function Invoke-SelfProject($path,$body) {
         throw "Expected refusal for $reason"
     }
     $scriptIssue = $i
+    $original=$catalogHash
+    $catalogHash='0'*64
+    Assert-Denied { & $script -Number 93 } '対応表'
+    $catalogHash=$original
     Assert-Denied { & $script -Number 93 } '再依頼'
     Assert-Denied { & $script -Number 93 -RetryRequest ([guid]::NewGuid()) } '再依頼'
     Assert-Denied { & $script -Number 93,94 -RetryRequest $last } '1件'
@@ -99,6 +109,53 @@ function Invoke-SelfProject($path,$body) {
     Assert-Denied { & $script -ProductProject $product -Register $file } '依頼回数'
     if ($submissions.Count -ne 3) { throw 'Unexpected product intake' }
     'PASS G2/G4 product profile, sequence and exact ordered checklist'
+    $catalogScript=Join-Path $work 'self-review-catalog.ps1'
+    $suite="$work/justice/suite"
+    New-Item -ItemType Directory -Path "$suite/ops" | Out-Null
+    foreach ($name in 'self-review-catalog.ps1','justice_candidate_check.py','development_review_test.py') {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $work
+    }
+    foreach ($name in 'justice_ai.py','justice_runner.py','justice_request.ps1','pull_combination.py','justice_env.py','justice_identity.ps1') {
+        foreach ($target in $work.FullName,"$work/justice","$suite/ops") {
+            Copy-Item -LiteralPath (Join-Path $PSScriptRoot $name) -Destination $target
+        }
+    }
+    Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'review_*_test.py' | Copy-Item -Destination "$suite/ops"
+    $hash=python -B -I -c "import sys,pathlib; sys.path.insert(0,sys.argv[1]); from justice_ai import fingerprint; print(fingerprint(pathlib.Path(sys.argv[2])))" $work.FullName $suite
+    @{sha256=$hash;versions=@{$id=@(93,3)}} | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $config
+    $published=@{revision=0;sha256='old';numbers=@(1)}
+    $updates=[System.Collections.Generic.List[object]]::new()
+    @'
+$dgFolder=$PSScriptRoot
+$dgProject='fixture'
+function Invoke-SelfProject($route,$data,$method) {
+    if ($route -cne 'pmo/catalog') { throw 'Wrong route' }
+    if ($method -eq 'Put') {
+        if ($data.revision -ne $published.revision -or $data.sha256 -cne $catalogHash) { throw 'Bad precondition' }
+        $updates.Add($data)
+        $published.revision++
+        $published.sha256=$catalogHash
+        $published.numbers=$numbers
+    }
+    $published.Clone()
+}
+'@ | Set-Content -LiteralPath (Join-Path $work 'self-api.ps1')
+    & $catalogScript | Set-Content -LiteralPath $file
+    if ($updates.Count -or !(Get-Content $file -Raw | ConvertFrom-Json).added.Count) { throw 'Invalid preview' }
+    & $catalogScript -Apply $file | Out-Null
+    if ($updates.Count -ne 1 -or $updates[0].ContainsKey('restore') -or
+        $updates[0].content -cne [Convert]::ToBase64String([IO.File]::ReadAllBytes("$suite/src/ReviewCatalog.json"))) { throw 'Invalid catalog update' }
+    Assert-Denied { & $catalogScript -Apply $file } '確認後'
+    & $catalogScript | Set-Content -LiteralPath $file
+    & $catalogScript -Apply $file | Out-Null
+    if ($updates.Count -ne 1) { throw 'Duplicate update' }
+    $published.sha256='newer'
+    $published.numbers+=2147483647
+    Assert-Denied { & $catalogScript } '削除'
+    & $catalogScript -Restore 0 | Set-Content -LiteralPath $file
+    & $catalogScript -Apply $file | Out-Null
+    if ($updates.Count -ne 2 -or $updates[1].restore -ne 0 -or $updates[1].ContainsKey('content')) { throw 'Invalid restore' }
+    'PASS catalog preview, apply, stale plan, unchanged data, deletion refusal and explicit restore to zero'
 } finally {
     if ($work.FullName -eq ($fixture.FullName + '.pmo') -and $work.Parent.FullName -eq $fixture.DirectoryName) {
         Remove-Item -LiteralPath $work.FullName -Recurse -Force

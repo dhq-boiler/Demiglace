@@ -4,11 +4,33 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 import unittest
 
-from justice_ai import PROJECT_REVIEWS, SUITES, evaluate, fingerprint, offline_results
+from justice_ai import CATALOG, PROJECT_REVIEWS, SUITES, evaluate, fingerprint, offline_results
 from justice_stage import stage
 
 
 class OfflineReview(unittest.TestCase):
+    def test_new_tests_use_the_installed_number_and_reject_ambiguous_input(self):
+        import json
+        from development_review_test import check_implementations
+        from justice_ai import read_catalog
+        row=dict(number=20001,mode='development',scope='Example',
+                 checks=[dict(key='#20001 check1',label='Synthetic')])
+        def doc(*items):
+            return json.dumps(dict(schema=1,items=items)).encode()
+        for raw in (doc(row,row), doc(dict(row,command='example')),doc(dict(row,number=True)),
+                    doc(dict(row,checks=row['checks']*2)),doc(dict(row,mode='offline')),
+                    doc(row).replace(b'"schema": 1',b'"schema": 1, "schema": 1')):
+            with self.assertRaises(ValueError):
+                read_catalog(raw)
+        with TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            catalog=read_catalog(doc(row))
+            with self.assertRaises(ValueError):
+                check_implementations(root,catalog)
+            (root/'ops').mkdir()
+            (root/'ops/review_20001_test.py').write_bytes(b'# synthetic')
+            check_implementations(root,catalog)
+
     def test_web_receipts_match_each_release_and_reject_modified_files(self):
         from contextlib import chdir
         import development_review_test as review
@@ -74,9 +96,9 @@ class OfflineReview(unittest.TestCase):
             self.check_unique(number,keys)
 
     def test_project_reviews_disclose_only_scoped_observations_and_final_marker(self):
-        expected_counts={100:9,101:9,102:9,103:10,104:8,117:3,118:2,120:4,105:2,106:2,107:2,108:2,119:4,121:4,122:4,123:4,124:3,125:4,126:4,127:4,128:3,129:2,130:2,131:2,132:2,133:3,134:5,135:4,136:2,137:5,138:3,139:3,140:3,141:4,142:5}
-        self.assertEqual(set(PROJECT_REVIEWS),set(expected_counts))
-        for number,count in expected_counts.items():
+        self.assertIn(143, PROJECT_REVIEWS)
+        for number in PROJECT_REVIEWS:
+            count=len(CATALOG[number]['checks'])
             keys=SUITES[number][1]
             self.assertTrue(all(k.startswith(f'#{number} ') for k in keys))
             self.assertEqual((len(keys),len(set(keys))),(count,count))

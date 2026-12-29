@@ -36,6 +36,13 @@ def stage(target):
         shutil.copyfile(root/name,suite/name)
     for source in (root/'ops').glob('*_test.py'):
         shutil.copyfile(source,suite/'ops'/source.name)
+    from justice_ai import read_catalog, CATALOG_DIGEST
+    from development_review_test import check_implementations
+    import hashlib
+    raw=(suite/'src/ReviewCatalog.json').read_bytes()
+    if hashlib.sha256(raw).hexdigest()!=CATALOG_DIGEST:
+        raise ValueError('Catalog changed during staging')
+    check_implementations(suite,read_catalog(raw))
     return fingerprint(suite)
 
 

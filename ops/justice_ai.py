@@ -12,145 +12,64 @@ import uuid
 from justice_env import child_env
 
 MODEL = 'gpt-6.2-sol'
-PROJECT_REVIEWS = (100,101,102,103,104,117,118,120,105,106,107,108,119,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138,139,140,141,142)
-SUITES = {
-    142: ("レビュー時の担当者移管・独立審査。合成2案件の試験と配布・受入れの固定記録を照合。", ["#142 check1", "#142 check2", "#142 check3", "#142 check4", "#142 check5"]),
-    139: ("MITと公開履歴、GitHub main の照合。固定した監査記録と配布ファイルを検査。", ["#139 check1", "#139 check2", "#139 check3"]),
-    140: ("既存の読み取り専用コネクタ。稼働観測と合成試験を検査。実PR作成・外部更新は対象外。", ["#140 check1", "#140 check2", "#140 check3"]),
-    141: ("英語README、公開一覧、日英・明暗。合成案件と固定した配布記録を検査。", ["#141 check1", "#141 check2", "#141 check3", "#141 check4"]),
-    137: ("独立型PRとGitHub・GitLab連携型の課題管理。合成Git・模擬ホストの動作と固定した回帰・配布記録を検査。実リポジトリ接続・実マージは対象外。", ["#137 check1","#137 check2","#137 check3","#137 check4","#137 check5"]),
-    138: ("チケットの状態変更を過去・新規とも元のイベントで一度だけ表示。合成履歴と固定した旧版・回帰・配布記録を検査。", ["#138 check1","#138 check2","#138 check3"]),
-    124: ("同一ブラウザーでタブごとに選択したプロジェクトの保持、再ログイン、直接URL、ログアウト、再読み込みを合成2案件で確認。", ["#124 check1","#124 check2","#124 check3"]),
-    126: ("本人認証済みアカウントの参加申請、現職POが権限内での期限付き承認、本人確認、失効と監査。公開とは独立した隔離試験。", ["#126 check1","#126 check2","#126 check3","#126 check4"]),
-    127: ("POの明示的な選択を固定した匿名閲覧ページの隔離試験。非公開初期値、項目制限、停止、監査。本番の公開や認証変更は対象外。", ["#127 check1","#127 check2","#127 check3","#127 check4"]),
-    134: ("憲章に明記した種別だけ担当を制限。人とAIの選択、PMO担当表、現在担当するAIからの限定引き継ぎ、権限とUIを合成課題で確認。", ["#134 check1","#134 check2","#134 check3","#134 check4","#134 check5"]),
-    135: ("憲章と課題上での担当者ワークフロー図と一覧の一致。承認や状態変更の実行は行わず、候補や差し戻しの条件を確認。", ["#135 check1","#135 check2","#135 check3","#135 check4"]),
-    136: ("F5相当のブラウザー再読み込み直後だけ、自動復元した見出しの赤枠を抑制。直リンクと手動操作のフォーカスを維持。", ["#136 check1","#136 check2"]),
-    125: ("合成課題の適任者への引継ぎから担当AIの初動分析・報告、二重着手と権限逸脱の防止。実装や公開の自動化は対象外。", ["#125 check1","#125 check2","#125 check3","#125 check4"]),
-    128: ("上位規程と課題を経由する命令の遮断、確認と原文保持。日英の既知例、操作権限の分離と検出限界を検査。", ["#128 check1","#128 check2","#128 check3"]),
-    129: ("Webの.NET 11移行と旧Webへの切り戻し、再適用。合成課題で旧ワーカーとDBを維持。", ["#129 check1","#129 check2"]),
-    130: ("課題の選択項目だけの翻訳依頼と原文・参考訳、失効と失敗。模擬応答のみ。実訳品質や契約単価は対象外。", ["#130 check1","#130 check2"]),
-    131: ("憲法と要件・基本・詳細設計の見出し、段落、重複、改版時の履歴、Git章へのリンクを合成文書で検査。", ["#131 check1","#131 check2"]),
-    132: ("稼働中のWeb配布版3桁の左サイドバー表示と狭い画面の開閉、他操作との両立。", ["#132 check1","#132 check2"]),
-    133: ("以前のWeb反映（7616ae0）の固定済み配布記録と照合結果の検証。今回の配布、現時点の稼働や公開の判定は対象外。", ["#133 check1","#133 check2","#133 check3"]),
-    123: ("公開一覧が消える合成障害の8工程、引継ぎ・停止・再発・切り戻し、資源分離を検査。本番操作なし。", ["#123 check1","#123 check2","#123 check3","#123 check4"]),
-    122: ("合成作業実績の人・AI・待ち、重複・欠測・期間と権限・改善先。実在メンバーの調査は行わない。", ["#122 check1","#122 check2","#122 check3","#122 check4"]),
-    121: ("製品Gitの固定手順を合成2課題で隔離実行、承認・証跡の分離と後片付け。実製品への操作なし。", ["#121 check1","#121 check2","#121 check3","#121 check4"]),
-    119: ("合成課題と承認済み3文書の要件確認、テスト例・原文と人の判断、失効の検証。実文書送信なし。", ["#119 check1","#119 check2","#119 check3","#119 check4"]),
-    105: ("要求IDと3文書の追跡、差分と権限を合成データで確認。実文書への適用は対象外", ["#105 check1","#105 check2"]),
-    106: ("専用の説明担当AIの権限、版、根拠表示と履歴。模擬回答のみで実モデルの精度は対象外", ["#106 check1","#106 check2"]),
-    107: ("ローカルGitと合成リモートを読み取り専用で利用し、承認と統合、障害復旧を確認。外部Gitへの書込みなし", ["#107 check1","#107 check2"]),
-    108: ("合成のメンバー・監査・通知・憲法・プロジェクト名の履歴を時系列で検証。実データ変更なし", ["#108 check1","#108 check2"]),
-    120: ("行政AIの作業委託における実装・再試行・提出の制限。隔離環境と模擬入力のみ、実費請求・本番公開なし", ["#120 check1","#120 check2","#120 check3","#120 check4"]),
-    117: ("複数プロジェクトの司法AI受付とPMOの独立受入れ。合成環境の分離・失効試験と、初回の固定版PostWPの受入れ記録の照合。製品の再実行は対象外", ["#117 check1","#117 check2","#117 check3"]),
-    118: ("開発と保守の改善策を絞るための調査報告。9対象の一次資料参照、発言・施策・目標と実績の区別、活用案・測定法の記載を検査。リンク先の再取得・個別発言の真偽の再認定は対象外", ["#118 check1","#118 check2"]),
-    102: ('作業スレッドの任意連携。合成の通常・子スレッドと実際の追跡API、画面、再起動。実T3への接続・アプリへの貼り付けは対象外',
-         ['#102 input','#102 registration','#102 privacy','#102 directions',
-          '#102 unlink','#102 restart','#102 integrity','#102 optional',
-          '#102 limit']),
-    103: ('要件定義書、基本設計書、詳細設計書の一括改訂。専用AIの入出力は合成回答を使い、実モデルの判断精度と実文書送信は対象外',
-         ['#103 roles','#103 proposal','#103 waiting','#103 analyst',
-          '#103 report','#103 approval','#103 revision','#103 revocation',
-          '#103 persistence','#103 screens']),
-    104: ('プロジェクト憲章の現行憲法全文と改正履歴。合成12版で管理者と閲覧者の画面、通信断、再起動、適用版を検証。本番の改正は対象外',
-         ['#104 full','#104 source','#104 timeline','#104 navigation',
-          '#104 permissions','#104 versions','#104 retry','#104 ballot']),
-    100: ('課題のタグ単独変更と独立受入れの保全。合成課題と模擬回答が対象。本番の分類結果と配備の再認定は対象外',
-         ['#100 tag rights','#100 tag isolation','#100 tag editor',
-          '#100 tag concurrency','#100 tag coverage','#100 tag history',
-          '#100 tag review','#100 tag receipt','#100 tag audit']),
-    101: ('プロジェクト憲章の導線、権限、現行版と履歴。合成案件のブラウザとAPIに限定し、本番の設定変更は対象外',
-         ['#101 charter navigation','#101 charter routes','#101 charter diagram',
-          '#101 charter mobile','#101 charter versions','#101 charter recovery',
-          '#101 charter roles','#101 charter approval','#101 charter ballot']),
-    99: ('通常課題の独立受入れ。合成の課題と模擬AI回答でPMOの依頼、照合、保留、完了を検証。実運用や正式な三権判定は対象外',
-         ['missing, duplicate, swapped','PMO excludes answered','scoped authentication','partial checklist',
-          'opt-in, old answers','failure, inconclusive','comments, charter amendment','a pre-registered review',
-          'PMO self-assignment','replay from another request','independent offline tests','PMO mobile receipt',
-          'PMO dependency chain','PMO stale waits','PMO candidate pins']),
-    95: ('AIの委任・独立判定・実行環境・監査復元。隔離した合成案件と模擬機密のみ。本番への攻撃、外部保管・実請求の検証は対象外',
-         ['REST and MCP scopes','G02 three-branch','G02 expired peer','A17 alternate clients',
-          'PMO reference pass','PMO rechecks all dependencies','emergency stop excludes PMO',
-          'identity child environment','offline reconstruction of','read-only offline CLI recovery']),
-    96: ('司法AIの環境変数と専用認証の選択・拒否を合成プロファイルで検証。実端末の分離、専用アカウントへの移行と実認証は対象外',
-         ['identity child environment','identity Git and request','identity preflight and cleanup',
-          'identity partial setup','identity account and certificate']),
-    97: ('プロジェクトの緊急停止と明示再開。ローカルの合成案件、実プロセスと模擬再生端末。実端末の停止や外部推論の中断は対象外',
-         ['emergency stop across restart','emergency stop invalidates the lease','queued review stays cancelled',
-          'local review and child exited','emergency stop removes the running work container',
-          'emergency stop interrupts an active order','emergency stop excludes PMO','replay pending across resume']),
-    98: ('本人用端末の追加・個別解除とロールバック。隔離環境の合成証明書のみ。実機のWindows鍵・ブラウザ・既存TLS接続の遮断は対象外',
-         ['device before enrollment','device after enrollment','device after removal','generation 2','isolated encrypted recovery']),
-    88: ('Gitによる分担・引継ぎ、PR単独と組合せの検証、統合待ちと履歴の照合。ローカルGitと模擬GitHubのみ。実際の外部接続・統合・公開は対象外',
-         ['#88 Chrome PR changes', '#88 file pagination', '#88 linked PR status',
-          '#88 planned paths', '#88 real Git three-PR candidate', '#88 timeline handover',
-          '#88 exclusive branch', '#88 submitted paths', '#88 mobile planned overlap',
-          '#88 narrow approval queue', '#88 timeline order rationale', '#88 issue detail shows',
-          '#88 combined merge proof', '#88 real three-merge chain', '#88 original review order',
-          '#88 narrow merge mismatch', '#88 merged tree compared', '#88 late merged response',
-          '#88 queue, verified trees', '#88 simultaneous path updates', '#88 owner-only stop',
-          '#88 partial integration', '#88 approved Git tree', '#88 automatic result held',
-          '#88 single PR automatic', '#88 wrong single tree']),
-    94: ('PMOの完了候補、憲法による許可と自動完了、依存先、監査。隔離した合成課題のみ。実課題の変更と公開は対象外',
-         ['PMO preview','PMO reference','PMO opt-in','PMO rechecks','PMO audit']),
-    1: ('DG-001 オフラインの兼任拒否と4区分、入力境界。人間の議決と公開は対象外', []),
-    89: ('詳細と同じMarkdownでコメントを投稿・閲覧。隔離環境のみ', ['comment markdown preview, reload and reader','comment markdown rights and compatibility','markdown attachment persistence and access']),
-    87: ('入力欄からの実行キーの選択と改行。隔離環境のみ', ['shortcut modes','shortcut markdown']),
-    86: ('画面上部の通知の手動・自動消去。隔離環境のみ', ['notice dismissal','notice timeout']),
-    93: ('IPA用語の画面表示、入力保持と定型文の照合。自由記述の自動校正は対象外', ['IPA labels','IPA history','IPA vocabulary']),
-    92: ('プロジェクト内の表示名。隔離環境のみ', ['display name UI','display identity','display persistence']),
-    91: ('メンバーの変更履歴。隔離環境のみ', ['member timeline UI','member timeline audit','member timeline restart']),
-    90: ('プロジェクト設定のロゴ変更と表示。隔離環境のみ', ['project logo UI','project logo rights','project logo persistence']),
-    85: ('プロジェクト名の編集と作成・改名履歴。隔離環境のみ', ['project name UI','project name rights','project name persistence']),
-    84: ('ダッシュボード・課題一覧・カンバン・詳細のアイコン、文字ラベル、動きの低減。美観は本人確認', ['dashboard icons','issue icons','workspace 1440','workspace 390','workspace 320','workspace 960']),
-    83: ('プロジェクト憲法の閲覧・改正と議決条件。隔離環境のみ', ['charter screen','charter permissions','charter rules']),
-    82: ('一覧とカンバンの末尾から件名で詳細を開く。隔離環境のみ',
-         ['title navigation']),
-    81: ('複数の終了状態と個別の遷移条件。隔離環境のみ',
-         ['terminal editor','transition policy']),
-    80: ('一覧とカンバンの表示、詳細での状態操作。隔離環境のみ',
-         ['issue listing','detail transitions']),
-    79: ('本人向けの名称選択と記録。候補の採否は本人が決定する。隔離環境のみ',
-         ['choice privacy','choice screen','check name','choice history']),
-    78: ('メンバー一覧と招待画面の分離、招待と権限制御。隔離環境のみ',
-         ['invite navigation','invite kind','invite submit','invite access','invite pending']),
-    76: ('状態遷移図と段階承認、課題への適用と履歴。隔離環境のみ',
-         ['flow editor','flow validation','flow gates','flow history']),
-    77: ('AIメンバーの登録、権限の制限、専用キー失効と三権分掌。隔離環境のみ',
-         ['agent roster','agent permissions','agent revocation','agent duty']),
-    75: ('タイムライン末尾の追加操作、要件適合チェックの依頼と取消、編集差分、画像添付とダウンロード。隔離環境のみ',
-         ['timeline composer','timeline request','timeline edit','timeline attachment']),
-    74: ('未確定手順のタブ遷移、初回確定と閲覧者による再取得、チェック依頼の権限。隔離環境のみ',
-         ['empty playback navigation','draft, first publication','review handoff and permission']),
-    73: ('PostWP 由来の Markdown 編集、貼り付け画像の保存と閲覧。隔離環境のみ',
-         ['markdown toolbar, paste and preview','markdown attachment persistence and access']),
-    72: ('プロジェクトと課題・意思決定の一覧および詳細のパス。隔離環境のみ',
-         ['project paths, issue number','direct link isolation']),
-    71: ('課題の時系列、コメント・添付、意思決定と要件適合チェックの導線。隔離環境のみ',
-         ['timeline decision and comment order','timeline review chronology']),
-    69: ('意思決定の書体選定とParisienneの表示。隔離環境のみ',
-         ['Parisienne on login','mobile, desktop','owner, project','restart and unchanged']),
-    70: ('人間とAIの担当区分、割当と解除。自動起動は対象外。隔離環境のみ',
-         ['browser registration','write isolation']),
-    68: ('要件適合チェックの要件別表示、誤合格拒否と履歴。隔離環境のみ',
-         ['missing, duplicate, swapped','automatic review UI','scoped authentication','partial checklist']),
-    67: ('プロジェクト別の色とラベル、未設定時の導線、複数タグ、検索、管理・編集・閲覧権限、再起動。隔離環境のみ',
-         ['permissions, duplicate, stale, in use','empty tags','tag colors and labels','multiple tags',
-          'tag search','tag filter','reader access','separate catalogs','Chrome desktop, 375px','writer assigns tags','project isolation, deletion and restart']),
-    66: ('課題工数の登録・編集・一覧・進捗・再起動と合成移行。本番データ移行の証明は対象外',
-         ['hours creation','hours UI 390','hours UI 1440','hours progress','hours migration','hours versions','hours restart']),
-    2: ('DG-001 オフライン判定器の4区分と承認入力', []),
-    3: ('DG-001 事前8条件と承認票の反例', []),
-    4: ('隔離した合成案件の暗号化復元・親子/依存・添付照合と模擬本人証明書交換。実環境の鍵は対象外',
-        ['generation 1','generation 2','isolated encrypted recovery']),
-    5: ('G02 三権分離、兼任・失効・別名の拒否', ['G02 three-branch','G02 expired peer']),
-    6: ('G01 議決、改版、失効と監査', ['G01 A16 legislation roles','G01 concurrent']),
-    7: ('G03 委託、予算と取消、隔離作業', ['G03 sandbox isolation','G03 work orders','G03 cancellation','A22 expired order']),
-    8: ('G04/G05 計画固定と証拠、4区分', ['G04/G05 judiciary','G04/G05 mandatory']),
-    9: ('G06/G07 追跡と改善', ['G06/G07 bidirectional','G07 failed','A18 version-pinned']),
-    10: ('G08 充足率・保留と権限', ['G08 A23 dashboard','A23 distinct','G08 appeal resolved']),
-    11: ('A16〜A23 合成の独立した受入れテスト。実参加者と実公開は対象外', ['G01 A16','A17 alternate','A18 version','G04/G05 judiciary','A20 original','A21 auditor','A22 expired','A23 distinct'])
-}
+CATALOG_PATH = Path(__file__).resolve().parent
+CATALOG_PATH = (CATALOG_PATH.parent if CATALOG_PATH.name == 'ops' else CATALOG_PATH / 'suite') / 'src/ReviewCatalog.json'
+
+
+def read_catalog(raw):
+    def unique(pairs):
+        if len(pairs) != len(dict(pairs)):
+            raise ValueError('Duplicate catalog field')
+        return dict(pairs)
+
+    def text(value, maximum):
+        return (isinstance(value, str) and value and value == value.strip()
+                and len(value.encode('utf-16-le')) <= 2 * maximum
+                and not any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in value))
+
+    if not 0 < len(raw) <= 524288:
+        raise ValueError('Invalid review catalog size')
+    doc = json.loads(raw.decode('utf8'), object_pairs_hook=unique)
+    if (not isinstance(doc, dict) or set(doc) != {'schema', 'items'} or type(doc['schema']) is not int
+            or doc['schema'] != 1 or not isinstance(doc['items'], list) or not 0 < len(doc['items']) <= 4096):
+        raise ValueError('Invalid review catalog')
+    result = {}
+    for row in doc['items']:
+        if not isinstance(row, dict) or set(row) != {'number', 'mode', 'scope', 'checks'}:
+            raise ValueError('Invalid review definition')
+        n, mode, checks = row['number'], row['mode'], row['checks']
+        if (type(n) is not int or not 0 < n <= 2147483647 or n in result
+                or mode not in ('offline', 'integration', 'project', 'development')
+                or not text(row['scope'], 512) or not isinstance(checks, list) or not 0 < len(checks) <= 64):
+            raise ValueError('Invalid review number or scope')
+        keys, labels = set(), set()
+        for i, check in enumerate(checks, 1):
+            if not isinstance(check, dict) or set(check) != {'key', 'label'}:
+                raise ValueError('Invalid review check')
+            key, label = check['key'], check['label']
+            if (not text(key, 128) or not text(label, 500) or key == 'assessment' or key.startswith('unmapped')
+                    or key in keys or label in labels or mode == 'development' and key != f'#{n} check{i}'):
+                raise ValueError('Invalid or duplicate review criterion')
+            keys.add(key)
+            labels.add(label)
+        if (mode == 'offline') != (n in (1, 2, 3)) or (mode == 'offline' and keys != {'offline'}):
+            raise ValueError('Invalid offline suite')
+        result[n] = row
+    return result
+
+
+# Product workers have an isolated suite and never load the self-development definitions.
+def load_catalog():
+    if not CATALOG_PATH.exists() and (CATALOG_PATH.parents[1] / 'checks.json').is_file():
+        return {}, None
+    raw = CATALOG_PATH.read_bytes()
+    return read_catalog(raw), hashlib.sha256(raw).hexdigest()
+
+
+CATALOG, CATALOG_DIGEST = load_catalog()
+PROJECT_REVIEWS = tuple(n for n, row in CATALOG.items() if row['mode'] in ('project', 'development'))
+SUITES = {n: (row['scope'], [] if row['mode'] == 'offline' else [c['key'] for c in row['checks']])
+          for n, row in CATALOG.items()}
 
 
 def fingerprint(root):
@@ -359,7 +278,7 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
     offline=number in (1,2,3)
     python=Path(sys.executable).with_name('python.exe')
     tests=['ops/justice_scope.py',str(number)] if number in SUITES else ['ops/verify.py']
-    if number in PROJECT_REVIEWS and number>=105:
+    if CATALOG.get(number, {}).get('mode') == 'development':
         tests=['ops/development_review_test.py',str(number)]
     if number==96:
         tests=['ops/justice_env_test.py','--scope']

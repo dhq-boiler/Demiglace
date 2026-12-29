@@ -278,6 +278,16 @@ def release():
     observe(3,'認証後2案件の133件と3件、既存の審査11件44項目、15資産・直接リンク5件、新機能の参照と自動着手なしの記録を確認。現在の本番へは接続しない。')
 
 
+def review_catalog():
+    run('review_catalog_test.py', '--scope', require=['G1 existing', 'G2 system', 'G3 invalid',
+                                                     'G4 existing', 'G5 live'])
+    observe(1, '旧80件の順序、項目名、判定範囲の固定ハッシュと司法AIの項目IDを照合。合成Webで既存の検査と過去の回答を再確認。')
+    observe(2, 'システム管理と案件の管理権限の片方だけでは更新を拒否。別案件では同じ番号でも固有のチェックリストを保持。')
+    observe(3, '壊れたJSON、未知フィールド、重複、古い版、対応表ハッシュが違う取得・登録を拒否。未登録課題はPMOへ依頼されない。')
+    observe(4, '既存項目の書き換えや削除を拒否。切り戻し後も依頼時点の審査項目と証拠を保持し、再起動後の版と過去の回答を照合。')
+    observe(5, '合成環境でWebのコンテナIDと起動時刻を維持して項目を追加。PMO依頼、欠落回答の拒否、全項目の合成合格による完了を確認。')
+
+
 def review_handoff():
     run('review_handoff_test.py', '--scope', '--ui',
         require=['G1 default off', 'G2 acquire', 'G3 duplicate', 'held enrollment explicitly started only once',
@@ -344,10 +354,31 @@ def public_release():
         observe(4,'PCと360px、動き低減を再検査。回帰176項目、GitHub main b3125f9と本番Web 1.0.7の335ファイル配布前後一致の記録を照合。')
 
 
-if __name__ == '__main__':
-    number = int(sys.argv[1])
-    {124:tab_projects,125:assignments,126:participation,127:publication,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
+BUILT_INS = {124:tab_projects,125:assignments,126:participation,127:publication,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
      134:handoff,135:handoff,136:reload_focus,137:pull_requests,138:issue_transitions,
-     139:public_release,140:public_release,141:public_release,142:review_handoff,
-     105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,123:drill,122:effort,121:procedures,119:inspections}[number]()
+     139:public_release,140:public_release,141:public_release,142:review_handoff,143:review_catalog,
+     105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,123:drill,122:effort,121:procedures,119:inspections}
+
+
+def check_implementations(root, catalog):
+    for n, entry in catalog.items():
+        if entry['mode'] != 'development' or n in BUILT_INS:
+            continue
+        test = root / 'ops' / f'review_{n}_test.py'
+        if not test.is_file() or test.is_symlink():
+            raise ValueError(f'Missing installed review test #{n}')
+
+
+if __name__ == '__main__':
+    from justice_ai import CATALOG
+    number = int(sys.argv[1])
+    if CATALOG[number]['mode'] != 'development':
+        raise ValueError('Not a development review')
+    if number in BUILT_INS:
+        BUILT_INS[number]()
+    else:
+        # Only a numbered file from the pinned package may run. No command comes from JSON.
+        check_implementations(Path.cwd(), CATALOG)
+        subprocess.run([sys.executable, '-B', '-u', '-X', 'utf8',
+                        f'ops/review_{number}_test.py', '--scope'], check=True)
     print('PASS review scope',number)

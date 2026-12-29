@@ -31,6 +31,12 @@ $config = Get-Content -LiteralPath "$live/suite.json" -Raw | ConvertFrom-Json -A
 if ($ProductProject -and ($config.project -cne $dgProject -or $Number.Count -ne 1)) { throw '配布済みの製品と対象1件を確認' }
 $hash = python -B -I -c "import sys,pathlib; sys.path.insert(0,sys.argv[1]); from justice_ai import fingerprint; print(fingerprint(pathlib.Path(sys.argv[2])))" $PSScriptRoot "$live/suite"
 if ($LASTEXITCODE -or $hash -cne $config.sha256) { throw '配布済みの検証一式と不一致' }
+if (!$ProductProject) {
+    $catalogDigest=(Get-FileHash -LiteralPath "$live/suite/src/ReviewCatalog.json").Hash.ToLowerInvariant()
+    if ((Invoke-SelfProject 'pmo/catalog').sha256 -cne $catalogDigest) {
+        throw 'Webと司法AIの審査対応表が一致しません。self-review-catalog.ps1 で差分を確認してください。'
+    }
+}
 $targets = foreach ($n in $Number) {
     $rows = @($issues | Where-Object number -eq $n)
     if ($rows.Count -ne 1 -or $rows[0].state -notin 'working','review') { throw "対象外 #$n" }
@@ -66,6 +72,7 @@ $release = [ordered]@{
     charterRevision=$charter.latest; flowRevision=$flow.revision; controlRevision=$control.revision
     artifact=$hash; targets=@($targets)
 }
+if (!$ProductProject) { $release.catalogDigest=$catalogDigest }
 if ($null -ne $RetryRequest) { $release.retryRequest = "$RetryRequest" }
 if ($PSCmdlet.ParameterSetName -eq 'Preview') { $release | ConvertTo-Json -Depth 5; return }
 if (($expected | ConvertTo-Json -Depth 5 -Compress) -cne ($release | ConvertTo-Json -Depth 5 -Compress)) {

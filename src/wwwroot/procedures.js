@@ -2,7 +2,7 @@
 issueTool('procedurePanel','procedures',({root,data,status,add,button,refresh})=>{
   const {revision,latest,history,live,checks,manage,mapped,stopped}=data
   const labels={approved:dgText('承認済み'),running:dgText('実行中'),cancelled:dgText('失効'),pass:dgText('試験合格'),fail:dgText('試験不合格'),inconclusive:dgText('判定保留')}
-  status.textContent=stopped?dgText('緊急停止中'):mapped?dgText('課題 v')+revision+dgText(' ／ 合成試験のみ。AI利用、課題完了の許可は含みません。'):dgText('判定保留。受入条件の対応を確認してください。')
+  status.textContent=stopped?dgText('緊急停止中'):mapped?dgText('課題 v')+revision+dgText(' ／ 合成試験のみ。AI利用、課題完了の許可は含みません。'):dgText('判定保留。受入れ条件の対応を確認してください。')
   for(const item of history){
     const box=add(root,'article','')
     const state=item.report?.outcome||item.state
@@ -21,7 +21,7 @@ issueTool('procedurePanel','procedures',({root,data,status,add,button,refresh})=
   }
   if(!manage||stopped||!mapped||current.resolution||live&&['approved','running'].includes(history.at(-1)?.state))return
   const group=add(root,'fieldset','')
-  add(group,'legend',dgText('今回だけ許可する受入条件'))
+  add(group,'legend',dgText('今回だけ許可する受入れ条件'))
   for(const check of checks)add(group,'p',check.key+'　'+check.label)
   function sha(label){
     const input=add(add(group,'label',label),'input','')

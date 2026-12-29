@@ -17,6 +17,21 @@ def verify_worker(target):
                 raise RuntimeError('Worker mismatch: '+name)
 
 
+def installed_catalog(live):
+    from justice_ai import fingerprint, read_catalog
+    verify_worker(live)
+    config = json.loads((live/'suite.json').read_bytes())
+    root = live/'suite'
+    if config.get('project') or fingerprint(root) != config['sha256']:
+        raise ValueError('Unexpected installed suite')
+    rows = read_catalog((root/'src/ReviewCatalog.json').read_bytes())
+    from development_review_test import check_implementations
+    check_implementations(root, rows)
+    if any(number not in rows for number, revision in config['versions'].values()):
+        raise ValueError('Missing registered review')
+    return config['sha256']
+
+
 def check(target, pins):
     if (target/'evidence'/'pending.json').exists() or (target/'runner.dpapi').exists():
         raise RuntimeError("Only use a separate candidate")

@@ -11,7 +11,7 @@ import hashlib
 import tempfile
 import sys
 
-from justice_ai import evaluate, fingerprint, save_proof
+from justice_ai import CATALOG, CATALOG_DIGEST, evaluate, fingerprint, save_proof
 from justice_env import child_env
 
 HOME=Path(os.environ['LOCALAPPDATA'])/'Demiglace'/'justice'
@@ -47,7 +47,10 @@ def once(post,root,config):
     if recovering:
         job=json.loads(pending.read_text(encoding='utf8'))
     else:
-        job=post({'action':'claim'})
+        claim={'action':'claim'}
+        if not config.get('project'):
+            claim['catalogDigest']=CATALOG_DIGEST
+        job=post(claim)
         if not job['available']:
             return 'idle'
         persist(job)
@@ -150,6 +153,10 @@ def finish(post,root,config,job,persist,recover):
     else:
         if job.get('acceptanceArtifact') and (not number or job['acceptanceArtifact']!=config['sha256']):
             outcome,artifact,report='inconclusive',config['sha256'],'PMOが指定した課題版または検証一式と一致しません。'
+        elif (not product and number and job.get('criteria') and
+              (number not in CATALOG or job['criteria'][:-1]!=CATALOG[number]['checks'] or
+               job['criteria'][-1].get('key')!='assessment')):
+            outcome,artifact,report='inconclusive',config['sha256'],'審査項目が検証一式の対応表と一致しません。'
         elif recover:
             partial=evidence/(ticket['requestId']+'.partial')
             data=partial.read_bytes() if partial.exists() else b''

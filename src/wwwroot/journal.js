@@ -7,6 +7,7 @@ const auditNames={
   'automation.stop':dgText('AIと外部連携を緊急停止'),'automation.resume':dgText('AIと外部連携の受付を再開'),
   'pmo.wait':dgText('PMOが依存先の解決を待機'),'pmo.complete':dgText('PMOによる自動完了'),'constitution.amend':dgText('プロジェクト憲法の制定・改正'),
   'pmo.outdated':dgText('待機中に受入れ条件が変わりPMOの完了を見送り'),
+  'pmo.catalog':dgText('審査対応表を更新'),'pmo.restoreCatalog':dgText('審査対応表を復元'),
   'pmo.enroll':dgText('通常課題の受入れ対象を登録'),'pmo.request':dgText('PMOが要件適合チェックを依頼'),'pmo.assess':dgText('PMOが結果と証拠を照合'),'pmo.accept':dgText('PMOが通常課題を完了'),
   'issue.authorize':dgText('段階承認'),'workflow.save':dgText('状態遷移図を保存'),'member.invite':dgText('招待'),'member.accept':dgText('参加'),'member.change':dgText('権限変更'),'member.revoke':dgText('所属解除'),
   'recipe.draft':dgText('手順案保存'),'recipe.publish':dgText('手順確定'),'recipe.manual':dgText('手動判定'),'queue.submit':dgText('再生予約'),'queue.cancel':dgText('取消要求'),

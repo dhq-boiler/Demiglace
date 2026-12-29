@@ -53,6 +53,7 @@ if (args.Length > 0)
 }
 
 _ = Store.ReviewBindings;
+_ = ReviewCatalog.Bundled;
 using var certificate = Vault.Initialize();
 using (var store = new Store())
 {

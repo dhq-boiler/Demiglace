@@ -7,7 +7,7 @@ sealed partial class Store
 {
     static string ProcedurePath(Guid p,Guid issue)=>$"procedures/{p}/{issue}";
     ProcedureRun ReadProcedure(string path,int n)=>Load<ProcedureRun>($"{path}/{n}")??throw new Denied(404);
-    static ReviewCriterion[] ProcedurePlan(Guid id,Issue item)=>ReviewPlan(id,item).Where(x=>x.Key!="assessment").ToArray();
+    ReviewCriterion[] ProcedurePlan(Guid id,Issue item)=>ReviewPlan(id,item).Where(x=>x.Key!="assessment").ToArray();
     bool LiveProcedure(Project p,Issue item,ProcedureRun run)=>
         run.Project==p.Id && run.Issue==item.Id && run.Pin.Revision==item.Revision && item.Resolution==null &&
         run.Membership==p.Revision && run.Control==Control(p.Id).Revision && !Control(p.Id).Stopped &&

@@ -11,7 +11,7 @@ sealed partial class Store
     static readonly (string Operation,string Environment,string Label)[] Operations=[
         ("implement","sandbox","隔離環境での実装"),
         ("retry","sandbox","隔離環境での再試行"),
-        ("submit","vault","自己試験付きの成果物提出"),
+        ("submit","vault","自己テスト付きの成果物提出"),
         ("dispatch","sandbox","担当AIの自動着手"),
         ("verify","sandbox","Git手順による隔離試験"),
         ("release","production","本番への公開"),

@@ -102,7 +102,7 @@ class Resilience(unittest.TestCase):
     @patch('justice_ai.codex')
     def test_missing_tag_requirement_blocks_positive_model(self,model,run,*_):
         markers=ai.SUITES[67][1]
-        self.job.update(number=67,criteria=[dict(key=k) for k in markers+['assessment']])
+        self.job.update(number=67,criteria=ai.CATALOG[67]['checks']+[dict(key='assessment')])
         self.config['versions'][self.job['issue']]=[67,3]
         model.return_value=dict(outcome='pass',summary='simulation')
         run.return_value=(0,'\n'.join('PASS '+k for k in markers[1:]+['review scope 67']))
@@ -110,6 +110,15 @@ class Resilience(unittest.TestCase):
         rows=self.answers[0]['findings']
         self.assertEqual([r['key'] for r in rows if r['status']=='inconclusive'],[markers[0],'assessment'])
         self.assertEqual(len(rows),len(markers)+1)
+
+    @patch('justice_runner.evaluate')
+    def test_changed_label_cannot_run_an_approved_key(self,evaluate):
+        checks=[dict(c) for c in ai.CATALOG[7]['checks']]
+        checks[0]['label']+=' changed'
+        self.job['criteria']=checks+[dict(key='assessment')]
+        self.assertEqual(runner.once(self.post,self.root,self.config),'inconclusive')
+        evaluate.assert_not_called()
+        self.assertTrue(all(r['status']=='inconclusive' for r in self.answers[0]['findings']))
 
     def test_hidden_powershell_preserves_japanese_criteria(self):
         import subprocess as sp

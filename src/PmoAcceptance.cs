@@ -1,5 +1,5 @@
 record AcceptanceTarget(Guid Issue,int Number,int Revision,int Entries,int Sequence);
-record AcceptanceRelease(int CharterRevision,int FlowRevision,int ControlRevision,string Artifact,AcceptanceTarget[] Targets);
+record AcceptanceRelease(int CharterRevision,int FlowRevision,int ControlRevision,string Artifact,AcceptanceTarget[] Targets,string? CatalogDigest=null);
 record AcceptancePlan(Guid Owner,Guid Judge,string Artifact,int Charter,int Policy,int Flow,int Control,
     int Directory,int Membership,AcceptanceTarget Target,int HandoffRevision=0);
 record AcceptanceResult(string State,string? Evidence,int? CompletedRevision=null,Guid? WaitingFor=null);
@@ -36,6 +36,7 @@ sealed partial class Store
     {
         var p=Require(project,actor.Id,"manage");
         if(!PmoSponsor(p,actor.Id))throw new Denied(403);
+        CheckCatalogDigest(project,release.CatalogDigest);
         if(!IsSha256(release.Artifact) || release.Targets is not {Length:>0 and <=32} ||
            release.Targets.Any(t=>t==null) || release.Targets.Select(t=>t.Issue).Distinct().Count()!=release.Targets.Length)
             throw new Denied(400);

@@ -45,7 +45,7 @@ sealed class ReviewBinding
     }
 }
 
-record RunnerCommand(string Action,Guid RequestId,Guid Issue,string? Outcome,string? Artifact,string? Report,ReviewFinding[]? Findings=null,CombinedAnswer? Combined=null,string? Evidence=null);
+record RunnerCommand(string Action,Guid RequestId,Guid Issue,string? Outcome,string? Artifact,string? Report,ReviewFinding[]? Findings=null,CombinedAnswer? Combined=null,string? Evidence=null,string? CatalogDigest=null);
 record ReviewJob(Guid Issue,Guid Request);
 record ReviewLease(Guid Client,DateTimeOffset Until,bool Multiple=false,string? CombinationId=null,bool Single=false);
 record RunnerHeartbeat(DateTimeOffset At);
@@ -95,12 +95,14 @@ sealed partial class Store
             if(cmd.Action=="claim")return new {available=false};
             throw new Denied(409);
         }
+        if(cmd.Action=="claim")CheckCatalogDigest(project,cmd.CatalogDigest);
         var now=DateTimeOffset.UtcNow;
         var root=RunnerRoot(project);
         var pulse=root+"/pulse";
         if(Load<RunnerHeartbeat>(pulse) is not {} seen || seen.At<now.AddSeconds(-45))
             Save(pulse,new RunnerHeartbeat(now));
         if(cmd.Action is not ("claim" or "check" or "answer")) throw new Denied(400);
+
         int total=Count(root), cursor=Count(root+"/cursor");
         for(int scanned=0;cursor<total && scanned<32;scanned++)
         {
