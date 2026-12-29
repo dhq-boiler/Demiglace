@@ -56,7 +56,8 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
     if(!process.env.DG_TEST_UUID)await p.screenshot({path:'artifacts/duty-'+role+'.png',animations:'disabled'})
   }
   const board=['issues','inbox','clients','decisions']
-  const screens={read:board,write:board,run:board,approve:board,environment:['devices','protection'],
+  const development=[...board,'pulls']
+  const screens={read:board,write:development,run:development,approve:development,environment:['devices','protection'],
     manage:['admin','tagManager',...board,'cloud','trialBudget'],legislate:['chamber','decisions'],audit:['journal',...board,'protection','admin','cloud','trialBudget']}
   let revision=1
   for(const [role,pages] of Object.entries(screens)){
@@ -137,7 +138,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   await api(owner,root+'/members/worker_manager','PUT',{revision:revision++,roles:['manage','read'],sensitive:[]})
   await api(manager,root+'/accept?revision='+revision++,'POST')
   await login(manager,1360)
-  assert.deepEqual(await links(),['projectHub','charter',...documents,...screens.manage].sort())
+  assert.deepEqual(await links(),['projectHub','charter',...documents,...screens.manage,'pulls'].sort())
   assert(await p.isHidden('#newIssue'))
   assert(await p.isHidden('#create'))
   await p.click('#railNav a[data-page="admin"]')
@@ -185,7 +186,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   assert(await p.isHidden('#workflow button'))
   assert(await p.isHidden('#rechecks button.primary'))
   await select('approve')
-  assert.deepEqual(await links(),['projectHub','charter',...documents,...board].sort())
+  assert.deepEqual(await links(),['projectHub','charter',...documents,...development].sort())
   assert(await p.locator('.ticket .issueLink').count()>0)
   assert.equal(await p.locator('.ticket button:not(.issueLink)').count(),0)
   await shot('focused')

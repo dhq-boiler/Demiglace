@@ -78,9 +78,11 @@ function resetPullQueue(){
   queueGeneration++
   el('pullQueue').open=false
   el('pullRows').replaceChildren()
+  el('prQueue').replaceChildren()
   el('pullTotal').textContent=''
 }
 async function loadPullQueue(){
+  prDesk.queue()
   const generation=++queueGeneration,path=gitPath(),rows=[],progress=[]
   let settings
   const total=el('pullTotal'),box=el('pullRows')

@@ -1,0 +1,20 @@
+services:
+  pull-connector:
+    profiles: [pulls]
+    build:
+      context: ./ops
+      dockerfile: pr.Dockerfile
+    read_only: true
+    restart: unless-stopped
+    user: "${DG_PR_UID:-65532}:${DG_PR_GID:-65532}"
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=1g,mode=1777
+    volumes:
+      - type: bind
+        source: ${DG_PR_DIRECTORY:?Set DG_PR_DIRECTORY to the private connector directory}
+        target: /run/pr
+        read_only: true
+        bind:
+          create_host_path: false

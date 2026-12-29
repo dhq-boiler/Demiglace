@@ -28,7 +28,7 @@ sealed partial class Store
         return !p.Members.ContainsKey(judge) && item.Reporter!=judge && item.Fields.Assignee!=judge &&
             item.Fields.AgentName!=PmoAgent && !WasPullWorker(p.Id,item.Id,judge) &&
             Governance(p.Id,item.Id)==null && RequirementIndex(ImpactKey(p.Id,item.Id)).Items.Count==0 &&
-            !GitData(p.Id,item.Id).Links.Any(l=>l.Kind=="pull") &&
+            !HasChangeRequest(p.Id,item.Id) && !GitData(p.Id,item.Id).Links.Any(l=>l.Kind=="pull") &&
             !ReviewPlan(p.Id,item).Any(c=>c.Key.StartsWith("unmapped",StringComparison.Ordinal));
     }
 

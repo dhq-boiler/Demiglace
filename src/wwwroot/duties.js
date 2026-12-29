@@ -27,6 +27,8 @@ function dutyAccess(roles){
     const tasks=[has('write')&&'登録・編集・タグ付け・確認依頼',has('run')&&'再現の実行・調査終了',has('approve')&&'検証・完了・差し戻し'].filter(Boolean)
     views.issues=tasks.join(' ／ ')||'閲覧のみ ・ 課題と証跡を確認'
     views.reportTop=views.issues
+    if(tasks.length||has('manage')||has('audit'))
+      views.pulls=[has('write')&&'起票・差分の確認',has('run')&&'検証結果の記録',has('approve')&&'変更依頼・承認',has('manage')&&'管理方式の設定'].filter(Boolean).join(' ／ ')||'閲覧のみ ・ 統合履歴の確認'
     if(has('manage'))views.issues=['タグ管理',...tasks].join(' ／ ')
     views.activity=[has('write')&&'手順案の編集',has('run')&&'手順の確定・実測の記録'].filter(Boolean).join(' ／ ')||'閲覧のみ ・ 手順と実測を確認'
     views.comments=has('write')?'コメントと添付を追加':'閲覧のみ ・ 許可された添付を取得'
@@ -85,6 +87,7 @@ function viewList(box,roles){
   }
 }
 function clearDuty(){
+  prDesk.reset()
   resetReader()
   resetCharterPage()
   resetDocuments()

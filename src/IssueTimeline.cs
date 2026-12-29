@@ -26,6 +26,16 @@ sealed partial class Store
         var detail=Detail(project,actor,issue);
         var rows=new List<TimelineEvent>();
         var visiblePulls=AppendPullHistory(project,detail.GitHub,grant,rows);
+        var marks=PrByIssue(project,issue)+"/marks";
+        int markCount=PrVisible(grant)?Count(marks):0;
+        for(int i=1;i<=markCount;i++)
+        {
+            var m=Load<PrMark>($"{marks}/{i}")??throw new Denied(503);
+            var label=m.State switch {
+                "draft"=>"下書き","open"=>"レビュー中","closed"=>"取り下げ","merged"=>"統合済み",_=>"関連付け"
+            };
+            rows.Add(new(m.At,"changeRequest",m.Actor,$"PR #{m.Number}　{label}",Sequence:m.Number,Destination:"pulls"));
+        }
         string? Name(Guid id)=>p.Members.GetValueOrDefault(id)?.Caption();
         IssueFields? previous=null;
         int tagIndex=1;

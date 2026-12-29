@@ -96,6 +96,8 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     body:JSON.stringify(body),signal:AbortSignal.timeout(10000)
   })
   if (!response.ok) {
+    if(path.includes('/pulls')&&[400,403,404,409,413].includes(response.status))
+      throw Error(({400:'リポジトリ名、ブランチ名、関連課題、入力内容を確認してください。',403:'この操作の権限がないか、変更に関わった本人は判定できません。',404:'このプロジェクト内で対象が見つかりません。',409:'同じ変更が登録済みか、版、接続、操作条件が変わりました。入力を控えてから記録を更新してください。',413:'変更が大きすぎます。PR を分割してください。'})[response.status])
     if(response.status===422 && (path.endsWith('/constitution')||path.includes('/documents')))
       throw Error('AIへの操作指示に見える記述があるため、処理を中止しました。文書・理由・抜粋を確認してください。')
     if(path.endsWith('/plan')&&[400,403,409].includes(response.status))

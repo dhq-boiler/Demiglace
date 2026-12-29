@@ -374,6 +374,11 @@ async function loadInbox(before){
   list.replaceChildren()
   for(const {seq,notice:n} of oldestFirst(data.items)){
     const x=refs.find(x=>x.id===n.issue)||{number:n.number,id:n.issue,title:'詳細を表示'}
+    if(n.action==='prReview'){
+      row('notices',(seq>data.seen?'未読　':'')+'レビュー依頼　PR #'+n.version+' ／ '+n.by+' ／ '+new Date(n.at).toLocaleString('ja-JP'),
+        dutyAccess(dutyRoles).pulls?prDesk.link(n.version,'PR を開く'):detailButton(x))
+      continue
+    }
     row('notices',(seq>data.seen?'未読　':'')+(n.action.startsWith('go:')?'状態変更':actions[n.action])+(n.version?' ／ 手順 v'+n.version:'')+' ／ '+n.by+' ／ '+new Date(n.at).toLocaleString('ja-JP'),detailButton(x))
   }
   if(!data.total) list.textContent='通知はありません。'

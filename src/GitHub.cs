@@ -51,6 +51,8 @@ sealed partial class Store
         Require(project,actor.Id,"write");
         var settings=GitHubSettings.Read(project);
         var link=GitHubLink.Parse(input.Url,settings);
+        if(link.Kind=="pull" && PrRepositories(project).Any(r=>r.Provider=="github" &&
+            r.Path==link.Repository && r.Mode=="independent"))throw new Denied(409);
         var item=input.Issue is Guid issue?GetIssue(project,issue):null;
         if(post!=null)
         {

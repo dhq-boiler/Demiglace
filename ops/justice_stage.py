@@ -26,6 +26,8 @@ def stage(target):
                  'ops/tags_ux.cjs','ops/cloud_quote_ux.cjs','ops/hours_review.cjs','ops/self-hours.ps1','ops/hours_fixture.ps1',
                  'ops/work_runner.py','ops/work_sandbox.py','ops/git_procedure.py','ops/justice_scope.py','ops/backup.py',
                  'ops/github_stub.py','ops/github_ux.cjs','ops/pull_queue_ux.cjs',
+                 'ops/pr_connector.py','ops/pr_git.py','ops/pr_host.py','ops/pr_fixture.py','ops/pr_ux.cjs',
+                 'ops/pr.Dockerfile','ops/pr.Dockerfile.dockerignore','compose.pulls.yaml',
                  'ops/work_usage.py','ops/audit_decision.py',
                  'ops/volume_archive.py','ops/self_probe.py','ops/self_snapshot.py','ops/self_restore.py'):
         (suite/name).parent.mkdir(parents=True,exist_ok=True)

@@ -84,7 +84,7 @@ function showEntries(entries){
   if(page==='comments')loadTimeline()
 }
 let timelineGeneration=0,timelineTimer
-const eventLabels={authorize:'承認',step:'状態を変更',created:'課題を登録',edit:'課題を編集',tags:'タグを変更',progress:'進捗を更新',governance:'担当を分掌',
+const eventLabels={changeRequest:'プルリクエスト',authorize:'承認',step:'状態を変更',created:'課題を登録',edit:'課題を編集',tags:'タグを変更',progress:'進捗を更新',governance:'担当を分掌',
   pullObserved:'PRの状態を照合',pullOrder:'PRの統合順を変更',pullClaim:'PRを担当',pullStop:'PRの作業を停止',pullPaths:'PRの変更予定を更新',
   comment:'コメント',attachment:'添付',recheck:'要件適合チェックを依頼',rechecked:'要件適合チェックの結果',cancelled:'要件適合チェックを取消',
   published:'再現手順を公開',manual:'手動試行を記録',resolved:'改善を解決',finding:'正式な司法判定',
@@ -125,6 +125,10 @@ function timelineRow(event,files){
   if(event.changes?.length)timelineDiff(item,event.changes)
   if(event.canCancel){
     item.append(button('依頼をキャンセル',()=>run(()=>timelineReview('cancel',event.sequence))))
+  }
+  if(event.kind==='changeRequest'){
+    if(dutyAccess(dutyRoles).pulls)item.append(prDesk.link(event.sequence,'PR を開く'))
+    return item
   }
   if(event.destination&&allowedPages().some(([id])=>id===event.destination)){
     const link=node('a',event.destination==='decisions'?'意思決定を開く':'要件審議を開く')
@@ -297,6 +301,7 @@ async function openReport(id,keepActivity=false,scroll=true){
   mountMarkdown(detail?.entries||[])
   loadedReport=reportValues()
   drawGit(detail?.gitHub)
+  prDesk.issue(current)
   showWorkflow(current)
   await refreshRechecks()
   if(id && !playConfig) await openPlayback()

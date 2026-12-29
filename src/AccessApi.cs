@@ -31,7 +31,8 @@ static partial class AccessApi
                         db.BeginAccess();
                         c.Items[typeof(Store)] = db;
                         if(c.GetEndpoint()?.Metadata.GetMetadata<ReviewRunnerEndpoint>()!=null) AuthenticateRunner(c);
-                        else if(!dispatch && c.GetEndpoint()?.Metadata.GetMetadata<DeviceEndpoint>()==null &&
+                        else if(!dispatch && c.GetEndpoint()?.Metadata.GetMetadata<PrEndpoint>()==null &&
+                            c.GetEndpoint()?.Metadata.GetMetadata<DeviceEndpoint>()==null &&
                             c.GetEndpoint()?.Metadata.GetMetadata<RecoveryEndpoint>()==null) c.Items[typeof(Human)] = BrowserSession.Authenticate(c,db);
                         var result = await next(invocation);
                         db.FinishAccess();
@@ -130,6 +131,7 @@ static partial class AccessApi
             Results.Ok(Db(c).InvoiceRevision(id,Actor(c).Id,quote,revision)));
         MapIssues(group);
         MapGitHub(group);
+        MapChangeRequests(group);
         MapProtection(group);
         group.MapGet("/", (HttpContext c) => Results.Ok(new {
             version=typeof(AccessApi).Assembly.GetName().Version!.ToString(3),

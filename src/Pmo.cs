@@ -98,6 +98,7 @@ sealed partial class Store
         blockedBy=null;
         var control=Control(p.Id);
         if(control.Stopped)return "automation_stopped";
+        if(HasChangeRequest(p.Id,item.Id))return "pull_request_review";
         // A retrospective opinion cannot substitute for a verdict on a sealed submission.
         if(Governance(p.Id,item.Id)==null)return "formal_review_required";
         if(!current.Eligible)return current.Reason;
