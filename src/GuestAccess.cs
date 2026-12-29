@@ -200,9 +200,14 @@ sealed partial class Store
                 m.DisplayName is {Length:>0} display &&
                 name.Contains(display.Normalize(System.Text.NormalizationForm.FormKC),StringComparison.OrdinalIgnoreCase));
         }
-        var added=delta.Added.Where(Safe).ToArray();
-        var removed=delta.Removed.Where(Safe).ToArray();
-        return added.Length+removed.Length==0?null:new(at,"tags",TagDelta:new(added,removed));
+        (string? Label,string? Color)[] Filter(string?[] labels,string?[]? colors) =>
+            labels.Select((label,i)=>(Label:label,Color:colors?.ElementAtOrDefault(i))).Where(x=>Safe(x.Label)).ToArray();
+        var added=Filter(delta.Added,delta.Palette?.Added);
+        var removed=Filter(delta.Removed,delta.Palette?.Removed);
+        if(added.Length+removed.Length==0)return null;
+        TagPalette? palette=delta.Palette==null?null:new(added.Select(x=>x.Color).ToArray(),
+            removed.Select(x=>x.Color).ToArray(),delta.Palette.Recovered);
+        return new(at,"tags",TagDelta:new(added.Select(x=>x.Label).ToArray(),removed.Select(x=>x.Label).ToArray(),palette));
     }
 
     void PublishTagChange(Guid project,Guid issue,TagHistoryPosition position,DateTimeOffset at,IssueTagDelta delta)

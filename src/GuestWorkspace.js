@@ -272,18 +272,7 @@
         paragraph.dir = 'auto'
         row.append(paragraph)
       } else if (event.kind === 'tags') {
-        const list = node('ul', '', 'timelineTags')
-        for (const [labels, action] of [
-          [event.tagDelta.added, text('追加したタグ', 'Tag added')],
-          [event.tagDelta.removed, text('解除したタグ', 'Tag removed')]
-        ]) {
-          for (const label of labels) {
-            const change = node('li')
-            change.append(node('strong', action), node('bdi', label))
-            list.append(change)
-          }
-        }
-        row.append(list)
+        timelineTagDelta(row, event.tagDelta)
       }
       el('entries').append(row)
     }

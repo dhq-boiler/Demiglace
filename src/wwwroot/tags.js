@@ -20,13 +20,6 @@ function resetTags(){
   el('manageTags').hidden=true
   for(const id of ['tagList','tagFilter','tagChoices'])el(id).replaceChildren()
 }
-function tagChip(tag,choice=false){
-  const chip=node(choice?'label':'span','','tagChip')
-  const dot=node('span','','tagDot')
-  dot.style.backgroundColor=tag.color
-  chip.append(dot,node('span',tag.label))
-  return chip
-}
 function tagBadges(ids){
   const group=node('div','','tagGroup')
   for(const id of ids)if(tagMap.has(id))group.append(tagChip(tagMap.get(id)))

@@ -122,17 +122,6 @@ const diffLabels={title:dgText('件名'),body:dgText('詳細'),type:dgText('種�
   due:dgText('期限'),foundVersion:dgText('発見版'),targetVersion:dgText('対象版'),milestone:dgText('マイルストーン'),environment:dgText('環境'),
   expected:dgText('期待結果'),actual:dgText('実際の結果'),frequency:dgText('頻度'),steps:dgText('再現手順'),parent:dgText('親課題'),dependencies:dgText('依存先'),
   estimateHours:dgText('見積'),remainingHours:dgText('残')}
-function timelineTagDelta(item,delta){
-  const list=node('ul','','timelineTags')
-  for(const [labels,action] of [[delta.added,'追加したタグ'],[delta.removed,'解除したタグ']]){
-    for(const label of labels){
-      const row=node('li','')
-      row.append(node('strong',dgText(action)),node('bdi',label??dgText('当時のラベルの記録なし')))
-      list.append(row)
-    }
-  }
-  item.append(list)
-}
 function timelineDiff(item,changes){
   function value(field,v){
     if(v==null)return ''

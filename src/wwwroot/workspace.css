@@ -313,9 +313,10 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 #entries .line strong{color:#114f45}
 #entries time{margin-left:auto;font-size:.82rem;font-variant-numeric:tabular-nums}
 #entries p{white-space:pre-wrap;margin:.45rem 0}
-.timelineTags{margin:.45rem 0 0;padding-inline-start:1.25rem;overflow-wrap:anywhere}
-.timelineTags li+li{margin-top:.3rem}
-.timelineTags strong{margin-inline-end:.6em;font-size:.875em}
+.timelineTags{list-style:none;margin:.45rem 0 0;padding:0;overflow-wrap:anywhere}
+.timelineTags li+li{margin-top:.45rem}
+.timelineTags strong{font-size:.875em}
+.timelineTags+small{margin-top:.35rem}
 #entries :is(a,button){display:inline-block;margin-top:.4rem}
 #entries small{display:block}
 @media(prefers-reduced-motion:no-preference){#entries .eventRow{animation:reveal .16s ease-out}}

@@ -1,6 +1,6 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
-const {url,owner,project}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+const {url,owner,project,legacy}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
 assert.equal(new URL(url).hostname,'127.0.0.1')
 
 ;(async()=>{
@@ -24,7 +24,34 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
         }
         const lists=page.locator('#entries .timelineTags')
         await lists.first().waitFor()
+        if(legacy){
+          assert.equal(await lists.count(),3)
+          assert.deepEqual(await lists.first().locator('bdi').allTextContents(),legacy)
+          assert.equal(await lists.first().locator('strong').count(),1)
+          const dots=await lists.first().locator('.tagChip .tagDot').evaluateAll(nodes=>nodes.map(x=>getComputedStyle(x).backgroundColor))
+          assert.deepEqual(dots,['rgb(17, 68, 170)','rgb(153, 119, 0)','rgb(34, 136, 51)','rgb(221, 68, 119)'])
+          assert.equal(await lists.nth(1).locator('bdi').innerText(),'feature')
+          assert.equal(await lists.nth(2).locator('bdi').innerText(),'security')
+          assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+          await lists.first().evaluate(row=>row.scrollIntoView({block:'center',behavior:'instant'}))
+          await page.locator('#entries').evaluate(root=>Promise.all(root.getAnimations({subtree:true}).map(a=>a.finished)))
+          await page.screenshot({path:'artifacts/155-upgrade-'+mode.lang+'.png'})
+          const appearance=chip=>{
+            const css=getComputedStyle(chip)
+            return ['color','backgroundColor','border','borderRadius','padding','fontWeight','fontSize','lineHeight','gap']
+              .map(k=>css[k]).concat(getComputedStyle(chip.querySelector('.tagDot')).backgroundColor)
+          }
+          const history=await lists.first().locator('.tagChip').last().evaluate(appearance)
+          await page.goto(url+'/projects/'+project+'/issues')
+          const ticket=page.locator('#results .ticket .tagChip').filter({hasText:'testing'}).first()
+          await ticket.waitFor()
+          assert.deepEqual(history,await ticket.evaluate(appearance))
+          console.log('PASS legacy chips match list',mode.lang,mode.width)
+          break
+        }
         assert.equal(await lists.count(),4)
+        assert(await lists.locator('bdi').evaluateAll(badges=>badges.length>3&&badges.every(b=>
+          b.matches('.tagGroup .tagChip bdi')&&getComputedStyle(b.previousElementSibling).backgroundColor==='rgb(68, 119, 102)')))
         const first=mode.lang==='ja'?'追加したタグ':'Tag added'
         const removed=mode.lang==='ja'?'解除したタグ':'Tag removed'
         assert.equal(await lists.first().locator('strong').innerText(),first)

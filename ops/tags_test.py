@@ -5,6 +5,14 @@ from pathlib import Path
 import subprocess
 from uuid import uuid4
 
+def labels(event):
+    change=event["tagDelta"]
+    palette=change["palette"]
+    assert not palette["recovered"]
+    for key in ("added","removed"):
+        assert len(change[key])==len(palette[key]) and all(palette[key])
+    return {k:change[k] for k in ("added","removed")}
+
 def exercise_classification(api,owner,writer,issues,catalog):
     from concurrent.futures import ThreadPoolExecutor
     from threading import Barrier
@@ -36,7 +44,7 @@ def exercise_classification(api,owner,writer,issues,catalog):
     winner,=[x for x in results if x]
     assert winner["tagRevision"]==1 and api(path)["item"]["fields"]["tags"]==winner["tags"]
     winning_label=next(t["label"] for t in catalog["items"] if t["id"]==winner["tags"][0])
-    assert [e["tagDelta"] for e in api(path+"/timeline")["items"] if e["kind"]=="tags"]==[
+    assert [labels(e) for e in api(path+"/timeline")["items"] if e["kind"]=="tags"]==[
         dict(added=[winning_label],removed=[])]
     api(path,"PUT",dict(revision=issue["revision"],tagRevision=0,fields=dict(fields,tags=[])),409)
     print("PASS #100 tag concurrency: 同じタグ版で同時に更新し1件のみ成功、他方と古い版からのタグ上書きは409",flush=True)
@@ -85,7 +93,7 @@ def exercise_tags(call,key,owner,port):
     path = issues+"/"+row["id"]
     initial=api(path+"/timeline")["items"]
     assert [e["kind"] for e in initial]==["created","tags"]
-    assert initial[1]["tagDelta"]==dict(added=["UI"],removed=[])
+    assert labels(initial[1])==dict(added=["UI"],removed=[])
     update = dict(revision=1,tagRevision=0,catalogRevision=1,tags=[])
     api(path+"/tags","PUT",update,403,user=reader)
     api(path+"/tags","PUT",dict(update,fields=dict(title="changed")),400)
@@ -139,7 +147,7 @@ def exercise_tags(call,key,owner,port):
     assert api(path,"PUT",dict(revision=4,fields=dict(title="legacy 2")))["fields"]["tags"]==[]
     log=api(path+"/timeline")["items"]
     changes=[e for e in log if e["kind"]=="tags"]
-    assert [e["tagDelta"] for e in changes]==[
+    assert [labels(e) for e in changes]==[
         dict(added=["UI"],removed=[]),dict(added=[],removed=["UI"]),dict(added=["UI"],removed=[]),
         dict(added=[],removed=["UI"]),dict(added=["UI"],removed=[]),dict(added=[],removed=["UI"])]
     assert changes[3]["actor"]=="reader" and "解除「UI」" in changes[3]["text"]

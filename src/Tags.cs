@@ -10,6 +10,8 @@ record IssueTagChange(int Revision, DateTimeOffset At, Guid Actor, Guid[] Tags, 
 
 sealed partial class Store
 {
+    static string LegacyTagCatalog(Guid project) => $"legacy-tag-catalog/{project}";
+
     TagCatalog TagsFor(Guid project) => Load<TagCatalog>($"tags/{project}") ?? new(0, []);
 
     static void ValidateTags(TagCatalog catalog, Guid[] tags)
@@ -102,6 +104,9 @@ sealed partial class Store
             else items[index] = tag;
         }
         var next = new TagCatalog(checked(catalog.Revision + 1), items.ToArray());
+        // Freeze one pre-edit catalog so renaming or deleting a tag cannot rewrite legacy timelines.
+        if (index >= 0 && Load<TagCatalog>(LegacyTagCatalog(project)) == null)
+            Save(LegacyTagCatalog(project),catalog);
         Save($"tags/{project}", next);
         Log(project, actor.Id, input.Remove ? "tag.delete" : index < 0 ? "tag.create" : "tag.edit", id, $"v{next.Revision}");
         return next;

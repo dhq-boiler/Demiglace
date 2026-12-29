@@ -12,6 +12,43 @@ from uuid import uuid4
 from access_test import project_api
 
 
+def upgrade(compose,override,call,owner,old,url):
+    project="/"+call(owner,"","POST",dict(name="Legacy tag fixture"))["id"]
+    def api(path,method="GET",body=None):
+        return call(owner,project+path,method,body)
+    names=["feature","security","ai","testing"]
+    colors=["#1144aa","#997700","#228833","#dd4477"]
+    for n,label in enumerate(names):
+        catalog=api("/tags","POST",dict(revision=n,label=label,color=colors[n]))
+    ids=[t["id"] for t in catalog["items"]]
+    fields=dict(title="Legacy four tags",tags=ids)
+    override.write_text(json.dumps(dict(services=dict(web=dict(image=old)))))
+    try:
+        compose("up","--no-deps","--no-build","--pull","never","--wait","web")
+        path="/issues/"+api("/issues","POST",dict(fields=fields))["id"]
+        api(path,"PUT",dict(revision=1,tagRevision=0,fields=dict(fields,title="Edited",tags=ids[1:])))
+        api(path+"/tags","PUT",dict(revision=2,tagRevision=0,catalogRevision=4,tags=ids[2:]))
+        assert api(path)["tagRevision"]==1
+    finally:
+        override.unlink()
+    compose("up","--no-deps","--no-build","--wait","web")
+    def timeline():
+        return [e["tagDelta"] for e in api(path+"/timeline")["items"] if e["kind"]=="tags"]
+    original=timeline()
+    assert len(original)==3 and original[0]==dict(added=names,removed=[],
+        palette=dict(added=colors,removed=[],recovered=True))
+    assert original[1]["removed"]==["feature"] and original[1]["palette"]["recovered"]
+    assert original[2]["removed"]==["security"] and not original[2]["palette"]["recovered"]
+    api("/tags","POST",dict(revision=4,id=ids[2],label="renamed",color="#123456"))
+    api("/tags","POST",dict(revision=5,id=ids[0],remove=True))
+    api("/tags","POST",dict(revision=6,label="feature",color="#abcdef"))
+    assert timeline()==original and api(path)["item"]["revision"]==2
+    print("PASS legacy issue creation, edit and tag-only removal survive rename, deletion and name reuse",flush=True)
+    subprocess.run(["node","ops/tag_timeline_ux.cjs"],check=True,timeout=90,
+        input=json.dumps(dict(url=url,owner=owner,project=project[1:],legacy=names)).encode(),
+        env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())))
+
+
 def exercise(compose, override):
     compose("up", "--build", "--wait", "web")
     port = compose("port", "silverhamu", "8443").rsplit(":", 1)[1]
@@ -19,6 +56,8 @@ def exercise(compose, override):
     url = f"https://127.0.0.1:{port}"
     key, call = project_api(compose, port, tls)
     owner, po = key("owner"), key("tagguardian")
+    if old:=os.environ.get("DG_LEGACY_TAG_IMAGE"):
+        upgrade(compose,override,call,owner,old,url)
     project = "/" + call(owner,"","POST",dict(name="Tag timeline fixture"))["id"]
     other = "/" + call(owner,"","POST",dict(name="Separate project"))["id"]
     revision = call(owner,project+"/members")["revision"]
@@ -73,7 +112,8 @@ def exercise(compose, override):
         return next(i["events"] for i in public() if i["number"]==number)
 
     def delta(added=(),removed=()):
-        return dict(added=list(added),removed=list(removed))
+        return dict(added=list(added),removed=list(removed),palette=dict(
+            added=["#447766"]*len(added),removed=["#447766"]*len(removed),recovered=False))
 
     publish(False)
     assert guest_events()==[]

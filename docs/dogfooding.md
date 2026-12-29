@@ -24,7 +24,7 @@ A project manager can open **Moderation** to grant or revoke ban permission for 
 
 An authorized agent owner can request a short-lived key at the existing member endpoint `POST /api/projects/{id}/clients` with matching `name` and `agentName`, `scopes: ["moderate"]` and `minutes`. The only MCP tools available are `get_moderation`, `ban_poster` and `unban_poster`. The equivalent integration POST endpoints are `/api/integration/moderation/status`, `/ban` and `/unban` under that prefix. Use the returned revision and internal issue number with a reason. Optionally supply an ISO 8601 expiry in `until` for a ban. This scope returns pseudonyms and ban status without issue text or member identities. Revoking and regranting permission requires a fresh key.
 
-Public issue timelines show new safe tag additions and removals while the issue is public. The PO can include older changes with issue history. A tag whose former name is unknown is omitted from public history.
+Public issue timelines show new safe tag additions and removals while the issue is public. The PO can include older changes with issue history. The timeline groups additions and removals separately and shows a color chip for each label. Earlier issues sometimes stored only tag IDs. For those events the workspace matches IDs to this project's catalog, marks the source, and keeps that reference stable through later renames or deletions. Recorded names take precedence. An unresolved label stays out of public history. Recovering labels does not republish the existing public history.
 
 ## Choose project visibility
 

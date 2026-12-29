@@ -1,4 +1,7 @@
-record IssueTagDelta(string?[] Added, string?[] Removed)
+record TagPalette(string?[] Added, string?[] Removed, bool Recovered);
+record IssueTagDelta(string?[] Added, string?[] Removed,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    TagPalette? Palette=null)
 {
     public string MemberText() => string.Join("、", Added.Where(x=>x!=null).Select(x=>$"追加「{x}」")
         .Concat(Removed.Where(x=>x!=null).Select(x=>$"解除「{x}」")));
@@ -14,11 +17,14 @@ sealed partial class Store
 
     static IssueTagDelta? TagDelta(Guid[] before, Guid[] after, TagCatalog? catalog)
     {
-        var labels = catalog?.Items.ToDictionary(x=>x.Id,x=>x.Label);
-        string? Label(Guid id) => labels?.GetValueOrDefault(id);
-        var added = after.Except(before).Select(Label).ToArray();
-        var removed = before.Except(after).Select(Label).ToArray();
-        return added.Length + removed.Length == 0 ? null : new(added, removed);
+        var added = after.Except(before).ToArray();
+        var removed = before.Except(after).ToArray();
+        if (added.Length + removed.Length == 0) return null;
+        var tags = catalog?.Items.ToDictionary(x=>x.Id);
+        string? Label(Guid id) => tags?.GetValueOrDefault(id)?.Label;
+        string? Color(Guid id) => tags?.GetValueOrDefault(id)?.Color;
+        return new(added.Select(Label).ToArray(), removed.Select(Label).ToArray(),
+            tags == null ? null : new(added.Select(Color).ToArray(),removed.Select(Color).ToArray(),false));
     }
 
     static IssueTagDelta? LegacyTagDelta(Guid[]? before, IssueTagChange change)
@@ -38,6 +44,21 @@ sealed partial class Store
     IEnumerable<(int Revision, TimelineVersion? Version, List<TagTimelineChange> Tags)>
         IssueVersionHistory(Guid project, Issue item, int tagRevision)
     {
+        TagCatalog? baseline = null;
+        IssueTagDelta? Resolve(Guid[]? before, Guid[] after, IssueTagDelta? saved)
+        {
+            if (before == null || saved?.Palette != null || before.ToHashSet().SetEquals(after)) return saved;
+            // A legacy snapshot only stored IDs. Never match by name or replace a recorded label.
+            baseline ??= Load<TagCatalog>(LegacyTagCatalog(project)) ?? TagsFor(project);
+            var match = TagDelta(before,after,baseline)!;
+            if (saved == null || saved.Added.Concat(saved.Removed).All(x=>x==null))
+                return match with { Palette = match.Palette! with { Recovered = true } };
+            // Old free-form deltas may list IDs in a different order. Only attach matching colors.
+            string?[] Colors(string?[] recorded, string?[] labels, string?[] colors) =>
+                recorded.Select((label,i)=>i<labels.Length && label==labels[i] ? colors[i] : null).ToArray();
+            return saved with { Palette = new(Colors(saved.Added,match.Added,match.Palette!.Added),
+                Colors(saved.Removed,match.Removed,match.Palette.Removed),false) };
+        }
         int next = 1;
         IssueTagChange? ReadTags() => next > tagRevision ? null :
             Load<IssueTagChange>(TagHistory(project,item.Id,next)) ?? throw new Denied(409);
@@ -51,14 +72,13 @@ sealed partial class Store
             else
             {
                 var current = version.item.Fields.Tags ?? [];
-                // The catalog may have changed since this version. It cannot supply missing historical names.
-                var delta = version.TagDelta ?? (prior == null ? null : TagDelta(prior, current, null));
+                var delta = Resolve(prior,current,version.TagDelta);
                 if (delta != null) changes.Add(new(new(n, null), version.At, version.Id, delta));
                 prior = current;
             }
             while (tags?.Revision == n)
             {
-                var delta = tags.Delta ?? LegacyTagDelta(prior, tags);
+                var delta = Resolve(prior,tags.Tags,tags.Delta ?? LegacyTagDelta(prior, tags));
                 if (delta != null) changes.Add(new(new(n, next), tags.At, tags.Actor, delta));
                 prior = tags.Tags;
                 next++;
