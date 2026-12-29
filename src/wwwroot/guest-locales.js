@@ -10,8 +10,10 @@ const guestLocales=(()=>{
   const body=node('div','','localeBody')
   const notice=node('p')
   notice.setAttribute('role','status')
+  const review=node('div','','localeReview')
+  review.hidden=true
   header.append(title,button(t('閉じる','Close'),()=>dialog.close()))
-  dialog.append(header,notice,body)
+  dialog.append(header,notice,review,body)
   document.body.append(dialog)
   const open=el('guestLocales')
   open.textContent=t('公開翻訳','Translations')
@@ -20,19 +22,24 @@ const guestLocales=(()=>{
   const status={queued:t('依頼済み','Queued'),running:t('翻訳中','Translating'),review:t('確認待ち','Review'),
     failed:t('失敗・原文を維持','Failed · original retained'),stale:t('依頼失効','Expired')}
   let project,generation=0,language='en',model
+  function clearBody(){
+    review.hidden=true
+    review.replaceChildren()
+    body.replaceChildren()
+  }
   function reset(){
     ++generation
     dialog.close()
     project=model=null
-    body.replaceChildren()
+    clearBody()
     notice.textContent=''
   }
   dialog.onclose=()=>{if(!dialog.open)reset()}
-  async function load(command,key){
+  async function load(command,key,restore){
     const version=++generation
     const url='/'+project+'/guest/locales/'+language
     const valid=()=>version===generation&&selected===project&&dialog.open
-    body.replaceChildren()
+    clearBody()
     notice.textContent=t('確認中…','Loading…')
     try{
       const data=await api(url+(key?'?key='+encodeURIComponent(key):''),command?'POST':'GET',command??undefined)
@@ -40,21 +47,34 @@ const guestLocales=(()=>{
       notice.textContent=''
       if(key){
         if(data.version!==model.version||data.revision!==model.revision)throw new Error()
-        compare(model.items.find(row=>row.key===key),data)
+        compare(model.items.find(row=>row.key===key),data,restore)
       }else{
+        if(restore&&(data.version!==model.version||data.revision!==model.revision)){
+          restore=null
+          notice.textContent=t('一覧が変わったため選択を解除しました。','The list changed. Your selection was cleared.')
+        }
         model=data
-        list()
+        list(restore?.keys)
+        if(command?.action==='publish')notice.textContent=t('訳文を'+command.keys.length+'件公開しました。',
+          'Translations published: '+command.keys.length)
       }
-      body.scrollTop=0
-      body.querySelector('button:enabled')?.focus({preventScroll:true})
+      const previous=!key&&restore?.key&&body.querySelector('[data-key="'+CSS.escape(restore.key)+'"] button')
+      body.scrollTop=previous?restore.top:0
+      const target=previous||review.querySelector('input')||body.querySelector('button:enabled')
+      target?.focus({preventScroll:true})
     }catch(error){
       if(!valid())return
       const capacity=error.status===413&&command?.action==='publish'
+      const conflict=error.status===409&&command?.action==='publish'
       notice.textContent=capacity?
         t('公開データの容量上限を超えます。訳文案は確認待ちのままです。公開範囲を見直してから、もう一度確認してください。',
           'The public data size limit would be exceeded. The draft is still in review. Check what is public before trying again.'):
+        conflict?t('依頼の状態や原文が変わったか、期限が切れました。再読み込みして公開状況を確認してください。',
+          'The request or source changed, or the review period expired. Reload to check what is public.'):
         t('変更を確認できません。権限と最新の公開版を確認してください。','Check your permissions and reload the latest publication.')
-      const retry=button(capacity?t('一覧に戻る','Back to list'):t('再読み込み','Reload'),()=>load())
+      const retry=button(capacity?t('一覧に戻る','Back to list'):t('再読み込み','Reload'),
+        ()=>load(null,null,capacity?{keys:command.keys}:null))
+      clearBody()
       body.replaceChildren(retry)
       retry.focus()
     }
@@ -65,8 +85,8 @@ const guestLocales=(()=>{
   function act(action,keys,message,translationOnlyKeys){
     if(confirm(message))load({action,keys,translationOnlyKeys,agent:model.agent,confirmed:true,revision:model.revision,version:model.version})
   }
-  function compare(row,data){
-    const back=button(t('一覧に戻る','Back to list'),()=>load())
+  function compare(row,data,restore){
+    const back=button(t('一覧に戻る','Back to list'),()=>load(null,null,restore))
     body.append(back,node('h3',label(row)))
     const translated=data.answer||data.published
     for(const [i,source] of data.parts.entries()){
@@ -87,7 +107,49 @@ const guestLocales=(()=>{
     if(row.status!=='none')body.append(button(t('この依頼を取り消す','Cancel this request'),()=>
       act('cancel',[row.key],t('この依頼と未公開の訳文を破棄しますか？','Discard this request and its draft?'))))
   }
-  function list(){
+  function reviewControls(rows,picks,languageName){
+    const all=node('input')
+    all.id='localeSelectAll'
+    all.type='checkbox'
+    const label=node('label')
+    label.append(all,node('strong',t('確認待ちを全選択（'+rows.length+'件）','Select all drafts ('+rows.length+')')))
+    const summary=node('span')
+    summary.setAttribute('role','status')
+    const chosen=()=>rows.filter(row=>picks.get(row.key).checked)
+    function breakdown(selected){
+      const docs=selected.filter(row=>row.revision!=null).length
+      const issues=selected.length-docs
+      return t('文書 '+docs+'件・課題 '+issues+'件','Documents: '+docs+' · Issues: '+issues)
+    }
+    const publish=button('',()=>{
+      const selected=chosen()
+      if(!selected.length)return
+      const replaced=selected.filter(row=>row.published).length
+      const message=t(languageName+'の訳文'+selected.length+'件を承認し、ログイン不要の公開ページに今すぐ表示しますか？',
+        'Approve and publish '+selected.length+' translations in '+languageName+' for anyone to read now?')
+      const warning=replaced?t('\n公開中の訳文'+replaced+'件を差し替えます。','\nExisting translations to replace: '+replaced):''
+      act('publish',selected.map(row=>row.key),message+'\n'+breakdown(selected)+warning)
+    },'primary')
+    publish.id='localePublish'
+    function update(){
+      const selected=chosen()
+      const n=selected.length
+      all.checked=n===rows.length
+      all.indeterminate=n>0&&n<rows.length
+      summary.textContent=languageName+' · '+breakdown(selected)
+      publish.disabled=!n
+      publish.textContent=t(n+'件を承認して公開','Approve and publish ('+n+')')
+    }
+    all.onchange=()=>{
+      for(const row of rows)picks.get(row.key).checked=all.checked
+      update()
+    }
+    for(const row of rows)picks.get(row.key).onchange=update
+    review.append(label,summary,publish)
+    review.hidden=false
+    update()
+  }
+  function list(restored=[]){
     const toolbar=node('div','','line')
     const select=node('select')
     select.setAttribute('aria-label',t('翻訳先','Target language'))
@@ -103,11 +165,14 @@ const guestLocales=(()=>{
         button(t('メンバーを開く','Open members'),()=>{reset();showPage('admin');el('showAgents').click()}))
     }
     const tasks=model.items.filter(row=>row.status!=='none')
+    const drafts=tasks.filter(row=>row.status==='review')
     const blocked=!!tasks.length||!model.agent||model.stopped
-    body.append(node('p',model.stopped?t('緊急停止中','Emergency stop active'):tasks.length?
+    body.append(node('p',model.stopped?t('緊急停止中','Emergency stop active'):drafts.length?
+      t('確認待ちの訳文を選んで承認すると、ログイン不要の公開ページにすぐに表示されます。個別の「確認」で原文と訳文を比較できます。',
+        'Approved translations are immediately visible to everyone. Choose View to compare a draft with its original.'):tasks.length?
       t('依頼中と確認待ちの処理が終わると、次の一括依頼ができます。','Complete or cancel this batch before starting another.'):
-      t('課題は外部AI送信を許可した公開件名・本文だけ、文書は選択した公開版だけを送ります。訳文は確認後に個別に公開できます。',
-        'Only permitted public titles, descriptions and selected published document versions are sent. Review each draft before publishing.')))
+      t('課題は送信を許可した公開件名・本文だけ、文書は選択した公開版だけを送ります。訳文は個別またはまとめて承認・公開できます。',
+        'Only permitted public titles, descriptions and selected published document versions are sent. Approve and publish drafts individually or together.')))
     if(tasks.length&&model.until){
       const until=new Date(model.until).toLocaleString(document.documentElement.lang)
       body.append(node('p',t('依頼・確認の期限　','Request and review deadline · ')+until))
@@ -155,29 +220,34 @@ const guestLocales=(()=>{
       }
       count()
     }),button(t('選択解除','Clear selection'),()=>{for(const b of picks.values())b.checked=false;count()}),send)
-    if(tasks.length)actions.append(button(t('残りの依頼を取り消す','Cancel remaining requests'),()=>
-      act('cancel',tasks.map(x=>x.key),t('未公開の訳文を含めて残りの依頼をすべて取り消しますか？','Cancel remaining requests and discard drafts?'))))
-    body.append(actions)
+    if(!blocked)body.append(actions)
     if(!model.items.length)body.append(node('p',t('公開中の原文はありません。','No published sources.')))
     for(const row of model.items){
       const item=node('div','','localeItem')
       item.dataset.key=row.key
       const info=node('label')
-      if((row.allowed||row.canConsent)&&!blocked){
+      if(row.status==='review'||((row.allowed||row.canConsent)&&!blocked)){
         const input=node('input')
         input.type='checkbox'
-        input.disabled=!row.allowed
-        input.onchange=count
+        if(row.status==='review')input.checked=restored.includes(row.key)
+        else{
+          input.disabled=!row.allowed
+          input.onchange=count
+        }
         info.append(input)
         picks.set(row.key,input)
       }
       info.append(node('span',label(row)))
       const state=status[row.status]||(row.published?t('公開中','Published'):row.canConsent?t('翻訳限定','Translation only'):
         row.allowed?t('未翻訳','Untranslated'):t('送信対象外','Excluded'))
-      item.append(info,node('small',state),button(t('確認','View'),()=>load(null,row.key)))
+      item.append(info,node('small',state),button(t('確認','View'),()=>load(null,row.key,
+        {key:row.key,top:body.scrollTop,keys:selectedKeys()})))
       body.append(item)
     }
-    count()
+    if(drafts.length)reviewControls(drafts,picks,languages.of(language))
+    if(tasks.length)body.append(button(t('残りの依頼を取り消す','Cancel remaining requests'),()=>
+      act('cancel',tasks.map(x=>x.key),t('未公開の訳文を含めて残りの依頼をすべて取り消しますか？','Cancel remaining requests and discard drafts?'))))
+    if(!blocked)count()
   }
   open.onclick=()=>{project=selected;dialog.showModal();load()}
   return {reset}

@@ -141,11 +141,14 @@ sealed partial class Store
                 if(batch==null || keys.Any(k=>!rows.ContainsKey(k)))throw new Denied(409);
                 if(input.Action=="publish")
                 {
-                    if(!active||keys.Length!=1)throw new Denied(409);
-                    var row=rows[keys[0]];
-                    if(row.Status!="review"||row.Answer==null||!MatchesTranslation(row,sources[row.Key]))
-                        throw new Denied(409);
-                    published[row.Key]=new(row.Stamp,row.Answer);
+                    if(!active)throw new Denied(409);
+                    foreach(var k in keys)
+                    {
+                        var row=rows[k];
+                        if(row.Status!="review"||row.Answer==null||!MatchesTranslation(row,sources[k]))
+                            throw new Denied(409);
+                        published[k]=new(row.Stamp,row.Answer);
+                    }
                     copies[language]=published;
                 }
                 WriteGuest(path,batch with {Version=Guid.NewGuid(),Rows=batch.Rows.Where(r=>!keys.Contains(r.Key)).ToArray()});
@@ -157,7 +160,8 @@ sealed partial class Store
         }
         if(input.Action is "publish" or "hide")
             SaveGuestChange(p,book with {Locales=copies},actor.Id,id,"guest.locale."+input.Action);
-        Log(id,actor.Id,"locale."+input.Action,id,$"{language} {keys.Length} {keys[0]} {batch?.Version}");
+        var targets=input.Action=="publish"?string.Join(',',keys):keys[0];
+        Log(id,actor.Id,"locale."+input.Action,id,$"{language} {keys.Length} {targets} {batch?.Version}");
         return LocaleSettings(id,actor,language);
     }
 

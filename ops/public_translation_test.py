@@ -53,6 +53,54 @@ def exercise_locales(call,owner,po,base,alt,url,tls,env):
     command('hide',docs)
     assert 'translations' not in payload()
 
+    def batch_documents():
+        original=payload()
+        command('request',docs)
+        def answer():
+            job=worker()
+            parts=['Draft chapter '+str(i) for i in range(len(job['originals']))]
+            worker(dict(requestId=job['requestId'],translations=parts))
+            return parts
+        first=answer()
+        early=current()
+        second=answer()
+        command('publish',docs[:2],409,early)
+        command('publish',docs[:2],403,current(),po)
+        command('publish',[],400)
+        command('publish',docs[:2]+docs[:1],400)
+        command('publish',docs[:2]*251,400)
+        command('publish',docs[:2]+['issue-99999'],400)
+        command('publish',docs[:2],403,translationOnlyKeys=docs[:1])
+        state=current()
+        confirmed=dict(action='publish',keys=docs[:2],version=state['version'],revision=state['revision'],confirmed=True)
+        call(owner,path,'POST',dict(confirmed,confirmed=False),400)
+        call(owner,path,'POST',dict(confirmed,revision=state['revision']-1),409)
+        call(owner,alt+'/guest/locales/en','POST',confirmed,400)
+        call(owner,path[:-2]+'fr','POST',confirmed,404)
+        assert current()==state and payload()==original
+        print('PASS #166 G2 manager, language, project, explicit confirmation and valid distinct keys required')
+        command('publish',docs,409)
+        pending=worker()
+        command('publish',docs[:3],409)
+        worker(dict(requestId=pending['requestId'],failed=True))
+        third=answer()
+        prior=current()
+        command('publish',docs,409)
+        assert current()==prior and payload()==original
+        success=command('publish',docs[:2])
+        assert success['revision']==prior['revision']+1 and success['version']!=prior['version']
+        assert payload()['translations']['en']=={docs[0]:first,docs[1]:second}
+        assert call(owner,path+'?key='+docs[3])['answer']==third
+        assert {row['key']:row['status'] for row in success['items']}==dict(zip(docs,['none','none','failed','review']))
+        command('publish',docs[:2],409,prior)
+        command('publish',[docs[0],docs[3]],409)
+        assert current()==success
+        command('cancel',docs[2:])
+        command('hide',docs[:2])
+        assert payload()==original
+        print('PASS #166 G1 G3 partial selection, stale versions, queued/running/failed mix and duplicate publish, one revision')
+    batch_documents()
+
     def long_translations():
         def mcp(method,expect=200,**params):
             data=json.dumps(dict(jsonrpc='2.0',id=1,method=method,params=params),ensure_ascii=False).encode()
@@ -102,6 +150,13 @@ def exercise_locales(call,owner,po,base,alt,url,tls,env):
         print('PASS #165 G1 accepted 63999, 64000 and 64001 characters, exact chapters, reviewed publication and withdrawal')
 
         keys=['doc-requirements','doc-detailed','doc-basic']
+        command('request',keys[:2])
+        for k in keys[:2]:
+            draft=worker()
+            worker(dict(requestId=draft['requestId'],translations=['Existing '+k]*len(draft['originals'])))
+        command('publish',keys[:2])
+        existing=payload()
+        assert set(existing['translations']['en'])==set(keys[:2])
         command('request',keys)
         jobs=[worker() for _ in keys]
         def reply(job,first):
@@ -116,13 +171,19 @@ def exercise_locales(call,owner,po,base,alt,url,tls,env):
         worker(reply(jobs[1],'é'*700000))
         prior=current()
         command('publish',[keys[1]],413)
-        assert current()==prior and payload()==original
+        command('publish',keys[:2],413)
+        assert current()==prior and payload()==existing
+        assert call(owner,path+'?key='+keys[0])['answer'][0]=='a'*available
+        assert call(owner,path+'?key='+keys[1])['answer'][0]=='é'*700000
+        print('PASS #166 G4 bulk capacity refusal preserves both full drafts and the existing publication')
         worker(reply(jobs[2],'文'*400000),413)
-        assert current()==prior and payload()==original
+        assert current()==prior and payload()==existing
         worker(reply(jobs[2],'日本語🌐'*17000),chunked=True)
         for k,expected in zip(keys,['a'*available,'é'*700000,'日本語🌐'*17000]):
             assert call(owner,path+'?key='+k)['answer'][0]==expected
         command('cancel',keys)
+        assert payload()==existing
+        command('hide',keys[:2])
         assert all(x['status']=='none' for x in current()['items']) and payload()==original
         print('PASS #165 G2 request, public data and stored queue limits, rejected changes rolled back, Unicode retry and cancellation')
     long_translations()
@@ -187,12 +248,15 @@ def exercise_locales(call,owner,po,base,alt,url,tls,env):
             ['Revised title','Description'] if len(j['originals'])==2 else ['Title only']) for j in jobs}
         worker(answers[1],409,token)
         worker(answers[1],credential=translator)
+        command('publish',[title],400,user=po,translationOnlyKeys=[title])
         isolated()
         assert payload()==baseline
+        before_edit=current()
         print('PASS #164 G2 only visible titles and bodies, separate translate key, other agents and normal AI routes blocked')
         call(owner,base+'/issues/'+a['id'],'PUT',dict(revision=2,tagRevision=0,audience='public',
              guestRevision=current()['revision'],fields=dict(title='再改訂',body='別の公開本文')))
         worker(answers[2],409,translator)
+        command('publish',[title,full],409,before_edit)
         assert call(po,path+'?key='+title)['answer']==['Title only']
         assert call(po,path+'?key='+full)['answer'] is None
         assert 'translations' not in payload()
@@ -205,8 +269,13 @@ def exercise_locales(call,owner,po,base,alt,url,tls,env):
         pending=worker(credential=translator)
         command('cancel',[full])
         worker(dict(requestId=pending['requestId'],translations=['Late','Late']),409,translator)
-        request([full],[full])
+        request([full,title],[full,title])
+        for _ in range(2):
+            job=worker(credential=translator)
+            worker(dict(requestId=job['requestId'],translations=['Review']*len(job['originals'])),credential=translator)
+        awaiting=current()
         role(['read','manage'])
+        command('publish',[full,title],409,awaiting)
         worker(expect=409,credential=translator)
         print('PASS #164 G3 revision, cancellation, PO loss, no reuse. G4 unrelated draft retained, explicit review before publication')
 
