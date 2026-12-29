@@ -1,7 +1,8 @@
 using System.Text.Json;
 
 record HandoffEdge(string Type,string State,string From,string To);
-record AssigneeFlow(int Revision,int FlowRevision,int Directory,HandoffEdge[] Edges);
+record AssigneeFlow(int Revision,int FlowRevision,int Directory,HandoffEdge[] Edges,
+    bool ReviewHandoff=false,bool StartReview=false);
 record HandoffMember(string Key,string Name,bool Agent,string[] States,bool CanPass);
 
 sealed partial class Store
@@ -58,6 +59,7 @@ sealed partial class Store
                     e.To!="" && (!members.TryGetValue(e.To,out var m) || !m.States.Contains(e.State)))
                     throw new Denied(422);
             }
+            ValidateReviewHandoff(p,input);
             current=input with {Revision=checked(input.Revision+1)};
             Save(HandoffPath(id),current);
             Save($"{HandoffPath(id)}/{current.Revision}",current);
@@ -102,6 +104,7 @@ sealed partial class Store
     {
         var from=old==null?"":AssigneeKey(old.Fields);
         var to=AssigneeKey(next);
+        if(old?.ReviewTransfer!=null && (from!=to || old.Fields.Type!=next.Type))throw new Denied(409);
         if(from==to && (old==null || old.Fields.Type==next.Type || from==""))return;
         var policy=Handoffs(p.Id);
         if(revision!=null && revision!=policy.Revision)throw new Denied(409);

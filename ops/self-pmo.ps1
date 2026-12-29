@@ -35,7 +35,9 @@ $targets = foreach ($n in $Number) {
     $rows = @($issues | Where-Object number -eq $n)
     if ($rows.Count -ne 1 -or $rows[0].state -notin 'working','review') { throw "対象外 #$n" }
     $i = $rows[0]
-    if ($i.PSObject.Properties['agentName'] -and $i.agentName -eq 'demiglace-pmo') {
+    if ($i.PSObject.Properties['agentName'] -and $i.agentName -eq 'demiglace-pmo' -and
+        (!$i.PSObject.Properties['reviewTransfer'] -or !$i.reviewTransfer -or
+         $i.reviewTransfer.implementerAgent -eq 'demiglace-pmo' -or $i.reviewTransfer.coordinator -ne $i.assignee)) {
         throw "PMO自身の担当課題は独立受入れ対象外 #$n"
     }
     $revision = $i.revision + [int]($i.state -eq 'working')

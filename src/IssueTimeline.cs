@@ -74,9 +74,12 @@ sealed partial class Store
                 text+=" ／ "+(fields.AgentName is string a?$"AI　{a}（責任者 {owner}）":
                     owner==null?"未割り当て":$"人間　{owner}");
             }
+            if(version.item.ReviewTransfer is {} handoff && previous?.AgentName!=PmoAgent)
+                text+=" ／ 実装責任者 "+(handoff.ImplementerAgent??handoff.ImplementerName)+$" ／ 担当ルール 第{handoff.WorkflowRevision}版";
             if(!string.IsNullOrWhiteSpace(version.reason)) text+=" ／ "+version.reason;
             rows.Add(new(version.At,kind,version.Id==Guid.Empty && kind=="complete"?"PMO":Name(version.Id),text,Changes:
-                previous!=null && version.action=="edit" ? ChangesBetween(previous,fields) : null,StateChanged:changed));
+                previous!=null && (version.action=="edit" || previous.Assignee!=fields.Assignee ||
+                    previous.AgentName!=fields.AgentName) ? ChangesBetween(previous,fields) : null,StateChanged:changed));
             previous=fields;
             while (tags?.Revision == n)
             {

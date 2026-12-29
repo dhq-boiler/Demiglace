@@ -17,7 +17,8 @@ sealed partial class Store
     bool PrEligible(Project p,PrItem item,Guid actor,string role) =>
         actor!=item.Author && p.Members.TryGetValue(actor,out var grant) && grant.Allows(role) && grant.Allows("read") &&
         Load<Human>("user/"+grant.Name)?.Digest.Length>0 &&
-        item.Issues.All(id=>GetIssue(p.Id,id).Fields.Assignee!=actor && !WasPullWorker(p.Id,id,actor) &&
+        item.Issues.All(id=>GetIssue(p.Id,id) is {} issue && issue.Fields.Assignee!=actor &&
+            issue.ReviewTransfer?.Implementer!=actor && !WasPullWorker(p.Id,id,actor) &&
             (Governance(p.Id,id) is not {} roles || roles.Builder.Owner!=actor && roles.Supervisor.Owner!=actor));
 
     PrGate PrCheck(Project p,PrRepository repo,PrItem item,PrObservation? observation,Guid actor)

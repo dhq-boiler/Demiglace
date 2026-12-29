@@ -7,7 +7,7 @@ sealed partial class Store
     IssueRef Summary(Issue i) => new(i.Id, i.Number, i.Fields.Title, i.Revision, i.State,
         i.Fields.Priority, i.Fields.Type, i.Fields.Assignee, i.Fields.Due, i.Fields.TargetVersion,
         i.Fields.Milestone, i.ReporterName, i.Resolution,
-        EstimateHours:i.Fields.EstimateHours, RemainingHours:i.Fields.RemainingHours, Tags:i.Fields.Tags, AgentName:i.Fields.AgentName);
+        EstimateHours:i.Fields.EstimateHours, RemainingHours:i.Fields.RemainingHours, Tags:i.Fields.Tags, AgentName:i.Fields.AgentName,ReviewTransfer:i.ReviewTransfer);
 
     Issue PersistIssue(Project p, Human? actor, Issue? old, Issue item, string action, string? reason = null)
     {
@@ -44,6 +44,12 @@ sealed partial class Store
             new TimelineVersion(item,actor?.Id??Guid.Empty,at,action,reason,step,definition.Revision));
         if (action == "edit" && (old?.Fields.Assignee != item.Fields.Assignee ||
             old?.Fields.AgentName != item.Fields.AgentName)) action = "assigned";
+        if(old?.ReviewTransfer!=item.ReviewTransfer)
+        {
+            var transfer=(item.ReviewTransfer??old?.ReviewTransfer)!;
+            Log(project,actor?.Id,item.ReviewTransfer==null?"issue.restore":"issue.transfer",item.Id,
+                $"v{item.Revision} workflow={transfer.WorkflowRevision} implementer={transfer.Implementer} agent={transfer.ImplementerAgent} coordinator={transfer.Coordinator}");
+        }
         if(action=="assigned" && (old?.Fields.AgentName!=null || item.Fields.AgentName!=null))
             Log(project,actor?.Id,"issue.agent",item.Id,$"v{item.Revision} {item.Fields.Assignee} {item.Fields.AgentName??"none"}");
         if (action.StartsWith("go:",StringComparison.Ordinal) || action is "authorize" or "assigned" or "investigated" or "review" or "return" or "complete" or "reopen"
@@ -116,8 +122,10 @@ sealed partial class Store
             string.IsNullOrWhiteSpace(reason))) throw new Denied(400);
         var next = old with { State=state, Resolution=state == "done" ? (compared?"verified":change.Action) : flow.End(state)?"closed":null,
             Reason=flow.End(state) || change.Action == "return" ? reason : null, Revision=old.Revision+1 };
+        next=TransferOnTransition(p,actor,old,next);
         var saved=PersistIssue(p, actor, old, next, change.Action, reason);
-        if(saved.State=="review" && old.State!="review")StartRegisteredAcceptance(p,saved);
+        if(saved.State=="review" && old.State!="review" &&
+           (saved.ReviewTransfer==null || Handoffs(project).StartReview))StartRegisteredAcceptance(p,saved);
         if(old.Resolution==null && saved.Resolution!=null)ResumePmo(p,id);
         return saved;
     }

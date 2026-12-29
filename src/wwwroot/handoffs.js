@@ -15,10 +15,49 @@ function handoffMode(data,type,state,key){
 function activeHandoff(data,e){
   return !data.stale&&(!e.to||data.members.some(m=>m.key===e.to&&m.states.includes(e.state)))
 }
+const isPmoAssignee=key=>key.startsWith('ai:')&&key.endsWith(':demiglace-pmo')
+function reviewHandoffTarget(data,type,from){
+  if(!data?.current.reviewHandoff||!from||isPmoAssignee(from)||!data.members.some(m=>m.key===from))return null
+  const routes=data.current.edges.filter(e=>e.type===type&&e.state==='working'&&e.from===from)
+  return routes.length===1&&isPmoAssignee(routes[0].to)&&activeHandoff(data,routes[0])?routes[0].to:null
+}
+function showReviewHandoff(box,issue,data){
+  if(!data?.manage||!writable||issue.state!=='review'||issue.resolution||issue.reviewTransfer||approvalLocked(issue.state))return
+  const {type,assignee,agentName}=issue.fields
+  const target=reviewHandoffTarget(data,type,ownerValue(assignee,agentName))
+  if(!target)return
+  const project=selected,workflowRevision=data.current.revision
+  const panel=node('div','','reviewHandoffAction')
+  const description=node('p',dgText('現在の担当をPMOに変更し、これまでの担当を実装責任者として記録します。差し戻し・再開時は実装責任者に担当が戻ります。'))
+  description.id='reviewHandoffHint'
+  const handoff=button(dgText('PMOへレビューを移管'),()=>{
+    if(selected!==project||current!==issue)return
+    if(!discardDraft()||!confirm(dgText('この課題の現在の担当をPMOに変更しますか？')))return
+    run(async()=>{
+      const saved=await api(issueRoot()+'/'+issue.id+'/review-handoff','POST',{revision:issue.revision,workflowRevision})
+      await loadRefs()
+      await openReport(saved.id,false,false)
+      moveFocus(el('issueHeading'))
+      await loadInbox()
+      return dgText('PMOへレビューを移管しました。')
+    })
+  })
+  handoff.type='button'
+  handoff.id='reviewHandoff'
+  handoff.setAttribute('aria-describedby',description.id)
+  panel.append(description,handoff)
+  box.append(panel)
+}
 function assigneeChoices(value){
   const type=fields.namedItem('type').value,state=current?.state||'open'
   const original=current?ownerValue(current.fields.assignee,current.fields.agentName):''
   const data=assignmentGuide,tip=el('assigneeHint')
+  if(current?.reviewTransfer){
+    tip.hidden=false
+    tip.textContent=dgText('レビュー移管中は担当と種別を変更できません。差し戻し・再開時は実装責任者に担当が戻ります。')
+    el('issueAgents').hidden=true
+    return new Set([original])
+  }
   const edges=data?.current.edges.filter(e=>e.type===type)||[]
   const changing=original&&current.fields.type!==type&&
     (edges.length||data?.current.edges.some(e=>e.type===current.fields.type))
@@ -57,9 +96,14 @@ function showHandoffs(data,flow){
   view.hidden=true
   const overview=node('div')
   host.replaceChildren(header,message,overview,view)
+  const settingsSummary=node('p',[
+    current.reviewHandoff?dgText('PMOへの自動移管は有効です。'):dgText('PMOへの自動移管は無効です。'),
+    current.reviewHandoff&&current.startReview?dgText('事前登録済みのPMO審査を自動開始します。'):dgText('PMO審査の自動開始は無効です。')
+  ].join(' '),'handoffContext')
+  overview.append(settingsSummary)
   if(current.edges.length)showCharterRoutes(overview,data,flow)
   host.hidden=false
-  const stateName=id=>flowNode(flow,id)?.label||dgText('状態を再設定')
+  const stateName=id=>dgState(flowNode(flow,id)?.label)||dgText('状態を再設定')
   const draft=current.edges.slice()
   function draw(){
     view.replaceChildren()
@@ -98,6 +142,29 @@ function showHandoffs(data,flow){
   const state=field(dgText('引き継ぐ時の状態'),data.stages.map(id=>[id,stateName(id)]))
   const from=field(dgText('現在の担当'),[['',dgText('未割り当て')],...data.members.map(m=>[m.key,handoffName(data,m.key)])])
   const to=field(dgText('変更先'),[])
+  const settings=node('fieldset','','reviewHandoffSettings')
+  settings.append(node('legend',dgText('レビュー時のPMO連携')))
+  const toggle=(id,title,description,checked)=>{
+    const input=node('input'),label=node('label'),help=node('small',description)
+    input.type='checkbox'
+    input.id=id
+    input.checked=!!checked
+    help.id=id+'Hint'
+    input.setAttribute('aria-describedby',help.id)
+    label.append(input,node('span',title))
+    settings.append(label,help)
+    return input
+  }
+  const reviewHandoff=toggle('reviewHandoffEnabled',dgText('レビュー依頼時にPMOへ自動移管'),
+    dgText('「対応中」の経路で現在の担当から demiglace-pmo への引き継ぎ先が一意に決まる課題が対象です。差し戻し・再開時は実装責任者に担当が戻ります。'),current.reviewHandoff)
+  const startReview=toggle('startReviewEnabled',dgText('事前登録済みのPMO審査を自動開始'),
+    dgText('自動移管が有効な場合に選べます。審査が事前登録されていない課題も、担当はPMOへ移管します。'),current.startReview)
+  reviewHandoff.onchange=()=>{
+    startReview.disabled=!reviewHandoff.checked
+    if(startReview.disabled)startReview.checked=false
+  }
+  reviewHandoff.onchange()
+  editor.append(settings)
   const actions=node('div','','line')
   const add=button(dgText('経路を追加'),()=>{
     const edge={type:type.value,state:state.value,from:from.value,to:to.value}
@@ -120,10 +187,18 @@ function showHandoffs(data,flow){
   targets()
   const save=button(dgText('担当ルールを保存'),()=>run(async()=>{
     if(!editor.isConnected||selected!==project||page!=='charter')return
+    if(reviewHandoff.checked){
+      const routes=draft.filter(e=>e.state==='working'&&isPmoAssignee(e.to))
+      if(!routes.length||routes.some(e=>!e.from||isPmoAssignee(e.from)||
+        draft.filter(x=>x.type===e.type&&x.state===e.state&&x.from===e.from).length!==1)){
+        throw new Error(dgText('自動移管を有効にするには、「対応中」で各担当から demiglace-pmo だけに渡す経路を設定してください。'))
+      }
+    }
     if(current.edges.some(e=>!draft.some(x=>x.type===e.type))&&
       !confirm(dgText('最後の経路を削除した種別は、全候補から選べるようになります。保存しますか？')))return
     const result=await api('/'+project+'/assignee-flow','PUT',{
-      revision:current.revision,flowRevision:flow.revision,directory:data.directory,edges:draft})
+      revision:current.revision,flowRevision:flow.revision,directory:data.directory,edges:draft,
+      reviewHandoff:reviewHandoff.checked,startReview:startReview.checked})
     if(selected===project&&editor.isConnected&&page==='charter')showHandoffs(result,flow)
     return dgText('担当者ワークフローを保存しました。')
   }),'primary')

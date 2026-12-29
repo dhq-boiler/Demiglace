@@ -457,8 +457,21 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 .handoffEditor label{display:grid;gap:.35rem;min-width:0}
 .handoffEditor select{width:100%;max-width:100%;min-width:0}
 .handoffEditor :is(.line,small){grid-column:1/-1}
+.reviewHandoffSettings{grid-column:1/-1;display:grid;gap:.45rem;min-width:0;margin:0}
+.handoffEditor .reviewHandoffSettings label{grid-template-columns:auto minmax(0,1fr);align-items:start;gap:.55rem}
+.reviewHandoffSettings label+small{margin-inline-start:1.7rem;overflow-wrap:anywhere}
+.reviewHandoffSettings small+label{margin-top:.45rem}
+.reviewTransferRoles{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr));gap:.45rem 1rem;margin:0;min-width:0;font-size:.9rem}
+.reviewTransferRoles div{min-width:0;overflow-wrap:anywhere}
+.reviewTransferRoles dt{font-size:.82rem;font-weight:600}
+.reviewTransferRoles dd{margin:0}
+.ticketAssignment{display:grid;gap:.35rem;min-width:0}
+.ticket .reviewTransferRoles{grid-template-columns:minmax(0,1fr);font-size:.82rem}
+#workflow .reviewTransferRoles,.reviewHandoffAction{flex-basis:100%}
+.reviewHandoffAction{display:grid;justify-items:start;gap:.55rem;border-top:1px solid var(--line);padding-top:.65rem;min-width:0;overflow-wrap:anywhere}
+.reviewHandoffAction button{max-width:100%;white-space:normal}
 #assigneeHint{font-size:.92rem;margin:0;padding:.65rem .85rem;line-height:1.65;background:#e6f4f1;border-radius:.6rem}
-@media(prefers-reduced-motion:no-preference){.handoffRow,.handoffEditor,#assigneeHint{animation:reveal .16s ease-out}}
+@media(prefers-reduced-motion:no-preference){.handoffRow,.handoffEditor,#assigneeHint,.reviewTransferRoles,.reviewHandoffAction{animation:reveal .16s ease-out}}
 .flowCanvas .flowState.endNode{border:3px double #216656}
 @media(prefers-reduced-motion:no-preference){#edgeList .line{animation:reveal .16s ease-out}}
 

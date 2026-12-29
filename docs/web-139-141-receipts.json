@@ -1,0 +1,69 @@
+{
+  "139": {
+    "public": true,
+    "branch": "main",
+    "license": "MIT",
+    "commit": "e899d58958cd6e38136a382c959c6735de1202a9",
+    "verifiedHead": "b3125f9fc08c8c11f01a862ea47b931bd9b48979",
+    "commits": 106,
+    "objects": 2107,
+    "paths": 670,
+    "forbiddenPaths": 0,
+    "detectedPatterns": 0,
+    "notices": {
+      "LICENSE": "1da509ac046b4e1ce7284f93f686dbf9112d43b2f12239391acfe9abdce47aa4",
+      "src/wwwroot/ponkotsu/LICENSE.txt": "37c1074abe809453a7d1433d49ef355233b2472fd3bbe4d0e4e8e2c5a7c9efb0",
+      "src/wwwroot/ponkotsu/licenses/katex-0.16.47.txt": "766ccc1f306c885aa45542a9846bbd0a505b27a0374f146778171c2254ce18e3",
+      "src/wwwroot/ponkotsu/licenses/katex-fonts.txt": "a7bd44abd8419bf78185be51f34216356af1adb0806ce39d6a9ca0940bd49b70",
+      "src/wwwroot/ponkotsu/licenses/mermaid-11.17.2.txt": "ec9fb67dcb25eccc416ed56e1aab819222c805a2a4bfe4cb19e7556bf2ffde80",
+      "src/wwwroot/wordmarks/bodonimoda-OFL.txt": "931dfe2e0cd3c9443295f5c1d754b8a8403bf060df50c1d5900267ade83d0046",
+      "src/wwwroot/wordmarks/cormorantgaramond-OFL.txt": "60700d351cac4650c51f3f9db318d2a420f8b45052dba2715eb5fec41f0f6956",
+      "src/wwwroot/wordmarks/parisienne-OFL.txt": "1dd84b611f4bed7f9ff9089e76a96337b187e6f283a4ab33bcb987f844f2c4db",
+      "src/wwwroot/wordmarks/playfairdisplay-OFL.txt": "566be814f8e96e93dfa16101331557eb6b5467e9e03f627c0910fe93ca12300e",
+      "vendor/SilverHamu.LICENSE": "5df774c04b8f5c2b294b60001f1b4692bfcdb8ff5552c6bf11099155d9266450"
+    }
+  },
+  "140": {
+    "repository": "dhq-boiler/demiglace",
+    "branch": "main",
+    "revision": 2,
+    "mode": "independent",
+    "enabled": true,
+    "authenticatedPolling": "idle",
+    "readOnly": true,
+    "checked": "2026-12-29T03:34:13.383673+00:00",
+    "rejected": [
+      "project=other",
+      "repo.id=other",
+      "repo.mode=linked",
+      "repo.revision=3",
+      "repo.enabled=False",
+      "repo.path=other/other",
+      "work.action=merge",
+      "work.action=publish",
+      "work.authorized=True",
+      "uncertain=True",
+      "source=main"
+    ],
+    "outsideCheckout": true,
+    "restartGuide": true,
+    "syntheticJapaneseDiff": true,
+    "files": {
+      "pr_git.py": "590cc144abaa9f56ee23e1eca992aa46e8b89ad9456d147af39072e3453461b8",
+      "read_diff.py": "c25c409248d98a77e031c3d16b3efc15373ebe41e491e0360d825b4e965269ec",
+      "worker.ps1": "0f51dd1cb6b98442aae75e9ff5e27fdd836f81f67bb69c44a38b4ca092d4386c",
+      "README.txt": "e258b833beb4333bdc2443a3fd59495cebbd9cc6ff70e2015b779e02ad8359bc"
+    }
+  },
+  "141": {
+    "commit": "b3125f9fc08c8c11f01a862ea47b931bd9b48979",
+    "version": "1.0.7",
+    "regression": "a75f3f3df9385837c538a04b3f5a8b41ecb5b6eefc31774286c155930edb6701",
+    "passed": 176,
+    "upload": "PASS 335 app files 5ad028aec97a966a94ee8e4048bba7f077258c77f3d98148674c88f645cb308f",
+    "running": "PASS 335 app files 5ad028aec97a966a94ee8e4048bba7f077258c77f3d98148674c88f645cb308f",
+    "publicRows": 142,
+    "readme": "594bbc38069a6632fd7d3ada8d892436a38129c67087052a7f3afd648d03c612",
+    "uiTest": "7467c8f364762baf342d9291b15cd7d3aff5f76457ce35002c71640ff559ef39"
+  }
+}

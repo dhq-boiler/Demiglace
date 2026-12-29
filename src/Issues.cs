@@ -13,7 +13,8 @@ record IssueEdit(IssueFields Fields, int Revision = 0, bool ReplaceHours = false
     int TagRevision = 0,int? HandoffRevision=null);
 record IssueProgress(int Revision, decimal? RemainingHours, string Text);
 record Issue(Guid Id, int Number, Guid Reporter, string ReporterName, DateTimeOffset Created,
-    int Revision, IssueFields Fields, string State = "open", string? Resolution = null, string? Reason = null);
+    int Revision, IssueFields Fields, string State = "open", string? Resolution = null, string? Reason = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReviewTransfer? ReviewTransfer=null);
 record IssueRef(Guid Id, int Number, string Title, int Revision, string State, string Priority,
     string Type, Guid? Assignee, DateOnly? Due, string? TargetVersion, string? Milestone,
     string Reporter, string? Resolution, string? AssigneeName = null,
@@ -21,7 +22,8 @@ record IssueRef(Guid Id, int Number, string Title, int Revision, string State, s
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] Guid[]? Tags = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AgentName = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AgentActive = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int TagRevision = 0);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int TagRevision = 0,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReviewTransfer? ReviewTransfer=null);
 record IssueCount(int Value);
 record NoteInput(string Text,bool Markdown=false,IssueImage[]? Images=null);
 record FileInput(string Name, string Kind, byte[] Data, string? Category=null);
@@ -166,7 +168,7 @@ sealed partial class Store
         int number = old?.Number ?? checked(Count(countKey)+1);
         var item = new Issue(issue, number, old?.Reporter ?? actor.Id, old?.ReporterName ?? actor.Name,
             old?.Created ?? DateTimeOffset.UtcNow, input.Revision+1, f with {Title=f.Title.Trim()},
-            old?.State ?? "open", old?.Resolution, old?.Reason);
+            old?.State ?? "open", old?.Resolution, old?.Reason,old?.ReviewTransfer);
         var (body,attached)=StoreImages(project,actor,f.Body,input.Images??[]);
         item=item with {Fields=item.Fields with {Body=body}};
         var result=PersistIssue(p, actor, old, item, "edit");

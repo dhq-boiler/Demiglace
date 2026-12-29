@@ -29,17 +29,19 @@ function node(tag,text,cls=''){
   n.textContent=text
   return n
 }
-function allowed(state){
+function allowed(state,transfer){
   const gate=issueFlow.nodes.find(n=>n.id===state)?.approver
   if(gate&&gate!==flowViewer)return []
   const list=issueFlow.edges.filter(e=>e.from===state&&boardRoles.includes(flowRole(e)))
     .map(e=>flowAction(e)).sort((a,b)=>Number(a==='return')-Number(b==='return'))
   if(boardRoles.includes('run')&&state==='working')list.push('investigated')
   if(!gate&&!isEnd(issueFlow,state)&&boardRoles.includes('approve'))list.push('unneeded','duplicate','unreproducible')
+  if(state==='review'&&transfer&&[transfer.implementer,transfer.coordinator].includes(flowViewer))
+    return list.filter(action=>action==='return')
   return list
 }
 function moveButton(x,preferred){
-  const options=allowed(x.state)
+  const options=allowed(x.state,x.reviewTransfer)
   const caption=options.includes('authorize')?dgText('承認・差し戻し'):options.length===1?flowCaption(x.state,options[0]):x.state==='review'?dgText('完了・差し戻し'):dgText('状態変更')
   const b=button(caption,()=>{
     if(current?.id===x.id && dirty){
@@ -49,7 +51,7 @@ function moveButton(x,preferred){
     moving=x
     el('moveHeading').textContent='#'+x.number+'　'+(x.title??x.fields.title)
     el('reason').value=''
-    el('action').replaceChildren(...allowed(x.state).map(a=>new Option(flowCaption(x.state,a),a)))
+    el('action').replaceChildren(...allowed(x.state,x.reviewTransfer).map(a=>new Option(flowCaption(x.state,a),a)))
     if(preferred)el("action").value=preferred
     explain()
     el('move').showModal()
@@ -68,6 +70,14 @@ function explain(){
     (action==='authorize'?dgText('承認理由を記録し、'):'')+'「'+states[edge.to]+dgText('」に変更します。')+
     (edge.to==='done'?dgText('人による確認内容を残します。'):isEnd(issueFlow,edge.to)?dgText('修正確認としては扱いません。'):''):
     action==='investigated'?dgText('調査終了を通知します。状態は変わりません。'):dgText('理由を記録して終了します。修正確認としては扱いません。')
+  if(moving.reviewTransfer&&['return','reopen'].includes(action)){
+    el('explanation').textContent+=' '+dgText('担当は次の実装責任者に戻ります。')+' '+implementerLabel(moving.reviewTransfer)
+  }
+  if(action==='review'&&moving.state==='working'&&moving.fields&&moving.id===current?.id&&
+    reviewHandoffTarget(assignmentGuide,moving.fields.type,ownerValue(moving.fields.assignee,moving.fields.agentName))){
+    el('explanation').textContent+=' '+dgText('現在の担当はPMOへ移り、これまでの担当を実装責任者として記録します。')
+    if(assignmentGuide.current.startReview)el('explanation').textContent+=' '+dgText('PMO審査が事前登録されていれば開始します。')
+  }
 }
 el('action').onchange=explain
 el('cancelMove').onclick=()=>el('move').close()
@@ -258,7 +268,9 @@ function showWorkflow(x){
   if(!x) return
   box.append(node('strong',statusLabel(x)))
   if(approvalLocked(x.state))box.append(node('small',dgText('承認中は編集できません。変更する場合は差し戻してください。')))
-  if(allowed(x.state).length) box.append(moveButton(x))
+  if(allowed(x.state,x.reviewTransfer).length) box.append(moveButton(x))
+  if(x.reviewTransfer)box.append(reviewTransferRoles(x.reviewTransfer,{...x.fields,assigneeName:persistedAssignee}))
+  showReviewHandoff(box,x,assignmentGuide)
   if(x.reason) box.append(node('p',(x.resolution?dgText('終了理由・確認内容　'):dgText('変更理由　'))+x.reason))
 }
 function detailButton(x){
@@ -284,11 +296,18 @@ function card(x){
   const title=node('div','','ticketTitle')
   title.append(detailButton(x))
   title.append(tagBadges(x.tags||[]))
-  item.append(meta,title,node('small',who+(x.due?dgText(' ／ 期限 ')+x.due:'')))
+  item.append(meta,title)
+  const summary=node('small',(x.reviewTransfer?'':who)+(x.due?(x.reviewTransfer?dgText('期限　'):dgText(' ／ 期限 '))+x.due:''))
   if(x.estimateHours!=null || x.remainingHours!=null){
     const hours=n=>n==null?dgText('未入力'):n+dgText('時間')
-    item.lastElementChild.append(node('span',dgText('見積 ')+hours(x.estimateHours)+dgText(' ／ 残 ')+hours(x.remainingHours),'issueHours'))
+    summary.append(node('span',dgText('見積 ')+hours(x.estimateHours)+dgText(' ／ 残 ')+hours(x.remainingHours),'issueHours'))
   }
+  if(x.reviewTransfer){
+    const assignment=node('div','','ticketAssignment')
+    assignment.append(reviewTransferRoles(x.reviewTransfer,x))
+    if(summary.hasChildNodes())assignment.append(summary)
+    item.append(assignment)
+  }else item.append(summary)
   return item
 }
 function addCards(box,issues,label){
@@ -312,6 +331,18 @@ function assignmentLabel(x){
   return x.agentName?'AI　'+x.agentName+dgText('（責任者 ')+account+'）'+(x.agentActive===false?dgText('・登録無効'):''):
     x.assignee?dgText('人間　')+account:dgText('未割り当て')
 }
+function implementerLabel(transfer){
+  return assignmentLabel({assignee:transfer.implementer,agentName:transfer.implementerAgent,assigneeName:transfer.implementerName})
+}
+function reviewTransferRoles(transfer,assignee){
+  const roles=node('dl','','reviewTransferRoles')
+  for(const [label,name] of [[dgText('現在の担当'),assignmentLabel(assignee)],[dgText('実装責任者'),implementerLabel(transfer)]]){
+    const row=node('div')
+    row.append(node('dt',label),node('dd',name))
+    roles.append(row)
+  }
+  return roles
+}
 function drawBoard(){
   const chosen=el('ownerFilter').value
   const owners={none:dgText('未割り当て')}
@@ -328,7 +359,8 @@ function render(){
     if(state && state!==x.state || owner && owner!==(ownerValue(x.assignee,x.agentName)||'none') ||
        priority && priority!==x.priority || type && type!==x.type) return false
     if(tag && (tag==='none'?x.tags?.length:!x.tags?.includes(tag)))return false
-    const text=normalize([states[x.state],...(x.tags||[]).map(id=>tagMap.get(id)?.label),x.title,x.reporter,assignmentLabel(x),x.targetVersion,x.milestone].join(' '))
+    const text=normalize([states[x.state],...(x.tags||[]).map(id=>tagMap.get(id)?.label),x.title,x.reporter,assignmentLabel(x),
+      x.reviewTransfer?implementerLabel(x.reviewTransfer):'',x.targetVersion,x.milestone].join(' '))
     return words.every(w=>/^#?\d+$/.test(w) && w.replace('#','')===String(x.number) || text.includes(w))
   })
   el('matches').textContent=shown.length+' / '+refs.length+dgText(' 件')

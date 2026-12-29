@@ -116,6 +116,9 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     if(path.endsWith('/assignee-flow'))throw Error(({400:dgText('種別・状態・引き継ぎ先の重複や不足を確認してください。'),
       409:dgText('担当ルールまたは構成が更新されました。憲章を再読み込みしてください。'),
       422:dgText('担当者の所属と状態に必要な権限を確認してください。')})[response.status]||dgText('担当ルールを取得できません。権限と接続を確認してください。'))
+    if(path.endsWith('/review-handoff')&&[400,403,404,409,422].includes(response.status))
+      throw Error(response.status===403?dgText('レビューを移管する権限がありません。'):
+        dgText('レビューを移管できません。課題を開き直して、状態・担当・担当ルールの最新版を確認してください。'))
     if(path.endsWith('/issue-flow'))throw Error(({400:dgText('開始から全状態に到達し、確認待ちへ進めるようにつないでください。承認段階は別々の承認者で、確認待ち直前の一本道にします。'),
       409:dgText('設定が更新されたか、使用中の状態を削除・種別変更しようとしました。保存済みの図と課題を確認してください。'),
       422:dgText('承認者には検証権限のある有効なメンバーを選んでください。')})[response.status]||dgText('権限と接続を確認してください。'))

@@ -288,14 +288,16 @@ async function openReport(id,keepActivity=false,scroll=true){
     (issueTagRevision?dgText(' ／ タグ更新 ')+issueTagRevision+dgText('回'):'') :
     dgText('件名だけで保存できます。コメントと添付は保存後に追加できます。')
   const assignee = fields.namedItem('assignee')
+  const type = fields.namedItem('type')
   el('issueAgents').hidden=!writable||locked
+  assignee.disabled=type.disabled=!!current?.reviewTransfer
   const owner=ownerValue(f?.assignee,f?.agentName)
-  if(f)fields.namedItem('type').value=f.type
+  if(f)type.value=f.type
   populateAssignees(owner)
   showIssueRoutes()
   if(owner&&!assignee.value){
     const label=assignmentLabel({...f,assigneeName:detail.assigneeName})
-    assignee.add(new Option(label+(writable?dgText('（再割り当てが必要）'):''),owner,false,true))
+    assignee.add(new Option(label+(writable&&!assignee.disabled?dgText('（再割り当てが必要）'):''),owner,false,true))
   }
   fields.namedItem('parent').replaceChildren(new Option(dgText('なし'),''),
     ...refs.filter(x=>x.id!==id).map(x=>new Option('#'+x.number+'　'+x.title,x.id)))
@@ -356,6 +358,10 @@ form('report',async()=>{
 })
 async function saveReport(images,tags){
   const f = Object.fromEntries(new FormData(el('report')))
+  if(current?.reviewTransfer){
+    f.assignee=ownerValue(current.fields.assignee,current.fields.agentName)
+    f.type=current.fields.type
+  }
   f.agentName=''
   if(f.assignee==null)throw new Error(dgText('担当を選び直してください。'))
   if(f.assignee.startsWith('ai:'))[,f.assignee,f.agentName]=f.assignee.split(':')

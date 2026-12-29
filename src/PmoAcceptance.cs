@@ -1,7 +1,7 @@
 record AcceptanceTarget(Guid Issue,int Number,int Revision,int Entries,int Sequence);
 record AcceptanceRelease(int CharterRevision,int FlowRevision,int ControlRevision,string Artifact,AcceptanceTarget[] Targets);
 record AcceptancePlan(Guid Owner,Guid Judge,string Artifact,int Charter,int Policy,int Flow,int Control,
-    int Directory,int Membership,AcceptanceTarget Target);
+    int Directory,int Membership,AcceptanceTarget Target,int HandoffRevision=0);
 record AcceptanceResult(string State,string? Evidence,int? CompletedRevision=null,Guid? WaitingFor=null);
 record AcceptanceWait(Guid Request,int Sequence,string Report,string Evidence);
 
@@ -26,7 +26,7 @@ sealed partial class Store
     {
         // A bill or a governed delivery must always pass the original separation and evidence gates.
         return !p.Members.ContainsKey(judge) && item.Reporter!=judge && item.Fields.Assignee!=judge &&
-            item.Fields.AgentName!=PmoAgent && !WasPullWorker(p.Id,item.Id,judge) &&
+            item.ReviewTransfer?.Implementer!=judge && CurrentTransfer(p,item) && !WasPullWorker(p.Id,item.Id,judge) &&
             Governance(p.Id,item.Id)==null && RequirementIndex(ImpactKey(p.Id,item.Id)).Items.Count==0 &&
             !HasChangeRequest(p.Id,item.Id) && !GitData(p.Id,item.Id).Links.Any(l=>l.Kind=="pull") &&
             !ReviewPlan(p.Id,item).Any(c=>c.Key.StartsWith("unmapped",StringComparison.Ordinal));
@@ -59,9 +59,15 @@ sealed partial class Store
                Load<TimelineVersion>($"versions/{project}/{item.Id}/{item.Revision}")?.FlowRevision!=flow.Revision ||
                n>0 && ReviewState(project,item,target.Entries,RequestAt(root,n)) is "pending" or "running")
                 throw new Denied(409);
+            var policy=Handoffs(project);
+            int handoff=item.ReviewTransfer?.WorkflowRevision ??
+                (item.State=="working" && ReviewRoute(policy,item)!=null?policy.Revision:0);
+            if(item.ReviewTransfer is {} transfer && transfer.Coordinator!=actor.Id)throw new Denied(403);
             var plan=new AcceptancePlan(actor.Id,judge,release.Artifact,charter.Revision,charter.Policy.Revision,
-                flow.Revision,control.Revision,Agents(project).Revision,p.Revision,target);
+                flow.Revision,control.Revision,Agents(project).Revision,p.Revision,target,handoff);
+            // An enrollment held by the charter may be started explicitly once in review.
             if(Load<AcceptancePlan>(key) is {} previous &&
+               !(previous==plan && item.State=="review" && item.ReviewTransfer!=null && !policy.StartReview) &&
                (previous==plan || previous.Target.Sequence==n && previous.Charter==plan.Charter &&
                 previous.Control==plan.Control && previous.Target.Entries==target.Entries))
                 throw new Denied(409);
@@ -80,6 +86,8 @@ sealed partial class Store
         var control=Control(project);
         return plan.Target.Issue==item.Id && plan.Target.Revision==item.Revision && plan.Target.Number==item.Number &&
             plan.Target.Entries==request.Entries && plan.Target.Sequence+1==request.Sequence &&
+            plan.HandoffRevision==(item.ReviewTransfer?.WorkflowRevision??0) &&
+            (item.ReviewTransfer==null || item.ReviewTransfer.Coordinator==plan.Owner) &&
             plan.Owner==request.Requester && p.Revision==plan.Membership && Agents(project).Revision==plan.Directory &&
             charter.PmoAcceptance && charter.Revision==plan.Charter && PolicyFor(project).Revision==plan.Policy &&
             !control.Stopped && control.Revision==plan.Control && Flow(project).Revision==plan.Flow &&

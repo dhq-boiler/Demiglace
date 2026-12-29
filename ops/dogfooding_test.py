@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import ssl
 import subprocess as sp
+import sys
 import tempfile
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -14,7 +15,7 @@ import uuid
 root=Path(__file__).resolve().parents[1]
 env=dict(os.environ,DEMIGLACE_PORT='0',NODE_PATH=str(root/'artifacts/ui/node_modules'))
 files=['-f','compose.yaml']
-name='dgpublic'+uuid.uuid4().hex
+name='dgtest'+uuid.UUID(os.environ['DG_TEST_UUID']).hex if '--scope' in sys.argv else 'dgpublic'+uuid.uuid4().hex
 route='/public/dogfooding'
 
 def compose(*args):
@@ -68,7 +69,9 @@ with tempfile.TemporaryDirectory() as temp:
         create(issues+'/'+item['id']+'/transition',dict(action='start',revision=1,flowRevision=0))
         assert 'Test issue 40</bdi><span>対応中</span>' in read(route)[1]
         print('PASS opt-in, all pages, field isolation, escaping, read-only methods and current state')
-        sp.run(['node','ops/dogfooding_ux.cjs'],input=json.dumps(dict(port=port,key=owner,project=project,count=len(titles))).encode(),
-               env=env,cwd=root,check=True,timeout=105)
+        # Screenshots in the signed suite would invalidate its fingerprint during review.
+        output = temp if '--scope' in sys.argv else root
+        sp.run(['node',root/'ops/dogfooding_ux.cjs'],input=json.dumps(dict(port=port,key=owner,project=project,count=len(titles))).encode(),
+               env=env,cwd=output,check=True,timeout=105)
     finally:
         compose('down','-v','--rmi','local')

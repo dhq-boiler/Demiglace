@@ -278,9 +278,55 @@ def release():
     observe(3,'認証後2案件の133件と3件、既存の審査11件44項目、15資産・直接リンク5件、新機能の参照と自動着手なしの記録を確認。現在の本番へは接続しない。')
 
 
+def public_release():
+    data=json.loads(read_fixed('web-139-141-receipts.json',
+                               '54ac2b41ab62e8bf5b84e8040be35a849aa71a6d3663c83dcd1fbe4e3c33fdd6'))[str(number)]
+    def digest(name):
+        return hashlib.sha256(Path(name).read_bytes()).hexdigest()
+    if number==139:
+        assert data['commit'].startswith('e899d58') and len(data['notices'])==10
+        assert all(digest(name)==value for name,value in data['notices'].items())
+        license_text=Path('LICENSE').read_text(encoding='utf8')
+        assert 'MIT License' in license_text and 'Permission is hereby granted' in license_text
+        observe(1,'初回公開版と同じMIT LICENSE、SilverHamu・フォント等を含む10件の権利表示のハッシュ一致。')
+        assert (data['commits'],data['objects'],data['paths'])==(106,2107,670)
+        assert data['forbiddenPaths']==data['detectedPatterns']==0
+        observe(2,'公開版106コミット・2107オブジェクトの監査記録で秘密鍵・既知トークンの検出0、初版670ファイルと禁止パス0を照合。未知形式は対象外。')
+        assert data['public'] and data['branch']=='main' and data['license']=='MIT'
+        assert data['verifiedHead'].startswith('b3125f9')
+        observe(3,'GitHub匿名APIでPublic・既定main・MIT、ローカルmainとorigin/mainとGitHub先頭b3125f9一致を公開後に確認した記録を照合。')
+    elif number==140:
+        assert (data['repository'],data['branch'],data['revision'],data['mode'])==('dhq-boiler/demiglace','main',2,'independent')
+        assert data['enabled'] and data['readOnly'] and data['authenticatedPolling']=='idle' and data['checked']
+        observe(1,'登録先とmain・独立型第2版を照合。既存の接続キーとクライアント証明書を使う常駐処理の認証後の待機記録を確認。')
+        assert data['files']['pr_git.py']==digest('ops/pr_git.py')
+        run('pr_git_test.py','LocalGitTest.test_observe_reports_feature_changes_since_merge_base')
+        assert data['syntheticJapaneseDiff'] and len(data['rejected'])==11
+        assert {'project=other','work.action=merge','work.action=publish'}<=set(data['rejected'])
+        observe(2,'稼働版と同一のGit差分処理を合成bareで再試験。読み取り専用処理の日本語差分と他案件・統合・投稿など11拒否の記録を照合。')
+        assert data['outsideCheckout'] and data['restartGuide'] and all(re.fullmatch('[a-f0-9]{64}',data['files'][key]) for key in ('worker.ps1','read_diff.py','README.txt'))
+        observe(3,'接続処理と再開手順の固定ハッシュ、リポジトリ外の配置記録を確認。実際のPRは0件のため合成差分で検証。外部投稿なし。')
+    else:
+        run('dogfooding_test.py','--scope',require=['opt-in, all pages','filter, literal issue data'])
+        assert data['publicRows']==142
+        observe(1,'合成2案件のうち指定43件のみ表示。非公開項目・他案件を含まず書込4種類拒否、状態更新と障害復帰。実URLの匿名取得記録も確認。')
+        assert data['readme']==digest('README.md')
+        text=Path('README.md').read_text(encoding='utf8')
+        assert '](https://demiglace.dhq-boiler.dev/public/dogfooding)' in text and 'read-only' in text
+        assert len(re.findall('^#+ ',text,re.M))==41
+        observe(2,'GitHub mainと一致した英語版READMEのハッシュ、全41見出し、閲覧専用URLを照合。')
+        assert re.fullmatch('[a-f0-9]{64}',data['uiTest'])
+        observe(3,'Chromeで日英切替、明暗の保存、キーボード、未保存入力の取消、ログイン後の一覧、原文保持を再試験。')
+        assert data['commit'].startswith('b3125f9') and data['version']=='1.0.7'
+        assert data['passed']==176 and re.fullmatch('[a-f0-9]{64}',data['regression'])
+        assert data['upload']==data['running'] and re.fullmatch('PASS 335 app files [a-f0-9]{64}',data['upload'])
+        observe(4,'PCと360px、動き低減を再検査。回帰176項目、GitHub main b3125f9と本番Web 1.0.7の335ファイル配布前後一致の記録を照合。')
+
+
 if __name__ == '__main__':
     number = int(sys.argv[1])
     {124:tab_projects,125:assignments,126:participation,127:publication,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
      134:handoff,135:handoff,136:reload_focus,137:pull_requests,138:issue_transitions,
+     139:public_release,140:public_release,141:public_release,
      105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,123:drill,122:effort,121:procedures,119:inspections}[number]()
     print('PASS review scope',number)
