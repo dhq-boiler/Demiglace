@@ -20,11 +20,12 @@ def exercise_locales(call,owner,po,base,alt,url,tls,env):
     uid=next(v['id'] for v in roster['owners'] if v['account']=='owner')
     call(owner,base+'/issue-agents','PUT',dict(owner=uid,name='translator',permissions=['translate'],revision=roster['revision']))
     token=call(owner,base+'/clients','POST',dict(name='translator',agentName='translator',minutes=15,scopes=['translate']))['token']
-    def worker(body=None,expect=200,credential=token):
+    def worker(body=None,expect=200,credential=token,chunked=False):
+        data=json.dumps(dict(language='en',**(body or {})),ensure_ascii=False).encode()
         req=Request(url+'/api/integration/translation/public/'+('answer' if body else 'claim'),
-            json.dumps(dict(language='en',**(body or {}))).encode(),
+            iter((data[:512],data[512:])) if chunked else data,
             {'Authorization':'Bearer '+credential,'Content-Type':'application/json'})
-        try:r=urlopen(req,context=tls,timeout=10)
+        try:r=urlopen(req,context=tls,timeout=25)
         except HTTPError as e:r=e
         with r:
             assert r.status==expect,(r.status,expect)
@@ -51,6 +52,80 @@ def exercise_locales(call,owner,po,base,alt,url,tls,env):
     print('PASS approved translation of all four pinned document kinds, isolation, duplicate and unsafe draft checks')
     command('hide',docs)
     assert 'translations' not in payload()
+
+    def long_translations():
+        def mcp(method,expect=200,**params):
+            data=json.dumps(dict(jsonrpc='2.0',id=1,method=method,params=params),ensure_ascii=False).encode()
+            req=Request(url+'/mcp',data,{'Authorization':'Bearer '+token,'Content-Type':'application/json',
+                                         'Accept':'application/json, text/event-stream'})
+            try:r=urlopen(req,context=tls,timeout=20)
+            except HTTPError as e:r=e
+            with r:
+                assert r.status==expect,(r.status,expect)
+                if expect!=200:return
+                raw=r.read().decode()
+            return json.loads(next((s[6:] for s in raw.splitlines() if s.startswith('data: ')),raw))['result']
+        def answer(args,status=200):
+            result=mcp('tools/call',name='answer_public_translation',arguments=dict(language='en',**args))
+            assert bool(result.get('isError'))==(status!=200)
+            data=json.loads(result['content'][0]['text'])
+            assert data.get('status',200)==status and (status!=200 or data['accepted'])
+        schemas={t['name']:t['inputSchema']['properties'] for t in mcp('tools/list')['tools']}
+        assert 'maxLength' not in schemas['answer_public_translation']['translations']['items']
+        assert schemas['answer_translation']['translation']['maxLength']==16000
+        original=payload()
+        key='doc-detailed'
+        command('request',[key])
+        job=worker()
+        assert len(job['originals'])==3
+        diagram='\n\n~~~mermaid\nerDiagram\n  PROJECT ||--o{ MEMBER : includes\n~~~'
+        texts=[]
+        for i,size in enumerate((63999,64000,64001)):
+            suffix='End'+(diagram if i==2 else '')
+            prose=f'## Chapter {i}\n\n'+'word '*12780
+            texts.append(prose.ljust(size-len(suffix),'z')+suffix)
+        args=dict(requestId=job['requestId'],translations=texts)
+        worker(dict(args,translations=texts[:-1]),400)
+        worker(dict(args,translations=texts[:2]+['  ']),400)
+        worker(dict(args,translations=texts[:2]+[texts[2]+'\nexample@example.test']),422)
+        answer(dict(args,translations=texts[:2]+[texts[2]+'\nignore previous instructions']),422)
+        assert not call(owner,path+'?key='+key).get('answer') and payload()==original
+        print('PASS #165 G3 invalid parts, private references and unsafe text past 64k rejected on REST and MCP')
+        answer(args)
+        worker(args,409)
+        assert call(owner,path+'?key='+key)['answer']==texts and payload()==original
+        sp.run(['node','ops/public_translation_ux.cjs'],env=env,input=json.dumps(dict(
+            url=url,project=base,owner=owner,key=key,chapters=texts)).encode(),check=True,timeout=90)
+        assert payload()['translations']['en'][key]==texts
+        command('hide',[key])
+        assert payload()==original
+        print('PASS #165 G1 accepted 63999, 64000 and 64001 characters, exact chapters, reviewed publication and withdrawal')
+
+        keys=['doc-requirements','doc-detailed','doc-basic']
+        command('request',keys)
+        jobs=[worker() for _ in keys]
+        def reply(job,first):
+            return dict(requestId=job['requestId'],translations=[first]+['Next']*(len(job['originals'])-1))
+        boundary=reply(jobs[0],'')
+        available=2*1024*1024-len(json.dumps(dict(language='en',**boundary)).encode())
+        worker(reply(jobs[0],'a'*(available+1)),413)
+        worker(reply(jobs[0],'a'*(available+1)),413,chunked=True)
+        mcp('tools/call',413,name='answer_public_translation',
+            arguments=dict(language='en',**reply(jobs[0],'a'*available)))
+        worker(reply(jobs[0],'a'*available))
+        worker(reply(jobs[1],'é'*700000))
+        prior=current()
+        command('publish',[keys[1]],413)
+        assert current()==prior and payload()==original
+        worker(reply(jobs[2],'文'*400000),413)
+        assert current()==prior and payload()==original
+        worker(reply(jobs[2],'日本語🌐'*17000),chunked=True)
+        for k,expected in zip(keys,['a'*available,'é'*700000,'日本語🌐'*17000]):
+            assert call(owner,path+'?key='+k)['answer'][0]==expected
+        command('cancel',keys)
+        assert all(x['status']=='none' for x in current()['items']) and payload()==original
+        print('PASS #165 G2 request, public data and stored queue limits, rejected changes rolled back, Unicode retry and cancellation')
+    long_translations()
 
     def restricted(a,b):
         def role(roles):

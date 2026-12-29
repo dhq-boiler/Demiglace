@@ -45,7 +45,7 @@ const guestDiagrams = (() => {
     frame.tabIndex = -1
     frame.srcdoc = template
     const channel = new MessageChannel()
-    let timer, abort
+    let timer, abort, layout
     try {
       return await new Promise((resolve, reject) => {
         abort = () => reject(new Error())
@@ -55,12 +55,23 @@ const guestDiagrams = (() => {
           if (typeof data?.svg === 'string' && data.svg.startsWith('<svg') && data.svg.length <= 4000000) resolve(data.svg)
           else abort()
         }
-        frame.onload = () => frame.contentWindow.postMessage({ source, design }, '*', [channel.port2])
+        frame.onload = () => {
+          // A newly loaded sandbox can still return an empty getBBox() until its first layout.
+          frame.onload = null
+          clearTimeout(timer)
+          layout = requestAnimationFrame(() => {
+            layout = requestAnimationFrame(() => {
+              timer = setTimeout(abort, 15000)
+              frame.contentWindow.postMessage({ source, design }, '*', [channel.port2])
+            })
+          })
+        }
         document.body.append(frame)
       })
     } finally {
       signal.removeEventListener('abort', abort)
       clearTimeout(timer)
+      cancelAnimationFrame(layout)
       frame.onload = null
       frame.remove()
       channel.port1.close()

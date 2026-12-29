@@ -17,6 +17,12 @@ for($n=0; $n -lt $MaxItems; $n++){
     if($job.language -cne $Language -or !$job.originals.Count -or !([guid]$job.requestId)) {throw '翻訳対象を確認できません。'}
     $reply=$job|ConvertTo-Json -Depth 6 -Compress|python -B -X utf8 "$PSScriptRoot/translation_agent.py"
     $failed=$LASTEXITCODE -ne 0 -or !$reply
+    if(!$failed){
+        # The Python pipe uses ASCII escapes for Windows consoles. Send compact UTF-8 over HTTPS.
+        $json=ConvertFrom-Json -InputObject $reply -AsHashtable -DateKind String | ConvertTo-Json -Depth 6 -Compress
+        $reply=[Text.Encoding]::UTF8.GetBytes($json)
+        $failed=$reply.Length -gt 2MB
+    }
     if($failed){
         $reply=@{language=$Language;requestId=$job.requestId;failed=$true}|ConvertTo-Json -Compress
     }
