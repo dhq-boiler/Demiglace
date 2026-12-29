@@ -81,6 +81,7 @@ sealed partial class Store
             if(key.AgentName==agent.Name)Invalidate(key,actor.Id);
         }
         Save(AgentsKey(project),agents with {Revision=checked(agents.Revision+1),Policies=rules});
+        RetireModerator(project,agent);
         Log(project,actor.Id,edit.Remove?"agent.retire":"agent.permissions",edit.Owner,
             edit.Remove?agent.Name:$"{agent.Name} [{string.Join(',',edit.Permissions)}]");
         return AgentDirectory(project,actor,false);
@@ -113,6 +114,7 @@ sealed partial class Store
             agents.Items.Add(agent);
         }
         Save(AgentsKey(project),agents with {Revision=checked(agents.Revision+1)});
+        RetireModerator(project,agent);
         Log(project,actor.Id,edit.Remove?"agent.remove":"agent.register",project,agent.Name);
         return new {agent.Owner,agent.Name,account=actor.Name};
     }

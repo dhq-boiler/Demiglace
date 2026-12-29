@@ -120,7 +120,7 @@ sealed partial class Store
         var book=GuestAt(p.Id);
         var live=GuestLive(p,book);
         return new {path=GuestPaths[p.Id],revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
-            canManage=IsGuestOwner(p,actor),canStop=p.Members[actor].Allows("manage")||IsGuestOwner(p,actor),
+            canModerate=CanModerate(p,actor),canManage=IsGuestOwner(p,actor),canStop=p.Members[actor].Allows("manage")||IsGuestOwner(p,actor),
             canPost=live&&GuestWriter(p,actor,book),
             restricted=book?.Items.Where(x=>x.Value.Ticket==null && x.Value.ResumeBody==null).Select(x=>x.Key).ToArray()??[],
             published=live?book!.Items.Where(x=>x.Value.Ticket!=null).Select(x=>new {
@@ -164,7 +164,7 @@ sealed partial class Store
         var names=flow.Nodes.Select((node,index)=>(node.Id,Key:node.Id is "open" or "working" or "review" or "done"
             ?node.Id:$"state{index}")).ToDictionary(x=>x.Id,x=>x.Key);
         var json=JsonSerializer.Serialize(new {
-            book.Name,flow=new {
+            book.Name,posting=!string.IsNullOrEmpty(AccessApi.PostingOrigin),flow=new {
                 nodes=flow.Nodes.Where(_=>populated).Select(n=>new {id=names[n.Id],n.Label,n.Terminal}),
                 edges=flow.Edges.Where(_=>populated).Select(e=>new {from=names[e.From],to=names[e.To]})
             },

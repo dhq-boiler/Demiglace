@@ -119,6 +119,9 @@ sealed class IntegrationApi(SemaphoreSlim slots)
         });
         app.MapMcp("/mcp");
         var api=app.MapGroup("/api/integration");
+        api.MapPost("/moderation/status",(HttpContext c,JsonElement body)=>Rest(c,"get_moderation",body));
+        api.MapPost("/moderation/ban",(HttpContext c,JsonElement body)=>Rest(c,"ban_poster",body));
+        api.MapPost("/moderation/unban",(HttpContext c,JsonElement body)=>Rest(c,"unban_poster",body));
         api.MapPost("/assignment/claim",(HttpContext c,JsonElement body)=>Rest(c,"claim_assignment",body));
         api.MapPost("/assignment/report",(HttpContext c,JsonElement body)=>Rest(c,"report_assignment",body));
         api.MapPost("/handoff/options",(HttpContext c,JsonElement body)=>Rest(c,"get_handoffs",body));

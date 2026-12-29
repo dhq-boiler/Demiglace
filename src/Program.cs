@@ -81,6 +81,7 @@ builder.Services.AddHostedService<RetentionService>();
 var slots = new SemaphoreSlim(2);
 var integration=new IntegrationApi(slots);
 integration.Configure(builder.Services);
+AccessApi.ConfigurePosting(builder.Services);
 var app = builder.Build();
 app.Use(async (context,next) =>
 {

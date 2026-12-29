@@ -2,9 +2,9 @@
 
 Demiglace is a web application for managing software development and bug-fix issues alongside their change history and verification results. It is available under the [MIT License](LICENSE).
 
-**[Explore the Demiglace dogfooding project (read-only)](https://demiglace.dhq-boiler.dev/public/dogfooding)**
+**[Explore the Demiglace dogfooding project](https://demiglace.dhq-boiler.dev/public/dogfooding)**
 
-See every issue title and current status without signing in. The list refreshes every minute. Use the globe to switch between English and Japanese, and the sun or moon to change themes. [How the public index works](docs/dogfooding.md)
+Browse published issues without signing in. Register a free passkey to open a public issue. The list refreshes every minute. Use the globe to switch between English and Japanese, and the sun or moon to change themes. [How the public index works](docs/dogfooding.md)
 
 [Self-development issue list (members only, certificate required)](https://demiglace.dhq-boiler.dev/members.html#issues) | [Self-development workflow](docs/self-development.md) | [Terminology](docs/terminology.md) | [Requirements v0.3](docs/requirements.md) | [Legacy work ID mapping](docs/self-migration.md)
 

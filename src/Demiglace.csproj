@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
-    <Version>1.0.14</Version>
+    <Version>1.0.15</Version>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
@@ -9,7 +9,7 @@
     <Content Remove="ReviewCatalog.json" />
     <EmbeddedResource Include="ReviewCatalog.json" LogicalName="ReviewCatalog.json" />
     <EmbeddedResource Include="wwwroot/preferences.js;wwwroot/preferences.css" LogicalName="%(Filename)%(Extension)" />
-    <EmbeddedResource Include="PublicDirectory.html;wwwroot/public-directory.css;wwwroot/public-directory.js;wwwroot/layers.svg;vendor/marked.umd.js;GuestMarkdown.js;GuestWorkspace.html;GuestWorkspace.js;GuestWorkspace.css;wwwroot/members.css;wwwroot/workspace.css;wwwroot/dark.css;wwwroot/demiglace-128.png;wwwroot/wordmarks/parisienne.ttf" LogicalName="%(Filename)%(Extension)" />
+    <EmbeddedResource Include="PublicDirectory.html;wwwroot/public-directory.css;wwwroot/public-directory.js;wwwroot/layers.svg;vendor/marked.umd.js;GuestMarkdown.js;GuestPosting.js;GuestPosting.css;GuestWorkspace.html;GuestWorkspace.js;GuestWorkspace.css;wwwroot/members.css;wwwroot/workspace.css;wwwroot/dark.css;wwwroot/demiglace-128.png;wwwroot/wordmarks/parisienne.ttf" LogicalName="%(Filename)%(Extension)" />
     <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.2.0" />
     <ProjectReference Include="../clients/dotnet/SilverHamu.Client/SilverHamu.Client.csproj" />
   </ItemGroup>

@@ -412,6 +412,7 @@
   }
 
   function drawData() {
+    window.guestPosting(live && data?.posting === true ? data.name : null)
     el('heading').textContent = data?.name || 'Demiglace'
     el('publicBadge').hidden = !data
     const overview = el('overviewLinks')
@@ -582,6 +583,7 @@
   addEventListener('hashchange', () => route(true))
   addEventListener('dg-language', localize)
 
+  window.refreshGuest = refresh
   const initial = el('guest-data')
   try {
     source = initial.textContent

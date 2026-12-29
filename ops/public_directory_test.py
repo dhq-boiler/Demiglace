@@ -20,7 +20,7 @@ def compose(*args,failure=False):
     assert (result.returncode!=0)==failure,args
     return result.stdout.strip()
 
-def proxy(folder,ca):
+def proxy(folder,ca,posting=False):
     (folder/'upstream.pem').write_text(ca,encoding='ascii')
     (folder/'openssl.cnf').write_text('[req]\ndistinguished_name=dn\n[dn]\n',encoding='ascii')
     sp.run(['openssl','req','-config','openssl.cnf','-x509','-addext','basicConstraints=critical,CA:TRUE','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=localhost',
@@ -56,6 +56,11 @@ server {
         proxy_pass https://silverhamu:8443;
     }
 """ +snippet.replace('127.0.0.1:6511','silverhamu:8443').replace('/opt/demiglace/upstream.pem','/test/upstream.pem')+'}\n'
+    if posting:
+        route=(root/'ops/public-posting.nginx.conf').read_text('utf8').replace('dogfooding','(dogfooding|atlas)')
+        route=route.replace('127.0.0.1:6511','silverhamu:8443').replace('/opt/demiglace/upstream.pem','/test/upstream.pem')
+        conf=conf.replace('    default 1;', '    default 1;\n    '+route.splitlines()[0][2:]).replace('server {',route.splitlines()[1][2:]+'\nserver {')
+        conf=conf.rsplit('}',1)[0]+route+'}\n'
     (folder/'default.conf').write_text(conf,encoding='utf8')
     return dict(image='nginx:stable-alpine',ports=['127.0.0.1::443'],
                 volumes=[dict(type='bind',source=folder.as_posix(),target='/test',read_only=True),
@@ -147,8 +152,9 @@ def exercise(folder):
     request('/public/atlas',status=404)
     print('PASS G3 Private withdrawal and changed path require a fresh approval')
 
-with tempfile.TemporaryDirectory() as temp:
-    try:
-        exercise(Path(temp))
-    finally:
-        compose('down','-v','--rmi','local')
+if __name__=='__main__':
+    with tempfile.TemporaryDirectory() as temp:
+        try:
+            exercise(Path(temp))
+        finally:
+            compose('down','-v','--rmi','local')

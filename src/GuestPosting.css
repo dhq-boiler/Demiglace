@@ -1,0 +1,106 @@
+#guestPosting {
+  margin-block: .75rem 1rem;
+  min-width: 0;
+}
+
+#guestPosting [hidden] { display: none; }
+#guestPosting button {
+  min-height: 2.75rem;
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#guestPosting :is(button, input, textarea):focus-visible {
+  outline: 2px solid var(--teal);
+  outline-offset: 2px;
+}
+#guestPosting button[aria-disabled=true] {
+  cursor: wait;
+}
+#guestPosting button.guestPostingPrimary {
+  background: var(--dark-action, #096957);
+  border-color: var(--dark-action, #096957);
+  color: white;
+}
+#guestPosting button.guestPostingPrimary:is(:hover, :active):not([aria-disabled=true]) {
+  background: var(--dark-action-hover, #074e43);
+}
+
+#guestPostingPanel {
+  max-width: 50rem;
+  margin-block-start: .65rem;
+  scroll-margin-block: 5rem;
+  overflow-wrap: anywhere;
+}
+#guestPostingPanel :is(p, h2, h3) { margin: 0; }
+#guestPostingPanel > :not(.guestPostingHeader):not(:empty),
+#guestPostingPanel > button { margin-block-start: .8rem; }
+#guestPosting .guestPostingActions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .75rem;
+}
+#guestPosting .guestPostingHeader { justify-content: space-between; }
+#guestPostingRules, #guestPostingConfirmation {
+  padding: .7rem .85rem;
+  border-inline-start: .2rem solid var(--teal);
+  background: var(--dark-raised, #edf7f4);
+}
+#guestPostingError:not(:empty) {
+  padding: .55rem .75rem;
+  border-inline-start: .2rem solid currentColor;
+  color: #9b2826;
+  scroll-margin-block: 5rem;
+}
+[data-theme=dark] #guestPostingError:not(:empty) { color: #ffb2ab; }
+#guestPostingAuth .guestPostingActions { margin-block-start: .55rem; }
+
+#guestPostingForm {
+  display: grid;
+  justify-items: start;
+  gap: .85rem;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  background: transparent;
+}
+#guestPostingForm .guestPostingField {
+  display: grid;
+  gap: .2rem;
+  width: 100%;
+  min-width: 0;
+}
+#guestPostingForm label { font-weight: 650; }
+#guestPostingForm small { color: var(--muted); }
+#guestPostingForm :is(input, textarea) {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  background: var(--dark-input, white);
+  font-size: 1rem;
+  scroll-margin-block: 5rem;
+}
+#guestPostingForm textarea { resize: vertical; }
+#guestPostingForm :is(input, textarea)[readonly] { background: var(--dark-raised, var(--paper)); }
+#guestPostingConfirmation h3 { font-size: 1rem; }
+#guestPostingConfirmation .guestPostingActions { margin-block-start: .65rem; }
+#guestPostingConfirmHeading { scroll-margin-block: 5rem; }
+
+@media (max-width: 400px) {
+  #guestPosting :is(#guestPostingAuth, #guestPostingConfirmation) .guestPostingActions {
+    display: grid;
+    justify-items: stretch;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #guestPosting :is(#guestPostingPanel, #guestPostingConfirmation):not([hidden]) { animation: reveal .16s ease-out; }
+  #guestPosting button:active:not([aria-disabled=true]) { transform: translateY(1px); }
+}
+
+@media (forced-colors: active) {
+  #guestPosting button.guestPostingPrimary { border: 2px solid ButtonText; }
+  #guestPosting :is(button, input, textarea):focus-visible { outline-color: Highlight; }
+}

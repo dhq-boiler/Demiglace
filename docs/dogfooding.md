@@ -12,6 +12,20 @@ Issue descriptions and timeline comments support Markdown headings, lists, read-
 
 Choose a status on the workflow diagram to open the matching issues. Search by title, description or `#` followed by the public number. The member view provides **Copy public link**. Public numbers are stable and independent of internal issue numbers. A link ending in `#/issues/28/timeline` opens the timeline for public issue 28, in chronological order.
 
+## Open a public issue
+
+Select **New public issue** on the public workspace and register a passkey for free. The browser stores a discoverable passkey. Demiglace verifies it and assigns a project-specific pseudonym. Sign in with the same passkey after signing out or restarting Web. There is no email recovery. This account can only create public issues. It has no member access, editing, uploads, comments or AI permissions.
+
+Review the title, description and destination before publishing. Do not include confidential details. Posts become public immediately and receive a stable public number. A retry with the same request ID and content returns the existing number. The service allows five submissions per poster in ten minutes, rejects repeated content for ten minutes, and allows thirty submissions per project in five minutes.
+
+## Moderate external submissions
+
+A project manager can open **Moderation** to grant or revoke ban permission for an active reader or registered AI agent. Each action needs a reason. Select an external issue to ban its author in this project until the chosen time or indefinitely. The server checks the ban on every new submission, including existing sessions. A manager can hide a single external issue while retaining its internal record. A published child must be handled separately first. Unbanning never republishes hidden material. A ban applies to one account. A new registration can belong to the same person.
+
+An authorized agent owner can request a short-lived key at the existing member endpoint `POST /api/projects/{id}/clients` with matching `name` and `agentName`, `scopes: ["moderate"]` and `minutes`. The only MCP tools available are `get_moderation`, `ban_poster` and `unban_poster`. The equivalent integration POST endpoints are `/api/integration/moderation/status`, `/ban` and `/unban` under that prefix. Use the returned revision and internal issue number with a reason. Optionally supply an ISO 8601 expiry in `until` for a ban. This scope returns pseudonyms and ban status without issue text or member identities. Revoking and regranting permission requires a fresh key.
+
+Public issue timelines show new safe tag additions and removals while the issue is public. The PO can include older changes with issue history. A tag whose former name is unknown is omitted from public history.
+
 ## Choose project visibility
 
 1. As the current PO with read access, select the **Private** badge next to the project name, then **Public**. The project remains Private during review.
@@ -19,7 +33,7 @@ Choose a status on the workflow diagram to open the matching issues. Search by t
 3. Check **Public posting permissions**. The first review proposes current writers. Remove anyone who should post only internally. External AI permission is separate and initially off for every issue.
 4. Open **Preview public content**. Review the exact visitor view, public authors and AI permissions. Acknowledge the review and approve within 15 minutes. If the underlying issues, comment counts, membership, workflow or settings have changed, refresh and review again.
 
-The public view uses plain text. It excludes attachments, embedded images, private notes, earlier descriptions, edit diffs, status reasons, member identities, internal IDs and audit records. The app checks for common secret patterns in posts. Public text also rejects recognizable URLs, image references, email addresses and UUIDs. Automated checks cannot identify all sensitive information. Review the actual wording, including names in free text.
+The public view renders a safe subset of Markdown. It excludes attachments, embedded images, private notes, earlier descriptions, edit diffs, status reasons, member identities, internal IDs and audit records. The app checks for common secret patterns in posts. Public text also rejects recognizable URLs, image references, email addresses and UUIDs. Automated checks cannot identify all sensitive information. Review the actual wording, including names in free text.
 
 ### Posting after approval
 
@@ -54,6 +68,12 @@ To close the project, the PO or a project manager with read access selects **Pub
 - The page embeds its own assets. The serialized public data is limited to 4,000,000 characters. Reduce the selection if it exceeds the limit. The publication and the ordinary issue update commit together.
 - The globe changes the interface language between Japanese and English. The sun and moon change the theme. No issue content is sent for translation by the page. Explicit preferences apply to this browser and origin.
 
+## Enable external submissions
+
+Set `DG_PUBLIC_POSTING_ORIGIN` on Web to the exact canonical HTTPS origin without a trailing slash. Leave it unset to keep browsing read-only. In [the posting proxy example](../ops/public-posting.nginx.conf), add the first commented rule to the existing client certificate map, the second to the HTTP context and the location to the HTTPS server. Adapt the slug and upstream to the deployment. Keep the default certificate requirement for every other route. To stop new submissions immediately, close the public action route at the proxy.
+
 ## Verify with synthetic projects
+
+Run `python -B -X utf8 ops/public_posting_test.py` for two isolated projects, a disposable HTTPS proxy and a Chrome virtual authenticator. Run `python -B -X utf8 ops/tag_timeline_test.py` to exercise tag events and public history.
 
 Run `python -B -X utf8 ops/public_directory_test.py` with OpenSSL and the Nginx stable-alpine image to verify the certificate boundary, directory transitions and guest navigation in a disposable environment. Run `python -B -X utf8 ops/dogfooding_test.py` with Docker Compose, Node.js, Chrome and the project's Playwright dependency. Run `node ops/guest_workspace_ux.cjs` with the project UI dependencies on `NODE_PATH` and the .NET 11 SDK to exercise responsive layouts, keyboard access, stop and recovery. Both suites use synthetic content. Add `--sample` to the Node command to generate and check `artifacts/144-guest-sample.html`, an offline example with four fictional issues.

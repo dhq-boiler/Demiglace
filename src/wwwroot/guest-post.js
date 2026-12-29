@@ -24,12 +24,16 @@ const postScope=(()=>{
   function reset(){
     access=report=draft=publicIssues=restrictedIssues=null
     guestAdmin.reset()
+    moderation.reset()
+    el('openModeration').hidden=true
     limitedDesk.reset()
     for(const id of ['limitedIssues','limitedNotes','projectVisibility','guestSettings','guestLink','reportScope','commentScope'])el(id).hidden=true
     for(const id of ['guestLink','reportScope','commentScope'])el(id).replaceChildren()
   }
   function init(data){
     access=data
+    el('openModeration').hidden=!data?.canModerate
+    el('openModeration').textContent=t('外部投稿管理','Moderation')
     publicIssues=new Map(data?.published.map(row=>[row.id,row]))
     restrictedIssues=new Set(data?.restricted)
     project(data?.mode==='live'?'public':'private',data)
@@ -37,6 +41,7 @@ const postScope=(()=>{
     el('limitedIssues').textContent=t('限定共有','Restricted groups')
     el('limitedNotes').textContent=t('限定コメント','Restricted comments')
   }
+  el('openModeration').onclick=()=>moderation.open()
   el('guestSettings').onclick=()=>guestAdmin.open()
   el('limitedIssues').onclick=()=>limitedDesk.open()
   el('limitedNotes').onclick=()=>limitedDesk.open(current.id)
