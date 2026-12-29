@@ -354,7 +354,12 @@ def public_release():
         observe(4,'PCと360px、動き低減を再検査。回帰176項目、GitHub main b3125f9と本番Web 1.0.7の335ファイル配布前後一致の記録を照合。')
 
 
-BUILT_INS = {124:tab_projects,125:assignments,126:participation,127:publication,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
+def public_acceptance():
+    from public_acceptance_test import verify
+    verify(number)
+
+
+BUILT_INS = {**dict.fromkeys(range(145, 161), public_acceptance),124:tab_projects,125:assignments,126:participation,127:publication,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
      134:handoff,135:handoff,136:reload_focus,137:pull_requests,138:issue_transitions,
      139:public_release,140:public_release,141:public_release,142:review_handoff,143:review_catalog,
      105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,123:drill,122:effort,121:procedures,119:inspections}

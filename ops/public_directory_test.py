@@ -12,7 +12,7 @@ from access_test import project_api
 
 root=Path(__file__).resolve().parents[1]
 env=dict(os.environ,DEMIGLACE_PORT='0',NODE_PATH=str(root/'artifacts/ui/node_modules'))
-name='dgdir'+uuid.uuid4().hex
+name='dgtest'+uuid.UUID(os.environ['DG_TEST_UUID']).hex if 'DG_TEST_UUID' in os.environ else 'dgdir'+uuid.uuid4().hex
 files=['-f','compose.yaml']
 
 def compose(*args,failure=False):

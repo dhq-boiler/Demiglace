@@ -1,0 +1,100 @@
+{
+  "draft": {
+    "kinds": [
+      "requirements",
+      "basic",
+      "detailed"
+    ],
+    "headings": [
+      "R-001",
+      "R-002",
+      "R-003",
+      "R-004",
+      "R-005",
+      "R-006",
+      "R-007",
+      "R-008",
+      "R-009",
+      "R-010",
+      "R-011",
+      "R-012",
+      "R-013",
+      "R-014",
+      "R-015",
+      "R-901",
+      "R-902",
+      "R-903",
+      "R-904"
+    ],
+    "lengths": [
+      24507,
+      21879,
+      26470
+    ],
+    "order": [
+      "requirements",
+      "basic",
+      "detailed"
+    ],
+    "origins": 19,
+    "acceptance": 19
+  },
+  "proposal": {
+    "kinds": [
+      "requirements",
+      "basic",
+      "detailed"
+    ],
+    "headings": [
+      "R-001",
+      "R-002",
+      "R-003",
+      "R-004",
+      "R-005",
+      "R-006",
+      "R-007",
+      "R-008",
+      "R-009",
+      "R-010",
+      "R-011",
+      "R-012",
+      "R-013",
+      "R-014",
+      "R-015",
+      "R-901",
+      "R-902",
+      "R-903",
+      "R-904"
+    ],
+    "lengths": [
+      28575,
+      28946,
+      34104
+    ]
+  },
+  "checks": [
+    "152/154 requirements 19 stable requirement headings, draft and extended guide 24507 28575",
+    "154 requirements proposal = approved v1 = local guide",
+    "152/154 basic 19 stable requirement headings, draft and extended guide 21879 28946",
+    "154 basic proposal = approved v1 = local guide",
+    "152/154 detailed 19 stable requirement headings, draft and extended guide 26470 34104",
+    "154 detailed proposal = approved v1 = local guide",
+    "154 first proposal, three documents, PM and PO",
+    "156 impact-only agent, same first proposal",
+    "156 requirements result, evidence and recommendation match",
+    "156 basic result, evidence and recommendation match",
+    "156 detailed result, evidence and recommendation match",
+    "156 no active impact credential",
+    "155 four original labels with four distinct colors on 148"
+  ],
+  "release": [
+    "v1.0.20 [ 0, 0, 3 ]",
+    "approved text 360px dark and viewport resize",
+    "editor zoom and two design updates, all three object URLs released"
+  ],
+  "regression": {
+    "count": 178,
+    "log": "aab591401ee164cb4fe3c7f1733d83f798d5b430ee6f59fc5e305ef6696c45e8",
+    "commit": "37aaac7"
+  }
+}

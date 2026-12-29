@@ -16,7 +16,11 @@ def stage(target):
     for name in ('src','experiments/governance','artifacts/ui/node_modules/playwright-core'):
         shutil.copytree(root/name,suite/name,ignore=shutil.ignore_patterns('__pycache__','obj','*.user','.vs',
             *(['bin'] if name=='src' else [])))
-    for name in ('docs/ai-development-research.md','docs/postwp-first-receipt.json','docs/web-7616ae0-receipt.json',
+    for name in ('docs/review-145-160-receipts.json','docs/design/public-issue-fields.md',
+                 'ops/guest_mermaid_ux.cjs','ops/mermaid_ux.cjs','ops/guest_documents_ux.cjs',
+                 'ops/tag_timeline_ux.cjs','ops/public_posting_ux.cjs',
+                 'ops/public-directory.nginx.conf','ops/public-posting.nginx.conf',
+                 'docs/ai-development-research.md','docs/postwp-first-receipt.json','docs/web-7616ae0-receipt.json',
                  'docs/web-137-138-receipts.json','docs/web-139-141-receipts.json','docs/web-142-receipt.json','README.md','LICENSE',
                  'ops/review_handoff_ux.cjs','ops/guest_workspace_ux.cjs',
                  'Dockerfile','compose.yaml','.dockerignore','vendor/silverhamu.tar.gz','vendor/SilverHamu.LICENSE',
@@ -39,6 +43,14 @@ def stage(target):
     from justice_ai import read_catalog, CATALOG_DIGEST
     from development_review_test import check_implementations
     import hashlib
+    # Historical sources are test inputs, never part of the deployed application.
+    from public_acceptance_test import FIXTURES
+    for number, digest in FIXTURES.items():
+        path = root/'artifacts'/f'review-{number}.zip'
+        if path.exists():
+            if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                raise ValueError('Unexpected review fixture')
+            shutil.copyfile(path, suite/'artifacts'/path.name)
     raw=(suite/'src/ReviewCatalog.json').read_bytes()
     if hashlib.sha256(raw).hexdigest()!=CATALOG_DIGEST:
         raise ValueError('Catalog changed during staging')

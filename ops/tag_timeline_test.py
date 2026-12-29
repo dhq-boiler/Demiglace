@@ -7,7 +7,7 @@ import ssl
 import subprocess
 import tempfile
 from urllib.request import urlopen
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from access_test import project_api
 
@@ -182,7 +182,7 @@ def exercise(compose, override):
 
 
 if __name__=="__main__":
-    name="dgtags"+uuid4().hex
+    name="dgtest"+UUID(os.environ["DG_TEST_UUID"]).hex if "DG_TEST_UUID" in os.environ else "dgtags"+uuid4().hex
     env=dict(os.environ,DEMIGLACE_PORT="0")
     with tempfile.TemporaryDirectory() as folder:
         override=Path(folder)/"public.json"

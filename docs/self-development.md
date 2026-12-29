@@ -345,6 +345,17 @@ PostWP の `src/PostWP.Api/wwwroot/ponkotsu` から ponkotsu-md-editor 0.4.0 を
 
 隔離試験は `python -B -X utf8 ops/wordmark_test.py --choices`。書体の選択と再起動、任意の選択肢の登録、権限、二重確定拒否、履歴を検査する。
 
+## #145〜160 の検証一式
+
+公開画面の審査は隔離した合成案件を使用する。文書の起案・発議・分析と配布済み画面の確認には[照合記録](review-145-160-receipts.json)を使う。実文書、判定の原文、連携キーは含めない。各課題の検証は [public_acceptance_test.py](../ops/public_acceptance_test.py) で選択する。
+
+#148 の監査は合成専用ブランチ、#155 の移行元はタグ履歴機能の導入前の版を使用する。対象コミットを保有する環境で、候補作成前に次のアーカイブを用意する。これらは Web 配布物と Git の追跡対象から除外する。候補作成時と展開前にハッシュを確認する。ファイルが欠けた状態では該当の審査は通らない。
+
+```powershell
+git archive --format=zip -o artifacts/review-148.zip 0d12c130aa634657a699103c7efdd8d19fc8d5e7 src vendor .dockerignore Dockerfile compose.yaml 'ops/*_test.py' ops/public_posting_ux.cjs ops/poster_audit.cjs ops/poster_audit_ux.cjs ops/usage.rs ops/public-directory.nginx.conf ops/public-posting.nginx.conf
+git archive --format=zip -o artifacts/review-155.zip 2d6ec7c91274e28ff877d00ba5e5262a735c67eb src Dockerfile .dockerignore vendor ops/usage.rs
+```
+
 ## #99 通常課題の独立受入れ
 
 2026-12-28 に自己開発プロジェクトの憲法第3版で有効化した。初回7件は #88・#94〜#98 が完了、#93 は証拠不足でレビュー待ち。正式判定による自動完了（#94）の設定は維持した。

@@ -35,7 +35,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
           assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
           await lists.first().evaluate(row=>row.scrollIntoView({block:'center',behavior:'instant'}))
           await page.locator('#entries').evaluate(root=>Promise.all(root.getAnimations({subtree:true}).map(a=>a.finished)))
-          await page.screenshot({path:'artifacts/155-upgrade-'+mode.lang+'.png'})
+          if(!process.env.DG_TEST_UUID)await page.screenshot({path:'artifacts/155-upgrade-'+mode.lang+'.png'})
           const appearance=chip=>{
             const css=getComputedStyle(chip)
             return ['color','backgroundColor','border','borderRadius','padding','fontWeight','fontSize','lineHeight','gap']
@@ -68,7 +68,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
           else assert.equal(value,await lists.first().evaluate(row=>getComputedStyle(row.closest('.eventRow')).color))
         }
         await lists.first().locator('..').evaluate(row=>row.scrollIntoView({block:'center',behavior:'instant'}))
-        await page.screenshot({path:'artifacts/145-'+(isPublic?'public':'member')+'-'+mode.lang+'.png'})
+        if(!process.env.DG_TEST_UUID)await page.screenshot({path:'artifacts/145-'+(isPublic?'public':'member')+'-'+mode.lang+'.png'})
         console.log('PASS Chrome',isPublic?'public':'member',mode.lang,mode.theme,mode.width,mode.motion)
       }
       await page.close()
