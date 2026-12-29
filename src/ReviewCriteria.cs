@@ -23,6 +23,12 @@ sealed partial class Store
     static ReviewCriterion[] AutomatedPlan(int number,string[] lines)
     {
         ReviewCriterion[] tests=number switch {
+            142 => [
+                new("#142 check1","G1 憲章で移管と審査開始を制御し、無効時や未移管の既存課題は維持。"),
+                new("#142 check2","G2 レビュー・差戻しで実装者と現在の担当を分け、履歴と再開先を保持。"),
+                new("#142 check3","G3 自己承認・権限失効・重複実行・他案件の混同を防止。"),
+                new("#142 check4","G4 専用試験、審査未登録や証拠不足で完了させず全項目合格時だけ受入れ。"),
+                new("#142 check5","G5 日英・明暗・狭幅・回帰、本番反映と既存課題の受入れ結果を確認。")],
             139 => [
                 new("#139 check1","ルートに MIT ライセンスを明示し同梱物の権利表示を維持する。"),
                 new("#139 check2","公開履歴の秘密情報、配布対象を確認する。"),

@@ -12,7 +12,7 @@ import subprocess
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -295,8 +295,9 @@ def exercise(call, project, other_project, owner, writer, runner, other_runner):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--ui', action='store_true')
+    parser.add_argument('--scope', action='store_true')
     args = parser.parse_args()
-    name = 'dgreviewhandoff' + uuid4().hex
+    name = 'dgtest' + UUID(os.environ['DG_TEST_UUID']).hex if args.scope else 'dgreviewhandoff' + uuid4().hex
     env = dict(os.environ, DEMIGLACE_PORT='0')
     with TemporaryDirectory() as temp:
         override = Path(temp) / 'review-runners.json'
@@ -341,7 +342,9 @@ def main():
             compose('up', '--wait', '--no-build', '--no-deps', 'web')
             manual = exercise(call, project, other, owner, writer, runner, other_runner)
             if args.ui:
-                subprocess.run(['node', 'ops/review_handoff_ux.cjs'], cwd=ROOT, check=True, timeout=90,
+                # Saving screenshots inside the installed suite would invalidate its fingerprint.
+                output = temp if args.scope else ROOT
+                subprocess.run(['node', ROOT / 'ops/review_handoff_ux.cjs'], cwd=output, check=True, timeout=90,
                                input=json.dumps(dict(port=port, key=owner, project=project, issue=manual['number'])),
                                text=True, env=dict(env, NODE_PATH=str(ROOT / 'artifacts/ui/node_modules')))
         finally:

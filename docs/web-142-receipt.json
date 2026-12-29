@@ -1,0 +1,40 @@
+{
+  "commit": "cfe79890f57bc240c0353c98d38cf40661b1a5ca",
+  "version": "1.0.8",
+  "appFiles": 335,
+  "upload": "0f1ae2c5201d7e0350aa1fd406e5476015eced8f117cf2eee17b0bbcf72217a5",
+  "running": "0f1ae2c5201d7e0350aa1fd406e5476015eced8f117cf2eee17b0bbcf72217a5",
+  "regression": {
+    "passed": 176,
+    "log": "d80c9cfa9eba270f3e19aa13805f7ad8e1c20ee726c254987717c199b2fc1930"
+  },
+  "accepted": [
+    {
+      "issue": 139,
+      "reviewed": 9,
+      "completed": 10,
+      "attempts": 1,
+      "passed": 4,
+      "total": 4,
+      "evidence": "88f2db4038663bba82cb9bfe9c8911b04d4552969b8323b1d14261e6c88f03c5"
+    },
+    {
+      "issue": 140,
+      "reviewed": 8,
+      "completed": 9,
+      "attempts": 1,
+      "passed": 4,
+      "total": 4,
+      "evidence": "7130d8440a263fd4c24835ed3c9fb35b921c42f09e644367074a20c0c6da9d6b"
+    },
+    {
+      "issue": 141,
+      "reviewed": 10,
+      "completed": 11,
+      "attempts": 1,
+      "passed": 5,
+      "total": 5,
+      "evidence": "267499148beec89ea63604f9a7500c6298138d4c63ca58f648f142865d2ad17c"
+    }
+  ]
+}

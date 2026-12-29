@@ -278,6 +278,27 @@ def release():
     observe(3,'認証後2案件の133件と3件、既存の審査11件44項目、15資産・直接リンク5件、新機能の参照と自動着手なしの記録を確認。現在の本番へは接続しない。')
 
 
+def review_handoff():
+    run('review_handoff_test.py', '--scope', '--ui',
+        require=['G1 default off', 'G2 acquire', 'G3 duplicate', 'held enrollment explicitly started only once',
+                 'G4 only valid registered work starts', 'G5 1360 review roles', 'G5 360 review roles'])
+    observe(1, '憲章で初期無効、経路のない種別と旧課題の担当を維持。有効化後は既存課題を明示移管し、審査の自動開始を別に制御。')
+    observe(2, 'レビューでPMOへ移管し、一覧と詳細では実装者を保持。依頼、差し戻し、再依頼の各版の担当履歴、完了から再開した時の担当復帰を確認。')
+    observe(3, 'PMOの過去の実装履歴と同じ責任者の自己完了、権限失効、他案件の取得を拒否。同時移管は1件のみ成立し、回答の再送を拒否。')
+    observe(4, '未登録・改版では依頼なし。自動開始の停止中は明示依頼で1回だけ起動。合成判定で証拠欠落なら保留し、全項目合格と証拠が揃う場合のみ完了。')
+    rec = json.loads(read_fixed('web-142-receipt.json',
+                                'd22ec630e4fdaa18743bd946c3a113aba0b3ec6c87e0c6f7cf697053ac50dac2'))
+    assert rec['commit'].startswith('cfe7989') and rec['version'] == '1.0.8'
+    assert rec['appFiles'] == 335 and rec['upload'] == rec['running'] and re.fullmatch('[a-f0-9]{64}', rec['upload'])
+    assert rec['regression']['passed'] == 176 and re.fullmatch('[a-f0-9]{64}', rec['regression']['log'])
+    rows = rec['accepted']
+    assert [(r['issue'], r['reviewed'], r['total']) for r in rows] == [(139, 9, 4), (140, 8, 4), (141, 10, 5)]
+    assert all(r['completed'] == r['reviewed'] + 1 and r['attempts'] == 1 and r['passed'] == r['total'] and
+               re.fullmatch('[a-f0-9]{64}', r['evidence']) for r in rows)
+    assert len({r['evidence'] for r in rows}) == len(rows)
+    observe(5, 'Chromeで日本語・明色1360pxと英語・暗色360px、キーボードと動き低減を検査。固定記録で回帰176項目、本番1.0.8の335ファイル一致、#139〜141各1回で計13項目合格・完了を照合。')
+
+
 def public_release():
     data=json.loads(read_fixed('web-139-141-receipts.json',
                                '54ac2b41ab62e8bf5b84e8040be35a849aa71a6d3663c83dcd1fbe4e3c33fdd6'))[str(number)]
@@ -327,6 +348,6 @@ if __name__ == '__main__':
     number = int(sys.argv[1])
     {124:tab_projects,125:assignments,126:participation,127:publication,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
      134:handoff,135:handoff,136:reload_focus,137:pull_requests,138:issue_transitions,
-     139:public_release,140:public_release,141:public_release,
+     139:public_release,140:public_release,141:public_release,142:review_handoff,
      105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,123:drill,122:effort,121:procedures,119:inspections}[number]()
     print('PASS review scope',number)

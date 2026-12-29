@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory() as folder:
             assert peers()==fixed
             assert call(owner,url)['item']['fields']['title']=='版を確認'
             if major=='11':
-                assert call(owner)['version']=='1.0.8'
+                assert call(owner)['version']=='1.0.9'
                 assert call(owner,url+'/translations')['status']=='none'
                 if issue['revision']==1:
                     issue=call(owner,url+'/transition','POST',dict(revision=1,action='start'))

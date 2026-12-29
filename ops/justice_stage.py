@@ -17,7 +17,7 @@ def stage(target):
         shutil.copytree(root/name,suite/name,ignore=shutil.ignore_patterns('__pycache__','obj','*.user','.vs',
             *(['bin'] if name=='src' else [])))
     for name in ('docs/ai-development-research.md','docs/postwp-first-receipt.json','docs/web-7616ae0-receipt.json',
-                 'docs/web-137-138-receipts.json','docs/web-139-141-receipts.json','README.md','LICENSE',
+                 'docs/web-137-138-receipts.json','docs/web-139-141-receipts.json','docs/web-142-receipt.json','README.md','LICENSE',
                  'ops/review_handoff_ux.cjs',
                  'Dockerfile','compose.yaml','.dockerignore','vendor/silverhamu.tar.gz','vendor/SilverHamu.LICENSE',
                  'ops/justice_env.py','ops/justice_identity.ps1','ops/justice_request.ps1',
