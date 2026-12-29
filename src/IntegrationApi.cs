@@ -1,9 +1,12 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Http.Features;
 using ModelContextProtocol.AspNetCore;
 using ModelContextProtocol.Protocol;
 
 sealed class IntegrationApi(SemaphoreSlim slots)
 {
+    // Match the Web proxy even when a translator connects directly to the container.
+    const int PublicTranslationBytes=2*1024*1024;
     readonly HttpContextAccessor accessor=new();
     HttpContext Current=>accessor.HttpContext??throw new Denied(401);
     static readonly JsonSerializerOptions Json=JsonSerializerOptions.Web;
@@ -113,6 +116,20 @@ sealed class IntegrationApi(SemaphoreSlim slots)
                         await c.Response.WriteAsJsonAsync(error);
                         return;
                     }
+                }
+                if(c.Request.Path.StartsWithSegments("/api/integration/translation/public/answer") ||
+                    mcp && c.Items[typeof(ClientKey)] is ClientKey {Scopes:["translate"]})
+                {
+                    if(c.Request.ContentLength>PublicTranslationBytes)
+                    {
+                        c.Response.StatusCode=413;
+                        await c.Response.WriteAsJsonAsync(Error(413));
+                        return;
+                    }
+                    // Chunked requests have no Content-Length. Bound them before JSON deserialization.
+                    if(c.Features.Get<IHttpMaxRequestBodySizeFeature>() is {IsReadOnly:false} limit &&
+                        !(limit.MaxRequestBodySize<=PublicTranslationBytes))
+                        limit.MaxRequestBodySize=PublicTranslationBytes;
                 }
             }
             await next();

@@ -1,6 +1,6 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
-const {url,project,owner,key,consent}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+const {url,project,owner,key,consent,chapters}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
 assert.equal(new URL(url).hostname,'127.0.0.1')
 ;(async()=>{
   const browser=await chromium.launch({channel:'chrome'})
@@ -11,8 +11,10 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
         reducedMotion:lang==='en'?'reduce':'no-preference',colorScheme:lang==='en'?'dark':'light'})
       page.on('pageerror',e=>errors.push(e.message))
       page.setDefaultTimeout(10000)
-      await page.addInitScript(l=>localStorage.setItem('demiglace.language',l),lang)
-      if(lang==='ja'||consent){
+      await page.addInitScript(l=>{
+        if(window===window.top)localStorage.setItem('demiglace.language',l)
+      },lang)
+      if(lang==='ja'||consent||chapters){
         await page.goto(url+'/projects'+project+'/issues')
         await page.fill('#key',owner)
         await page.press('#key','Enter')
@@ -50,6 +52,44 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
           continue
         }
         await page.click('#localeDesk [data-key="'+key+'"] button')
+        if(chapters){
+          const desk=page.locator('#localeDesk')
+          const drafts=desk.locator('.localePair>div:last-child pre')
+          await drafts.last().waitFor()
+          assert.deepEqual(await drafts.allTextContents(),chapters)
+          assert(await desk.locator('.localeBody').evaluate(el=>el.clientWidth>=el.scrollWidth))
+          assert.equal(await desk.locator('.localePair').first().evaluate(el=>getComputedStyle(el).animationName==='none'),lang==='en')
+          await page.route('**/guest/locales/en',r=>r.fulfill({status:413}),{times:1})
+          page.on('dialog',d=>d.accept())
+          await desk.locator('.primary').click()
+          await desk.getByText(/訳文案は確認待ち|draft is still in review/).waitFor()
+          const back=desk.getByRole('button',{name:/一覧に戻る|Back to list/})
+          assert(await back.evaluate(el=>el===document.activeElement))
+          await back.press('Enter')
+          const row=desk.locator('[data-key="'+key+'"]')
+          await row.getByText(/確認待ち|Review/).waitFor()
+          if(lang==='en'){
+            await row.locator('button').click()
+            await desk.locator('.primary').click()
+            await row.getByText('Published',{exact:true}).waitFor()
+            await page.goto(url+'/public/dogfooding#/documents/detailed')
+            const blocks=page.locator('#guestDocText .guestMarkdown')
+            await blocks.last().waitFor()
+            assert.deepEqual(await blocks.locator('p').allTextContents(),chapters.map(c=>c.split('\n\n')[1]))
+            const diagram=blocks.last().locator('.guestDiagram[data-state=ready] img')
+            await diagram.waitFor()
+            assert(await diagram.evaluate(img=>img.complete&&img.naturalWidth>50&&img.naturalHeight>35))
+            await page.click('#showOriginal')
+            assert(!(await blocks.allTextContents()).join('').includes('Chapter 0'))
+            assert.equal(await diagram.count(),0)
+            await page.click('#showOriginal')
+            await blocks.last().getByText(/End$/).waitFor()
+            await diagram.waitFor()
+            assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+          }
+          await page.close()
+          continue
+        }
         assert.deepEqual(await page.locator('#localeDesk .localePair pre').first().waitFor().then(()=>page.locator('.localePair pre').allTextContents()),
           ['合成課題','Sample ticket','合成本文','Sample description'])
         page.once('dialog',d=>d.accept())
@@ -70,7 +110,8 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
       await page.close()
     }
     assert.deepEqual(errors,[])
-    console.log(consent?'PASS #164 G5 Japanese and English consent scope, keyboard, reduced motion, cancel and submit, narrow and wide':
+    console.log(chapters?'PASS #165 G4 full admin comparison, capacity error recovery, English public chapters and original, both widths':
+      consent?'PASS #164 G5 Japanese and English consent scope, keyboard, reduced motion, cancel and submit, narrow and wide':
       'PASS admin comparison and approval, English rendering and original fallback, narrow and wide')
   }finally{await browser.close()}
 })().catch(e=>{console.error(e);process.exitCode=1})

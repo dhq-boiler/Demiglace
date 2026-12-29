@@ -47,10 +47,16 @@ const guestLocales=(()=>{
       }
       body.scrollTop=0
       body.querySelector('button:enabled')?.focus({preventScroll:true})
-    }catch{
+    }catch(error){
       if(!valid())return
-      notice.textContent=t('変更を確認できません。権限と最新の公開版を確認してください。','Check your permissions and reload the latest publication.')
-      body.replaceChildren(button(t('再読み込み','Reload'),()=>load()))
+      const capacity=error.status===413&&command?.action==='publish'
+      notice.textContent=capacity?
+        t('公開データの容量上限を超えます。訳文案は確認待ちのままです。公開範囲を見直してから、もう一度確認してください。',
+          'The public data size limit would be exceeded. The draft is still in review. Check what is public before trying again.'):
+        t('変更を確認できません。権限と最新の公開版を確認してください。','Check your permissions and reload the latest publication.')
+      const retry=button(capacity?t('一覧に戻る','Back to list'):t('再読み込み','Reload'),()=>load())
+      body.replaceChildren(retry)
+      retry.focus()
     }
   }
   function label(row){

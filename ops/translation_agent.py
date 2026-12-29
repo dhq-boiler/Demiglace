@@ -41,9 +41,12 @@ def translate(job, exe):
         value=obj["translation"]
         if public:
             if (set(obj)!={"translation"} or not isinstance(value,list) or len(value)!=len(original) or
-                not all(isinstance(x,str) and x.strip() and len(x.encode("utf-16-le"))<=128000 for x in value)):
+                not all(isinstance(x,str) and x.strip() for x in value)):
                 raise ValueError("Invalid translations")
-            return dict(language=job["language"],requestId=job["requestId"],translations=value)
+            reply=dict(language=job["language"],requestId=job["requestId"],translations=value)
+            if len(json.dumps(reply,ensure_ascii=False,separators=(",",":")).encode("utf8"))>2*1024*1024:
+                raise ValueError("Public translation request exceeds 2 MiB")
+            return reply
         if set(obj)!={"translation"} or not isinstance(value,str) or not value.strip() or len(value.encode("utf-16-le"))>32000:
             raise ValueError("Invalid translation")
     return dict(issue=job["issue"],requestId=job["requestId"],translation=value)

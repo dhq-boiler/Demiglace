@@ -200,7 +200,7 @@ sealed partial class Store
             foreach(var part in parts.EnumerateArray())
             {
                 if(part.ValueKind!=JsonValueKind.String||part.GetString() is not {} text||
-                    string.IsNullOrWhiteSpace(text)||text.Length>64000)throw new Denied(400);
+                    string.IsNullOrWhiteSpace(text))throw new Denied(400);
                 UntrustedText.RequireSafe(text);
                 if(source.Revision==null||row.Key=="doc-charter")CheckGuestText(text);
                 else CheckDevelopmentText(text);

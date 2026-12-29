@@ -97,7 +97,7 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
   })
   if (!response.ok) {
     // Publication paths also match the proposal and requirements handlers below.
-    if(response.status!==401 && /^\/[^/]+\/guest\/documents(?:[/?]|$)/.test(path))
+    if(response.status!==401 && /^\/[^/]+\/guest\/(?:documents|locales)(?:[/?]|$)/.test(path))
       throw Object.assign(new Error(),{status:response.status})
     if(response.status===422&&/\/issues(?:\/[^/]+(?:\/comments)?)?$/.test(path))
       throw Error(document.documentElement.lang==='ja'?'親課題・依存先・担当・タグ、秘密情報の形式、公開できないURL・画像・連絡先を確認してください。':'Check the parent, dependencies, assignee, tags, secrets, links, images and contact information.')
