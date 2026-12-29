@@ -57,7 +57,12 @@ function guestMarkdown(source) {
         case 'heading': render(add(parent, 'h' + Math.min(6, token.depth + 2)), token.tokens); break
         case 'list': list(parent, token); break
         case 'table': table(parent, token); break
-        case 'code': add(add(parent, 'pre'), 'code').textContent = token.text; break
+        case 'code': {
+          const pre = add(parent, 'pre')
+          add(pre, 'code').textContent = token.text
+          if (token.lang?.trim().toLowerCase() === 'mermaid') pre.dataset.mermaid = ''
+          break
+        }
         case 'codespan': add(parent, 'code').textContent = token.text; break
         case 'hr': case 'br': add(parent, token.type); break
         case 'blockquote': case 'strong': case 'em': case 'del':

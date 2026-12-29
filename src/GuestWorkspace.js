@@ -356,9 +356,15 @@
   }
 
   function route(focus = false) {
+    guestDiagrams.stop()
     const hash = routeHash()
     const detail = /^#\/issues\/(\d+)(\/timeline)?$/.exec(hash)
     const book = /^#\/documents\/([a-z]+)$/.exec(hash)
+    if (!detail) {
+      el('info').replaceChildren()
+      el('entries').replaceChildren()
+    }
+    if (!book) el('guestDocText').replaceChildren()
     if (book && data) showBook(data?.documents?.find(d => d.kind === book[1]))
     for (const a of el('publicBooks').querySelectorAll('a')) {
       if (a.getAttribute('href') === hash) {
@@ -386,6 +392,7 @@
       renderIssues()
     }
     if (view === 'diagram') drawWorkflow()
+    if (book || detail) guestDiagrams.show(el(view))
     const heading = el(view).querySelector('h2')
     document.title = heading.textContent + ' | Demiglace'
     if (focus) {
@@ -555,7 +562,10 @@
       // Parsing the response as a document could load subresources from its markup.
       const payload = /<script id="guest-data" type="application\/json">([^<]*)<\/script>/.exec(html)
       if (!payload) throw new Error('Missing public workspace data')
-      if (payload[1] !== source) replaceData(readData(payload[1]), payload[1], 'ready')
+      if (payload[1] !== source) {
+        guestDiagrams.receive(html)
+        replaceData(readData(payload[1]), payload[1], 'ready')
+      }
     } catch {
       if (request === active) replaceData(undefined, undefined, 'failed')
     } finally {

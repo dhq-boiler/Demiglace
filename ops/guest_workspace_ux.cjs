@@ -46,7 +46,7 @@ function render(fixtures) {
     const project = path.join(repo, 'src', 'Demiglace.csproj')
     const metadata = JSON.parse(execFileSync('dotnet', ['msbuild', project, '-nologo',
       '-getProperty:TargetFramework', '-getItem:EmbeddedResource'], { encoding: 'utf8' }))
-    const names = new Set(['marked.umd.js', 'GuestMarkdown.js', 'GuestPosting.js', 'GuestPosting.css', 'timeline-tags.js', 'GuestWorkspace.html', 'GuestWorkspace.js', 'GuestWorkspace.css',
+    const names = new Set(['marked.umd.js', 'GuestMarkdown.js', 'GuestDiagrams.js', 'GuestDiagramFrame.js', 'ponkotsu_mermaid.min.js', 'ponkotsu_diagram_frame.js', 'GuestPosting.js', 'GuestPosting.css', 'timeline-tags.js', 'GuestWorkspace.html', 'GuestWorkspace.js', 'GuestWorkspace.css',
       'members.css', 'workspace.css', 'dark.css', 'preferences.js', 'preferences.css',
       'demiglace-128.png', 'parisienne.ttf'])
     const xml = value => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
@@ -473,6 +473,8 @@ async function main() {
   assert(html.includes('nonce-test-nonce'))
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
+    await require('./guest_mermaid_ux.cjs')(browser, { fixture, render, open, guestUrl, previewUrl, noOverflow })
+    if (process.argv.includes('--mermaid')) return
     await issueDetail(browser, rendered[6], 1484)
     await issueDetail(browser, rendered[6], 360)
     await issueDetail(browser, rendered[6], 320)

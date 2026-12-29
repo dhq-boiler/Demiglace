@@ -188,6 +188,9 @@ def exercise(temp):
     accept('requirements',stale,409)
     assert read()==pinned
     print('PASS #159 G2 real values denied inside code, previous publications retained')
+    save('公開図の合成検証', {
+        'docs/basic.md': '# 注文画面\n\n### 要求 R-001\n- 設計：件数を表示\n\n```mermaid\nflowchart LR\n  INPUT --> COUNT\n```\n',
+        'docs/requirements/limits.md':'# 件数の上限\n\n11件目は追加できません。\n\n```mermaid\nerDiagram\n  ORDER ||--o{ ITEM : contains\n```\n'})
     config=dict(project=base[1:],repository=str(repo),label='PRIVATE_REPO',target='main',
                 paths=dict(requirements='docs/requirements',basic='docs/basic.md',detailed='docs/design'))
     tree=publish(config,feed)['trees'][0]

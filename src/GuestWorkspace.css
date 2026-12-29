@@ -88,6 +88,20 @@ html:not([data-keyboard]) #issueHeading:focus-visible { outline: none; }
   background: var(--dark-input, var(--paper)); padding: .85rem 1rem;
   border: 1px solid var(--line); border-radius: .55rem; white-space: pre; overflow: auto;
 }
+.guestDiagramFrame { position:fixed; top:0; left:-2000px; width:1280px; height:900px; visibility:hidden; border:0; pointer-events:none; }
+.guestDiagram { margin:1rem 0; min-width:0; border:1px solid var(--line); border-radius:.65rem; overflow:hidden; }
+.guestDiagram figcaption { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; padding:.5rem .8rem; background:var(--dark-raised, var(--paper)); }
+.guestDiagram figcaption span { color:var(--muted); font-size:.92em; }
+.guestDiagram figcaption button { margin-inline-start:auto; }
+.guestDiagramView { overflow:auto; padding:.75rem; background:white; }
+.guestDiagram[data-theme=dark] .guestDiagramView { background:#142523; }
+.guestDiagramView img { display:block; margin:auto; max-width:100%; height:auto; }
+.guestDiagramView.expanded img { max-width:none; min-width:120%; }
+.guestDiagramView.expanded { max-height:75vh; }
+.guestDiagramView:focus-visible { outline-offset:-4px; }
+.guestDiagram details { border-top:1px solid var(--line); }
+.guestDiagram summary { cursor:pointer; padding:.6rem .8rem; color:var(--teal); font-weight:600; }
+.guestDiagram pre { border:0; border-radius:0; }
 .guestTable { overflow-x: auto; }
 .guestTable table { border-collapse: collapse; text-align: start; }
 .guestTable :is(th, td) { text-align: start; border: 1px solid var(--line); padding: .4em .8em; min-width: 5em; }
@@ -154,6 +168,7 @@ html:not([data-keyboard]) #issueHeading:focus-visible { outline: none; }
 
 @media (prefers-reduced-motion: no-preference) {
   #panel > section:not([hidden]), #info:not([hidden]) { animation: reveal .16s ease-out; }
+  .guestDiagramView img, .guestDiagram details[open] pre { animation:reveal .16s ease-out; }
   #viewChoices a, #charterEdges li { transition: background-color .16s ease-out; }
   .guestEdge { transition: stroke .14s ease-out, stroke-width .14s ease-out; }
 }
