@@ -97,7 +97,10 @@ function timelineRow(event,files){
   const when=node('time',new Date(event.at).toLocaleString('ja-JP'))
   when.dateTime=event.at
   const header=node('div','','line')
-  header.append(node('strong',eventLabels[event.kind]||actions[event.kind]||event.kind),node('span',event.actor||'旧メンバー'),when)
+  const action=eventLabels[event.kind]||actions[event.kind]||event.kind
+  header.append(node('strong',event.stateChanged?eventLabels.step:action))
+  if(event.stateChanged&&event.kind!=='step')header.append(node('span',action))
+  header.append(node('span',event.actor||'旧メンバー'),when)
   item.append(header)
   if(event.kind==='comment'&&event.entry?.markdown){
     const host=node('div',event.text,'commentView')

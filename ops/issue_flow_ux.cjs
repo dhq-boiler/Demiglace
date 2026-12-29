@@ -1,6 +1,6 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
-const {port,key,approve,listing,flex,titles}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+const {port,key,approve,listing,flex,titles,timeline}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
 ;(async()=>{
  const b=await chromium.launch({channel:'chrome'})
  try{
@@ -11,6 +11,28 @@ const {port,key,approve,listing,flex,titles}=JSON.parse(require('node:fs').readF
   await p.fill('#key',key)
   await p.press('#key','Enter')
   await p.waitForSelector('#home:not([inert]) #boardView')
+  if(timeline){
+    for(const width of [1360,375]){
+      await p.setViewportSize({width,height:920})
+      await p.emulateMedia({reducedMotion:width===375?'reduce':'no-preference'})
+      await p.goto('https://127.0.0.1:'+port+'/projects/'+timeline+'/issues/1/timeline')
+      const review=p.locator('#entries [data-kind=review]')
+      await review.waitFor()
+      await p.click('#refreshTimeline')
+      await p.click('#lastTimeline')
+      assert.equal(await review.count(),1)
+      assert.equal(await review.locator('strong').first().innerText(),'状態を変更')
+      const message=await review.innerText()
+      for(const value of ['対応中 → レビュー待ち','確認依頼','owner','第5版'])
+        assert.equal(message.split(value).length,2,message)
+      assert.equal(await p.locator('#entries .eventRow').count(),6)
+      assert.equal(await p.locator('#entries .eventRow strong').filter({hasText:'状態を変更'}).count(),2)
+      assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      if(!process.env.DG_TEST_UUID)await p.screenshot({path:'artifacts/138-timeline-'+width+'.png',animations:'disabled'})
+    }
+    console.log('PASS #138 G1/G3 review transition appears once on the timeline on desktop and mobile')
+    return
+  }
   if(titles){
     for(const [view,width] of [['listView',1360],['boardView',375]]){
       await p.setViewportSize({width,height:860})

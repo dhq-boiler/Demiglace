@@ -48,6 +48,48 @@ try:
         call(owner,base+'/members/'+name,dict(roles=['approve'],revision=rev,sensitive=[]),204,'PUT')
         call(key,base+'/accept?revision='+str(rev+1),{},204)
         return key
+    if '--timeline' in sys.argv:
+        flow=base+'/issue-flow'
+        initial=call(owner,flow)
+        issue=call(owner,base+'/issues',dict(fields=dict(title='履歴でレビュー移行を確認')))
+        path=base+'/issues/'+issue['id']
+        def move(action,revision,version,reason=None,status=200):
+            return call(owner,path+'/transition',dict(action=action,revision=revision,flowRevision=version,reason=reason),status)
+        def history():
+            return call(owner,path+'/timeline')['items']
+        move('start',1,0)
+        call(owner,path+'/progress',dict(revision=2,remainingHours=0,text='実装と試験が完了'))
+        move('investigated',3,0)
+        diagram=call(owner,flow)
+        next(n for n in diagram['nodes'] if n['id']=='review')['label']='レビュー待ち'
+        next(e for e in diagram['edges'] if e['from']=='review' and e['to']=='working')['label']='追加調査'
+        call(owner,flow,diagram,method='PUT')
+        before=history()
+        move('review',3,1,status=409)
+        move('review',4,0,status=409)
+        assert history()==before
+        move('review',4,1)
+        sp.run(['node','ops/issue_flow_ux.cjs'],input=json.dumps(dict(port=port,key=owner,timeline=project)).encode(),
+               env=dict(env,NODE_PATH=str(root/'artifacts/ui/node_modules')),check=True,timeout=50)
+        submitted=history()
+        assert [e['kind'] for e in submitted]==['created','start','progress','comment','investigated','review']
+        assert [e['kind'] for e in submitted if e.get('stateChanged')]==['start','review']
+        assert submitted[-1]['text'].count('対応中 → レビュー待ち')==1 and submitted[-1]['actor']=='owner'
+        move('return',5,1,reason='境界値も確認')
+        returned=history()
+        assert all(part in returned[-1]['text'] for part in ['レビュー待ち → 対応中','追加調査','境界値も確認'])
+        call(owner,flow,dict(initial,revision=1),method='PUT')
+        move('review',6,2)
+        move('complete',7,2,'確認完了')
+        move('reopen',8,2)
+        compose('up','-d','--no-deps','--force-recreate','--wait','web')
+        events=history()
+        assert events[:len(returned)]==returned
+        assert [e['text'].splitlines()[0] for e in events if e.get('stateChanged')]==[
+            '未対応 → 対応中','対応中 → レビュー待ち','レビュー待ち → 対応中','対応中 → 確認待ち','確認待ち → 完了','完了 → 対応中']
+        assert [e['at'] for e in events]==sorted(e['at'] for e in events)
+        print('PASS #138 G1/G2/G3 review after progress, failed transitions, historic labels, reasons, return and reopen after restart')
+        sys.exit(0)
     if '--titles' in sys.argv:
         for n in range(41):
             call(owner,base+'/issues',dict(fields=dict(title=f'件名から開く {n+1}')))

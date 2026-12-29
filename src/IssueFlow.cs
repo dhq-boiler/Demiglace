@@ -34,9 +34,10 @@ sealed partial class Store
 {
     static readonly string[] CoreStates=["open","working","review","done"];
     static string FlowPath(Guid project)=>$"issue-flow/{project}";
-    IssueFlow Flow(Guid project)=> (Load<IssueFlow>(FlowPath(project))??new IssueFlow(0,
+    static IssueFlow DefaultFlow()=>new IssueFlow(0,
         [new("open","未対応"),new("working","対応中"),new("review","確認待ち"),new("done","完了")],
-        [new("open","working"),new("working","review")])).Expand();
+        [new("open","working"),new("working","review")]);
+    IssueFlow Flow(Guid project)=> (Load<IssueFlow>(FlowPath(project))??DefaultFlow()).Expand();
 
     public IssueFlow ReadFlow(Guid project,Guid actor)
     {

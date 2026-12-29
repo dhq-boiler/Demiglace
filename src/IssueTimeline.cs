@@ -4,7 +4,7 @@ record TimelineVersion(Issue item,Guid Id,DateTimeOffset At,string action,string
 record FieldChange(string Field,JsonElement? Before,JsonElement? After);
 record TimelineEvent(DateTimeOffset At,string Kind,string? Actor,string Text,
     Entry? Entry=null,int? Sequence=null,string? Destination=null,string? DecisionNumber=null,
-    FieldChange[]? Changes=null,bool CanCancel=false,PullHistoryRow? PullHistory=null);
+    FieldChange[]? Changes=null,bool CanCancel=false,PullHistoryRow? PullHistory=null,bool StateChanged=false);
 
 sealed partial class Store
 {
@@ -38,6 +38,8 @@ sealed partial class Store
         }
         string? Name(Guid id)=>p.Members.GetValueOrDefault(id)?.Caption();
         IssueFields? previous=null;
+        string? previousState=null;
+        IssueFlow? historyFlow=null;
         int tagIndex=1;
         IssueTagChange? ReadTags() => tagIndex > detail.TagRevision ? null :
             Load<IssueTagChange>(TagHistory(project,issue,tagIndex)) ?? throw new Denied(409);
@@ -45,11 +47,26 @@ sealed partial class Store
         for(int n=1;n<=detail.Item.Revision;n++)
         {
             var version=Load<TimelineVersion>($"versions/{project}/{issue}/{n}");
-            if(version==null) continue;
+            if(version==null){previousState=null;continue;}
             var fields=version.item.Fields;
             var kind=n==1?"created":version.action;
             var text=$"第{n}版　{fields.Title}";
-            if(version.Step!=null){kind=version.action=="authorize"?"authorize":"step";text+=" ／ "+version.Step;}
+            if(version.Step!=null)kind=version.action=="authorize"?"authorize":"step";
+            var state=version.item.State;
+            bool changed=previousState!=null && previousState!=state;
+            if(changed)
+            {
+                // Today's diagram can rename or remove either endpoint of a past transition.
+                if(historyFlow?.Revision!=version.FlowRevision)
+                    historyFlow=version.FlowRevision==0?DefaultFlow():Load<IssueFlow>($"{FlowPath(project)}/{version.FlowRevision}");
+                string Label(string id)=>historyFlow?.Nodes.FirstOrDefault(node=>node.Id==id)?.Label??id;
+                var route=historyFlow?.Edges.FirstOrDefault(e=>e.From==previousState && e.To==state &&
+                    historyFlow.Action(e)==version.action);
+                text=$"{Label(previousState!)} → {Label(state)}\n{text}";
+                if(route?.Label is {} label)text+=" ／ "+label;
+            }
+            else if(version.Step!=null)text+=" ／ "+version.Step;
+            previousState=state;
             if(previous?.Assignee!=fields.Assignee || previous?.AgentName!=fields.AgentName)
             {
                 if(kind=="edit") kind="assigned";
@@ -59,7 +76,7 @@ sealed partial class Store
             }
             if(!string.IsNullOrWhiteSpace(version.reason)) text+=" ／ "+version.reason;
             rows.Add(new(version.At,kind,version.Id==Guid.Empty && kind=="complete"?"PMO":Name(version.Id),text,Changes:
-                previous!=null && version.action=="edit" ? ChangesBetween(previous,fields) : null));
+                previous!=null && version.action=="edit" ? ChangesBetween(previous,fields) : null,StateChanged:changed));
             previous=fields;
             while (tags?.Revision == n)
             {
