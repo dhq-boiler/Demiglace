@@ -15,7 +15,8 @@ static partial class AccessApi
                     GuestResource(resources, "dark.css"), GuestResource(resources, "preferences.css"),
                     GuestResource(resources, "GuestWorkspace.css")),
                 "preferences" => GuestResource(resources, "preferences.js"),
-                "script" => GuestResource(resources, "GuestWorkspace.js"),
+                "script" => string.Join('\n', GuestResource(resources, "marked.umd.js"),
+                    GuestResource(resources, "GuestMarkdown.js"), GuestResource(resources, "GuestWorkspace.js")),
                 "logo" => GuestDataUrl(resources, "demiglace-128.png", "image/png"),
                 _ => throw new InvalidOperationException()
             });

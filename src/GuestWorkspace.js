@@ -223,9 +223,8 @@
     nav.append(link(path, text('詳細', 'Details'), 'details'), link(path + '/timeline', text('タイムライン', 'Timeline'), 'timeline'))
     nav.children[timeline ? 2 : 1].setAttribute('aria-current', 'page')
     if (!timeline) {
-      const body = node('p', issue.body || text('公開された本文はありません。', 'No public description.'))
-      body.dir = 'auto'
-      el('info').append(body)
+      el('info').append(issue.body?.trim() ? guestMarkdown(issue.body) :
+        node('p', text('公開された本文はありません。', 'No public description.'), 'guestEmpty'))
       return
     }
     const clock = new Intl.DateTimeFormat(text('ja-JP', 'en-US'), {
@@ -238,10 +237,10 @@
       time.dateTime = new Date(event.time).toISOString()
       line.append(node('strong', text(...eventKinds.get(event.kind))), time)
       row.append(line)
-      if (event.kind !== 'created') {
-        const value = event.kind === 'comment' ? event.text :
-          stateLabel(event.before) + ' → ' + stateLabel(event.after)
-        const paragraph = node('p', value)
+      if (event.kind === 'comment') {
+        row.append(guestMarkdown(event.text))
+      } else if (event.kind === 'step') {
+        const paragraph = node('p', stateLabel(event.before) + ' → ' + stateLabel(event.after))
         paragraph.dir = 'auto'
         row.append(paragraph)
       }
@@ -537,7 +536,9 @@
   document.addEventListener('focusin', event => {
     if (!el('rail').contains(event.target)) setMenu(false)
   })
+  document.addEventListener('pointerdown', () => root.removeAttribute('data-keyboard'))
   document.addEventListener('keydown', event => {
+    root.setAttribute('data-keyboard', '')
     if (event.key === 'Escape' && el('menuToggle').getAttribute('aria-expanded') === 'true') {
       setMenu(false)
       el('menuToggle').focus()

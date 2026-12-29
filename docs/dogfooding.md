@@ -8,6 +8,8 @@ The project is **Private** until its product owner (PO) approves the public prev
 
 Visitors can open a dashboard, list, board, workflow diagram, issue or timeline without signing in. The public page never sends project credentials to refresh its data. It checks the same page every minute while visible and when the tab becomes visible. On failure it clears the old data. Stopping access cannot recall copies someone already saved.
 
+Issue descriptions and timeline comments support Markdown headings, lists, read-only task checkboxes, tables, quotes and code. The public page and the PO preview use the same local Markdown parser. Raw HTML is shown as text. Markdown links and images show their labels without opening or fetching the target.
+
 Choose a status on the workflow diagram to open the matching issues. Search by title, description or `#` followed by the public number. The member view provides **Copy public link**. Public numbers are stable and independent of internal issue numbers. A link ending in `#/issues/28/timeline` opens the timeline for public issue 28, in chronological order.
 
 ## Choose project visibility

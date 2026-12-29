@@ -46,7 +46,7 @@ function render(fixtures) {
     const project = path.join(repo, 'src', 'Demiglace.csproj')
     const metadata = JSON.parse(execFileSync('dotnet', ['msbuild', project, '-nologo',
       '-getProperty:TargetFramework', '-getItem:EmbeddedResource'], { encoding: 'utf8' }))
-    const names = new Set(['GuestWorkspace.html', 'GuestWorkspace.js', 'GuestWorkspace.css',
+    const names = new Set(['marked.umd.js', 'GuestMarkdown.js', 'GuestWorkspace.html', 'GuestWorkspace.js', 'GuestWorkspace.css',
       'members.css', 'workspace.css', 'dark.css', 'preferences.js', 'preferences.css',
       'demiglace-128.png', 'parisienne.ttf'])
     const xml = value => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')
@@ -351,19 +351,126 @@ async function sample() {
   }
 }
 
+function markdownFixture() {
+  const model = fixture(1)
+  const issue = model.items[0]
+  issue.number = 144
+  issue.type = 'task'
+  issue.title = 'ログインせずにドッグフーディングの課題や履歴をメンバーと同じ操作で閲覧できるようにする'
+  issue.body = [
+    '初めての人が、ログインせずに開発の進み具合や操作感を確認できるようにする。公開する内容はPOが確認する。',
+    '',
+    '- [ ] G1 ダッシュボード、状態遷移図から課題に到達できる。',
+    '- [x] G2 一覧・ボードの絞り込み、直接リンク、本文と古い順のタイムラインを確認する。',
+    '- [ ] G3 **公開対象**に限定し、添付や内部情報を含めない。',
+    '- [X] G4 公開前に内容を確認できる。',
+    '- [ ] G5 日本語と英語、明暗、PCと狭幅を確認する。'
+  ].join('\n')
+  issue.events = events.concat({ kind: 'comment', time: '2026-12-30T10:05:00Z', text: [
+    '## 確認事項', '', '> *確認済み* と ~~取り消し~~', '',
+    '1. 箇条書き', '2. \x60<code>\x60', '',
+    '- [x] **再現済み**', '', '| 言語 | 結果 |', '|---|---:|', '| 日本語 | OK |', '',
+    '\x60\x60\x60html', '<b>literal</b>' + 'long_value'.repeat(45), '\x60\x60\x60', '',
+    '<input autofocus>', '', '[移動](javascript:void(0)) ![画像](https://example.invalid/image)',
+    '<a href="https://example.invalid">raw</a>', literal
+  ].join('\n') })
+  return model
+}
+
+async function issueDetail(browser, html, width) {
+  const compact = width < 600
+  const test = await open(browser, { viewport: { width, height: 900 }, colorScheme: 'dark',
+    reducedMotion: compact ? 'reduce' : 'no-preference' })
+  const { page } = test
+  test.respond(html)
+  await page.goto(guestUrl + '#/issues/144')
+  const heading = page.locator('#issueHeading')
+  const ring = element => element.evaluate(el => getComputedStyle(el).outlineStyle !== 'none')
+  for (const reload of [false, true]) {
+    if (reload) await page.reload()
+    await visible(page, '#info')
+    await page.evaluate(async () => {
+      await document.fonts.ready
+      await Promise.all(document.getAnimations().map(a => a.finished))
+    })
+    assert.equal(await ring(heading), false, 'G4 no initial heading ring')
+    const metrics = await page.evaluate(() => {
+      const rect = query => document.querySelector(query).getBoundingClientRect()
+      const panel = rect('#reportTop'), meta = rect('#meta .metadata'), heading = rect('#issueHeading')
+      const nav = rect('#issueNav'), content = rect('#info .guestMarkdown')
+      return [meta.top - panel.top, heading.top - meta.bottom, nav.top - heading.bottom,
+        content.top - nav.bottom, panel.bottom - content.bottom, heading.left - meta.left, content.left - heading.left]
+    })
+    assert(metrics.slice(0, 5).every(value => value >= 6), 'G1 separate rows ' + metrics)
+    assert(metrics.slice(5).every(value => Math.abs(value) <= 1), 'G1 aligned rows ' + metrics)
+    await noOverflow(page)
+  }
+  const checks = page.locator('#info .guestTask input[type=checkbox]:disabled')
+  assert.deepEqual(await checks.evaluateAll(nodes => nodes.map(node => node.checked)), [false, true, false, true, false])
+  assert.equal(await page.locator('#info strong').innerText(), '公開対象')
+  assert.doesNotMatch(await page.innerText('#info'), /- \[[ xX]\]|\*\*/)
+  if (process.argv.includes('--screenshots')) {
+    await page.screenshot({path: path.join(repo, 'artifacts', '144md-issue-' + width + '.png'), fullPage: true})
+  }
+  await page.locator('#issueNav [href$="/timeline"]').focus()
+  await page.keyboard.press('Enter')
+  await visible(page, '#comments')
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'issueHeading')
+  assert(await ring(heading), 'G4 keep keyboard focus')
+  await page.keyboard.press('Tab')
+  assert(await ring(page.locator('#issueNav a').first()))
+  const comment = page.locator('#entries > li').last()
+  assert.equal(await comment.locator('h4').innerText(), '確認事項')
+  assert.equal(await comment.locator('blockquote em').innerText(), '確認済み')
+  assert.equal(await comment.locator('del').innerText(), '取り消し')
+  assert.equal(await comment.locator('ol code').innerText(), '<code>')
+  assert.equal(await comment.locator('table th[scope=col]').count(), 2)
+  assert.equal(await comment.locator('table td').last().innerText(), 'OK')
+  assert.match(await comment.locator('pre code').innerText(), /^<b>literal<\/b>/)
+  assert.equal(await comment.locator('input[type=checkbox]:checked:disabled').count(), 1)
+  assert.equal(await comment.locator('a, img, form, script, iframe, svg, input:not(:disabled), [autofocus]').count(), 0)
+  assert.match(await comment.innerText(), /<input autofocus>/)
+  await noOverflow(page)
+  await page.click('.localeSwitch')
+  await page.click('.themeSwitch')
+  assert.equal(await page.locator('html').getAttribute('lang'), 'en')
+  assert.equal(await page.locator('html').getAttribute('data-theme'), 'light')
+  if (compact) assert(await page.evaluate(() => {
+    const rail = document.getElementById('rail')
+    const menu = document.getElementById('menuToggle')
+    return Math.abs(rail.querySelector('.preferences').getBoundingClientRect().top - menu.getBoundingClientRect().top) < 4
+  }), 'G5 keep narrow header controls on one line')
+  if (process.argv.includes('--screenshots')) {
+    await page.evaluate(() => Promise.all(document.getAnimations().map(a => a.finished)))
+    await page.screenshot({path: path.join(repo, 'artifacts', '144md-comment-' + width + '.png'), fullPage: true})
+  }
+  await noOverflow(page)
+  await page.click('#issueNav a[href="#/issues/144"]')
+  await visible(page, '#info')
+  assert.equal(await ring(heading), false)
+  assert.equal(await checks.count(), 5)
+  if (compact) assert.equal(await page.evaluate(() => document.getAnimations().length), 0)
+  assert(test.requests.every(request => request.kind === 'document'))
+  await test.close()
+  console.log('PASS G1–G5 public issue layout, read-only Markdown, inert markup, focus and themes at ' + width + 'px')
+}
+
 async function main() {
   if (process.argv.includes('--sample')) return sample()
   const sizes = [0, 1, 39, 40, 41]
   const changed = fixture(1)
   changed.name = '変更後の公開プロジェクト'
   changed.items[0].body = '更新済みの公開本文'
-  const rendered = render([...sizes.map(fixture), changed])
-  assert.equal(rendered.length, 6)
+  const rendered = render([...sizes.map(fixture), changed, markdownFixture()])
+  assert.equal(rendered.length, 7)
   const html = rendered[4]
   assert(!html.includes(literal))
   assert(html.includes('nonce-test-nonce'))
   const browser = await chromium.launch({ channel: 'chrome' })
   try {
+    await issueDetail(browser, rendered[6], 1484)
+    await issueDetail(browser, rendered[6], 360)
+    await issueDetail(browser, rendered[6], 320)
     await ui(browser, html, 1360)
     await ui(browser, html, 360)
     await boundaries(browser, sizes.map((size, index) => [size, rendered[index]]))
