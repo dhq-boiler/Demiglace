@@ -53,7 +53,7 @@ const gitBooks=(()=>{
       const file=node('div',chapter.path,'gitFile')
       file.setAttribute('role','status')
       area.replaceChildren(file,view,raw)
-      reader=createMarkdown(true,{host:view,text:chapter.body,title:title+'　'+chapter.path,scope:passageScope(page,source,index+1)})
+      reader=createMarkdown(true,{host:view,fullText:true,text:chapter.body,title:title+'　'+chapter.path,scope:passageScope(page,source,index+1)})
       readers.add(reader)
       reader.mountMarkdown([])
     }

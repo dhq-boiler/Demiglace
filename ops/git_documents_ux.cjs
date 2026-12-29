@@ -79,6 +79,7 @@ const {port,project,owner,member,mode}=JSON.parse(require('node:fs').readFileSyn
       }
     }else if(mode==='publish'){
       const p=await open(360)
+      await p.getByRole('tab',{name:'発議履歴'}).click()
       await click(p,'統合を確認して反映')
       await p.click('#sendDoc')
       await p.locator('#specDoc .docState').filter({hasText:'承認済み'}).waitFor()
@@ -86,6 +87,7 @@ const {port,project,owner,member,mode}=JSON.parse(require('node:fs').readFileSyn
     }else{
       const p=await open(360)
       await p.locator('#specDoc .gitOffline').getByText(/承認済みの保存版を表示中/).waitFor()
+      await p.getByRole('tab',{name:'発議履歴'}).click()
       await p.getByText('前の発議',{exact:true}).click()
       await p.locator('#specDoc .docChange').getByText('承認済み',{exact:true}).waitFor()
       await p.locator('#specDoc .docChange').getByText(/この版を読む/).click()

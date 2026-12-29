@@ -61,7 +61,7 @@ async function showDocumentTask(){
       data.waiting.join('・').toUpperCase()+dgText(' 承認待ち')
     const id=Object.keys(documentPages).find(k=>documentPages[k]===data.origin)
     const link=node('a',dgText('変更案を確認'))
-    link.href=projectPath(id)
+    link.href=projectPath(id)+'#history'
     task.append(node('strong',dgText('文書の発議 ')+data.number+'　'+state),
       node('span',data.changed.map(k=>documentTitles[k]).join(' ・ ')),link)
   }catch{
@@ -73,6 +73,9 @@ function documentOnly(){
 }
 
 const docPath=()=>'/'+selected+'/documents'
+function documentRevision(number){
+  return dgText('第{n}版').replace('{n}',number)
+}
 function documentState(c){
   if(c.status!=='pending')return {approved:dgText('承認済み'),rejected:dgText('却下'),withdrawn:dgText('取り下げ'),superseded:dgText('差し替え済み')}[c.status]
   if(!c.analysis)return dgText('影響分析待ち')
@@ -85,15 +88,26 @@ function documentButton(label,fn,cls=''){
   b.type='button'
   return b
 }
-async function openDocuments(id,number){
+function isDocumentHistory(id){
+  return documentPages[id]&&route().id===id&&location.hash==='#history'
+}
+function setDocumentHistory(show){
+  history.replaceState(null,'',projectPath(page)+(show?'#history':''))
+}
+function openProposal(number){
+  setDocumentHistory(true)
+  return openDocuments(page,number,true)
+}
+async function openDocuments(id,number,focusTab=false){
   const generation=++documentLoad,project=selected
+  linkedReader?.clearMarkdown()
   gitBooks.clear()
   documentReader?.clearMarkdown()
   const host=el(id)
   const title=node('h2',documentTitles[documentPages[id]])
   title.tabIndex=-1
   const header=node('div','','line')
-  const refresh=documentButton(dgText('最新の状態に更新'),()=>openDocuments(id))
+  const refresh=documentButton(dgText('最新の状態に更新'),()=>openDocuments(id,null,true))
   header.append(title,refresh)
   const status=node('p',dgText('文書を読み込み中…'),'docMessage')
   status.setAttribute('role','status')
@@ -102,6 +116,7 @@ async function openDocuments(id,number){
     const data=await api(docPath()+(number?'?number='+number:''))
     if(generation!==documentLoad||project!==selected||page!==id)return
     renderDocuments(data)
+    if(focusTab)moveFocus(host.querySelector('.docTabs [aria-selected=true]'))
     const ref=passageTarget(id),kind=documentPages[id]
     if(!ref||number!=null)return
     const version=data.current.find(x=>x.kind===kind)
@@ -111,6 +126,7 @@ async function openDocuments(id,number){
     }
     const prior=ref.version&&ref.version<=data.latest?await api(docPath()+'?number='+ref.version):null
     if(generation!==documentLoad||project!==selected||page!==id)return
+    if(!passageTarget(id))return
     const c=prior?.change,edit=c?.changes.find(x=>x.kind===kind)
     if(c?.status!=='approved'||!edit||!edit.chapters&&ref.chapter!==0){
       status.textContent=dgText('指定された承認版が見つかりません。現行版を表示しています。')
@@ -121,17 +137,60 @@ async function openDocuments(id,number){
       history.replaceState(null,'',projectPath(id))
       return openDocuments(id)
     }))
-    status.after(old)
+    host.querySelector('.docCurrent').prepend(old)
     if(edit.chapters)gitBooks.reader(old,edit.chapters,documentTitles[kind]+dgText('の旧版'),c.number)
     else{
       const view=node('div','','docBody')
       old.append(view)
-      linkedReader=createMarkdown(true,{host:view,text:edit.body,title:documentTitles[kind]+dgText('の旧版'),scope:passageScope(id,c.number)})
+      linkedReader=createMarkdown(true,{host:view,fullText:true,text:edit.body,title:documentTitles[kind]+dgText('の旧版'),scope:passageScope(id,c.number)})
       linkedReader.mountMarkdown([])
     }
   }catch(error){
     if(generation===documentLoad)status.textContent=dgText('取得できません。権限や接続を確認し、再読み込みしてください。')
   }
+}
+function documentTabs(host,kind,past){
+  const list=node('div','','docTabs')
+  list.setAttribute('role','tablist')
+  list.setAttribute('aria-label',documentTitles[kind])
+  const panels=[node('div','','docCurrent'),node('div','','docProposals')]
+  const tabs=[dgText('現行版'),dgText('発議履歴')].map((label,i)=>{
+    const panel=panels[i],tab=documentButton(label,()=>select(i))
+    tab.id=host.id+(i?'HistoryTab':'CurrentTab')
+    panel.id=tab.id+'Panel'
+    panel.tabIndex=0
+    panel.setAttribute('role','tabpanel')
+    panel.setAttribute('aria-labelledby',tab.id)
+    tab.setAttribute('role','tab')
+    tab.setAttribute('aria-controls',panel.id)
+    tab.onkeydown=e=>{
+      const next={ArrowRight:1-i,ArrowLeft:1-i,Home:0,End:1}[e.key]
+      if(next===undefined)return
+      e.preventDefault()
+      select(next)
+    }
+    list.append(tab)
+    return tab
+  })
+  function display(index){
+    tabs.forEach((tab,i)=>{
+      tab.setAttribute('aria-selected',i===index)
+      tab.tabIndex=i===index?0:-1
+      panels[i].hidden=i!==index
+    })
+  }
+  function select(index){
+    if(panels[index].hidden){
+      setDocumentHistory(index===1)
+      // An older proposal cannot tell us whether the latest one still blocks editing.
+      if(!index&&past)return openDocuments(page,null,true)
+      display(index)
+    }
+    tabs[index].focus()
+  }
+  display(isDocumentHistory(page)?1:0)
+  host.append(list,...panels)
+  return panels
 }
 function renderDocuments(data,message=''){
   linkedReader?.clearMarkdown()
@@ -144,22 +203,23 @@ function renderDocuments(data,message=''){
   const status=host.querySelector('.docMessage')
   status.textContent=message
   while(status.nextSibling)status.nextSibling.remove()
-  host.querySelector('.docJump')?.remove()
   if(data.git)host.append(gitBooks.status(data,canPropose&&!past&&!pending))
+  const [live,proposals]=documentTabs(host,kind,past)
   const current=node('article','','docSheet')
   const head=node('div','','line docHead')
-  head.append(node('h3',dgText('現行版')),node('span',active.revision?dgText('第')+active.revision+dgText('版'):dgText('未作成'),'charterVersion'))
+  head.append(node('span',active.revision?documentRevision(active.revision):dgText('未作成'),'charterVersion'))
   if(active.chapters)head.append(documentButton(dgText('目次へ'),()=>moveFocus(current.querySelector('.gitToc [aria-current=page]')),'gitJump'))
-  if(active.source)head.append(documentButton(dgText('発議 ')+active.source+dgText(' を見る'),()=>openDocuments(page,active.source)))
+  if(active.source)head.append(documentButton(dgText('発議 ')+active.source+dgText(' を見る'),()=>openProposal(active.source)))
   if(canPropose&&!pending&&!past&&!data.git?.current)head.append(documentButton(active.revision?dgText('修正を発議'):dgText('初版を発議'),()=>composeDocuments(data,false),'primary'))
   current.append(head)
+  if(pending)current.append(documentButton(dgText('発議 ')+c.number+'　'+documentState(c),()=>host.querySelector('.docTabs button:last-child').click(),'docPending'))
   if(data.git?.current)current.append(gitBooks.pin(data.git.current,true))
   attachExplanation(current,data.current,null,dgText('現行版の要求対応表'),Math.max(...data.current.map(v=>v.source)))
   if(active.chapters)gitBooks.reader(current,active.chapters,documentTitles[kind]+dgText('の現行版'),active.source)
   else if(active.revision){
     const view=node('div','','docBody')
     current.append(view)
-    documentReader=createMarkdown(true,{host:view,text:active.body,title:documentTitles[kind]+dgText('の現行版'),scope:passageScope(page,active.source)})
+    documentReader=createMarkdown(true,{host:view,fullText:true,text:active.body,title:documentTitles[kind]+dgText('の現行版'),scope:passageScope(page,active.source)})
     documentReader.mountMarkdown([])
     const raw=node('details')
     raw.append(node('summary',dgText('原文を見る')),node('pre',active.body))
@@ -168,21 +228,17 @@ function renderDocuments(data,message=''){
     current.append(node('p',documentHints[kind],'docIntro'))
     if(!pending)current.append(node('p',dgText('初版は影響分析の後、PM と PO がそれぞれ承認すると公開されます。'),'docMuted'))
   }
+  live.append(current)
   if(c){
     const nav=node('div','','line docHistory')
-    const older=documentButton(dgText('前の発議'),()=>openDocuments(page,c.number-1))
+    const older=documentButton(dgText('前の発議'),()=>openProposal(c.number-1))
     older.disabled=c.number<=1
-    const newer=documentButton(dgText('次の発議'),()=>openDocuments(page,c.number+1))
+    const newer=documentButton(dgText('次の発議'),()=>openProposal(c.number+1))
     newer.disabled=!past
     nav.append(node('strong',dgText('発議履歴　')+c.number+' / '+data.latest),older,newer)
-    if(past)nav.append(documentButton(dgText('最新に戻る'),()=>openDocuments(page)))
-    const change=changeView(data)
-    if(pending||past){
-      const jump=documentButton(dgText('現行版へ'),()=>moveFocus(current.querySelector('h3')),'docJump')
-      host.querySelector('.line').insertBefore(jump,host.querySelector('.line').lastChild)
-      host.append(nav,change,current)
-    }else host.append(current,nav,change)
-  }else host.append(current)
+    if(past)nav.append(documentButton(dgText('最新に戻る'),()=>openProposal()))
+    proposals.append(nav,changeView(data))
+  }else proposals.append(node('p',dgText('発議履歴はありません。'),'docMuted'))
   if(data.missing.length||!data.agent||data.stopped){
     const msg=[]
     if(!data.agent)msg.push(dgText('影響分析AIが未登録です。'))
@@ -212,7 +268,7 @@ function changeView(data){
     const section=node('section','','docReview')
     const line=node('div','','line')
     line.append(node('strong',documentTitles[old.kind]),node('span',edit?
-      (old.revision?dgText('第')+old.revision+dgText('版 → 第')+(old.revision+1)+dgText('版'):dgText('初版')):dgText('変更なし'),'docTag'))
+      (old.revision?documentRevision(old.revision)+' → '+documentRevision(old.revision+1):dgText('初版')):dgText('変更なし'),'docTag'))
     if(result)line.append(node('b',impactLabels[result.impact],'docImpact '+result.impact))
     section.append(line)
     if(result){
@@ -297,6 +353,7 @@ function documentForm(title,hint,submit,request,onSuccess){
       if(generation!==documentLoad||project!==selected||page!==id)return
       closeDocumentDialog()
       if(onSuccess)return onSuccess(data)
+      setDocumentHistory(true)
       renderDocuments(data,dgText('発議 ')+data.change.number+dgText(' を記録しました。')+documentState(data.change))
       moveFocus(el(page).querySelector('.docMessage'))
     }catch(error){

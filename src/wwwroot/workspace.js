@@ -232,7 +232,8 @@ function showPage(id,mode='push',focus=false,invite=false){
   const label=inviting?dgText('メンバーを招待'):id==='overview'?dgText('プロジェクトダッシュボード'):detail?section[id]+' | '+el('issueHeading').textContent:
     id==='issues'?issueDesk(dutyRoles).title:railItems.find(([key])=>key===id)[1]
   document.title=(selected&&id!=='projectHub'?el('heading').textContent+' ｜ ':'')+label+' | Demiglace'
-  const fragment=mode==='replace'&&(documentPages[id]||id==='charter')&&route().project===selected&&passageTarget(id)?location.hash:''
+  const fragment=mode==='replace'&&(documentPages[id]||id==='charter')&&route().project===selected&&
+    (passageTarget(id)||isDocumentHistory(id))?location.hash:''
   const path=projectPath(id,id==='pulls'?prRoute:choiceDetail?.sequence)+(inviting?'/invite':'')+fragment
   if(!deferredRoute&&location.pathname+location.search+location.hash!==path)history[mode+'State'](null,'',path)
   closeMenu()
@@ -286,7 +287,7 @@ async function restorePage(){
   if(page==='trialBudget')await loadTrials()
 }
 window.addEventListener('popstate',()=>{
-  if(el('home').hidden||location.hash&&!passageTarget(route().id))return
+  if(el('home').hidden||location.hash&&!passageTarget(route().id)&&!isDocumentHistory(route().id))return
   if(busy)deferredRoute=true
   else run(restorePage)
 })

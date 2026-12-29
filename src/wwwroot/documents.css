@@ -13,8 +13,14 @@
 .docMessage:empty,#docError:empty{display:none}
 .docAlert{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap;padding:.85rem 1rem;background:#fff6e4;color:#714509;border-left:.25rem solid #d6973b;border-radius:.35rem}
 .docHistory strong,.docHead h3,.docVote span{margin-right:auto}
-.docHead h3+.charterVersion{margin-left:-.25rem}
-.docHead:has(.charterVersion) h3{margin-right:0}
+.docHead .charterVersion{margin-right:auto}
+.docCurrent .docBody+details>pre{max-height:none}
+.docTabs{display:flex;gap:.35rem;border-bottom:1px solid var(--line);margin:1rem 0;padding-bottom:.28rem}
+.projectDocument .docTabs button{min-width:0;min-height:2.7rem;white-space:normal;font-weight:600;border-color:transparent;background:transparent;color:var(--muted);border-radius:.45rem}
+.projectDocument .docTabs button:is(:hover,[aria-selected=true]){color:var(--teal);background:color-mix(in srgb,var(--teal) 10%,transparent)}
+.projectDocument .docTabs button[aria-selected=true]{box-shadow:inset 0 -3px var(--teal)}
+.docPending{margin-top:.75rem}
+@media(forced-colors:active){.projectDocument .docTabs button[aria-selected=true]{border-bottom:3px solid Highlight}}
 .docTag,.docState,.docImpact{padding:.15rem .62rem;border-radius:1rem;font-size:.82rem;font-weight:600;background:#ebf0f2;color:#324e56}
 .docImpact.affected,.docState{background:#e3f4ee;color:#095442}
 .docImpact.uncertain,.docCaution{background:#fff2d4;color:#863c08}
@@ -96,12 +102,14 @@
 .gitPreview .docCompare pre{max-height:17rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
 @media(prefers-reduced-motion:no-preference){
   .gitPage .docBody,.gitPreview>details,.gitPin[open]>div{animation:reveal .16s ease-out}
+  .projectDocument .docTabs button{transition:background-color .16s ease-out,box-shadow .16s ease-out}
   .gitToc button{transition:background-color .15s ease-out,border-color .15s ease-out}
   .codeExplain[open]>div,.explainQuiz[open] p,.explainSource[open] pre{animation:reveal .16s ease-out}
   .docTrace[open]>.traceBody,.traceRow[open]>dl,.traceSources[open]>dl,.traceCheck details[open]>p{animation:reveal .16s ease-out}
   #docDialog[open],.docSheet,.docReview details[open] .docCompare,.docField label:not([hidden]){animation:reveal .16s ease-out}
 }
 @media(max-width:42rem){
+  .projectDocument .docTabs button{flex:1;padding:.4rem .25rem}
   .gitReader{grid-template-columns:minmax(0,1fr);gap:.7rem}
   .gitToc{max-height:13rem}
   .gitStatus button{width:100%}
