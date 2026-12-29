@@ -172,7 +172,7 @@ async function refreshRechecks(sequence){
       return action==='request'?dgText('チェック依頼を登録しました。検証担当からの回答をお待ちください。'):dgText('依頼を取り消しました。')
     }
     if((!eligible||!data.canRequest)&&state!=='accepted'){
-      const hint=data.stopped?dgText('緊急停止中のため要件適合チェックの受付を停止しています。'):
+      const hint=data.transferBlocked?postScope.reason('外部AIへの送信は未承認'):data.stopped?dgText('緊急停止中のため要件適合チェックの受付を停止しています。'):
         data.governed?dgText('この課題は割り当て済みの司法担当が検証します。'):
         !data.canRequest?dgText('チェックの依頼には課題の編集権限が必要です。'):
         isEnd(issueFlow,current.state)?dgText('終了した課題です。チェックには確認待ちへの遷移が必要です。'):

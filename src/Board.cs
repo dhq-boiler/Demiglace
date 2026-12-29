@@ -35,6 +35,7 @@ sealed partial class Store
         Log(project,actor?.Id,"issue."+(old==null?"create":action),item.Id,$"v{item.Revision} {item.State}");
         var at = DateTimeOffset.UtcNow;
         var definition=Flow(project);
+        GuestTransition(p,actor?.Id,old,item,at,definition);
         var node=definition.Nodes.Single(n=>n.Id==item.State);
         var route=old==null?null:definition.Edges.SingleOrDefault(e=>e.From==old.State && e.To==item.State && definition.Action(e)==action);
         var step=route?.Label is {} label?label+" → "+node.Label:

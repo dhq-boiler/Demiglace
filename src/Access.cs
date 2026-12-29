@@ -68,6 +68,14 @@ sealed partial class Store
         var digest = command == "disable" ? "" : Hash(Encoding.UTF8.GetBytes(token));
         var account=new Human(old?.Id ?? Guid.NewGuid(), name, digest);
         Save("user/" + name,account);
+        if(old!=null && (old.Digest.Length==0)!=(account.Digest.Length==0))
+            foreach(var project in Index(old.Id))
+            {
+                if(project!=DogfoodingProject)continue;
+                ResetLimitedProjectRead(project,old.Id);
+                Save(DocumentTerm(project,old.Id,"access-owner"),new GuidRef(Guid.NewGuid()));
+                Save(DocumentTerm(project,old.Id,"write"),new GuidRef(Guid.NewGuid()));
+            }
         if(command is "create-admin" or "disable")
             Save("system-admin/"+account.Id,new SystemRole(command=="create-admin"));
         if(command=="disable" && old!=null)
@@ -136,6 +144,7 @@ sealed partial class Store
     {
         var actorName=p.Members.GetValueOrDefault(actor)?.Name??next?.Name;
         var previous=p.Members.GetValueOrDefault(target);
+        UpdateLimitedProjectRead(p.Id,target,previous,next);
         if((previous?.Allows("legislate")==true)!=(next?.Allows("legislate")==true))
             ResetElector(p.Id,target);
         UpdateDocumentTerms(p.Id,target,previous,next);

@@ -118,6 +118,24 @@ sealed partial class Store
             if(batch.Project!=project) throw new Denied(404);
             return batch;
         }
+        if(project==DogfoodingProject)
+        {
+            // Trace, replay and improvement records mix content from other issues and earlier versions.
+            if(action is "get_trace" or "get_improvements" or "get_recipe" or "get_observation" or "request_replay" or "get_replay")
+                throw new Denied(403);
+            if(names.Contains("issue"))RequireTransfer(project,GetIssue(project,Id("issue")));
+            if(action=="get_issue")return new {item=TransferIssue(project,GetIssue(project,Id("issue")))};
+            if(action=="list_issues")
+            {
+                int requested=Number("page",0);
+                var book=ActiveGuestBook(project);
+                var visible=GuestRefs(project).Where(x=>book?.Items.GetValueOrDefault(x.Id)?.Ai is {} grant &&
+                    grant==GuestInput(GetIssue(project,x.Id))).ToArray();
+                if(requested<0 || requested>visible.Length/PageSize)throw new Denied(400);
+                return new {page=requested,more=visible.Length>(requested+1)*PageSize,
+                    items=visible.Skip(requested*PageSize).Take(PageSize).Select(x=>new {x.Id,x.Number,x.Title,x.Revision,x.State})};
+            }
+        }
         if(action=="get_handoffs")return AgentHandoff(principal,Id("issue"));
         if(action=="handoff_issue")return AgentHandoff(principal,Id("issue"),Number("revision",0),
             Number("workflow",0),Text("target",80),Text("reason",500));
@@ -179,7 +197,7 @@ sealed partial class Store
             int revision=Number("revision",0);
             if(revision<1) throw new Denied(400);
             var reason=input.TryGetProperty("reason",out _)?Text("reason",500):null;
-            return MoveCore(project,user,target,new(revision,Text("action",32),reason),false,client);
+            return TransferIssue(project,MoveCore(project,user,target,new(revision,Text("action",32),reason),false,client));
         }
         if(action=="get_observation")
         {

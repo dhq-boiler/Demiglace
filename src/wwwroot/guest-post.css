@@ -1,0 +1,17 @@
+.postingScope:not([hidden]){
+  display:flex; flex-wrap:wrap; align-items:center; gap:.55rem 1rem;
+  border-inline-start:4px solid currentColor; padding:.8rem 1rem;
+  background:color-mix(in srgb,currentColor 5%,transparent); border-radius:.35rem;
+  grid-column:1/-1; margin-block:.6rem; font-size:.94rem;
+  transition:background-color 160ms ease-out, border-color 160ms ease-out
+}
+.postingScope.publicPost{
+  background:color-mix(in srgb,#ed9727 16%,transparent);
+  border-color:#d68419
+}
+.postingScope label{display:flex;align-items:center;flex-wrap:wrap;gap:.65rem;font-weight:650}
+.postingScope [role=status]:empty{display:none}
+.postingScope [role=status]{font-weight:650}
+.scopeBadge{border:1px solid currentColor;border-radius:.4rem;padding:.1rem .42rem}
+#guestLink{padding-block:.45rem}
+@media(prefers-reduced-motion:reduce){.postingScope:not([hidden]){transition:none}}

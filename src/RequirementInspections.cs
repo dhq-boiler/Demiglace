@@ -28,7 +28,7 @@ sealed partial class Store
             var chapters=v.Git?ChaptersAt(p.Id,v.Source,v.Kind):[new GitChapter(v.Kind,SourceAt(p.Id,v.Source,v.Kind))];
             foreach(var c in chapters)list.Add(new($"d{list.Count}",v.Kind,c.Path,v.Revision,c.Body));
         }
-        string? block=Control(p.Id).Stopped?"緊急停止中":
+        string? block=!IssueTransferAllowed(p.Id,item)?"外部AIへの送信は未承認":Control(p.Id).Stopped?"緊急停止中":
             head.Git!=null && !GitComparison(ReadGit(p.Id),head.Git).Integrated?"Gitの現行版を取得・照合してください":
             list.Count==1?"参照できる承認済み文書がありません":
             Inspector(p.Id) is not {} a || !p.Members.TryGetValue(a.Owner,out var grant) || !grant.Allows("read")?

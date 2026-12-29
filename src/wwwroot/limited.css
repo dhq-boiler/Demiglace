@@ -1,0 +1,92 @@
+.limitedDesk{
+  --limited-surface:#fff;
+  --limited-inset:#f5f7f5;
+  --limited-text:#203730;
+  --limited-muted:#455e54;
+  --limited-line:#a6b8ae;
+  --limited-accent:#174f41;
+  --limited-accent-text:#fff;
+  --limited-error:#813816;
+  --limited-focus:#ad491f;
+  width:min(48rem,calc(100% - 1.5rem));
+  max-width:none;
+  max-height:calc(100dvh - 1.5rem);
+  margin:auto;
+  padding:clamp(.9rem,3vw,1.5rem);
+  border:1px solid var(--limited-line);
+  border-radius:1rem;
+  background:var(--limited-surface);
+  color:var(--limited-text);
+  overflow:auto;
+  overscroll-behavior:contain;
+}
+[data-theme=dark] .limitedDesk{
+  --limited-surface:#192922;
+  --limited-inset:#22362c;
+  --limited-text:#eef5f0;
+  --limited-muted:#b8ccc1;
+  --limited-line:#71877b;
+  --limited-accent:#b0e4cf;
+  --limited-accent-text:#122b20;
+  --limited-error:#ffc1a8;
+  --limited-focus:#ffb585;
+  color-scheme:dark;
+}
+.limitedDesk::backdrop{background:rgb(12 25 19 / .62)}
+.limitedDesk :is(h2,h3,h4,p){margin:0}
+.limitedDesk :is(h2,h3,h4){line-height:1.35}
+.limitedDesk h4{font-size:1.05rem}
+.limitedHeader,.limitedRow{display:flex;align-items:center;flex-wrap:wrap;gap:.55rem}
+.limitedHeader{justify-content:space-between;gap:.75rem}
+.limitedContent,.limitedCards{display:grid;gap:.75rem}
+.limitedContent,.limitedStatus:not(:empty){margin-top:1rem}
+.limitedStatus.limitedError{color:var(--limited-error)}
+.limitedDesk .limitedMeta{font-size:.9rem;color:var(--limited-muted)}
+.limitedCard,.limitedDesk .limitedForm{
+  display:grid;
+  justify-items:start;
+  gap:.65rem;
+  padding:.85rem;
+  margin:0;
+  background:var(--limited-inset);
+  border:1px solid var(--limited-line);
+  border-radius:.75rem;
+  min-width:0;
+}
+.limitedDesk .limitedText{white-space:pre-wrap;overflow-wrap:anywhere}
+.limitedDesk .limitedForm>label{width:100%;margin:0}
+.limitedDesk .limitedPeople{
+  width:100%;
+  max-height:min(45dvh,24rem);
+  display:grid;
+  gap:.3rem;
+  overflow:auto;
+  margin:0;
+  padding:.3rem .5rem .6rem;
+}
+.limitedDesk .limitedPerson{display:flex;align-items:flex-start;gap:.6rem;padding:.25rem 0}
+.limitedPerson input{flex:none;margin:.25rem 0 0;accent-color:var(--limited-accent)}
+.limitedHistory{display:grid;gap:.7rem;padding-inline-start:1.35rem;margin:0}
+.limitedDesk :is(button,input:not([type=checkbox]),textarea,select){
+  background:var(--limited-surface);
+  color:var(--limited-text);
+  border-color:var(--limited-line);
+}
+.limitedDesk button:hover{background:var(--limited-inset)}
+.limitedDesk button.primary,.limitedDesk button[aria-pressed=true]{
+  background:var(--limited-accent);
+  color:var(--limited-accent-text);
+  border-color:var(--limited-accent);
+}
+.limitedDesk :focus-visible{outline:3px solid var(--limited-focus);outline-offset:2px}
+@media(prefers-reduced-motion:no-preference){
+  .limitedDesk[open]{animation:limitedOpen 150ms ease-out}
+  @keyframes limitedOpen{from{opacity:.55;transform:translateY(.3rem)}}
+}
+@media(prefers-reduced-motion:reduce){
+  .limitedDesk button,.limitedDesk button:active{transition:none;transform:none}
+}
+@media(max-width:32rem){
+  .limitedHeader{align-items:flex-start;flex-direction:column}
+  .limitedDesk :is(.limitedCard,.limitedForm){padding:.65rem}
+}

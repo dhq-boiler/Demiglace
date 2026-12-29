@@ -5,7 +5,7 @@ issueTool('translationPanel','translations',({data,root,status,refresh,button,ad
   const messages={pending:dgText('翻訳待ち / Pending'),answered:dgText('翻訳済み / Translated'),failed:dgText('翻訳に失敗しました / Failed'),
     cancelled:dgText('依頼を取り消しました / Cancelled'),expired:dgText('期限切れ / Expired'),stale:dgText('版または権限が変わりました / Out of date')}
   const request=data.request
-  status.textContent=[messages[data.status],data.block].filter(Boolean).join(' ・ ')
+  status.textContent=[messages[data.status],postScope.reason(data.block)].filter(Boolean).join(' ・ ')
   if(request){
     add(root,'strong',fields[request.field]+' → '+languages[request.language]+' ／ v'+data.revision)
     const pair=add(root,'div','')

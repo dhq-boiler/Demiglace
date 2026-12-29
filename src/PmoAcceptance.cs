@@ -49,6 +49,7 @@ sealed partial class Store
         foreach(var target in release.Targets)
         {
             var item=GetIssue(project,target.Issue);
+            RequireTransfer(project,item);
             var root=ReviewRoot(project,item.Id);
             var n=Count(root);
             var key=AcceptanceKey(project,item.Id,target.Revision);
@@ -85,7 +86,7 @@ sealed partial class Store
         var p=Load<Project>($"project/{project}")??throw new Denied(404);
         var charter=Charter(project);
         var control=Control(project);
-        return plan.Target.Issue==item.Id && plan.Target.Revision==item.Revision && plan.Target.Number==item.Number &&
+        return IssueTransferAllowed(project,item) && plan.Target.Issue==item.Id && plan.Target.Revision==item.Revision && plan.Target.Number==item.Number &&
             plan.Target.Entries==request.Entries && plan.Target.Sequence+1==request.Sequence &&
             plan.HandoffRevision==(item.ReviewTransfer?.WorkflowRevision??0) &&
             (item.ReviewTransfer==null || item.ReviewTransfer.Coordinator==plan.Owner) &&
@@ -100,7 +101,7 @@ sealed partial class Store
     void StartRegisteredAcceptance(Project p,Issue item)
     {
         var plan=Load<AcceptancePlan>(AcceptanceKey(p.Id,item.Id,item.Revision));
-        if(plan==null)return;
+        if(plan==null || !IssueTransferAllowed(p.Id,item))return;
         var root=ReviewRoot(p.Id,item.Id);
         int n=checked(Count(root)+1), entries=Count($"entries/{p.Id}/{item.Id}");
         var request=new ReviewRequest(Guid.NewGuid(),n,item.Revision,entries,plan.Owner,PmoAgent,DateTimeOffset.UtcNow,

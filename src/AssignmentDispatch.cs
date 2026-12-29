@@ -57,6 +57,7 @@ sealed partial class Store
     string? DispatchBlock(Project p,Issue item,AssignmentJob job)
     {
         var id=p.Id;
+        if(!IssueTransferAllowed(id,item))return "外部AIへの送信は未承認";
         if(Control(id).Stopped)return "緊急停止中";
         if(job.Stamp!=CurrentStamp(p,item.Id) || job.Routes!=RoutesFor(id).Revision ||
             job.Flow!=Flow(id).Revision || job.HandoffRevision!=DispatchHandoffRevision(Handoffs(id),item.Fields.Type) ||

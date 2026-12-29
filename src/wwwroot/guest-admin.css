@@ -1,0 +1,164 @@
+.guestAdmin {
+  --guest-surface: var(--dark-surface, #fff);
+  --guest-panel: var(--dark-raised, #f2f6f3);
+  --guest-border: var(--line, #b7c7bd);
+  --guest-muted: var(--muted, #455e54);
+  --guest-error: var(--dark-error, #8f2f19);
+  width: min(calc(100% - 1.5rem), 56rem);
+  max-height: calc(100dvh - 1.5rem);
+  padding: clamp(.85rem, 3vw, 1.5rem);
+  color: inherit;
+  background: var(--guest-surface);
+  border: 1px solid var(--guest-border);
+  border-radius: 1rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+
+.guestAdmin::backdrop {
+  background: #152f2ba6;
+}
+
+.guestAdminHeading {
+  margin: 0 0 .75rem;
+}
+
+.guestAdminContent > :first-child {
+  margin-top: 0;
+}
+
+.guestAdminContent > :last-child {
+  margin-bottom: 0;
+}
+
+.guestAdminStatus,
+.guestAdminCounts,
+.guestAdminMeta {
+  color: var(--guest-muted);
+}
+
+.guestAdminStatus:empty,
+.guestAdminError:empty,
+.guestAdminMeta:empty {
+  display: none;
+}
+
+.guestAdminError {
+  color: var(--guest-error);
+  font-weight: 600;
+}
+
+.guestAdminActions,
+.guestAdminRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .85rem;
+}
+
+.guestAdminActions {
+  margin-top: 1.25rem;
+  padding-top: .85rem;
+  border-top: 1px solid var(--guest-border);
+}
+
+.guestAdminActions .primary {
+  margin-inline-start: auto;
+}
+
+.guestAdmin input[type="search"] {
+  margin-bottom: .85rem;
+}
+
+.guestAdminCheck {
+  display: flex;
+  align-items: start;
+  gap: .55rem;
+  padding-block: .3rem;
+  cursor: pointer;
+}
+
+.guestAdminCheck:has(:disabled) {
+  cursor: default;
+}
+
+.guestAdminCheck input {
+  flex: none;
+  padding: 0;
+  margin: .22em 0 0;
+}
+
+.guestAdminItems {
+  display: grid;
+  gap: .55rem;
+  list-style: none;
+  margin: .5rem 0 1.1rem;
+  padding: 0;
+}
+
+.guestAdminItem {
+  display: grid;
+  gap: .3rem;
+  padding: .75rem;
+  border: 1px solid var(--guest-border);
+  border-radius: .6rem;
+}
+
+.guestAdminMeta { font-size: .9rem; }
+
+.guestAdminPublishers,
+.guestAdminDetails {
+  display: grid;
+  align-items: start;
+  gap: .35rem;
+  margin: 1rem 0;
+  padding: .6rem .8rem;
+  border: 1px solid var(--guest-border);
+  border-radius: .6rem;
+}
+
+.guestAdminPublishers legend,
+.guestAdminDetails legend {
+  padding-inline: .35rem;
+}
+
+.guestAdminDetails h4 {
+  margin: .5rem 0 0;
+}
+
+.guestAdminText {
+  margin: 0 0 .5rem;
+  padding: .55rem .7rem;
+  background: var(--guest-panel);
+  border-radius: .35rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+}
+
+.guestAdminPreview {
+  display: block;
+  width: 100%;
+  height: clamp(13rem, 50dvh, 36rem);
+  margin-block: .8rem;
+  border: 1px solid var(--guest-border);
+  border-radius: .6rem;
+  background: var(--guest-panel);
+}
+
+@media (max-width: 34rem) {
+  .guestAdminActions > button {
+    flex: 1 1 12rem;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .guestAdmin[open] {
+    animation: guestAdminReveal .15s ease-out;
+  }
+
+  @keyframes guestAdminReveal {
+    from { opacity: .6; transform: translateY(4px); }
+  }
+}

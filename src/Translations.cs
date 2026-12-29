@@ -41,7 +41,7 @@ sealed partial class Store
         var status=TranslationStatus(p,item,prior);
         var agent=Translator(p);
         var sources=Translatable(item.Fields);
-        var block=Control(id).Stopped?"緊急停止中":agent==null?"翻訳専用AIが未設定または失効中":null;
+        var block=!IssueTransferAllowed(id,item)?"外部AIへの送信は未承認":Control(id).Stopped?"緊急停止中":agent==null?"翻訳専用AIが未設定または失効中":null;
         var latest=prior?.Number??0;
         if(input!=null)
         {

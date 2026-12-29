@@ -7,6 +7,9 @@
 <link rel="stylesheet" href="/members.css">
 <link rel="stylesheet" href="/dashboard.css">
 <link rel="stylesheet" href="/workspace.css">
+<link rel="stylesheet" href="/guest-admin.css">
+<link rel="stylesheet" href="/limited.css">
+<link rel="stylesheet" href="/guest-post.css">
 <link rel="stylesheet" href="/participation.css">
 <link rel="stylesheet" href="/cloud.css">
 <link rel="stylesheet" href="/duties.css">
@@ -184,7 +187,7 @@
 <dialog id="prDialog" aria-labelledby="prDialogTitle"></dialog>
 </section>
 <section id="issues" hidden>
-<div class="line"><h2>課題一覧</h2><button id="manageTags" hidden>タグ管理</button><button id="loadIssues">課題を更新</button><button class="primary" id="newIssue">＋ 課題を登録</button></div>
+<div class="line"><h2>課題一覧</h2><button type="button" id="guestSettings" hidden></button><button type="button" id="limitedIssues" hidden></button><button id="manageTags" hidden>タグ管理</button><button id="loadIssues">課題を更新</button><button class="primary" id="newIssue">＋ 課題を登録</button></div>
 <div id="issueTools">
 <details id="pullQueue" hidden>
 <summary>統合待ち</summary>
@@ -367,11 +370,13 @@
 <button type="submit" class="danger">作業の中断を要求</button>
 </form>
 </details>
+<div id="guestLink" class="line" hidden></div>
 <form id="report" hidden>
 <p id="issueInfo" tabindex="-1"></p><div id="workflow" class="line"></div>
 <section id="rechecks" hidden aria-label="要件適合チェック" tabindex="-1"></section>
+<div id="reportScope" class="postingScope" hidden></div>
 <fieldset id="fields">
-<label class="wide">件名（必須）<input name="title" required maxlength="160" placeholder="例　変更を却下しても文書に差分が残る"><small id="publicTitleNotice" hidden>このプロジェクトの件名と状態は一般公開されます。件名に個人情報や秘密情報を含めないでください。 <a href="/public/dogfooding" target="_blank" rel="noopener noreferrer">公開一覧を確認 ↗</a></small></label>
+<label class="wide">件名（必須）<input name="title" required maxlength="160" placeholder="例　変更を却下しても文書に差分が残る"></label>
 <div class="wide" id="tagArea" hidden><strong id="tagHeading">タグ</strong>
 <div class="tagGroup" role="group" aria-labelledby="tagHeading" id="tagChoices"></div></div>
 <label>種別<select name="type"><option value="bug">不具合</option><option value="feature">機能要求</option><option value="improvement">改善</option><option value="task">作業</option></select></label>
@@ -475,7 +480,7 @@
 </div>
 </details>
 <section id="comments"><div class="line"><h3 tabindex="-1">タイムライン</h3>
-<button id="refreshTimeline" type="button">履歴を更新</button><button type="button" id="lastTimeline">最新へ</button></div>
+<button type="button" id="limitedNotes" hidden></button><button id="refreshTimeline" type="button">履歴を更新</button><button type="button" id="lastTimeline">最新へ</button></div>
 <small id="timelineStatus" role="status"></small>
 <ol id="entries" aria-label="課題の履歴（古い順）"></ol>
 <div id="timelineActions" hidden>
@@ -489,6 +494,7 @@
 </div>
 </div>
 <form id="addNote" hidden>
+<div id="commentScope" class="wide postingScope" hidden></div>
 <div class="wide" id="commentMarkdown">
 <div class="line"><strong>コメント</strong><span id="noteMdCount"></span>
 <label>ツールバー<select id="noteMdMode"><option value="auto">自動</option><option value="classic">クラシック</option></select></label>
@@ -500,7 +506,7 @@
 <textarea id="note" aria-label="コメントの Markdown 原文" maxlength="4000" rows="8"></textarea>
 <p id="noteMdStatus" role="status"></p>
 </div>
-<button>コメントを追加</button>
+<button id="postComment">コメントを追加</button>
 <button type="button" id="cancelNote">キャンセル</button></form>
 <form id="addFile" hidden><label>添付（1ファイル 1 MiB まで）<input type="file" id="file" required></label>
 <label>公開範囲<select id="kind"><option value="normal">通常（課題の閲覧者）</option><option value="log">機密ログ</option><option value="video">機密録画</option><option value="file">機密ファイル</option></select></label>
@@ -871,6 +877,9 @@
 <script src="/timeline.js"></script>
 <script src="/github.js"></script>
 <script src="/board.js"></script>
+<script src="/guest-admin.js"></script>
+<script src="/limited.js"></script>
+<script src="/guest-post.js"></script>
 <script src="/issue-flow.js"></script>
 <script src="/handoffs.js"></script>
 <script src="/handoff-diagram.js"></script>

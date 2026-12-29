@@ -27,7 +27,7 @@ function syncTimelineActions(data){
   el('timelineActions').hidden=!writable||!data||!el('addNote').hidden||!el('addFile').hidden
   el('newReview').disabled=!data?.canRequest
   el('editTicket').disabled=!!data?.governed||approvalLocked(current?.state)
-  el('timelineReviewHint').textContent=!data||data.canRequest?'':data.stopped?dgText('緊急停止中のため依頼できません。'):
+  el('timelineReviewHint').textContent=!data||data.canRequest?'':data.transferBlocked?postScope.reason('外部AIへの送信は未承認'):data.stopped?dgText('緊急停止中のため依頼できません。'):
     data.governed?dgText('分掌済みのため担当者のみ操作できます。'):
     data.pending?dgText('依頼済みです。'):dgText('確認待ちになると依頼できます。')
 }
@@ -46,7 +46,7 @@ for(const [name,formId,control] of [['Comment','addNote','note'],['Attachment','
     timelinePopup(false)
     el('timelineActions').hidden=true
     el(formId).hidden=false
-    if(formId==='addNote')noteEditor.mountMarkdown(evidenceOptions)
+    if(formId==='addNote'){postScope.note();noteEditor.mountMarkdown(evidenceOptions)}
     else moveFocus(el(control))
   }
   el(control==='note'?'cancelNote':'cancelFile').onclick=()=>{

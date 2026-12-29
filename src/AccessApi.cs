@@ -82,6 +82,8 @@ static partial class AccessApi
         MapParticipation(group);
         MapPublication(app,group,slots);
         MapDogfooding(app,slots);
+        MapGuestAdmin(group);
+        MapLimited(group);
         MapDelegation(group);
         MapLegislation(group);
         MapDocuments(group);

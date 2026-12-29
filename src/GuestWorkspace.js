@@ -1,0 +1,589 @@
+'use strict'
+;(() => {
+  const el = id => document.getElementById(id)
+  const root = document.documentElement
+  const text = (ja, en) => root.lang === 'ja' ? ja : en
+  const pageSize = 40
+  const routes = [
+    ['navHome', '#/', 'dashboard', 'ダッシュボード', 'Dashboard'],
+    ['navIssues', '#/issues', 'issues', '課題一覧', 'Issues'],
+    ['navBoard', '#/board', 'board', 'カンバン', 'Board'],
+    ['navFlow', '#/flow', 'flow', '状態遷移図', 'Workflow']
+  ]
+  const icons = {
+    dashboard: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+    issues: 'M3 6l2 2 4-5M12 6h9M3 13l2 2 4-5M12 13h9M4 20h4M12 20h9',
+    board: 'M3 4h4v12H3zM10 4h4v16h-4zM17 4h4v8h-4z',
+    flow: 'M3 3h6v6H3zM15 15h6v6h-6zM9 6h6q3 0 3 3v3m-3-3 3 3 3-3M3 15h6v6H3zM6 9v6',
+    menu: 'M3 5h18M3 12h18M3 19h18',
+    list: 'M4 5h1m4 0h11M4 12h1m4 0h11M4 19h1m4 0h11',
+    details: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3',
+    timeline: 'M3 11a9 9 0 1 1 2 7M3 5v6h6M12 7v5l3 2',
+    bug: 'M8 8h8a2 2 0 0 1 2 2v5a6 6 0 0 1-12 0v-5a2 2 0 0 1 2-2M9 8V6a3 3 0 0 1 6 0v2M12 13v8M3 6l3 4m12 0 3-4M2 13h4m12 0h4M3 20l4-3m10 0 4 3',
+    feature: 'M12 2l3 7 7 3-7 3-3 7-3-7-7-3 7-3z',
+    improvement: 'M3 18l7-7 4 4 7-9M14 6h7v7',
+    task: 'M4 4h16v16H4zM8 12l3 3 5-6'
+  }
+  const types = new Map([
+    ['bug', ['不具合', 'Bug']], ['feature', ['機能要求', 'Feature']],
+    ['improvement', ['改善', 'Improvement']], ['task', ['作業', 'Task']]
+  ])
+  const stateTranslations = new Map([
+    ['未対応', 'Open'], ['対応中', 'In progress'], ['確認待ち', 'In review'],
+    ['レビュー待ち', 'Awaiting review'], ['完了', 'Done']
+  ])
+  const eventKinds = new Map([
+    ['created', ['課題を登録', 'Issue created']],
+    ['step', ['状態を変更', 'Status changed']],
+    ['comment', ['コメント', 'Comment']]
+  ])
+  const live = window === window.top && /^https?:$/.test(location.protocol) &&
+    location.pathname === '/public/dogfooding'
+  const preview = location.href === 'about:srcdoc'
+  const limits = new Map()
+  let previewHash = '#/'
+  let returnTo = '#/issues'
+  let returnIssue
+  let data, source, request
+  let status = 'loading'
+  let states = new Map()
+  let availableTypes = []
+  let selectedState
+
+  function node(tag, content = '', className = '') {
+    const element = document.createElement(tag)
+    element.className = className
+    element.textContent = content
+    return element
+  }
+
+  function svg(tag, attributes) {
+    const element = document.createElementNS('http://www.w3.org/2000/svg', tag)
+    for (const [key, value] of Object.entries(attributes)) element.setAttribute(key, value)
+    return element
+  }
+
+  function icon(key) {
+    const element = svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true', focusable: 'false', class: 'workspaceIcon' })
+    element.append(svg('path', { d: icons[key] }))
+    return element
+  }
+
+  function label(element, caption, key) {
+    const captionNode = node('span', caption)
+    element.replaceChildren(...(key ? [icon(key), captionNode] : [captionNode]))
+  }
+
+  function link(href, caption, key) {
+    const anchor = node('a')
+    anchor.href = href
+    label(anchor, caption, key)
+    return anchor
+  }
+
+  function stateLabel(name) {
+    return text(name, stateTranslations.get(name) ?? name)
+  }
+
+  function typeLabel(kind) {
+    return text(...(types.get(kind) ?? [kind, kind]))
+  }
+
+  function tone(state) {
+    return states.get(state)?.terminal ? 'done' : ['working', 'review'].includes(state) ? state : ''
+  }
+
+  function metadata(issue) {
+    const kind = node('span', typeLabel(issue.type), 'ticketType')
+    kind.dir = 'auto'
+    if (types.has(issue.type)) kind.prepend(icon(issue.type))
+    const state = node('strong', stateLabel(states.get(issue.state).label))
+    state.dir = 'auto'
+    const meta = node('div', '', 'metadata')
+    meta.append(kind, state)
+    return meta
+  }
+
+  function issuePath(number) {
+    return '#/issues/' + number
+  }
+
+  function card(issue) {
+    const item = node('article', '', 'ticket')
+    item.dataset.state = tone(issue.state)
+    const title = link(issuePath(issue.number), '#' + issue.number + ' ' + issue.title)
+    title.className = 'issueLink'
+    title.lastChild.dir = 'auto'
+    item.append(metadata(issue), title)
+    return item
+  }
+
+  function buttons() {
+    const container = el('statePicks')
+    const counts = new Map()
+    for (const { state } of data?.items ?? []) counts.set(state, (counts.get(state) ?? 0) + 1)
+    function pick(state, name, count) {
+      const button = node('button', name)
+      button.type = 'button'
+      button.append(node('span', count))
+      button.onclick = () => {
+        selectedState = state
+        filter()
+      }
+      container.append(button)
+    }
+    container.replaceChildren()
+    if (!data) return
+    pick(undefined, text('すべて', 'All'), data.items.length)
+    for (const { id, label } of states.values()) pick(id, stateLabel(label), counts.get(id) ?? 0)
+  }
+
+  function showCards(box, items, lane) {
+    const count = limits.get(lane) ?? pageSize
+    box.append(...items.slice(0, count).map(card))
+    if (items.length <= count) return
+    const more = node('button', text(`続きを表示（残り ${items.length - count} 件）`,
+      `Show more (${items.length - count} remaining)`), 'guestMore')
+    more.type = 'button'
+    more.onclick = () => {
+      limits.set(lane, count + pageSize)
+      const next = items[count].number
+      renderIssues()
+      el('results').querySelector(`a[href="${issuePath(next)}"]`).focus()
+    }
+    box.append(more)
+  }
+
+  function routeHash() {
+    return preview ? previewHash : location.hash || '#/'
+  }
+
+  function renderIssues() {
+    const board = routeHash() === '#/board'
+    const normalize = value => value.normalize('NFKC').toLowerCase()
+    const tokens = normalize(el('query').value.trim()).split(/\s+/).filter(Boolean)
+    const kind = availableTypes[el('typeFilter').value]
+    const items = data.items.filter(issue => {
+      if ((selectedState !== undefined && issue.state !== selectedState) || (kind && issue.type !== kind)) return false
+      const state = states.get(issue.state).label
+      const corpus = normalize([issue.title, issue.body, state, stateLabel(state), typeLabel(issue.type)].join(' '))
+      return tokens.every(token => /^#\d+$/.test(token) ?
+        token.replace('#', '') === String(issue.number) : corpus.includes(token))
+    })
+    el('matches').textContent = text(`${items.length} / ${data.items.length} 件`, `${items.length} of ${data.items.length} issues`)
+    const selected = [...states.keys()].indexOf(selectedState) + 1
+    Array.from(el('statePicks').children).forEach((button, index) =>
+      button.setAttribute('aria-pressed', String(index === selected)))
+    el(board ? 'listView' : 'boardView').removeAttribute('aria-current')
+    el(board ? 'boardView' : 'listView').setAttribute('aria-current', 'page')
+    const results = el('results')
+    results.replaceChildren()
+    results.className = board ? 'kanban' : 'records'
+    if (!items.length) {
+      results.append(node('p', data.items.length ?
+        text('条件に一致する課題はありません。', 'No matching issues.') :
+        text('公開中の課題はありません。', 'No public issues.')))
+      return
+    }
+    if (!board) {
+      showCards(results, items)
+      return
+    }
+    for (const { id, label } of states.values()) {
+      if (selectedState !== undefined && selectedState !== id) continue
+      const lane = node('section', '', 'lane ' + tone(id))
+      const rows = items.filter(issue => issue.state === id)
+      const heading = node('h3', stateLabel(label) + ' · ' + rows.length)
+      lane.append(heading)
+      showCards(lane, rows, id)
+      results.append(lane)
+    }
+  }
+
+  function filter() {
+    limits.clear()
+    renderIssues()
+  }
+
+  function story(issue, timeline) {
+    el('issueHeading').textContent = issue ? '#' + issue.number + ' ' + issue.title :
+      text('課題が見つかりません', 'Issue not found')
+    el('meta').replaceChildren()
+    el('info').replaceChildren()
+    el('entries').replaceChildren()
+    el('info').hidden = !issue || timeline
+    el('comments').hidden = !issue || !timeline
+    el('noEvents').hidden = !issue || issue.events.length > 0
+    const nav = el('issueNav')
+    nav.replaceChildren(link(returnIssue === issue?.number ? returnTo : '#/issues', text('← 戻る', '← Back')))
+    if (!issue) return
+    el('meta').dataset.state = tone(issue.state)
+    el('meta').append(metadata(issue))
+    const path = issuePath(issue.number)
+    nav.append(link(path, text('詳細', 'Details'), 'details'), link(path + '/timeline', text('タイムライン', 'Timeline'), 'timeline'))
+    nav.children[timeline ? 2 : 1].setAttribute('aria-current', 'page')
+    if (!timeline) {
+      const body = node('p', issue.body || text('公開された本文はありません。', 'No public description.'))
+      body.dir = 'auto'
+      el('info').append(body)
+      return
+    }
+    const clock = new Intl.DateTimeFormat(text('ja-JP', 'en-US'), {
+      year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+    })
+    for (const event of issue.events) {
+      const row = node('li', '', 'eventRow')
+      const line = node('div', '', 'line')
+      const time = node('time', clock.format(new Date(event.time)))
+      time.dateTime = new Date(event.time).toISOString()
+      line.append(node('strong', text(...eventKinds.get(event.kind))), time)
+      row.append(line)
+      if (event.kind !== 'created') {
+        const value = event.kind === 'comment' ? event.text :
+          stateLabel(event.before) + ' → ' + stateLabel(event.after)
+        const paragraph = node('p', value)
+        paragraph.dir = 'auto'
+        row.append(paragraph)
+      }
+      el('entries').append(row)
+    }
+  }
+
+  function drawWorkflow() {
+    const { nodes, edges } = data.flow
+    const graph = el('graph')
+    const list = el('charterEdges')
+    graph.replaceChildren()
+    list.replaceChildren()
+    el('flowHint').textContent = nodes.length ? text('状態を選ぶと、その状態の課題を一覧で確認できます。',
+      'Select a status to see the issues in it.') : ''
+    el('flowRegion').hidden = !nodes.length
+    el('noFlow').hidden = !!nodes.length
+    if (!nodes.length) return
+    const pitch = 170, half = 70, boxHeight = 92
+    const index = new Map(nodes.map(({ id }, i) => [id, i]))
+    const x = id => (index.get(id) + .5) * pitch
+    const links = edges.map(({ from, to }) => ({ from, to, span: index.get(to) - index.get(from) }))
+    const top = Math.max(46, ...links.map(({ span }) => 32 + span * 16))
+    const height = top + boxHeight + Math.max(46, ...links.map(({ span }) => 32 - span * 16))
+    const canvas = svg('svg', {
+      width: nodes.length * pitch, height, role: 'group', 'aria-labelledby': 'workflowTitle workflowStates', focusable: 'false'
+    })
+    const title = svg('title', { id: 'workflowTitle' })
+    title.textContent = text('状態遷移図', 'Workflow')
+    const description = svg('desc', { id: 'workflowStates' })
+    description.textContent = nodes.map(({ label, terminal }) =>
+      stateLabel(label) + (terminal ? text('（終了）', ' (end)') : '')).join(text('、', ', '))
+    const arrow = svg('marker', { id: 'workflowArrow', viewBox: '0 0 10 10', refX: 9, refY: 5, markerWidth: 6, markerHeight: 6, orient: 'auto' })
+    arrow.append(svg('path', { d: 'M0 0 L10 5 L0 10 Z', fill: 'context-stroke' }))
+    canvas.append(title, description, arrow)
+    function port(edge, id) {
+      const neighbors = links.filter(other => other.span !== 1 && Math.sign(other.span) === Math.sign(edge.span) &&
+        (other.from === id || other.to === id))
+      const adjacent = other => x(other.from === id ? other.to : other.from)
+      neighbors.sort((a, b) => Math.sign(adjacent(a) - x(id)) - Math.sign(adjacent(b) - x(id)) ||
+        adjacent(b) - adjacent(a))
+      return x(id) + (neighbors.indexOf(edge) - (neighbors.length - 1) / 2) *
+        Math.min(22, (2 * half - 24) / Math.max(1, neighbors.length - 1))
+    }
+    for (const edge of links) {
+      const { from, to, span } = edge
+      const y = span < 0 ? top + boxHeight : top
+      const crest = y - (span < 0 ? -1 : 1) * (20 + Math.abs(span) * 16)
+      const a = span === 0 ? x(from) - 22 : port(edge, from)
+      const b = span === 0 ? x(to) + 22 : port(edge, to)
+      const d = span === 1 ? `M${x(from) + half} ${top + boxHeight / 2} H${x(to) - half - 3}` :
+        `M${a} ${y} C${a} ${crest} ${b} ${crest} ${b} ${y + (span < 0 ? 3 : -3)}`
+      const edgePath = svg('path', { d, class: span < 0 ? 'guestEdge returns' : 'guestEdge', 'marker-end': 'url(#workflowArrow)' })
+      canvas.append(edgePath)
+      const row = node('li', stateLabel(states.get(from).label) + ' → ' + stateLabel(states.get(to).label))
+      row.onpointerenter = () => edgePath.classList.add('traceEdge')
+      row.onpointerleave = () => edgePath.classList.remove('traceEdge')
+      list.append(row)
+    }
+    for (const { id, label, terminal } of nodes) {
+      const frame = svg('foreignObject', { x: x(id) - half, y: top, width: 2 * half, height: boxHeight })
+      const box = node('button', '', terminal ? 'guestState endNode' : 'guestState')
+      box.type = 'button'
+      box.setAttribute('aria-label', text(stateLabel(label) + 'の課題を表示', 'View issues in ' + stateLabel(label)))
+      box.onclick = () => {
+        el('query').value = el('typeFilter').value = ''
+        selectedState = id
+        limits.clear()
+        if (preview) {
+          previewHash = '#/issues'
+          route(true)
+        } else location.hash = '#/issues'
+      }
+      if (terminal) box.append(node('small', text('終了', 'End')))
+      const caption = node('strong', stateLabel(label))
+      caption.dir = 'auto'
+      box.append(caption)
+      frame.append(box)
+      canvas.append(frame)
+    }
+    graph.append(canvas)
+    if (!edges.length) list.append(node('li', text('状態間の遷移はありません。', 'No transitions between states.')))
+  }
+
+  function route(focus = false) {
+    const hash = routeHash()
+    const detail = /^#\/issues\/(\d+)(\/timeline)?$/.exec(hash)
+    const view = detail ? 'reportTop' : hash === '#/flow' ? 'diagram' :
+      hash === '#/issues' || hash === '#/board' ? 'issues' : 'overview'
+    for (const section of ['overview', 'issues', 'reportTop', 'diagram']) el(section).hidden = !data || view !== section
+    for (const [id, href] of routes) {
+      const active = href === hash || detail && href === (returnIssue === Number(detail[1]) ? returnTo : '#/issues') ||
+        view === 'overview' && href === '#/'
+      if (active) el(id).setAttribute('aria-current', 'page')
+      else el(id).removeAttribute('aria-current')
+    }
+    if (!data) {
+      document.title = 'Demiglace'
+      if (focus) el('heading').focus()
+      return
+    }
+    if (detail) story(data.items.find(issue => String(issue.number) === detail[1]), !!detail[2])
+    if (view === 'issues') {
+      el('issuesTitle').textContent = hash === '#/board' ? text('カンバン', 'Board') : text('課題一覧', 'Issues')
+      renderIssues()
+    }
+    if (view === 'diagram') drawWorkflow()
+    const heading = el(view).querySelector('h2')
+    document.title = heading.textContent + ' | Demiglace'
+    if (focus) {
+      heading.focus({ preventScroll: true })
+      window.scrollTo(0, 0)
+    }
+  }
+
+  function drawStatus() {
+    const messages = {
+      loading: ['公開状況を確認中…', 'Checking availability…'],
+      ready: live ? ['', ''] : ['公開プレビュー', 'Public preview'],
+      unavailable: ['公開ワークスペースは現在表示できません。', 'The public workspace is currently unavailable.'],
+      failed: ['公開データを更新できませんでした。再試行します。', 'Could not refresh the public data. Retrying shortly.']
+    }
+    el('guestStatus').textContent = text(...messages[status])
+  }
+
+  function localize() {
+    el('projectRole').textContent = text('公開プロジェクト', 'Public project')
+    label(el('menuToggle'), text('メニュー', 'Menu'), 'menu')
+    el('railNav').setAttribute('aria-label', text('プロジェクト内の移動', 'Project navigation'))
+    for (const [id, , key, ja, en] of routes) label(el(id), text(ja, en), key)
+    el('overviewTitle').textContent = text('プロジェクトダッシュボード', 'Project dashboard')
+    el('recentTitle').textContent = text('最近の課題', 'Recent issues')
+    el('viewChoices').setAttribute('aria-label', text('課題の表示形式', 'Issue view'))
+    el('statePicks').setAttribute('aria-label', text('状態で絞り込む', 'Filter by status'))
+    label(el('listView'), text('一覧', 'List'), 'list')
+    label(el('boardView'), text('カンバン', 'Board'), 'board')
+    el('queryLabel').textContent = text('検索', 'Search')
+    el('query').placeholder = text('#公開番号・件名・本文', '#number, title or description')
+    el('typeLabel').textContent = text('種別', 'Type')
+    el('resetFilters').textContent = text('解除', 'Clear')
+    el('issueNav').setAttribute('aria-label', text('課題内の移動', 'Issue navigation'))
+    el('timelineTitle').textContent = text('タイムライン', 'Timeline')
+    el('noEvents').textContent = text('公開された履歴はありません。', 'No public events.')
+    el('flowTitle').textContent = text('状態遷移図', 'Workflow')
+    el('flowRegion').setAttribute('aria-label', el('flowTitle').textContent)
+    el('noFlow').textContent = text('公開中の状態はありません。', 'No public statuses.')
+    el('transitionsTitle').textContent = text('遷移できる状態', 'Allowed transitions')
+    drawStatus()
+    drawData()
+    route()
+  }
+
+  function drawData() {
+    el('heading').textContent = data?.name || 'Demiglace'
+    const overview = el('overviewLinks')
+    overview.replaceChildren()
+    const recent = el('recent')
+    recent.replaceChildren()
+    if (data) {
+      for (const [, href, key, ja, en] of routes.slice(1)) {
+        const card = link(href, text(ja, en), key)
+        const count = key === 'issues' ? text(`${data.items.length} 件`, `${data.items.length} issues`) :
+          key === 'board' ? text(`${states.size} 列`, `${states.size} columns`) :
+          text(`${data.flow.edges.length} 本`, `${data.flow.edges.length} transitions`)
+        card.append(node('span', count))
+        overview.append(card)
+      }
+      if (data.items.length) recent.append(...data.items.slice(0, 4).map(card))
+      else recent.append(node('p', text('公開中の課題はありません。', 'No public issues.'), 'guestEmpty'))
+    }
+    buttons()
+    const select = el('typeFilter')
+    const selection = select.value
+    const option = (caption, value) => {
+      const element = node('option', caption)
+      element.value = value
+      return element
+    }
+    select.replaceChildren(option(text('すべて', 'All'), ''),
+      ...availableTypes.map((kind, index) => option(typeLabel(kind), String(index))))
+    select.value = selection
+    if (select.selectedIndex < 0) select.selectedIndex = 0
+  }
+
+  function readData(raw) {
+    const value = JSON.parse(raw)
+    const string = value => typeof value === 'string'
+    const { name, flow, items } = value
+    if (!string(name) || !Array.isArray(flow?.nodes) || !Array.isArray(flow.edges) || !Array.isArray(items))
+      throw new Error('Invalid public workspace')
+    const ids = new Set()
+    for (const { id, label, terminal } of flow.nodes) {
+      if (!string(id) || !string(label) || typeof terminal !== 'boolean' || ids.has(id))
+        throw new Error('Invalid public status')
+      ids.add(id)
+    }
+    if (!flow.edges.every(({ from, to }) => ids.has(from) && ids.has(to)))
+      throw new Error('Invalid public transition')
+    const numbers = new Set()
+    for (const { number, title, type, state, body, events } of items) {
+      if (!Number.isInteger(number) || number < 1 || numbers.has(number) || !string(title) ||
+        !string(type) || !ids.has(state) || (body !== null && !string(body)) || !Array.isArray(events))
+        throw new Error('Invalid public issue')
+      numbers.add(number)
+      for (const { time, kind, before, after, text } of events) {
+        if (!string(time) || !Number.isFinite(Date.parse(time)) || !eventKinds.has(kind) ||
+          kind === 'step' && (!string(before) || !string(after)) || kind === 'comment' && !string(text))
+          throw new Error('Invalid public event')
+      }
+      events.sort((a, b) => Date.parse(a.time) - Date.parse(b.time))
+    }
+    items.sort((a, b) => b.number - a.number)
+    return value
+  }
+
+  function replaceData(next, raw, nextStatus) {
+    const focused = document.activeElement
+    const type = availableTypes[el('typeFilter').value]
+    const focusedPick = Array.from(el('statePicks').children).indexOf(focused)
+    const focusedState = [...states.keys()][focusedPick - 1]
+    const focusedLink = focused.closest('a')?.getAttribute('href')
+    const focusSection = focused.closest('section[id]')
+    const flowScroll = el('flowRegion').scrollLeft
+    data = next
+    source = raw
+    status = nextStatus
+    states = new Map(data?.flow.nodes.map(entry => [entry.id, entry]))
+    availableTypes = [...new Set(data?.items.map(issue => issue.type))].sort()
+    if (!states.has(selectedState)) selectedState = undefined
+    for (const lane of limits.keys()) if (lane !== undefined && !states.has(lane)) limits.delete(lane)
+    for (const id of ['results', 'meta', 'issueHeading', 'issueNav', 'info', 'entries', 'graph', 'charterEdges'])
+      el(id).replaceChildren()
+    el('matches').textContent = ''
+    drawData()
+    el('typeFilter').value = availableTypes.includes(type) ? String(availableTypes.indexOf(type)) : ''
+    drawStatus()
+    route()
+    el('flowRegion').scrollLeft = flowScroll
+    if (focused === document.body || (focused.isConnected && (!focusSection || !focusSection.closest('[hidden]')))) return
+    const pickIndex = focusedPick === 0 ? 0 : [...states.keys()].indexOf(focusedState) + 1
+    const replacement = focusedPick >= 0 ? el('statePicks').children[pickIndex] :
+      [...(focusSection?.querySelectorAll('a') ?? [])].find(anchor => anchor.getAttribute('href') === focusedLink)
+    const destination = data ? replacement ?? el('panel').querySelector(':scope > section:not([hidden]) h2') : el('heading')
+    destination?.focus({ preventScroll: true })
+  }
+
+  async function refresh() {
+    if (document.hidden || request) return
+    const active = new AbortController()
+    request = active
+    const timeout = setTimeout(() => active.abort(), 10000)
+    try {
+      const response = await fetch(location.pathname, {
+        credentials: 'omit', cache: 'no-store', mode: 'same-origin', redirect: 'error',
+        referrerPolicy: 'no-referrer', signal: active.signal
+      })
+      if (request !== active) return
+      if (!response.ok) {
+        replaceData(undefined, undefined, [401, 403, 404, 410].includes(response.status) ? 'unavailable' : 'failed')
+        return
+      }
+      const html = await response.text()
+      if (request !== active) return
+      // Parsing the response as a document could load subresources from its markup.
+      const payload = /<script id="guest-data" type="application\/json">([^<]*)<\/script>/.exec(html)
+      if (!payload) throw new Error('Missing public workspace data')
+      if (payload[1] !== source) replaceData(readData(payload[1]), payload[1], 'ready')
+    } catch {
+      if (request === active) replaceData(undefined, undefined, 'failed')
+    } finally {
+      clearTimeout(timeout)
+      if (request === active) request = undefined
+    }
+  }
+
+  function setMenu(open) {
+    el('menuToggle').setAttribute('aria-expanded', String(open))
+  }
+
+  el('heading').tabIndex = -1
+  el('menuToggle').onclick = () => setMenu(el('menuToggle').getAttribute('aria-expanded') !== 'true')
+  el('query').oninput = el('typeFilter').onchange = filter
+  el('resetFilters').onclick = () => {
+    el('query').value = el('typeFilter').value = ''
+    selectedState = undefined
+    filter()
+  }
+  document.addEventListener('focusin', event => {
+    if (!el('rail').contains(event.target)) setMenu(false)
+  })
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && el('menuToggle').getAttribute('aria-expanded') === 'true') {
+      setMenu(false)
+      el('menuToggle').focus()
+    }
+    if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey &&
+      !el('issues').hidden && !event.target.closest('input,select,textarea,[contenteditable]')) {
+      event.preventDefault()
+      el('query').focus()
+    }
+  })
+  document.addEventListener('click', event => {
+    const anchor = event.target.closest('a[href^="#/"]')
+    if (!anchor) return
+    const href = anchor.getAttribute('href')
+    if (preview) event.preventDefault()
+    else if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+    if (anchor.matches('.issueLink')) {
+      returnTo = routeHash()
+      returnIssue = Number(href.split('/').at(-1))
+    }
+    setMenu(false)
+    if (preview || href === routeHash()) {
+      previewHash = href
+      route(true)
+    }
+  })
+  addEventListener('hashchange', () => route(true))
+  addEventListener('dg-language', localize)
+
+  const initial = el('guest-data')
+  try {
+    source = initial.textContent
+    data = readData(source)
+    states = new Map(data.flow.nodes.map(entry => [entry.id, entry]))
+    availableTypes = [...new Set(data.items.map(issue => issue.type))].sort()
+    status = 'ready'
+  } catch {
+    source = undefined
+    status = live ? 'failed' : 'unavailable'
+  }
+  initial.remove()
+  localize()
+  if (live) {
+    document.addEventListener('visibilitychange', refresh)
+    addEventListener('pageshow', event => { if (event.persisted) refresh() })
+    addEventListener('pagehide', event => {
+      if (!event.persisted) return
+      request?.abort()
+      request = undefined
+      replaceData(undefined, undefined, 'loading')
+    })
+    setInterval(refresh, 60000)
+  }
+})()

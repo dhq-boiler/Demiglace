@@ -10,7 +10,7 @@ record IssueFields(string Title, string Type = "bug", string Priority = "normal"
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AgentName = null);
 record IssueImage(Guid Id,byte[] Data);
 record IssueEdit(IssueFields Fields, int Revision = 0, bool ReplaceHours = false,IssueImage[]? Images=null,
-    int TagRevision = 0,int? HandoffRevision=null);
+    int TagRevision = 0,int? HandoffRevision=null,string? Audience=null,int? GuestRevision=null);
 record IssueProgress(int Revision, decimal? RemainingHours, string Text);
 record Issue(Guid Id, int Number, Guid Reporter, string ReporterName, DateTimeOffset Created,
     int Revision, IssueFields Fields, string State = "open", string? Resolution = null, string? Reason = null,
@@ -25,7 +25,7 @@ record IssueRef(Guid Id, int Number, string Title, int Revision, string State, s
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int TagRevision = 0,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReviewTransfer? ReviewTransfer=null);
 record IssueCount(int Value);
-record NoteInput(string Text,bool Markdown=false,IssueImage[]? Images=null);
+record NoteInput(string Text,bool Markdown=false,IssueImage[]? Images=null,string? Audience=null,int? GuestRevision=null,int? ParentRevision=null);
 record FileInput(string Name, string Kind, byte[] Data, string? Category=null);
 record Entry(Guid Id, Guid Author, string Name, DateTimeOffset At, string Text, string? Kind, DateTimeOffset? Expires=null, DateTimeOffset? ProtectUntil=null, string? Unavailable=null, Guid? RunId=null,bool Markdown=false);
 
@@ -63,7 +63,7 @@ sealed partial class Store
                 AssigneeName=x.Assignee is Guid a ? p.Members.GetValueOrDefault(a)?.Caption() : null })
             .ToArray();
         return new { items = summaries, agents, viewer=actor,flow=page==0?Flow(project):null, more = count > (long)end*PageSize,
-            publicIssueIndex = project==DogfoodingProject,
+            guest=page==0?GuestAccess(p,actor):null,
             tags = page == 0 ? TagsFor(project) : null,
             candidates = p.Members[actor].Allows("write") && page == 0 ? Candidates(p).ToArray() : [] };
     }
@@ -141,6 +141,8 @@ sealed partial class Store
             InvalidHours(f.EstimateHours) || InvalidHours(f.RemainingHours) ||
             f.Dependencies is {Length: >100} ||
             f.Dependencies?.Distinct().Count() != f.Dependencies?.Length) throw new Denied(400);
+        if(project==DogfoodingProject)
+            foreach(var value in new[]{f.Title,f.Body,f.Actual,f.Expected,f.Environment,f.Steps,f.FoundVersion,f.TargetVersion,f.Frequency,f.Milestone})CheckPostText(value);
         if (f.Tags != null)
         {
             if ((old == null ? 0 : TagReference(project, old).TagRevision) != input.TagRevision)
@@ -171,6 +173,7 @@ sealed partial class Store
             old?.State ?? "open", old?.Resolution, old?.Reason,old?.ReviewTransfer);
         var (body,attached)=StoreImages(project,actor,f.Body,input.Images??[]);
         item=item with {Fields=item.Fields with {Body=body}};
+        GuestChange(p,actor,old,item,input);
         var result=PersistIssue(p, actor, old, item, "edit");
         foreach(var file in attached)RecordEntry(project,actor,issue,$"image-{file}.png","normal",file,null);
         return DispatchAssignment(p,actor,old,result);
@@ -199,6 +202,15 @@ sealed partial class Store
     }
 
     public Guid Comment(Guid project,Human actor,Guid issue,NoteInput input)
+    {
+        var p=Require(project,actor.Id,"write");
+        var item=GetIssue(project,issue);
+        var entry=AddComment(project,actor,issue,input);
+        GuestComment(p,actor,item,input,entry);
+        return entry;
+    }
+
+    Guid AddComment(Guid project,Human actor,Guid issue,NoteInput input)
     {
         if(!input.Markdown)
         {
@@ -236,6 +248,7 @@ sealed partial class Store
     Guid RecordEntry(Guid project,Human actor,Guid issue,string text,string? kind,Guid id,Guid? runId,bool markdown=false)
     {
         var key = $"entries/{project}/{issue}";
+        if(project==DogfoodingProject && kind==null)CheckPostText(text);
         int n = checked(Count(key)+1);
         Save($"{key}/{n}", new Entry(id, actor.Id, actor.Name, DateTimeOffset.UtcNow, markdown?text:text.Trim(), kind, RunId:runId,Markdown:markdown));
         Save(key, new IssueCount(n));

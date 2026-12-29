@@ -6,7 +6,7 @@ issueTool('inspectionPanel','inspections',({root,data,status,add,button,refresh}
   const choices={adopt:dgText('採用'),dismiss:dgText('見送り'),hold:dgText('保留')}
   const title=t=>(documentTitles[t.kind]||dgText('課題'))+' v'+t.revision+'　'+t.chapter
   const source=id=>texts.find(t=>t.id===id)
-  status.textContent=[states[data.status],block,job?.failure,data.agent].filter(Boolean).join(' ／ ')
+  status.textContent=[states[data.status],postScope.reason(block),job?.failure,data.agent].filter(Boolean).join(' ／ ')
   if(job){
     const nav=add(root,'div','')
     nav.className='line'

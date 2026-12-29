@@ -1,0 +1,389 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+record GuestChoice(Guid Id,int Revision,bool Listed,bool Body,bool History,Guid[] Comments,bool Ai);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+record GuestPlan(int Revision,Guid[] Publishers,GuestChoice[] Items);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+record GuestConfirm(int Revision,Guid Preview=default);
+
+record GuestEvent(DateTimeOffset Time,string Kind,string? Before=null,string? After=null,string? Text=null);
+record GuestTicket(int Number,string Type,string State,string Title,string? Body,GuestEvent[] Events);
+record GuestRecord(int Number,GuestTicket? Ticket,bool History,Guid[] Comments,string? Ai);
+record GuestBook(int Revision,Guid Owner,Guid Term,string Name,int Flow,int Last,Dictionary<Guid,Guid> Publishers,
+    Dictionary<Guid,GuestRecord> Items);
+record GuestPreview(Guid Id,DateTimeOffset Created,GuestPlan Plan,string Stamp);
+
+sealed partial class Store
+{
+    // Gate the stored projection separately from the ordinary issue and entry records.
+    static string GuestRoot(Guid p)=>$"guest/{p}";
+    // SilverHamu hex-encodes values inside a 1 MiB request. A reviewed project can span many requests.
+    const int GuestPartBytes=256*1024, GuestPartLimit=32;
+    T? ReadGuest<T>(string key) where T:class
+    {
+        int parts=Count(key);
+        if(parts==0)return null;
+        if(parts is <1 or >GuestPartLimit)throw new Denied(503);
+        using var data=new MemoryStream();
+        for(int n=0;n<parts;n++)
+            data.Write(db.Get(Key($"{key}/part/{n}"))??throw new Denied(503));
+        return JsonSerializer.Deserialize<T>(data.GetBuffer().AsSpan(0,(int)data.Length))??throw new Denied(503);
+    }
+
+    void WriteGuest<T>(string key,T value)
+    {
+        var data=JsonSerializer.SerializeToUtf8Bytes(value);
+        int parts=(data.Length+GuestPartBytes-1)/GuestPartBytes;
+        if(parts>GuestPartLimit)throw new Denied(413);
+        int old=Count(key);
+        for(int n=0;n<parts;n++)
+            db.Put(Key($"{key}/part/{n}"),data.AsSpan(n*GuestPartBytes,Math.Min(GuestPartBytes,data.Length-n*GuestPartBytes)));
+        for(int n=parts;n<old;n++)db.Delete(Key($"{key}/part/{n}"));
+        Save(key,new IssueCount(parts));
+    }
+
+    GuestBook? GuestAt(Guid p)=>p==DogfoodingProject ? ReadGuest<GuestBook>(GuestRoot(p)) : null;
+    bool IsGuestOwner(Project p,Guid actor)=>DocumentReviewer(p,actor,"po") && p.Members[actor].Allows("read");
+    bool GuestLive(Project p,GuestBook? book)=>book!=null && book.Owner!=Guid.Empty &&
+        p.Id==DogfoodingProject && IsGuestOwner(p,book.Owner) &&
+        book.Term==TermFor(p.Id,book.Owner,"access-owner") && book.Flow==Flow(p.Id).Revision;
+
+    bool GuestWriter(Project p,Guid actor,GuestBook? book)=>book!=null &&
+        book.Publishers.TryGetValue(actor,out var term) && term==TermFor(p.Id,actor,"write") &&
+        DocumentReviewer(p,actor,"write");
+
+    static readonly Regex SecretPattern=new(
+        @"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----|(?:gh[pousr]_|github_pat_|sk-(?:proj-)?|xox[baprs]-)[a-z0-9_-]{16,}|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bBearer\s+[a-z0-9._~+/-]{12,}|\b[a-z][a-z0-9_-]{0,31}\.[a-f0-9]{64}\b|(?:password|passwd|api[_-]?key|access[_-]?token|client[_-]?secret|パスワード|秘密鍵)\s*[""']?\s*[:=]\s*[""']?[^\s""']{4,}",
+        RegexOptions.CultureInvariant|RegexOptions.IgnoreCase|RegexOptions.NonBacktracking);
+    static void CheckPostText(string? text)
+    {
+        if(text!=null && SecretPattern.IsMatch(text.Normalize(System.Text.NormalizationForm.FormKC)))throw new Denied(422);
+    }
+
+    static readonly Regex PrivateReference=new(
+        @"(?:https?://|www\.|/issue-images/|/api/|/projects/|t3-thread:|file:|!\[|<img\b|\b[^\s@]+@[^\s@]+\.[^\s@]+|\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b)",
+        RegexOptions.IgnoreCase|RegexOptions.CultureInvariant|RegexOptions.NonBacktracking);
+    static void CheckGuestText(string? text)
+    {
+        CheckPostText(text);
+        if(text!=null && PrivateReference.IsMatch(text.Normalize(System.Text.NormalizationForm.FormKC)))throw new Denied(422);
+    }
+
+    static string GuestInput(Issue item)=>Hash(JsonSerializer.SerializeToUtf8Bytes(new {
+        item.Fields.Type,fields=Translatable(item.Fields)
+    }));
+
+    bool IssueTransferAllowed(Guid project,Issue item)
+    {
+        if(project!=DogfoodingProject)return true;
+        return ActiveGuestBook(project)?.Items.GetValueOrDefault(item.Id)?.Ai is {} allowed && allowed==GuestInput(item);
+    }
+
+    GuestBook? ActiveGuestBook(Guid project)
+    {
+        var book=GuestAt(project);
+        return book!=null && Load<Project>($"project/{project}") is {} p && GuestLive(p,book)?book:null;
+    }
+
+    static object TransferFields(Guid project,IssueFields f)=>project!=DogfoodingProject?f:
+        new {f.Type,f.Title,f.Body,f.Expected,f.Actual,f.Steps};
+
+    static object TransferIssue(Guid project,Issue item)=>project!=DogfoodingProject?item:
+        new {item.Id,item.Number,item.Revision,item.State,fields=TransferFields(project,item.Fields)};
+
+    void RequireTransfer(Guid project,Issue item)
+    {
+        if(!IssueTransferAllowed(project,item))throw new Denied(403);
+    }
+
+    IEnumerable<IssueRef> GuestRefs(Guid project)
+    {
+        var count=Count($"count/{project}");
+        for(int n=0;n<count;n+=PageSize)
+        {
+            var rows=Load<List<IssueRef>>($"refs/{project}/{n/PageSize}")??throw new Denied(503);
+            if(rows.Count!=Math.Min(PageSize,count-n))throw new Denied(503);
+            foreach(var row in rows)yield return row.Revision==0?Summary(GetIssue(project,row.Id)):row;
+        }
+    }
+
+    object? GuestAccess(Project p,Guid actor)
+    {
+        if(p.Id!=DogfoodingProject)return null;
+        var book=GuestAt(p.Id);
+        var live=GuestLive(p,book);
+        return new {revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
+            canManage=IsGuestOwner(p,actor),canStop=p.Members[actor].Allows("manage")||IsGuestOwner(p,actor),
+            canPost=live&&GuestWriter(p,actor,book),
+            published=live?book!.Items.Where(x=>x.Value.Ticket!=null).Select(x=>new {
+                id=x.Key,number=x.Value.Number,body=x.Value.Ticket!.Body!=null,comments=x.Value.Comments
+            }).ToArray():[]};
+    }
+
+    public object GuestSettings(Guid id,Human actor)
+    {
+        if(id!=DogfoodingProject)throw new Denied(404);
+        var p=Require(id,actor.Id,"read");
+        if(!IsGuestOwner(p,actor.Id))return GuestAccess(p,actor.Id)!;
+        var book=GuestAt(id);
+        bool live=GuestLive(p,book);
+        var flow=Flow(id);
+        var members=p.Members.Where(x=>DocumentReviewer(p,x.Key,"write"))
+            .Select(x=>new {id=x.Key,name=x.Value.Caption()}).ToArray();
+        var items=GuestRefs(id).Select(x=>{
+            var row=live?book!.Items.GetValueOrDefault(x.Id):null;
+            return new {x.Id,x.Number,x.Title,x.Type,state=flow.Node(x.State).Label,x.Revision,
+                listed=row?.Ticket!=null,body=row?.Ticket?.Body!=null,comments=row?.Comments??[],
+                history=row?.History??false,ai=row?.Ai!=null && row.Ai==GuestInput(GetIssue(id,x.Id)),
+                publicNumber=row?.Ticket?.Number};
+        }).ToArray();
+        return new {revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
+            canManage=true,canPost=live&&GuestWriter(p,actor.Id,book),members,states=flow.Nodes.Select(x=>x.Label).ToArray(),
+            publishers=live?members.Where(m=>GuestWriter(p,m.id,book)).Select(m=>m.id).ToArray():[],items};
+    }
+
+    // Only explicit fields from guest tickets may enter anonymous HTML.
+    static string GuestJson(IssueFlow flow,GuestBook book)
+    {
+        foreach(var node in flow.Nodes)CheckGuestText(node.Label);
+        CheckGuestText(book.Name);
+        bool populated=book.Items.Values.Any(row=>row.Ticket!=null);
+        var names=flow.Nodes.Select((node,index)=>(node.Id,Key:node.Id is "open" or "working" or "review" or "done"
+            ?node.Id:$"state{index}")).ToDictionary(x=>x.Id,x=>x.Key);
+        var json=JsonSerializer.Serialize(new {
+            book.Name,flow=new {
+                nodes=flow.Nodes.Where(_=>populated).Select(n=>new {id=names[n.Id],n.Label,n.Terminal}),
+                edges=flow.Edges.Where(_=>populated).Select(e=>new {from=names[e.From],to=names[e.To]})
+            },
+            items=book.Items.Values.Where(r=>r.Ticket!=null).OrderByDescending(r=>r.Number)
+                .Select(r=>r.Ticket! with {State=names[r.Ticket!.State]})
+        },JsonSerializerOptions.Web);
+        if(json.Length>4_000_000)throw new Denied(413);
+        return json;
+    }
+
+    public string PublicWorkspace(Guid project)
+    {
+        var p=Load<Project>("project/"+project)??throw new Denied(404);
+        var book=GuestAt(project);
+        if(!GuestLive(p,book))throw new Denied(404);
+        return GuestJson(Flow(project),book!);
+    }
+
+    GuestEvent[] GuestHistory(Guid project,Issue item)
+    {
+        var events=new List<GuestEvent>{new(item.Created,"created")};
+        string? prior=null;
+        var flow=DefaultFlow();
+        for(int n=1;n<=item.Revision;n++)
+        {
+            var v=Load<TimelineVersion>($"versions/{project}/{item.Id}/{n}");
+            if(v==null){prior=null;continue;}
+            if(prior!=null && prior!=v.item.State)
+            {
+                if(flow.Revision!=v.FlowRevision)
+                    flow=v.FlowRevision==0?DefaultFlow():Load<IssueFlow>($"{FlowPath(project)}/{v.FlowRevision}")??throw new Denied(409);
+                string Label(string state)=>flow.Nodes.FirstOrDefault(x=>x.Id==state)?.Label??throw new Denied(409);
+                var before=Label(prior);
+                var after=Label(v.item.State);
+                CheckGuestText(before);
+                CheckGuestText(after);
+                events.Add(new(v.At,"step",before,after));
+            }
+            prior=v.item.State;
+        }
+        return events.ToArray();
+    }
+
+    (GuestBook Book,string Json,string Stamp) PrepareGuest(Project p,Human actor,GuestPlan plan)
+    {
+        var id=p.Id;
+        if(id!=DogfoodingProject || !IsGuestOwner(p,actor.Id))throw new Denied(403);
+        var old=GuestAt(id);
+        if(plan.Revision!=(old?.Revision??0))throw new Denied(409);
+        if(plan.Items==null || plan.Publishers==null || plan.Publishers.Distinct().Count()!=plan.Publishers.Length ||
+           plan.Items.Any(x=>x==null || x.Comments==null || x.Comments.Distinct().Count()!=x.Comments.Length ||
+               !x.Listed && (x.Body || x.History || x.Comments.Length!=0)) ||
+           plan.Items.Select(x=>x.Id).Distinct().Count()!=plan.Items.Length)throw new Denied(400);
+        var choices=plan.Items.ToDictionary(x=>x.Id);
+        var listed=plan.Items.Where(x=>x.Listed).Select(x=>x.Id).ToHashSet();
+        var grants=new Dictionary<Guid,Guid>();
+        foreach(var person in plan.Publishers)
+        {
+            if(!DocumentReviewer(p,person,"write"))throw new Denied(403);
+            grants.Add(person,TermFor(id,person,"write"));
+        }
+        var last=old?.Last??0;
+        var records=new Dictionary<Guid,GuestRecord>();
+        var flow=Flow(id);
+        var live=GuestLive(p,old);
+        var counts=new List<int>();
+        foreach(var summary in GuestRefs(id))
+        {
+            var key=summary.Id;
+            if(!choices.Remove(key,out var pick) || pick.Revision!=summary.Revision)throw new Denied(409);
+            var prior=old?.Items.GetValueOrDefault(key);
+            var number=prior?.Number??0;
+            var path=$"entries/{id}/{key}";
+            int count=Count(path);
+            counts.Add(count);
+            if(!pick.Listed && !pick.Ai)
+            {
+                if(number>0)records[key]=new(number,null,false,[],null);
+                continue;
+            }
+            var item=GetIssue(id,key);
+            if(item.Revision!=summary.Revision)throw new Denied(409);
+            GuestTicket? ticket=null;
+            if(pick.Listed)
+            {
+                var f=item.Fields;
+                if(f.Parent is Guid parent && !listed.Contains(parent))throw new Denied(422);
+                CheckGuestText(f.Title);
+                if(pick.Body)CheckGuestText(f.Body);
+                if(number==0)number=checked(++last);
+                var events=new List<GuestEvent>();
+                if(pick.History)events.AddRange(GuestHistory(id,item));
+                else if(live && prior is {History:false,Ticket:not null})
+                    events.AddRange(prior.Ticket.Events.Where(e=>e.Kind!="comment"));
+                var selected=pick.Comments.ToHashSet();
+                for(int i=1;i<=count && selected.Count!=0;i++)
+                {
+                    var entry=Load<Entry>($"{path}/{i}")??throw new Denied(409);
+                    if(!selected.Remove(entry.Id))continue;
+                    if(entry.Kind!=null || entry.Unavailable!=null || entry.RunId!=null)throw new Denied(400);
+                    CheckGuestText(entry.Text);
+                    events.Add(new(entry.At,"comment",Text:entry.Text));
+                }
+                if(selected.Count!=0)throw new Denied(409);
+                ticket=new(number,f.Type,item.State,f.Title,pick.Body?f.Body??"":null,events.OrderBy(e=>e.Time).ToArray());
+            }
+            if(pick.Ai)foreach(var field in Translatable(item.Fields).Values)CheckPostText(field);
+            records[key]=new(number,ticket,pick.History,pick.Comments,pick.Ai?GuestInput(item):null);
+        }
+        if(choices.Count!=0)throw new Denied(409);
+        var book=new GuestBook(checked(plan.Revision+1),actor.Id,TermFor(id,actor.Id,"access-owner"),
+            p.Name,flow.Revision,last,grants,records);
+        var json=GuestJson(flow,book);
+        var stamp=Hash(JsonSerializer.SerializeToUtf8Bytes(new {book,counts,p.Revision,json}));
+        return (book,json,stamp);
+    }
+
+    public (Guid Id,string Json) PreviewGuest(Guid id,Human actor,GuestPlan plan)
+    {
+        var p=Require(id,actor.Id,"po");
+        var (_,json,stamp)=PrepareGuest(p,actor,plan);
+        var copy=new GuestPreview(Guid.NewGuid(),DateTimeOffset.UtcNow,plan,stamp);
+        WriteGuest($"{GuestRoot(id)}/preview/{actor.Id}",copy);
+        return (copy.Id,json);
+    }
+
+    public object ConfirmGuest(Guid id,Human actor,GuestConfirm input,bool stop)
+    {
+        var p=Find(id,actor.Id);
+        if(id!=DogfoodingProject || !(IsGuestOwner(p,actor.Id) || stop&&p.Members[actor.Id].Allows("manage")))
+            throw new Denied(403);
+        var current=GuestAt(id);
+        if((current?.Revision??0)!=input.Revision)throw new Denied(409);
+        GuestBook book;
+        if(stop)
+        {
+            if(current==null || current.Owner==Guid.Empty)throw new Denied(409);
+            book=new(checked(current.Revision+1),Guid.Empty,Guid.Empty,"",0,current.Last,[],
+                current.Items.Where(x=>x.Value.Number>0).ToDictionary(x=>x.Key,x=>new GuestRecord(x.Value.Number,null,false,[],null)));
+        }
+        else
+        {
+            var preview=ReadGuest<GuestPreview>($"{GuestRoot(id)}/preview/{actor.Id}")??throw new Denied(409);
+            if(preview.Id!=input.Preview || preview.Created.AddMinutes(15)<=DateTimeOffset.UtcNow)throw new Denied(409);
+            var next=PrepareGuest(p,actor,preview.Plan);
+            if(next.Stamp!=preview.Stamp)throw new Denied(409);
+            book=next.Book;
+        }
+        WriteGuest(GuestRoot(id),book);
+        Log(id,actor.Id,stop?"guest.stop":"guest.publish",id,$"v{book.Revision} visible={book.Items.Values.Count(x=>x.Ticket!=null)}");
+        return new {book.Revision};
+    }
+
+    void GuestChange(Project p,Human actor,Issue? prior,Issue next,IssueEdit edit)
+    {
+        var scope=edit.Audience;
+        if(scope is not (null or "public" or "project"))throw new Denied(400);
+        if(p.Id!=DogfoodingProject)
+        {
+            if(scope=="public")throw new Denied(403);
+            return;
+        }
+        var book=GuestAt(p.Id);
+        var record=book?.Items.GetValueOrDefault(next.Id);
+        bool live=GuestLive(p,book);
+        var ticket=live?record?.Ticket:null;
+        if(edit.GuestRevision!=null && edit.GuestRevision!=(book?.Revision??0))throw new Denied(409);
+        if((ticket!=null || scope=="public") && next.Fields.Parent is Guid parent &&
+           book?.Items.GetValueOrDefault(parent)?.Ticket==null)throw new Denied(422);
+        if(scope=="public")
+        {
+            if(!live || !GuestWriter(p,actor.Id,book))throw new Denied(403);
+            if(edit.GuestRevision!=book!.Revision || edit.Images is {Length:>0})throw new Denied(409);
+            // An existing internal or summary-only issue requires its own PO preview.
+            if(prior!=null && ticket?.Body==null)throw new Denied(403);
+            var f=next.Fields;
+            CheckGuestText(f.Title);
+            CheckGuestText(f.Body);
+            int number=ticket?.Number??checked(book.Last+1);
+            var published=new GuestTicket(number,f.Type,next.State,f.Title,f.Body??"",
+                ticket?.Events??[new(next.Created,"created")]);
+            book.Items[next.Id]=new(number,published,record?.History??false,record?.Comments??[],record?.Ai);
+            book=book with {Last=Math.Max(book.Last,number)};
+            SaveGuestChange(p,book,actor.Id,next.Id,"guest.issue");
+        }
+        else if(ticket!=null && prior!=null && (prior.Fields.Title!=next.Fields.Title ||
+            prior.Fields.Type!=next.Fields.Type || ticket.Body!=null && prior.Fields.Body!=next.Fields.Body))
+            throw new Denied(409);
+    }
+
+    void SaveGuestChange(Project p,GuestBook book,Guid? actor,Guid issue,string action)
+    {
+        var next=book with {Revision=checked(book.Revision+1)};
+        if(GuestLive(p,next))GuestJson(Flow(p.Id),next);
+        WriteGuest(GuestRoot(p.Id),next);
+        Log(p.Id,actor,action,issue,$"v{next.Revision}");
+    }
+
+    void GuestTransition(Project p,Guid? actor,Issue? prior,Issue next,DateTimeOffset at,IssueFlow flow)
+    {
+        if(p.Id!=DogfoodingProject || prior==null)return;
+        var book=GuestAt(p.Id);
+        if(book?.Items.GetValueOrDefault(next.Id) is not {} row)return;
+        bool revoked=row.Ai!=null && row.Ai!=GuestInput(next);
+        if(revoked)row=row with {Ai=null};
+        if(prior.State!=next.State && row.Ticket is {} ticket && GuestLive(p,book))
+        {
+            var step=new GuestEvent(at,"step",flow.Node(prior.State).Label,flow.Node(next.State).Label);
+            row=row with {Ticket=ticket with {State=next.State,Events=[..ticket.Events,step]}};
+        }
+        else if(!revoked)return;
+        book.Items[next.Id]=row;
+        SaveGuestChange(p,book,actor,next.Id,revoked?"guest.revokeAi":"guest.state");
+    }
+
+    void GuestComment(Project p,Human actor,Issue item,NoteInput input,Guid entry)
+    {
+        if(input.Audience is null or "project")return;
+        if(input.Audience!="public" || input.Images is {Length:>0})throw new Denied(400);
+        var book=GuestAt(p.Id);
+        if(!GuestLive(p,book) || !GuestWriter(p,actor.Id,book) ||
+           book!.Items.GetValueOrDefault(item.Id) is not {Ticket:{} ticket} row)throw new Denied(403);
+        if(input.GuestRevision!=book.Revision || input.ParentRevision!=item.Revision)throw new Denied(409);
+        CheckGuestText(input.Text);
+        var path=$"entries/{p.Id}/{item.Id}";
+        var saved=Load<Entry>($"{path}/{Count(path)}")??throw new Denied(409);
+        if(saved.Kind!=null || saved.Id!=entry)throw new Denied(409);
+        var ev=new GuestEvent(saved.At,"comment",Text:saved.Text);
+        book.Items[item.Id]=row with {Comments=[..row.Comments,entry],Ticket=ticket with {Events=[..ticket.Events,ev]}};
+        SaveGuestChange(p,book,actor.Id,item.Id,"guest.comment");
+    }
+}

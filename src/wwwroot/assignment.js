@@ -5,7 +5,7 @@ async function showAssignment(root,url,data){
   if(!root.isConnected)return
   const names={none:dgText('未受付'),queued:dgText('取得待ち'),approved:dgText('承認済み・取得待ち'),held:dgText('保留'),started:dgText('着手済み'),reported:dgText('報告済み')}
   add(root,'h4',dgText('担当AIの着手状況'))
-  add(root,'p',(job.name||dgText('AI未指定'))+' ／ '+names[job.state]+(job.reason?' ／ '+job.reason:''))
+  add(root,'p',(job.name||dgText('AI未指定'))+' ／ '+names[job.state]+(job.reason?' ／ '+postScope.reason(job.reason):''))
   if(!data.manage)return
   const details=add(root,'details','')
   add(details,'summary',dgText('プロジェクトの担当表を設定'))

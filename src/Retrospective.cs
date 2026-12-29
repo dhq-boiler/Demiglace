@@ -20,6 +20,7 @@ sealed partial class Store
         r.Result?.CompletedRevision==item.Revision && item.State=="done" && item.Resolution=="accepted" ? "accepted" :
         item.Revision!=r.Revision || item.State!="review" || entries!=r.Entries ? "outdated" :
         r.Response!=null ? "answered" : r.ControlRevision!=Control(project).Revision ? "cancelled" :
+        !IssueTransferAllowed(project,item) ? "outdated" :
         r.Acceptance!=null && !AcceptanceCurrent(project,item,r) ? "outdated" :
         r.Lease==null ? "pending" :
         r.Lease.Until>DateTimeOffset.UtcNow ? "running" : "expired";
@@ -34,12 +35,13 @@ sealed partial class Store
         if(sequence.HasValue && (n<1 || n>total)) throw new Denied(404);
         var request=n==0 ? null : RequestAt(root,n);
         var governed=Governance(project,issue)!=null;
+        bool transferBlocked=!IssueTransferAllowed(project,item);
         var waitingFor=n==total?AcceptanceDependency(project,item,request):null;
         return new {total,entries,request,waitingFor,legacyChecks=LegacyObservations(project,item,request),state=request==null?"none":ReviewState(project,item,entries,request),
             stopped=Control(project).Stopped,automatic=AutomaticReview(project,out _),
             online=Load<RunnerHeartbeat>(RunnerRoot(project)+"/pulse")?.At>DateTimeOffset.UtcNow.AddSeconds(-100),
             revision=item.Revision,governed,eligible=item.State=="review" && !governed,
-            canRequest=grant.Allows("write") && !Control(project).Stopped,canCancel=request?.Requester==user.Id || grant.Allows("manage")};
+            transferBlocked,canRequest=!transferBlocked && grant.Allows("write") && !Control(project).Stopped,canCancel=request?.Requester==user.Id || grant.Allows("manage")};
     }
 
     public object ChangeReview(Guid project,Guid issue,Human user,ReviewCommand input)
@@ -55,6 +57,7 @@ sealed partial class Store
         ReviewRequest next;
         if(input.Action=="request")
         {
+            RequireTransfer(project,item);
             Require(project,user.Id,"write");
             var control=Control(project);
             if(pending || control.Stopped) throw new Denied(409);
@@ -102,7 +105,7 @@ sealed partial class Store
             if(version?.item==null || version.Id==Guid.Empty || version.Id==user.Id ||
                version.item.Fields.Assignee==user.Id) throw new Denied(403);
         }
-        if(requestId==null) return new {request.Id,request.Revision,request.Entries,request.Criteria,item.Fields,combination=CurrentCombination(project,issue,request)};
+        if(requestId==null) return new {request.Id,request.Revision,request.Entries,request.Criteria,fields=TransferFields(project,item.Fields),combination=CurrentCombination(project,issue,request)};
         return RecordOpinion(project,item,request,user.Id,user.Name,client.Id,client.Model,outcome,artifact,report,findings,proof,combined);
     }
 

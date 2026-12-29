@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="ja" data-dogfooding>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-{{nonce}}'; style-src 'nonce-{{nonce}}'; img-src data:; font-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Demiglace</title>
+  <script nonce="{{nonce}}">{{preferences}}</script>
+  <style nonce="{{nonce}}">{{styles}}</style>
+</head>
+<body>
+<main>
+  <header id="rail">
+    <div class="brand"><img src="{{logo}}" width="32" height="32" alt="">Demiglace</div>
+    <div class="preferences"></div>
+    <button id="menuToggle" type="button" aria-controls="railNav" aria-expanded="false">メニュー</button>
+    <nav id="railNav">
+      <a id="navHome" href="#/">ダッシュボード</a>
+      <a id="navIssues" href="#/issues">課題一覧</a>
+      <a id="navBoard" href="#/board">カンバン</a>
+      <a id="navFlow" href="#/flow">状態遷移図</a>
+    </nav>
+  </header>
+  <div class="content">
+    <div id="home">
+      <div id="panel">
+        <div class="projectTitle">
+          <div>
+            <div class="eyebrow" id="projectRole">公開プロジェクト</div>
+            <h1 id="heading" dir="auto">Demiglace</h1>
+          </div>
+        </div>
+        <p id="guestStatus" role="status"></p>
+        <section id="overview" hidden>
+          <h2 id="overviewTitle" tabindex="-1"></h2>
+          <div id="overviewLinks" class="overviewLinks"></div>
+          <div class="guestPanel">
+            <h3 id="recentTitle"></h3>
+            <div id="recent" class="records"></div>
+          </div>
+        </section>
+        <section id="issues" hidden>
+          <div id="workspace">
+            <h2 id="issuesTitle" tabindex="-1"></h2>
+            <div id="statePicks" role="group"></div>
+            <div id="viewBar" class="line">
+              <div role="group" id="viewChoices">
+                <a id="listView" href="#/issues"></a>
+                <a id="boardView" href="#/board"></a>
+              </div>
+              <span id="matches" role="status"></span>
+            </div>
+            <div class="filters">
+              <label><span id="queryLabel"></span> <kbd>/</kbd><input type="search" id="query" maxlength="200" autocomplete="off" aria-keyshortcuts="/"></label>
+              <label><span id="typeLabel"></span><select id="typeFilter"></select></label>
+              <button id="resetFilters" type="button"></button>
+            </div>
+            <div id="results"></div>
+          </div>
+        </section>
+        <section id="reportTop" class="guestPanel" hidden>
+          <div id="meta"></div>
+          <h2 id="issueHeading" tabindex="-1" dir="auto"></h2>
+          <nav id="issueNav"></nav>
+          <div id="info"></div>
+          <section id="comments" hidden>
+            <h3 id="timelineTitle"></h3>
+            <ol id="entries"></ol>
+            <p id="noEvents" hidden></p>
+          </section>
+        </section>
+        <section id="diagram" class="guestPanel" hidden>
+          <h2 id="flowTitle" tabindex="-1"></h2>
+          <p id="flowHint"></p>
+          <div id="flowRegion" class="flowViewport" role="region" tabindex="0"><div id="graph"></div></div>
+          <p id="noFlow" hidden></p>
+          <h3 id="transitionsTitle"></h3>
+          <ul id="charterEdges"></ul>
+        </section>
+        <noscript>公開ワークスペースの閲覧には JavaScript が必要です。 JavaScript is required to view the public workspace.</noscript>
+      </div>
+    </div>
+  </div>
+</main>
+<script id="guest-data" type="application/json">{{data}}</script>
+<script nonce="{{nonce}}">{{script}}</script>
+</body>
+</html>

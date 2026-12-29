@@ -1,0 +1,97 @@
+.guestPanel {
+  background: var(--dark-surface, white);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  padding: clamp(.85rem, 2vw, 1.25rem);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+#guestStatus { color: var(--muted); }
+#guestStatus:empty { margin: 0; }
+#overviewLinks { margin: .95rem 0; }
+#overviewLinks a { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+#overviewLinks a > svg { grid-row: 1 / 3; align-self: center; }
+#overviewLinks a span:first-of-type { grid-area: 1 / 2; color: inherit; font-size: 1rem; font-weight: 650; }
+#overviewLinks a span:last-child { grid-area: 2 / 2; width: auto; height: auto; }
+.guestEmpty { margin: .8rem 1rem; color: var(--muted); }
+.guestMore { justify-self: start; margin: .65rem; }
+
+#workspace .filters { grid-template-columns: minmax(11rem, 2fr) minmax(7rem, 1fr) auto; }
+#workspace .filters label:first-child { grid-column: auto; }
+#viewChoices { display: flex; }
+#viewChoices a {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 2.5rem;
+  padding: .35rem .65rem;
+  border: 1px solid var(--dark-control-border, #80978e);
+  border-radius: .55rem 0 0 .55rem;
+  text-decoration: none;
+  color: var(--ink);
+}
+#viewChoices a + a { border-radius: 0 .55rem .55rem 0; margin-inline-start: -1px; }
+#viewChoices a:hover { background: var(--dark-raised, #edf7f4); }
+#viewChoices a[aria-current] {
+  position: relative;
+  background: var(--dark-action, #096957);
+  color: white;
+  border-color: var(--teal);
+}
+.records .ticket { grid-template-columns: minmax(8rem, 1fr) minmax(0, 3fr); }
+.records .ticket .issueLink { font-weight: 650; }
+.ticketType { display: inline-flex; align-items: center; }
+#meta .metadata { margin-bottom: .5rem; }
+#issueNav { display: flex; flex-wrap: wrap; }
+#info p, #entries p { white-space: pre-wrap; margin: .7rem 0 0; }
+#entries .line { justify-content: space-between; }
+#entries time { color: var(--muted); font-size: .85rem; }
+#reportTop { margin-top: 0; }
+
+#graph { display: grid; justify-items: safe center; }
+#graph svg { display: block; }
+#charterEdges { margin: .25rem 0 0; padding: 0; list-style: none; }
+#charterEdges li { padding: .5rem .65rem; border-block-start: 1px solid var(--line); }
+#charterEdges li:hover { background: var(--dark-raised, #eef9f6); }
+.guestEdge { fill: none; stroke: var(--teal); stroke-width: 2; }
+.guestEdge.returns { stroke-dasharray: 6 4; }
+.guestEdge.traceEdge { stroke: var(--dark-warning, #a35c18); stroke-width: 3; }
+#graph .guestState {
+  display: grid;
+  width: 100%;
+  white-space: normal;
+  align-content: safe center;
+  gap: .15rem;
+  height: 100%;
+  padding: .35rem .55rem;
+  overflow: auto;
+  border: 1px solid var(--teal);
+  border-radius: .6rem;
+  background: var(--dark-surface, white);
+  color: var(--ink);
+  text-align: center;
+  line-height: 1.3;
+}
+#graph .guestState.endNode { border: 3px double var(--teal); }
+#graph .guestState:is(:hover, :focus-visible) { background: var(--dark-raised, #e2f5ef); }
+#graph .guestState:focus-visible { outline: 3px solid currentColor; outline-offset: -6px; }
+
+[data-theme=dark] .eyebrow { color: var(--teal); }
+[data-theme=dark] .flowViewport { background: var(--dark-input, #12221f); }
+
+@media (max-width: 600px) {
+  #workspace .filters { grid-template-columns: minmax(0, 1fr) auto; }
+  #workspace .filters label:first-child { grid-column: 1 / -1; }
+  .records .ticket { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #panel > section:not([hidden]) { animation: reveal .16s ease-out; }
+  #viewChoices a, #charterEdges li { transition: background-color .16s ease-out; }
+  .guestEdge { transition: stroke .14s ease-out, stroke-width .14s ease-out; }
+}
+
+@media (forced-colors: active) {
+  #viewChoices a[aria-current] { border: 2px solid Highlight; }
+  .guestEdge { stroke: CanvasText; }
+}

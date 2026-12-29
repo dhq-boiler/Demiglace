@@ -5,7 +5,7 @@ function createMarkdown(comment=false,reader=null){
   const label=comment?dgText('コメント'):dgText('詳細')
   const limit=comment?4000:8000
   const control=id=>el(comment?'noteMd'+id.slice(2):id)
-  const canEditMarkdown=()=>!reader&&writable&&(comment||!approvalLocked(current?.state))
+  const canEditMarkdown=()=>!reader&&writable&&(comment||!approvalLocked(current?.state)&&!postScope.lockBody())
   function clearMarkdown(){
     if(mdSession)for(const url of mdSession.urls)URL.revokeObjectURL(url)
     mdSession?.observer?.disconnect()
@@ -32,6 +32,7 @@ function createMarkdown(comment=false,reader=null){
     control('mdCount').classList.toggle('error',n>limit)
   }
   async function insertMarkdownImage(s,file,range){
+    if(postScope.isPublic(comment))return
     if(!file||s!==mdSession||!canEditMarkdown()||s.processing||s.editor.isPreview())return
     s.processing=true
     updateMarkdown(s)
@@ -105,6 +106,7 @@ function createMarkdown(comment=false,reader=null){
       files:new Set(entries.filter(e=>e.kind==='normal'&&!e.unavailable).map(e=>e.id))}
     if(reader)return openMarkdownFrame(s,true)
     for(const id of ['mdMode','mdImage','mdPreview','mdHelp'])control(id).hidden=!canEditMarkdown()
+    postScope.images(comment,canEditMarkdown())
     control('mdMode').parentElement.hidden=!canEditMarkdown()
     control('mdMode').onchange=()=>openMarkdownFrame(s,s.editor?.isPreview())
     control('mdPreview').onclick=()=>s.editor.setPreview(!s.editor.isPreview())

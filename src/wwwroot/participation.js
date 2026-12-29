@@ -170,6 +170,10 @@ async function showPublication(){
   if(selected!==project||el('poAccess').hidden)return
   const card=accessPanel('publicStatus',data.live?dgText('公開中'):dgText('非公開'))
   root.replaceChildren(card)
+  if(data.workspace){
+    if(data.canRead)card.append(button(document.documentElement.lang==='en'?'Public access':'公開設定',()=>guestAdmin.open()))
+    return
+  }
   card.append(node('p',data.changed?dgText('最終更新　')+localDate(data.changed)+dgText(' ／ 第')+data.revision+dgText('版'):dgText('公開されたことはありません。')))
   if(data.live){
     const link=node('a',dgText('公開ページを開く'))

@@ -18,6 +18,7 @@ window.addEventListener('beforeunload',event=>{
   }
 })
 function clearIssues(){
+  postScope.reset()
   resetTimelineActions()
   clearMarkdown()
   timelineGeneration++
@@ -73,7 +74,7 @@ async function loadRefs(){
     const data = await api(issueRoot()+'?page='+page+'&pages='+pages)
     if(!page){
       applyIssueFlow(data.flow,data.viewer)
-      el('publicTitleNotice').hidden=!data.publicIssueIndex
+      postScope.init(data.guest)
       candidates=data.candidates
       issueAgents=data.agents||[]
       catalog=data.tags
@@ -107,6 +108,7 @@ function timelineRow(event,files){
   header.append(node('strong',event.stateChanged?eventLabels.step:action))
   if(event.stateChanged&&event.kind!=='step')header.append(node('span',action))
   header.append(node('span',event.actor||dgText('旧メンバー')),when)
+  if(event.kind==='comment')postScope.badge(header,event.entry?.id)
   item.append(header)
   if(event.kind==='comment'&&event.entry?.markdown){
     const host=node('div',event.text,'commentView')
@@ -309,6 +311,7 @@ async function openReport(id,keepActivity=false,scroll=true){
     }
     showEntries(detail.entries)
   }
+  postScope.bind()
   mountMarkdown(detail?.entries||[])
   loadedReport=reportValues()
   drawGit(detail?.gitHub)
@@ -375,11 +378,12 @@ async function saveReport(images,tags){
   }) : []
   if(new Set(f.dependencies).size!==f.dependencies.length) throw new Error(dgText('依存先の番号が重複しています。'))
   return api(issueRoot()+(current?'/'+current.id:''),current?'PUT':'POST',
-    {revision:current?.revision||0,tagRevision:issueTagRevision,handoffRevision:assignmentGuide.current.revision,fields:f,replaceHours:true,images})
+    {revision:current?.revision||0,tagRevision:issueTagRevision,handoffRevision:assignmentGuide.current.revision,fields:f,replaceHours:true,images,...postScope.payload(false)})
 }
 async function append(path,body){
   const base = issueRoot()+'/'+current.id
   await api(base+path,'POST',body)
+  if(body.audience==='public')await loadRefs()
   evidenceOptions=(await api(base)).entries.filter(e=>e.kind&&!e.unavailable)
   await loadTimeline()
   await refreshRechecks()
@@ -389,7 +393,8 @@ form('addNote',async()=>{
   const text=el('note').value
   if(!text.trim())throw Error(dgText('コメントを入力してください。'))
   const images=await noteEditor.markdownImages()
-  await append('/comments',{text,markdown:true,images})
+  const scope=postScope.payload(true)
+  await append('/comments',{text,markdown:true,images,...scope})
   closeComposer('addNote')
   return dgText('コメントを追加しました。')
 })
