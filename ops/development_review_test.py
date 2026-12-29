@@ -224,6 +224,44 @@ def reload_focus():
     observe(2,'Chrome 1360pxと動き低減の360pxで、直リンクの見出しフォーカス、再読み込み後のTab、検索欄、Enterでの画面遷移、ログイン失敗時の枠を確認。')
 
 
+def web_receipt(commit, version, links):
+    receipts=json.loads(read_fixed('web-137-138-receipts.json',
+                                    '3ba48f5c52a67d15a5a43c11325768c7b504869ff3ea729f1ecb631474afdabd'))
+    rec=receipts[str(number)]
+    assert rec['commit'].startswith(commit) and rec['image']=='demiglace-web:main-'+commit and rec['version']==version
+    assert rec['upload']==rec['running'] and re.fullmatch('PASS 320 app files [a-f0-9]{64}',rec['running'])
+    assert rec['regression']['passed']==176 and rec['assets']==f'PASS 33 assets and {links} deep links through production TLS'
+    assert all(re.fullmatch('[a-f0-9]{64}',v) for v in (rec['regression']['sha256'],rec['legacy']['sha256'],rec['smoke'],rec['activation']))
+    return rec
+
+
+def pull_requests():
+    rec=web_receipt('fb543d8','1.0.4',13)
+    assert rec['legacy']['passed']==20 and 'no repository or connector' in rec['original']
+    run('pr_git_test.py','-v')
+    run('pr_contract_test.py','-v')
+    run('pr_test.py','--scope','--ui',require=['G1 default independent','G2/G3 line anchors','G4 github origin only',
+                                              'G4 gitlab origin only','G5 Chrome desktop/mobile'])
+    run('github_test.py','--scope',require=['GitHub import, permissions','review scope 88'])
+    observe(1,'新規の既定は独立型。独立型と連携型の原本を画面で区別し、重複作成と他案件の参照を拒否。既存GitHubの取込・権限・課題関連・再起動も模擬試験で確認。')
+    observe(2,'複数課題との往復、一覧と詳細、コミット・差分、行コメントの返信・解決を検査。改版で旧版の位置と差分を保持し、新版は再確認を要求。')
+    observe(3,'合成Gitで権限不足・自己承認、未解決や承認・検証不足、競合、統合直前の先端変更を拒否。確認して統合後も課題は未完了。')
+    observe(4,'模擬GitHub PRとGitLab MRの双方でホストの改版、承認失効、通信断後の再照合と二重送信防止を確認。実ホスト・実リポジトリへの送信なし。')
+    observe(5,'Chrome 1440/375px、キーボード、動き低減を検査。固定記録でmain fb543d8の回帰176件、Web 1.0.4の配布前後320ファイル一致・直リンク13件、連携未設定を照合。')
+
+
+def issue_transitions():
+    rec=web_receipt('b5458bd','1.0.5',15)
+    assert rec['transition'].startswith('PASS #137 review restored once, no extra rows, ') and rec['transition'].endswith('対応中 → レビュー待ち')
+    assert rec['restored']=='PASS #138 restored historical review from 1.0.4, preserved identity, time and event count'
+    assert rec['upgrade'].startswith('PASS R2 previous 1.0.4') and rec['legacy']['passed']==6
+    run('issue_flow_test.py','--scope','--timeline',require=['#138 G1/G3 review transition','#138 G1/G2/G3 review after progress'])
+    run('issue_flow_test.py','--scope',require=['flow gates','flow history','review scope 76'])
+    observe(1,'新規履歴の更新後も「状態を変更」「確認依頼」「対応中 → レビュー待ち」が各1回。固定記録で1.0.4の履歴と既存の第9版も件数を増やさず状態変更を1回表示。')
+    observe(2,'通常・独自遷移と差し戻しの操作、理由、変更者、時刻を検査。状態名の再変更と再起動後も当時の履歴が一致。独自の指名承認者と順序を照合。')
+    observe(3,'進捗更新と同一状態の調査、古い課題版・遷移図の拒否で遷移増加なし。古い順、Chrome 1360/375pxを確認。固定記録でmain b5458bdの回帰176件・Web 1.0.5の配布前後320ファイル一致を照合。')
+
+
 def release():
     rec=json.loads(read_fixed('web-7616ae0-receipt.json','1ac9b2d1e3dae9dd253dcf6a57b139e90cedbf227f892f2e28f2ae749e7204e7'))
     upload,after,checks=rec['upload'],rec['after'],rec['reconcile']
@@ -243,6 +281,6 @@ def release():
 if __name__ == '__main__':
     number = int(sys.argv[1])
     {124:tab_projects,125:assignments,126:participation,127:publication,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
-     134:handoff,135:handoff,136:reload_focus,
+     134:handoff,135:handoff,136:reload_focus,137:pull_requests,138:issue_transitions,
      105:documents,106:documents,107:documents,108:timelines,117:projects,118:research,120:delegation,123:drill,122:effort,121:procedures,119:inspections}[number]()
     print('PASS review scope',number)

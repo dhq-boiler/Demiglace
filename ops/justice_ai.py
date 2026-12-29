@@ -12,8 +12,10 @@ import uuid
 from justice_env import child_env
 
 MODEL = 'gpt-6.2-sol'
-PROJECT_REVIEWS = (100,101,102,103,104,117,118,120,105,106,107,108,119,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136)
+PROJECT_REVIEWS = (100,101,102,103,104,117,118,120,105,106,107,108,119,121,122,123,124,125,126,127,128,129,130,131,132,133,134,135,136,137,138)
 SUITES = {
+    137: ("独立型PRとGitHub・GitLab連携型の課題管理。合成Git・模擬ホストの動作と固定した回帰・配布記録を検査。実リポジトリ接続・実マージは対象外。", ["#137 check1","#137 check2","#137 check3","#137 check4","#137 check5"]),
+    138: ("チケットの状態変更を過去・新規とも元のイベントで一度だけ表示。合成履歴と固定した旧版・回帰・配布記録を検査。", ["#138 check1","#138 check2","#138 check3"]),
     124: ("同一ブラウザーでタブごとに選択したプロジェクトの保持、再ログイン、直接URL、ログアウト、再読み込みを合成2案件で確認。", ["#124 check1","#124 check2","#124 check3"]),
     126: ("本人認証済みアカウントの参加申請、現職POが権限内での期限付き承認、本人確認、失効と監査。公開とは独立した隔離試験。", ["#126 check1","#126 check2","#126 check3","#126 check4"]),
     127: ("POの明示的な選択を固定した匿名閲覧ページの隔離試験。非公開初期値、項目制限、停止、監査。本番の公開や認証変更は対象外。", ["#127 check1","#127 check2","#127 check3","#127 check4"]),
@@ -205,7 +207,7 @@ def codex(scope, facts, active):
 
 def preflight(env,number,partial,active):
     checks=[['version','--format','{{.Server.Os}}']]
-    if number in (4,7,11,66,88,95,97,98,121):
+    if number in (4,7,11,66,88,95,97,98,121,137):
         checks.append(['image','inspect','python:3.12-slim-bookworm','--format','{{.Os}}'])
     if number in (4,98):
         checks.append(['image','inspect','nginx:stable-alpine','--format','{{.Os}}'])
@@ -415,8 +417,8 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
     env['DOCKER_CONTEXT']='desktop-linux'
     # A killed test process cannot clean up its own isolated Compose project.
     env['DG_TEST_UUID']=uuid.uuid4().hex
-    workspace=tempfile.TemporaryDirectory() if number in (4,88,95,96,97,98,121) else None
-    if number==88:
+    workspace=tempfile.TemporaryDirectory() if number in (4,88,95,96,97,98,121,137) else None
+    if number in (88,137):
         env['DG_PULL_FIXTURE']=workspace.name
     elif workspace:
         env.update(TEMP=workspace.name,TMP=workspace.name)

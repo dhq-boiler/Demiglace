@@ -1,0 +1,42 @@
+{
+  "137": {
+    "commit": "fb543d8ff02104bd95abc3d756b354b2b5cfd76e",
+    "regression": {
+      "sha256": "4c1ed7344f97389e293d4bb6a7f2303604d1f3d441caf488304ba02cbfad37db",
+      "passed": 176
+    },
+    "upload": "PASS 320 app files 3fd192d9fdc987196e2842bf771052481768d6df8ace5047030013ee55f9aa4b",
+    "running": "PASS 320 app files 3fd192d9fdc987196e2842bf771052481768d6df8ace5047030013ee55f9aa4b",
+    "image": "demiglace-web:main-fb543d8",
+    "version": "1.0.4",
+    "assets": "PASS 33 assets and 13 deep links through production TLS",
+    "smoke": "a05b2d3979120d341e86970b0a697917f61467cf09f8f7af9ee677e61bbac1a2",
+    "activation": "fbe47e9ce399eec615f25d91f5d22a85641073c4b167935b40cd0eaf307ec658",
+    "legacy": {
+      "sha256": "33a5e6a987972e090e873aa0ee022fdb9b3b1e88a7e21ebec72e30e756290f63",
+      "passed": 20
+    },
+    "original": "PASS #137 empty PR list and ticket relation, no repository or connector, requires login"
+  },
+  "138": {
+    "commit": "b5458bdc56241758341af187d4dcc2e4ae66d832",
+    "regression": {
+      "sha256": "2c2c162cd3f4341d2881fdb3b4f52da943dd18c789fb4babacd6c923e31966ce",
+      "passed": 176
+    },
+    "upload": "PASS 320 app files 57048ad986daf6fe3786503121cae484f1596b624a337d89f1dedec989ac83a5",
+    "running": "PASS 320 app files 57048ad986daf6fe3786503121cae484f1596b624a337d89f1dedec989ac83a5",
+    "image": "demiglace-web:main-b5458bd",
+    "version": "1.0.5",
+    "assets": "PASS 33 assets and 15 deep links through production TLS",
+    "smoke": "0d87c17cf68ca96b18696a2ba02352318e7aec7644ae124ab360f65b3808c96e",
+    "activation": "e144c1ae1402016190b9a181adf2e873fcf38069b52fb44dff52432303a086a3",
+    "transition": "PASS #137 review restored once, no extra rows, 未対応 → トリアージ済 / トリアージ済 → 対応中 / 対応中 → レビュー待ち",
+    "upgrade": "PASS R2 previous 1.0.4 Web reads the new write, same database and worker",
+    "legacy": {
+      "sha256": "9f1909116fe0e67f9525cc0a05d6fc73ad190e34e2a1bf4a185872cf2b3b1caf",
+      "passed": 6
+    },
+    "restored": "PASS #138 restored historical review from 1.0.4, preserved identity, time and event count"
+  }
+}

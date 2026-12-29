@@ -9,6 +9,23 @@ from justice_stage import stage
 
 
 class OfflineReview(unittest.TestCase):
+    def test_web_receipts_match_each_release_and_reject_modified_files(self):
+        from contextlib import chdir
+        import development_review_test as review
+
+        with TemporaryDirectory() as tmp:
+            source=Path(__file__).resolve().parents[1]/'docs'/'web-137-138-receipts.json'
+            copy=Path(tmp)/'docs'/source.name
+            copy.parent.mkdir()
+            with chdir(tmp):
+                for number,args in [(137,('fb543d8','1.0.4',13)),(138,('b5458bd','1.0.5',15))]:
+                    with self.subTest(number=number), patch.object(review,'number',number,create=True):
+                        copy.write_bytes(source.read_bytes())
+                        self.assertEqual(review.web_receipt(*args)['version'],args[1])
+                        copy.write_bytes(source.read_bytes()+b' ')
+                        with self.assertRaises(AssertionError):
+                            review.web_receipt(*args)
+
     def test_p4_intake_review_rejects_missing_duplicate_and_out_of_order_end_records(self):
         keys=SUITES[99][1]
         self.assertGreaterEqual(len(keys),10)
@@ -57,7 +74,7 @@ class OfflineReview(unittest.TestCase):
             self.check_unique(number,keys)
 
     def test_project_reviews_disclose_only_scoped_observations_and_final_marker(self):
-        expected_counts={100:9,101:9,102:9,103:10,104:8,117:3,118:2,120:4,105:2,106:2,107:2,108:2,119:4,121:4,122:4,123:4,124:3,125:4,126:4,127:4,128:3,129:2,130:2,131:2,132:2,133:3,134:5,135:4,136:2}
+        expected_counts={100:9,101:9,102:9,103:10,104:8,117:3,118:2,120:4,105:2,106:2,107:2,108:2,119:4,121:4,122:4,123:4,124:3,125:4,126:4,127:4,128:3,129:2,130:2,131:2,132:2,133:3,134:5,135:4,136:2,137:5,138:3}
         self.assertEqual(set(PROJECT_REVIEWS),set(expected_counts))
         for number,count in expected_counts.items():
             keys=SUITES[number][1]

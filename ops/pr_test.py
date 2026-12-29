@@ -8,7 +8,7 @@ import sys
 from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from pr_connector import Connector
 from pr_git import BridgeError
@@ -18,7 +18,8 @@ from pr_git_test import LocalGitTest
 
 class Site:
     def __init__(self):
-        self.project = "dgpr" + uuid4().hex
+        self.project = ("dgtest" + UUID(os.environ["DG_TEST_UUID"]).hex
+                        if "--scope" in sys.argv else "dgpr" + uuid4().hex)
         self.env = dict(os.environ, DEMIGLACE_PORT="0")
         self.env.setdefault("NODE_PATH", str(Path("artifacts/ui/node_modules").resolve()))
 

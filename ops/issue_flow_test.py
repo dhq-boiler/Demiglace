@@ -72,11 +72,13 @@ try:
         sp.run(['node','ops/issue_flow_ux.cjs'],input=json.dumps(dict(port=port,key=owner,timeline=project)).encode(),
                env=dict(env,NODE_PATH=str(root/'artifacts/ui/node_modules')),check=True,timeout=50)
         submitted=history()
+        assert submitted[:-1]==before
         assert [e['kind'] for e in submitted]==['created','start','progress','comment','investigated','review']
         assert [e['kind'] for e in submitted if e.get('stateChanged')]==['start','review']
         assert submitted[-1]['text'].count('対応中 → レビュー待ち')==1 and submitted[-1]['actor']=='owner'
         move('return',5,1,reason='境界値も確認')
         returned=history()
+        assert returned[-1]['actor']=='owner' and returned[-1]['at'] and returned[-1]['kind']=='step'
         assert all(part in returned[-1]['text'] for part in ['レビュー待ち → 対応中','追加調査','境界値も確認'])
         call(owner,flow,dict(initial,revision=1),method='PUT')
         move('review',6,2)
