@@ -1,0 +1,252 @@
+<!doctype html>
+<html lang="ja" data-dogfooding>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-sample'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'">
+<title>Demiglace · 設計サンプル</title>
+<script nonce="sample">/*settings*/</script>
+<style>
+/*styles*/
+#railNav a{cursor:pointer}
+#statusFilter{display:none}
+#rail .brand{padding-bottom:.25rem}
+#rail .brand img{width:30px;height:30px}
+.summaryBox{background:var(--dark-surface,white);border:1px solid var(--line);padding:1.15rem;border-radius:.9rem}
+#overviewLinks{margin:1rem 0}
+#rail .account small{color:inherit}
+#issueNav{display:flex;flex-wrap:wrap;align-items:center}
+#issueNav a{margin:0}
+.issueLink{overflow-wrap:anywhere;font-weight:650}
+.ticketTitle,.ticket{min-width:0}
+.ticketType{display:flex;gap:.35rem;align-items:center}
+#results.records .ticket{grid-template-columns: minmax(9rem,1fr) minmax(0,4fr)}
+.metadata{display:flex;flex-wrap:wrap}
+#sample{background:var(--dark-raised,#e0efe9);color:var(--ink);font-size:.85rem;padding:.45rem .85rem;border-radius:.6rem}
+.filters{grid-template-columns:minmax(10rem,2fr) minmax(7rem,1fr) auto}
+#info{line-height:1.9;white-space:pre-wrap;overflow-wrap:anywhere}
+#info p,#entries p{margin:.6rem 0}
+#projectOverview{display:inline-flex;align-items:center;gap:.35rem}
+#issueHeading{line-height:1.5}
+#entries .line{justify-content:space-between}
+#results .issueLink:focus-visible,a:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+.flowViewport{margin-top:1rem}
+#charterEdges{margin-top:1rem}
+@media(max-width:600px){
+  .filters,#results.records .ticket{grid-template-columns:minmax(0,1fr)}
+  #rail .brand{padding:0;font-size:1.25rem}
+  #rail .brand img{width:24px;height:24px}
+  .filters{grid-template-columns:1fr auto}
+  #overviewLinks a{padding:.7rem}
+}
+</style>
+<main>
+<header id="rail">
+<div class="brand"><!--brand--></div><div class="preferences"></div>
+<button id="menuToggle" aria-controls="railNav" aria-expanded="false">メニュー</button>
+<nav id="railNav"></nav>
+<div class="account"><small id="guest"></small></div>
+</header>
+<div class="content"><div id="home"><div id="panel">
+<div id="sample"></div>
+<div class="projectTitle"><div>
+<div class="eyebrow" id="projectRole">DEMIGLACE</div>
+<h1 id="heading"></h1><a id="projectOverview" href="#/"></a>
+</div></div>
+<section id="overview" hidden><h2 tabindex="-1"></h2><div class="overviewLinks" id="overviewLinks"></div>
+<div class="summaryBox"><h3></h3><div class="records" id="recent"></div></div></section>
+<section id="issues" hidden>
+<div id="workspace">
+<h2 tabindex="-1"></h2>
+<div id="statePicks" role="group"></div>
+<select hidden id="statusFilter" aria-label="Status"></select>
+<div id="viewBar" class="line">
+<div role="group"><button id="listView"></button><button id="boardView"></button></div>
+<span id="matches" role="status"></span></div>
+<div class="filters">
+<label><span></span> <kbd>/</kbd><input type="search" id="query" aria-keyshortcuts="/"></label>
+<label><span></span><select id="typeFilter"></select></label>
+<button id="resetFilters"></button></div>
+<div id="results"></div></div></section>
+<section id="reportTop" class="summaryBox" hidden>
+<div id="meta"></div><h2 id="issueHeading" tabindex="-1"></h2>
+<nav id="issueNav"></nav>
+<div id="info"></div><section id="comments"><h3></h3><ol id="entries"></ol></section>
+</section>
+<section id="diagram" class="summaryBox" hidden><h2 tabindex="-1"></h2>
+<div class="flowViewport" tabindex="0"><div class="flowCanvas" id="graph"></div></div>
+<div id="charterEdges"></div></section>
+</div></div></div>
+</main>
+<script nonce="sample">
+'use strict'
+const el=id=>document.getElementById(id)
+const txt=(ja,en)=>document.documentElement.lang==='ja'?ja:en
+const terms={'すべて':'All','の続きを表示（残り':' · Show more (','件）':' left)','理由必須':'Reason required','開始':'Start','作業':'Work','確認':'Review','終了':'End','追加状態':'Custom'}
+const dgText=key=>txt(key,terms[key]||key)
+const refs=/*tickets*/
+const button=(label,action)=>{const b=node('button',label); b.onclick=action;return b}
+/*shared*/
+let states,baseLabels,roleNames,types,pages,board=false,returnTo='#/issues'
+function link(path,label,icon){
+  const a=node('a','')
+  a.href=path
+  if(icon)a.append(workspaceIcon(icon))
+  a.append(label)
+  return a
+}
+function card(x){
+  const item=node('article','','ticket')
+  item.dataset.state=x.state
+  const meta=node('div','','metadata')
+  const kind=node('span',types[x.type],'ticketType')
+  kind.dataset.type=x.type
+  kind.prepend(workspaceIcon(x.type))
+  meta.append(kind,node('strong',states[x.state]))
+  const a=link('#/issues/'+x.number,'#'+x.number+'　'+x.title)
+  a.className='issueLink'
+  a.onclick=()=>{returnTo=location.hash||'#/'}
+  const title=node('div','','ticketTitle')
+  title.append(a)
+  item.append(meta,title)
+  return item
+}
+function render(){
+  const state=el('statusFilter').value,type=el('typeFilter').value
+  const norm=s=>s.normalize('NFKC').toLowerCase()
+  const terms=norm(el('query').value.trim()).split(/\s+/)
+  const matches=refs.filter(x=>(!state||state===x.state)&&(!type||type===x.type)&&
+    terms.every(w=>/^#?\d+$/.test(w)?w.replace('#','')===String(x.number):norm([x.title,states[x.state],types[x.type],x.body].join(' ')).includes(w)))
+  updateStatePicks(state)
+  const results=el('results')
+  results.className=board?'kanban':'records'
+  el('listView').setAttribute('aria-pressed',String(!board))
+  el('boardView').setAttribute('aria-pressed',String(board))
+  el('matches').textContent=matches.length+' / '+refs.length+txt(' 件',' issues')
+  results.replaceChildren()
+  if(!matches.length){results.append(node('p',txt('条件に一致する課題はありません。','No matching issues.')));return}
+  if(!board){addCards(results,matches,pages.issues);return}
+  for(const [id,label] of Object.entries(states)){
+    if(state&&id!==state)continue
+    const lane=node('section','','lane '+id)
+    const items=matches.filter(x=>x.state===id)
+    lane.append(node('h3',label+'　'+items.length))
+    addCards(lane,items,label)
+    results.append(lane)
+  }
+}
+function story(x,timeline){
+  el('issueHeading').textContent=x?'#'+x.number+'　'+x.title:txt('課題が見つかりません','Issue not found')
+  el('meta').replaceChildren()
+  const nav=el('issueNav')
+  nav.replaceChildren(link(returnTo,'← '+txt('戻る','Back')))
+  el('comments').hidden=!x||!timeline
+  el('info').hidden=!x||timeline
+  el('info').replaceChildren()
+  el('entries').replaceChildren()
+  if(!x)return
+  el('meta').append(card(x).firstChild)
+  const base='#/issues/'+x.number
+  nav.append(link(base,txt('詳細','Details'),'chamber'),link(base+'/timeline',txt('タイムライン','Timeline'),'timeline'))
+  nav.children[timeline?2:1].setAttribute('aria-current','page')
+  el('info').append(node('p',x.body))
+  el('comments').firstChild.textContent=txt('タイムライン','Timeline')
+  for(const e of x.events){
+    const li=node('li','','eventRow')
+    li.dataset.kind=e.kind
+    const line=node('div','','line')
+    const action={comment:txt('コメント','Comment'),step:txt('状態を変更','Status changed'),created:txt('課題を登録','Issue created')}[e.kind]
+    line.append(node('strong',action),node('time',e.time))
+    li.append(line)
+    if(e.kind==='step')li.append(node('p',states[e.before]+' → '+states[e.after]))
+    if(e.kind==='comment')li.append(node('p',e.text))
+    el('entries').append(li)
+  }
+}
+function route(focus=true){
+  const hash=location.hash||'#/'
+  const detail=/^#\/issues\/(\d+)(\/timeline)?$/.exec(hash)
+  const key=detail?'reportTop':hash==='#/flow'?'diagram':hash==='#/'?'overview':'issues'
+  board=hash==='#/board'||key==='reportTop'&&returnTo==='#/board'
+  for(const id of ['reportTop','issues','overview','diagram'])el(id).hidden=id!==key
+  for(const a of el('railNav').children){
+    if(a.hash===hash||detail&&a.hash==='#/issues')a.setAttribute('aria-current','page')
+    else a.removeAttribute('aria-current')
+  }
+  if(detail)story(refs.find(x=>String(x.number)===detail[1]),!!detail[2])
+  if(key==='issues')render()
+  el('projectOverview').hidden=key==='overview'
+  el('menuToggle').setAttribute('aria-expanded','false')
+  const h=el(key).querySelector('h2')
+  document.title=h.textContent+' | Demiglace'
+  if(focus){h.focus({preventScroll:true});window.scrollTo(0,0)}
+}
+function localize(){
+  states={open:txt('未対応','Open'),working:txt('対応中','In progress'),review:txt('レビュー待ち','In review'),done:txt('完了','Done')}
+  baseLabels=states
+  types={bug:txt('不具合','Bug'),task:txt('作業','Task'),feature:txt('機能要求','Feature'),improvement:txt('改善','Improvement')}
+  pages={overview:txt('ダッシュボード','Dashboard'),issues:txt('課題一覧','Issues'),board:txt('カンバン','Board'),diagram:txt('状態遷移図','Workflow')}
+  roleNames={approve:txt('検証','Verify'),write:txt('登録','Write')}
+  el('heading').textContent=txt('Demiglace ドッグフーディング','Demiglace Dogfooding')
+  el('sample').textContent=txt('設計プレビュー　架空の課題で操作を試せます。','Design preview · Sample issues only.')
+  el('guest').textContent=txt('ゲスト','Guest')
+  el('menuToggle').replaceChildren(workspaceIcon('menu'),txt('メニュー','Menu'))
+  el('projectOverview').replaceChildren(workspaceIcon('dashboard'),pages.overview)
+  const links=[['issues','issues',txt('課題を検索・絞り込み','Search and filter issues'),refs.length],
+    ['board','board',txt('状態ごとに進捗を確認','Browse by status'),Object.keys(states).length],
+    ['diagram','flow',txt('次に進める状態を確認','Explore allowed transitions'),'→']]
+  const nav=el('railNav')
+  nav.setAttribute('aria-label',txt('プロジェクト内の移動','Project navigation'))
+  nav.replaceChildren(link('#/',pages.overview,'dashboard'))
+  el('overviewLinks').replaceChildren()
+  for(const [id,icon,hint,count] of links){
+    const href='#/'+(id==='diagram'?'flow':id)
+    nav.append(link(href,pages[id],icon))
+    const title=node('strong',pages[id])
+    const a=link(href,title,icon)
+    a.append(node('span',hint))
+    if(id!=='diagram')a.append(node('b',count+(id==='issues'?txt(' 件',' issues'):txt(' 列',' columns'))))
+    a.append(workspaceIcon('next'))
+    el('overviewLinks').append(a)
+  }
+  document.querySelector('#overview h2').textContent=txt('プロジェクトダッシュボード','Project dashboard')
+  document.querySelector('#overview h3').textContent=txt('最近の課題','Recent issues')
+  el('recent').replaceChildren(...refs.slice(0,4).map(card))
+  document.querySelector('#diagram h2').textContent=pages.diagram
+  const flow={nodes:Object.entries(states).map(([id,label])=>({id,label})),edges:[['open','working'],['working','review'],['review','done'],['review','working'],['done','working']].map(([from,to])=>({from,to}))}
+  renderFlowDiagram(flow,el('graph'),el('charterEdges'))
+  el('graph').parentNode.setAttribute('aria-label',pages.diagram)
+  document.querySelector('#workspace h2').textContent=pages.issues
+  document.querySelector('.filters label span').textContent=txt('検索','Search')
+  document.querySelector('.filters label:nth-child(2) span').textContent=txt('種別','Type')
+  el('query').placeholder=txt('番号・件名・本文','Number, title or description')
+  for(const [name,options] of [['statusFilter',states],['typeFilter',types]]){
+    const select=el(name),old=select.value
+    select.replaceChildren(new Option(dgText('すべて'),''),...Object.entries(options).map(([k,v])=>new Option(v,k)))
+    select.value=old
+  }
+  el('statePicks').setAttribute('aria-label',txt('状態で絞り込む','Filter by status'))
+  el('statePicks').replaceChildren()
+  el('listView').replaceChildren(workspaceIcon('list'),txt('一覧','List'))
+  el('boardView').replaceChildren(workspaceIcon('board'),pages.board)
+  el('resetFilters').textContent=txt('解除','Clear')
+  route(false)
+}
+el('menuToggle').onclick=e=>e.currentTarget.setAttribute('aria-expanded',String(e.currentTarget.getAttribute('aria-expanded')!=='true'))
+el('railNav').onclick=()=>el('menuToggle').setAttribute('aria-expanded','false')
+el('typeFilter').onchange=el('query').oninput=render
+el('resetFilters').onclick=()=>{for(const id of ['statusFilter','typeFilter','query'])el(id).value='';render()}
+el('listView').onclick=()=>location.hash='/issues'
+el('boardView').onclick=()=>location.hash='/board'
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&el('menuToggle').getAttribute('aria-expanded')==='true'){
+    el('menuToggle').setAttribute('aria-expanded','false');el('menuToggle').focus()
+  }
+  if(e.key==='/'&&!e.ctrlKey&&!e.altKey&&!e.metaKey&&!el('issues').hidden&&!e.target.closest('select,input')){
+    e.preventDefault();el('query').focus()
+  }
+})
+addEventListener('hashchange',()=>route())
+addEventListener('dg-language',localize)
+localize()
+</script>
+</html>

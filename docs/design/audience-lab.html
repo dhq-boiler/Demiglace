@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Demiglace ｜ 投稿の公開範囲を試す</title>
+<style>
+:root{color-scheme:light dark}
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.65 var(--font-sans,system-ui);color:var(--foreground,CanvasText)}
+main{max-width:760px;margin:auto}#feed[hidden]{display:none}@media(min-width:620px){article{min-height:274px}}
+header,footer,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+h2,h3,p{margin:0}h2{font-size:17px}h3{font-size:15px}
+small,.time{font-size:12px;color:color-mix(in srgb,currentColor 78%,var(--background,Canvas))}
+button,select{font:inherit;color:inherit;background:var(--background,Canvas);border:1px solid var(--border,GrayText);border-radius:9px;padding:6px 10px;min-height:38px;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:3px solid var(--ring,Highlight);outline-offset:2px}
+button[aria-pressed=true]{background:var(--primary,Highlight);color:var(--primary-foreground,HighlightText);border-color:transparent;font-weight:600}
+button:hover{border-color:var(--primary,Highlight)}
+.controls{display:flex;gap:5px;flex-wrap:wrap;margin:7px 0 10px}
+.controls button{flex:auto}
+label{font-size:13px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+article{border:1px solid var(--border,GrayText);padding:16px;border-radius:var(--radius,12px);background:var(--card,Canvas);margin:10px 0}
+article strong{color:var(--success,LinkText)}
+#feed{margin:12px 0 0;padding:0;list-style:none}
+li{padding:8px 0;display:grid;grid-template-columns:3.4em 1fr;align-items:baseline;gap:5px;border-top:1px solid var(--border,GrayText)}
+li small{margin-left:8px}
+#note{font-size:13px}#reset{font-size:12px;min-height:32px;padding:3px 9px}
+@media(prefers-reduced-motion:no-preference){button{transition:background-color .16s ease-out}li{animation:show .14s ease-out}@keyframes show{from{opacity:.86;transform:translateY(3px)}}}
+@media(max-width:510px){.controls{display:grid;grid-template-columns:repeat(6,1fr)}.controls button{grid-column:span 2;font-size:13px;padding:5px 4px}.controls button:nth-last-child(-n+2){grid-column:span 3}label{width:100%;justify-content:space-between}li small{display:block;margin:0}article{padding:12px}}
+</style>
+<main>
+<header><h2>誰にどこまで見える？</h2><small>設計案 · 架空の課題</small></header>
+<div class="controls" role="group" aria-label="閲覧者を変更">
+<button aria-pressed="false">一般の人</button><button aria-pressed="true">メンバー</button><button aria-pressed="false">障害対応班</button><button aria-pressed="false">運用班</button><button aria-pressed="false">外部AI</button>
+</div>
+<div class="row">
+<label>課題の範囲<select id="parent"><option>一般公開</option><option>プロジェクト内</option><option>限定 · 障害対応班</option><option>限定 · 運用班</option></select></label>
+<label>返信の範囲<select id="reply"><option>一般公開</option><option selected>プロジェクト内</option><option>限定 · 障害対応班</option><option>限定 · 運用班</option></select></label>
+</div>
+<article aria-live="polite" aria-atomic="true"><div class="row"><strong id="mode"></strong><small id="count"></small></div><h3 id="subject"></h3><p id="body"></p><ol id="feed"></ol></article>
+<footer><b id="result"></b><button id="reset">初期状態に戻す</button></footer>
+<p id="note"></p>
+<small>両班は別々のメンバーで構成した例です。実際の投稿・設定変更・AI送信は行いません。</small>
+</main>
+<script>
+const get=id=>document.getElementById(id),roles=[...document.querySelectorAll('.controls button')]
+const issue=get('parent'),reply=get('reply')
+// The two teams are peers. A rank comparison would allow a reply to a different group.
+const audience=[new Set([0,1,2,3]),new Set([1,2,3]),new Set([2]),new Set([3])]
+let who=1
+function draw(){
+  const scope=issue.selectedIndex,child=reply.selectedIndex
+  const allowed=level=>[...audience[level]].every(person=>audience[scope].has(person))
+  const blocked=!allowed(child),external=who===4,show=audience[scope].has(who)
+  const rows=[['09:10',scope,'未対応 → 対応中'],['09:25',1,'修正は次の定期配布に含めます。'],
+    ['09:40',2,'調査記録は障害対応班で確認します。'],['09:50',3,'配布前の作業枠を確保しました。']]
+  if(!blocked)rows.push(['10:05',child,'返信案  ｜  修正後に再現しなくなりました。'])
+  const visible=show?rows.filter(([,level])=>allowed(level)&&audience[level].has(who)):[]
+  roles.forEach((b,i)=>b.setAttribute('aria-pressed',String(i===who)))
+  get('mode').textContent=external?'外部送信の許可なし':show?'#28　対応中':'該当する課題がありません'
+  get('count').textContent=show?'タイムライン　'+visible.length+'件':''
+  get('subject').textContent=show?'画像を貼り付けると入力位置がずれる':''
+  get('body').textContent=external?'この連携には送信を許可したデータがありません。':show?'貼り付けた位置から文章を続けられるようにする。':'一覧や検索にも表示せず、直接開いても見つかりません。'
+  get('feed').hidden=!show
+  get('feed').replaceChildren(...visible.map(([time,level,text])=>{
+    const li=document.createElement('li'),span=document.createElement('span'),p=document.createElement('p'),badge=document.createElement('small')
+    span.className='time';span.textContent=time;p.textContent=text;badge.textContent=issue.options[level].text
+    p.append(badge);li.append(span,p);return li
+  }))
+  get('result').textContent=blocked?'返信を拒否':external?'AIへの送信なし':show&&audience[child].has(who)?'この人に返信が見えます':'この人に返信は見えません'
+  get('note').textContent=blocked?(child>1?'別の班には返信できません。課題と同じ班を指定してください。':'課題より広い宛先には投稿できません。返信の範囲を狭めてください。'):external?'人の閲覧権限とは別に、送信先・目的・項目の許可が必要です。':'返信先は「'+reply.options[child].text+'」です。添付や内部ログは一般公開に含みません。'
+}
+roles.forEach((b,i)=>b.onclick=()=>{who=i;draw()})
+issue.onchange=reply.onchange=draw
+get('reset').onclick=()=>{who=1;issue.selectedIndex=0;reply.selectedIndex=1;draw()}
+draw()
+</script>
+</html>
