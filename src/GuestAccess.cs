@@ -9,9 +9,12 @@ record GuestPlan(int Revision,Guid[] Publishers,GuestChoice[] Items);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record GuestConfirm(int Revision,Guid Preview=default);
 
-record GuestEvent(DateTimeOffset Time,string Kind,string? Before=null,string? After=null,string? Text=null);
+record GuestEvent(DateTimeOffset Time,string Kind,string? Before=null,string? After=null,string? Text=null,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] IssueTagDelta? TagDelta=null);
 record GuestTicket(int Number,string Type,string State,string Title,string? Body,GuestEvent[] Events);
-record GuestRecord(int Number,GuestTicket? Ticket,bool History,Guid[] Comments,string? Ai,bool? ResumeBody=null);
+record GuestTagUpdate(TagHistoryPosition Position,GuestEvent Event);
+record GuestRecord(int Number,GuestTicket? Ticket,bool History,Guid[] Comments,string? Ai,bool? ResumeBody=null,
+    GuestTagUpdate[]? LiveTagUpdates=null);
 record GuestBook(int Revision,Guid Owner,Guid Term,string Name,int Flow,int Last,Dictionary<Guid,Guid> Publishers,
     Dictionary<Guid,GuestRecord> Items,string? PublicPath=null);
 record GuestPreview(Guid Id,DateTimeOffset Created,GuestPlan Plan,string Stamp);
@@ -166,7 +169,12 @@ sealed partial class Store
                 edges=flow.Edges.Where(_=>populated).Select(e=>new {from=names[e.From],to=names[e.To]})
             },
             items=book.Items.Values.Where(r=>r.Ticket!=null).OrderByDescending(r=>r.Number)
-                .Select(r=>r.Ticket! with {State=names[r.Ticket!.State]})
+                .Select(r=>r.Ticket! with {
+                    State=names[r.Ticket!.State],
+                    Events=r.LiveTagUpdates is {Length:>0} updates
+                        ? r.Ticket.Events.Concat(updates.Select(u=>u.Event)).OrderBy(e=>e.Time).ToArray()
+                        : r.Ticket.Events
+                })
         },JsonSerializerOptions.Web);
         if(json.Length>4_000_000)throw new Denied(413);
         return json;
@@ -180,16 +188,44 @@ sealed partial class Store
         return GuestJson(Flow(project),book!);
     }
 
-    GuestEvent[] GuestHistory(Guid project,Issue item)
+    static GuestEvent? GuestTags(Project p,DateTimeOffset at,IssueTagDelta delta)
     {
+        bool Safe(string? label)
+        {
+            if(label==null || !CanPublishText(label))return false;
+            var name=label.Normalize(System.Text.NormalizationForm.FormKC);
+            return !p.Members.Values.Any(m=>
+                Regex.IsMatch(name,$@"(?<![a-z0-9_-]){Regex.Escape(m.Name)}(?![a-z0-9_-])",
+                    RegexOptions.IgnoreCase|RegexOptions.CultureInvariant) ||
+                m.DisplayName is {Length:>0} display &&
+                name.Contains(display.Normalize(System.Text.NormalizationForm.FormKC),StringComparison.OrdinalIgnoreCase));
+        }
+        var added=delta.Added.Where(Safe).ToArray();
+        var removed=delta.Removed.Where(Safe).ToArray();
+        return added.Length+removed.Length==0?null:new(at,"tags",TagDelta:new(added,removed));
+    }
+
+    void PublishTagChange(Guid project,Guid issue,TagHistoryPosition position,DateTimeOffset at,IssueTagDelta delta)
+    {
+        if(!IsGuestProject(project) || Load<Project>($"project/{project}") is not {} p)return;
+        var book=GuestAt(project);
+        if(book?.Items.GetValueOrDefault(issue) is not {Ticket:not null} row || !GuestLive(p,book) ||
+            GuestTags(p,at,delta) is not {} change)return;
+        book.Items[issue]=row with {LiveTagUpdates=[.. (row.LiveTagUpdates??[]),new(position,change)]};
+        GuestJson(Flow(project),book);
+        WriteGuest(GuestRoot(project),book);
+    }
+
+    GuestEvent[] GuestHistory(Project p,Issue item,int tagRevision,GuestTagUpdate[]? liveTags)
+    {
+        var project=p.Id;
         var events=new List<GuestEvent>{new(item.Created,"created")};
+        var alreadyPublished=liveTags?.Select(e=>e.Position).ToHashSet();
         string? prior=null;
         var flow=DefaultFlow();
-        for(int n=1;n<=item.Revision;n++)
+        foreach(var (_, v, tagChanges) in IssueVersionHistory(project,item,tagRevision))
         {
-            var v=Load<TimelineVersion>($"versions/{project}/{item.Id}/{n}");
-            if(v==null){prior=null;continue;}
-            if(prior!=null && prior!=v.item.State)
+            if(v!=null && prior!=null && prior!=v.item.State)
             {
                 if(flow.Revision!=v.FlowRevision)
                     flow=v.FlowRevision==0?DefaultFlow():Load<IssueFlow>($"{FlowPath(project)}/{v.FlowRevision}")??throw new Denied(409);
@@ -200,7 +236,10 @@ sealed partial class Store
                 CheckGuestText(after);
                 events.Add(new(v.At,"step",before,after));
             }
-            prior=v.item.State;
+            prior=v?.item.State;
+            foreach(var tag in tagChanges)
+                if(alreadyPublished?.Contains(tag.Position)!=true && GuestTags(p,tag.At,tag.Delta) is {} change)
+                    events.Add(change);
         }
         return events.ToArray();
     }
@@ -245,6 +284,7 @@ sealed partial class Store
             var item=GetIssue(id,key);
             if(item.Revision!=summary.Revision)throw new Denied(409);
             GuestTicket? ticket=null;
+            var liveTags=prior is {Ticket:not null} or {ResumeBody:not null}?prior.LiveTagUpdates:null;
             if(pick.Listed)
             {
                 var f=item.Fields;
@@ -253,7 +293,7 @@ sealed partial class Store
                 if(pick.Body)CheckGuestText(f.Body);
                 if(number==0)number=checked(++last);
                 var events=new List<GuestEvent>();
-                if(pick.History)events.AddRange(GuestHistory(id,item));
+                if(pick.History)events.AddRange(GuestHistory(p,item,summary.TagRevision,liveTags));
                 else if(live && prior is {History:false,Ticket:not null})
                     events.AddRange(prior.Ticket.Events.Where(e=>e.Kind!="comment"));
                 var selected=pick.Comments.ToHashSet();
@@ -269,7 +309,8 @@ sealed partial class Store
                 ticket=new(number,f.Type,item.State,f.Title,pick.Body?f.Body??"":null,events.OrderBy(e=>e.Time).ToArray());
             }
             if(pick.Ai)foreach(var field in Translatable(item.Fields).Values)CheckPostText(field);
-            records[key]=new(number,ticket,pick.History,pick.Comments,pick.Ai?GuestInput(item):null);
+            records[key]=new(number,ticket,pick.History,pick.Comments,pick.Ai?GuestInput(item):null,
+                LiveTagUpdates:ticket==null?null:liveTags);
         }
         if(choices.Count!=0)throw new Denied(409);
         var book=new GuestBook(checked(plan.Revision+1),actor.Id,TermFor(id,actor.Id,"access-owner"),
@@ -347,7 +388,8 @@ sealed partial class Store
             int number=ticket?.Number??checked(book.Last+1);
             var published=new GuestTicket(number,f.Type,next.State,f.Title,f.Body??"",
                 ticket?.Events??[new(next.Created,"created")]);
-            book.Items[next.Id]=new(number,published,record?.History??true,record?.Comments??[],record?.Ai);
+            book.Items[next.Id]=new(number,published,record?.History??true,record?.Comments??[],record?.Ai,
+                LiveTagUpdates:record?.LiveTagUpdates);
             book=book with {Last=Math.Max(book.Last,number)};
             SaveGuestChange(p,book,actor.Id,next.Id,"guest.issue");
         }

@@ -35,6 +35,9 @@ def exercise_classification(api,owner,writer,issues,catalog):
         results=list(pool.map(compete,zip((owner,writer),tags)))
     winner,=[x for x in results if x]
     assert winner["tagRevision"]==1 and api(path)["item"]["fields"]["tags"]==winner["tags"]
+    winning_label=next(t["label"] for t in catalog["items"] if t["id"]==winner["tags"][0])
+    assert [e["tagDelta"] for e in api(path+"/timeline")["items"] if e["kind"]=="tags"]==[
+        dict(added=[winning_label],removed=[])]
     api(path,"PUT",dict(revision=issue["revision"],tagRevision=0,fields=dict(fields,tags=[])),409)
     print("PASS #100 tag concurrency: 同じタグ版で同時に更新し1件のみ成功、他方と古い版からのタグ上書きは409",flush=True)
 
@@ -80,6 +83,9 @@ def exercise_tags(call,key,owner,port):
     api(issues,"POST",dict(fields=dict(title="duplicate",tags=[a["id"]]*2)),400)
     row = api(issues,"POST",item)
     path = issues+"/"+row["id"]
+    initial=api(path+"/timeline")["items"]
+    assert [e["kind"] for e in initial]==["created","tags"]
+    assert initial[1]["tagDelta"]==dict(added=["UI"],removed=[])
     update = dict(revision=1,tagRevision=0,catalogRevision=1,tags=[])
     api(path+"/tags","PUT",update,403,user=reader)
     api(path+"/tags","PUT",dict(update,fields=dict(title="changed")),400)
@@ -133,7 +139,12 @@ def exercise_tags(call,key,owner,port):
     assert api(path,"PUT",dict(revision=4,fields=dict(title="legacy 2")))["fields"]["tags"]==[]
     log=api(path+"/timeline")["items"]
     changes=[e for e in log if e["kind"]=="tags"]
-    assert len(changes)==3 and changes[0]["actor"]=="reader" and "解除「UI」" in changes[0]["text"]
+    assert [e["tagDelta"] for e in changes]==[
+        dict(added=["UI"],removed=[]),dict(added=[],removed=["UI"]),dict(added=["UI"],removed=[]),
+        dict(added=[],removed=["UI"]),dict(added=["UI"],removed=[]),dict(added=[],removed=["UI"])]
+    assert changes[3]["actor"]=="reader" and "解除「UI」" in changes[3]["text"]
+    assert [e["at"] for e in log]==sorted(e["at"] for e in log)
+    assert all(c["field"]!="tags" for e in log for c in (e["changes"] or []))
     assert [c["field"] for c in log[-1]["changes"]]==["title"]
     assert api(path)["tagRevision"]==3
     print("CHECK tag-only writes preserve the issue, reject stale changes and keep a separate history",flush=True)

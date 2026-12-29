@@ -6,7 +6,7 @@ record TagEdit(int Revision, Guid? Id = null, string? Label = null, string? Colo
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record IssueTagEdit([property: JsonRequired] int Revision, [property: JsonRequired] int TagRevision,
     [property: JsonRequired] int CatalogRevision, Guid[] Tags);
-record IssueTagChange(int Revision, DateTimeOffset At, Guid Actor, Guid[] Tags, string Text);
+record IssueTagChange(int Revision, DateTimeOffset At, Guid Actor, Guid[] Tags, string Text, IssueTagDelta? Delta=null);
 
 sealed partial class Store
 {
@@ -49,15 +49,14 @@ sealed partial class Store
             // Keep the issue and review snapshots immutable. Only the list carries the live classification.
             var next = checked(row.TagRevision + 1);
             var tags = catalog.Items.Where(t => edit.Tags.Contains(t.Id)).Select(t => t.Id).ToArray();
-            var labels = catalog.Items.ToDictionary(t => t.Id, t => t.Label);
-            var added = tags.Except(previous).Select(id => "追加「" + labels[id] + "」");
-            var removed = previous.Except(tags).Select(id => "解除「" + labels[id] + "」");
-            var text = string.Join("、", added.Concat(removed));
+            var delta = TagDelta(previous, tags, catalog)!;
+            var at = DateTimeOffset.UtcNow;
             row = row with { Tags = tags, TagRevision = next };
             refs[(item.Number-1)%PageSize] = row;
             Save(key, refs);
-            Save(TagHistory(project, issue, next), new IssueTagChange(item.Revision, DateTimeOffset.UtcNow,
-                actor.Id, tags, text));
+            Save(TagHistory(project, issue, next), new IssueTagChange(item.Revision, at,
+                actor.Id, tags, delta.MemberText(), delta));
+            PublishTagChange(project, issue, new(item.Revision, next), at, delta);
             Log(project, actor.Id, "issue.tags", issue,
                 $"v{item.Revision} tags={next} catalog={catalog.Revision} [{string.Join(',', tags)}]");
         }

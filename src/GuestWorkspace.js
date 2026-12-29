@@ -35,6 +35,7 @@
   const eventKinds = new Map([
     ['created', ['課題を登録', 'Issue created']],
     ['step', ['状態を変更', 'Status changed']],
+    ['tags', ['タグを変更', 'Changed tags']],
     ['comment', ['コメント', 'Comment']]
   ])
   const live = window === window.top && /^https?:$/.test(location.protocol) &&
@@ -243,6 +244,19 @@
         const paragraph = node('p', stateLabel(event.before) + ' → ' + stateLabel(event.after))
         paragraph.dir = 'auto'
         row.append(paragraph)
+      } else if (event.kind === 'tags') {
+        const list = node('ul', '', 'timelineTags')
+        for (const [labels, action] of [
+          [event.tagDelta.added, text('追加したタグ', 'Tag added')],
+          [event.tagDelta.removed, text('解除したタグ', 'Tag removed')]
+        ]) {
+          for (const label of labels) {
+            const change = node('li')
+            change.append(node('strong', action), node('bdi', label))
+            list.append(change)
+          }
+        }
+        row.append(list)
       }
       el('entries').append(row)
     }

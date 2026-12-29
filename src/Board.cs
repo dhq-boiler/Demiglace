@@ -14,6 +14,7 @@ sealed partial class Store
         var project = p.Id;
         var key = $"refs/{project}/{(item.Number-1)/PageSize}";
         var refs = Load<List<IssueRef>>(key) ?? [];
+        Guid[] beforeTags = [];
         if (old is null)
         {
             Save($"count/{project}", new IssueCount(item.Number));
@@ -24,6 +25,7 @@ sealed partial class Store
             var index = (item.Number-1)%PageSize;
             if(AssigneeKey(old.Fields)!=AssigneeKey(item.Fields))EndHandoffKeys(project,old,actor?.Id);
             var previous = TagReference(old, refs);
+            beforeTags = previous.Tags ?? [];
             // A transition or a legacy editor must not restore the tags frozen in the old review.
             if (action != "edit" || item.Fields.Tags == null)
                 item = item with { Fields = item.Fields with { Tags = previous.Tags } };
@@ -41,8 +43,10 @@ sealed partial class Store
         var step=route?.Label is {} label?label+" → "+node.Label:
             action=="authorize" || action.StartsWith("go:",StringComparison.Ordinal) || action=="return" && item.State!="working" ||
             action=="reopen" && old?.State!="done"?node.Label:null;
+        var delta = TagDelta(beforeTags, item.Fields.Tags ?? [], project);
         Save($"versions/{project}/{item.Id}/{item.Revision}",
-            new TimelineVersion(item,actor?.Id??Guid.Empty,at,action,reason,step,definition.Revision));
+            new TimelineVersion(item,actor?.Id??Guid.Empty,at,action,reason,step,definition.Revision,delta));
+        if (delta != null) PublishTagChange(project, item.Id, new(item.Revision, null), at, delta);
         if (action == "edit" && (old?.Fields.Assignee != item.Fields.Assignee ||
             old?.Fields.AgentName != item.Fields.AgentName)) action = "assigned";
         if(old?.ReviewTransfer!=item.ReviewTransfer)

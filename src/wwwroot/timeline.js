@@ -121,12 +121,22 @@ const timelineImages=new IntersectionObserver(entries=>{
 const diffLabels={title:dgText('件名'),body:dgText('詳細'),type:dgText('種別'),priority:dgText('優先度'),assignee:dgText('担当者'),agentName:dgText('AI担当'),
   due:dgText('期限'),foundVersion:dgText('発見版'),targetVersion:dgText('対象版'),milestone:dgText('マイルストーン'),environment:dgText('環境'),
   expected:dgText('期待結果'),actual:dgText('実際の結果'),frequency:dgText('頻度'),steps:dgText('再現手順'),parent:dgText('親課題'),dependencies:dgText('依存先'),
-  estimateHours:dgText('見積'),remainingHours:dgText('残'),tags:dgText('タグ')}
+  estimateHours:dgText('見積'),remainingHours:dgText('残')}
+function timelineTagDelta(item,delta){
+  const list=node('ul','','timelineTags')
+  for(const [labels,action] of [[delta.added,'追加したタグ'],[delta.removed,'解除したタグ']]){
+    for(const label of labels){
+      const row=node('li','')
+      row.append(node('strong',dgText(action)),node('bdi',label??dgText('当時のラベルの記録なし')))
+      list.append(row)
+    }
+  }
+  item.append(list)
+}
 function timelineDiff(item,changes){
   function value(field,v){
     if(v==null)return ''
     if(Array.isArray(v))return v.map(x=>value(field,x)).join('、')
-    if(field==='tags')return tagMap.get(v)?.label||v
     if(field==='assignee')return candidates.find(c=>c.id===v)?.name||v
     if(['dependencies','parent'].includes(field))return '#'+(refs.find(r=>r.id===v)?.number||v)
     if(['type','priority'].includes(field))return Array.from(fields.namedItem(field).options).find(o=>o.value===v)?.text||v

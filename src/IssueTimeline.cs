@@ -1,10 +1,12 @@
 using System.Text.Json;
 
-record TimelineVersion(Issue item,Guid Id,DateTimeOffset At,string action,string? reason,string? Step=null,int FlowRevision=0);
+record TimelineVersion(Issue item,Guid Id,DateTimeOffset At,string action,string? reason,string? Step=null,int FlowRevision=0,
+    IssueTagDelta? TagDelta=null);
 record FieldChange(string Field,JsonElement? Before,JsonElement? After);
 record TimelineEvent(DateTimeOffset At,string Kind,string? Actor,string Text,
     Entry? Entry=null,int? Sequence=null,string? Destination=null,string? DecisionNumber=null,
-    FieldChange[]? Changes=null,bool CanCancel=false,PullHistoryRow? PullHistory=null,bool StateChanged=false);
+    FieldChange[]? Changes=null,bool CanCancel=false,PullHistoryRow? PullHistory=null,bool StateChanged=false,
+    IssueTagDelta? TagDelta=null);
 
 sealed partial class Store
 {
@@ -12,7 +14,7 @@ sealed partial class Store
     {
         var before=JsonSerializer.SerializeToElement(previous,JsonSerializerOptions.Web);
         var after=JsonSerializer.SerializeToElement(current,JsonSerializerOptions.Web);
-        var keys=before.EnumerateObject().Concat(after.EnumerateObject()).Select(p=>p.Name).Distinct();
+        var keys=before.EnumerateObject().Concat(after.EnumerateObject()).Select(p=>p.Name).Distinct().Where(k=>k!="tags");
         JsonElement? Value(JsonElement obj,string key)=>
             obj.TryGetProperty(key,out var v) && v.ValueKind!=JsonValueKind.Null ? v : null;
         return keys.Select(k=>new FieldChange(k,Value(before,k),Value(after,k)))
@@ -40,14 +42,14 @@ sealed partial class Store
         IssueFields? previous=null;
         string? previousState=null;
         IssueFlow? historyFlow=null;
-        int tagIndex=1;
-        IssueTagChange? ReadTags() => tagIndex > detail.TagRevision ? null :
-            Load<IssueTagChange>(TagHistory(project,issue,tagIndex)) ?? throw new Denied(409);
-        var tags=ReadTags();
-        for(int n=1;n<=detail.Item.Revision;n++)
+        foreach(var (n, version, tagChanges) in IssueVersionHistory(project,detail.Item,detail.TagRevision))
         {
-            var version=Load<TimelineVersion>($"versions/{project}/{issue}/{n}");
-            if(version==null){previousState=null;continue;}
+            void AppendTags()
+            {
+                foreach(var tag in tagChanges)
+                    rows.Add(new(tag.At,"tags",Name(tag.Actor),tag.Delta.MemberText(),TagDelta:tag.Delta));
+            }
+            if(version==null){previousState=null;AppendTags();continue;}
             var fields=version.item.Fields;
             var kind=n==1?"created":version.action;
             var text=$"第{n}版　{fields.Title}";
@@ -81,13 +83,7 @@ sealed partial class Store
                 previous!=null && (version.action=="edit" || previous.Assignee!=fields.Assignee ||
                     previous.AgentName!=fields.AgentName) ? ChangesBetween(previous,fields) : null,StateChanged:changed));
             previous=fields;
-            while (tags?.Revision == n)
-            {
-                rows.Add(new(tags.At,"tags",Name(tags.Actor),tags.Text));
-                previous=fields with {Tags=tags.Tags};
-                tagIndex++;
-                tags=ReadTags();
-            }
+            AppendTags();
         }
         // Detail already enforces attachment visibility and expiry. Journal rows can reveal hidden files.
         foreach(var e in detail.Entries)

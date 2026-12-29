@@ -115,7 +115,8 @@ function timelineRow(event,files){
     host.comment={host,text:event.text,files}
     item.append(host)
     commentViews.observe(host)
-  }else item.append(node('p',event.text))
+  }else if(event.kind==='tags'&&event.tagDelta)timelineTagDelta(item,event.tagDelta)
+  else item.append(node('p',event.text))
   if(event.pullHistory){
     const h=event.pullHistory,details=node('details','','pullHistory')
     details.append(node('summary',dgText('操作元 #')+h.issueNumber+dgText(' 第')+h.issueRevision+dgText('版 ／ コミットを確認')))
