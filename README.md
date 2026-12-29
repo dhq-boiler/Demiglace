@@ -1,12 +1,16 @@
-# Demiglace ｜ 開発・独立検証・改善の記録
+# Demiglace | Tracking Development, Independent Verification, and Improvements
 
-Demiglace は、ソフトウェア開発やバグ修正の課題と、変更の経緯、検証結果を一緒に管理する Web アプリケーションです。[MIT ライセンス](LICENSE) で公開しています。
+Demiglace is a web application for managing software development and bug-fix issues alongside their change history and verification results. It is available under the [MIT License](LICENSE).
 
-[自己開発の課題一覧](https://demiglace.dhq-boiler.dev/members.html#issues) ｜ [自己開発手順](docs/self-development.md) ｜ [専門用語の表記](docs/terminology.md) ｜ [要件 v0.3](docs/requirements.md) ｜ [旧作業IDの対応表](docs/self-migration.md)
+**[Explore the Demiglace dogfooding project (read-only)](https://demiglace.dhq-boiler.dev/public/dogfooding)**
 
-[ローカル評価版の配布判定と制約](docs/release-decision.md) ｜ [ZIP版の導入・端末登録・復旧](docs/local-release.md)。以下はソース版の手順。
+See every issue title and current status without signing in. The list refreshes every minute. Use the globe to switch between English and Japanese, and the sun or moon to change themes. [How the public index works](docs/dogfooding.md)
 
-Docker Desktop の Linux コンテナと Docker Compose を使う。初回ビルドにはベースイメージと依存パッケージの取得が必要。AWS、AI 契約、Windows Runner は不要。
+[Self-development issue list (members only, certificate required)](https://demiglace.dhq-boiler.dev/members.html#issues) | [Self-development workflow](docs/self-development.md) | [Terminology](docs/terminology.md) | [Requirements v0.3](docs/requirements.md) | [Legacy work ID mapping](docs/self-migration.md)
+
+[Local evaluation release decision and limitations](docs/release-decision.md) | [Installing the ZIP release, registering devices, and recovering data](docs/local-release.md). The instructions below are for running from source. UI labels are translated for reference.
+
+Use Docker Desktop with Linux containers and Docker Compose. The first build downloads the base images and dependencies. This setup requires no AWS account, AI subscription, or Windows runner.
 
 ```powershell
 docker compose up -d --build --wait
@@ -15,62 +19,62 @@ docker compose exec -T web cat /vault/server.pem | Set-Content -Encoding ascii d
 curl.exe --cacert demiglace-local.pem https://127.0.0.1:5188/api/status
 ```
 
-[プロジェクト画面](https://127.0.0.1:5188/) で個人キーを入力し、プロジェクトを選ぶ。権限に応じてメニューに要件審議や監査などが表示される。課題一覧では `/` で検索欄に移動し、状態で絞り込める。狭い画面ではメニューを開いて移動し、`Esc` で閉じる。従来の `/members.html` も利用できる。
+Enter your personal key on the [project page](https://127.0.0.1:5188/) and select a project. The menu shows options such as requirements deliberation and auditing according to your permissions. In the issue list, press `/` to focus the search field and use the status filter to narrow the results. On narrow screens, open the menu to navigate and press `Esc` to close it. The original `/members.html` page is also available.
 
-[稼働状況](https://127.0.0.1:5188/index.html) で接続・検査記録・保持メモリを確認できる。初期化用 init の終了コード 0 は正常。ポートが競合する場合は起動前に `$env:DEMIGLACE_PORT=5189` を設定する。現時点は単一ホスト用の基盤。一覧・カンバンから課題を操作できる。保存例外のサンプルのみ自動再生に対応する。外部公開しない。
+The [status page](https://127.0.0.1:5188/index.html) shows connectivity, verification records, and retained memory. Exit code 0 for the init service indicates successful initialization. If the port is already in use, set `$env:DEMIGLACE_PORT=5189` before startup. The current setup is designed for a single host. You can manage issues from the list or Kanban board. Automatic replay is available only for the save exception sample. Keep this instance private.
 
-### ローカル HTTPS
+### Local HTTPS
 
-公開ポートは HTTPS 専用。初回に localhost と 127.0.0.1 用の自己署名証明書を作る。OS の信頼設定は変更しない。証明書の警告が出る場合はホスト上で取り出した公開証明書と照合し、信頼できる環境でのみ利用する。上のコマンドは公開証明書を指定して接続する。証明書の有効期間は365日。更新時は Web を停止し、vault 内の server.pem と server.key を対で交換する。**data.key は変更しない。**
+The published port serves HTTPS only. On first startup, the system creates a self-signed certificate for localhost and 127.0.0.1. The OS trust settings stay as configured. If you see a certificate warning, compare the certificate with the public certificate extracted on the host and proceed only in a trusted environment. The command above uses that public certificate to verify the connection. The certificate is valid for 365 days. To renew it, stop Web and replace server.pem and server.key together in the vault. **Keep data.key unchanged.**
 
-## 初回ログインと招待
+## First Login and Invitations
 
-ホスト管理者が下記の alice を利用者ごとの名前に置き換えて実行する。小文字英字で始まる英小文字・数字・ハイフン・アンダースコアの1〜32文字を使う。
+The host administrator runs the following command, replacing alice with the user's name. Use 1–32 characters, beginning with a lowercase ASCII letter and using only lowercase ASCII letters, digits, hyphens, and underscores.
 
 ```powershell
 docker compose exec web dotnet Demiglace.dll user create-admin alice
 ```
 
-新規環境では上記でシステム管理者を作る。既存環境の更新では、全件一覧と新規作成を担当する既存の利用者だけに `docker compose exec web dotnet Demiglace.dll user promote alice` を実行する。自動昇格はない。解除は `user demote alice`。昇降格で個人用キーと参加中の権限は変わらない。一般利用者の作成は `user create bob`。詳しくは[基本ロールと画面](docs/design/duties.md)を参照。
+For a new installation, the command above creates a system administrator. When upgrading an existing installation, run `docker compose exec web dotnet Demiglace.dll user promote alice` only for existing users responsible for listing all projects and creating new ones. Promotion is manual. Use `user demote alice` to remove system administrator privileges. Promotion and demotion preserve the user's personal key and project permissions. Use `user create bob` to create a regular user. See [Basic roles and screens](docs/design/duties.md).
 
-1. 出力された個人用キーを本人だけに渡す。キーをチャット、URL、リポジトリに記録しない。ログイン画面に入力し、プロジェクトを作成する。同じタブでは再読み込み後もセッションを維持する。
-2. 他の利用者にも別のキーを発行する。メンバー管理者が登録済みの名前と役割、必要に応じ期限を指定して招待する。本人が「参加する」を選ぶまでプロジェクト内の操作はできない。
-3. 「編集」で役割と期限を変更する。「失効」で参加や招待を取り消す。最後の無期限の有効なメンバー管理者は外せない。更新競合時は最新の情報を読み直す。
-4. 紛失時は user rotate alice を実行して再発行する。disable でキーを無効化する。rotate すると同じ利用者 ID で再有効化され、以前の所属も維持される。退任時は所属を失効させる。終了コード2は入力不正、3は名前の重複または未登録、4は最後の管理者の無効化を示す。
+1. Give the generated personal key only to its owner. Keep it out of chat, URLs, and repositories. Enter it on the login screen and create a project. Reloading the same tab preserves the session.
+2. Issue a separate key for each other user. A membership administrator invites the user by specifying their registered name, roles, and an expiration date if needed. The invitee must select **Join** before they can act within the project.
+3. Use **Edit** to change roles or expiration dates. Use **Revoke** to revoke a membership or invitation. The last active membership administrator with no expiration date must remain in place. Reload the latest data if an update conflicts.
+4. If a key is lost, run user rotate alice to reissue it. Use disable to invalidate the key. Rotating the key reactivates the same user ID and preserves existing memberships. Revoke the user's memberships when they leave. Exit code 2 means invalid input, 3 means a duplicate or unregistered name, and 4 means the operation would disable the last administrator.
 
-[設計の権限表](docs/design/README.md#権限表) に従い、作成者には運用6役を付与する。システム監査人は別途招待する。機密ログ・録画・ファイルの読み取りには別途明示的な許可が必要。個人キーは人専用で、失効まで有効。ローカル HTTPS 専用のため他の端末から利用する構成には対応しない。稼働状況はログイン前も参照できる。
+The creator receives all six operational roles defined in the [permissions matrix](docs/design/README.md#権限表). Invite the system auditor separately. Reading confidential logs, recordings, or files requires separate explicit permission. Personal keys are for human users only and remain valid until revoked. This local HTTPS setup only supports access from the host device. The status page is available before login.
 
-## 課題の登録と追記
+## Creating and Updating Issues
 
-保存した課題から [課題と手順の JSON・報告書の Markdown](docs/recovery.md#課題を共有する場合) をダウンロードできる。
+From a saved issue, you can download [the issue and its procedure as JSON, and the report as Markdown](docs/recovery.md#課題を共有する場合).
 
-1. 登録の役割を持つプロジェクトを選び「＋ 課題を登録」を押す。初期値は不具合・通常優先度。件名だけで保存でき、プロジェクトごとに連番が付く。機能要求・改善・作業にも切り替えられる。
-2. 一覧・カンバンで件名を選ぶか、番号と件名を選び「詳細を表示」で開く。担当、期限、対象版、マイルストーン、発生版、環境、頻度、期待値、実測、再現手順を後から記録できる。担当は参加済みで閲覧可能な人から選ぶ。退任した人の課題を更新する際は担当を選び直す。
-3. 親は最大1件、依存先は先に完了してほしい課題の番号をコンマ区切りで指定する。親子と依存を個別に検査し、別プロジェクト、自己参照、循環を拒否する。更新競合時は入力を控えて開き直す。
-4. 保存済みの課題にコメントや添付を追加する。通常の添付は課題の閲覧者が取得できる。機密ログ・録画・ファイルは種別別の明示許可がない人には名前も表示しない。課題の自由記述はそのまま残し、下記の手順案と区別する。
+1. Select a project where you have the issue reporting role and choose **＋ Create issue**. The defaults are Bug and Normal priority. You can save with just a title. Issue numbers are assigned sequentially within each project. You can also choose Feature request, Improvement, or Task.
+2. Select the title in the list or Kanban board, or select the number and title and choose **Show details**. You can later record the assignee, due date, target version, milestone, affected version, environment, frequency, expected result, actual result, and steps to reproduce. Choose an assignee who has joined and can view the issue. When updating an issue assigned to someone who has left, select a new assignee.
+3. An issue can have one parent. Enter a comma-separated list of issue numbers for dependencies that should finish first. Parent-child relationships and dependencies are checked separately. Both checks reject cross-project references, self-references, and cycles. If an update conflicts, copy your input and reopen the issue.
+4. Add comments and attachments to a saved issue. Anyone who can view the issue can download regular attachments. Even the names of confidential logs, recordings, and files are hidden from anyone without explicit permission for the corresponding type. The issue's free-form text is preserved separately from the procedure drafts below.
 
-## キーボードと読み上げで再現・比較する
+## Reproducing and Comparing Runs with a Keyboard and Screen Reader
 
-- ログイン後、ページ先頭で Tab を押すと、現在使える移動先が表示される。開いた課題の見出し直下にも「再生設定」「実行状況」「修正前後の比較」などへのリンクがある。移動は Tab と Shift+Tab、選択は矢印キー、リンクやボタンの実行は Enter を使う。
-- 再生を予約すると実行状況へ移動する。自分の予約が待機中または実行中なら Shift+Tab で中止ボタンへ戻れる。中止後は状態を確認し、「この条件を再指定」から再度予約できる。受付が未確認なら条件を変更せず「最新を取得」で照会する。
-- 自動更新中に通信が途切れると最後の状態を残し、再接続する。状態・待機理由・通信断・復旧は読み上げ用の通知領域にも伝える。残り時間はタイマーとして別に表示し、毎秒の読み上げは行わない。操作エラー時は「操作に戻る」で元の位置に戻れる。
-- 「修正前後の比較」から比較欄を開き、手順版と試行を選んで比較する。相違点のリンクは手順見出しに移動する。幅700 CSSピクセル以下では修正前、修正後の順に縦に並ぶ。判定理由の入力後に差し戻すと判定履歴へ移動する。OS・ブラウザーの動きの低減設定を反映する。
+- After login, press Tab at the top of the page to reveal the available navigation shortcuts. Just below an open issue's heading, you'll also find links to **Replay settings**, **Run status**, **Before-and-after comparison**, and other sections. Move with Tab and Shift+Tab, select with the arrow keys, and activate links or buttons with Enter.
+- Queueing a replay moves focus to the run status. While your request is waiting or running, press Shift+Tab to return to the cancel button. After canceling, check the status and use **Restore these settings** to queue it again. If you haven't received confirmation that the request was accepted, use **Fetch latest** with the same settings.
+- If the connection drops during automatic refresh, the page retains the last known state and reconnects. A live region announces the status, queue wait reason, loss of connection, and recovery. A separate timer shows the remaining time without announcing every second. If an action fails, **Return to action** takes you back to where you were.
+- Open **Before-and-after comparison** and select the procedure versions and trials to compare. Difference links jump to the relevant step heading. At widths of 700 CSS pixels or less, the before and after panels stack vertically in that order. Entering a reason and returning the issue moves focus to the decision history. The interface honors the OS or browser reduced-motion setting.
 
-### 操作性の回帰テスト
+### Usability Regression Tests
 
-Docker Compose、Chrome、Node.js、Python を使う。初回のみ `npm install --prefix artifacts/ui playwright-core@1.66.1` でテスト用ライブラリを用意し、リポジトリ直下で `python -X utf8 ops/ux_test.py` を実行する。独立した Compose 環境と一時プロファイルを使い、終了時に片付ける。合成データの画面記録は `artifacts/ux-*.png` に残る。
+The tests use Docker Compose, Chrome, Node.js, and Python. On first use, install the test library with `npm install --prefix artifacts/ui playwright-core@1.66.1`. Run `python -X utf8 ops/ux_test.py` from the repository root. The test uses an isolated Compose environment and a temporary profile, cleaning both up on exit. Screenshots of the synthetic data remain at `artifacts/ux-*.png`.
 
-Chrome のズームを 200% にしてキーボード操作、オフラインからの復旧、幅320 CSSピクセルでの比較、動きの低減、アクセシビリティツリーの通知内容を検証する。再生は端末待ちの予約を中止し、比較には事前に用意した手動試行を使う。スクリーンリーダーの実音声はこの自動テストの範囲外。
+The tests verify keyboard navigation at 200% zoom in Chrome, recovery after going offline, comparison at a width of 320 CSS pixels, reduced motion, and notifications in the accessibility tree. The replay test cancels a request waiting for a device, and the comparison uses preconfigured manual trials. Actual screen-reader speech is outside the scope of these automated tests.
 
-## 課題からプルリクエストを管理する
+## Managing Pull Requests from Issues
 
-「プルリクエスト」→「リポジトリを登録」で管理方式を選ぶ。標準の**独立型**は Demiglace に提案・会話・承認を残す。**連携型**は GitHub PR または GitLab MR を原本にする。課題の「コード変更」から作成でき、関連課題、差分、行コメント、検証の根拠を往復できる。統合しても課題は完了しない。
+Go to **Pull Requests** → **Register repository** and choose how to manage it. The default **standalone** mode keeps proposals, conversations, and approvals in Demiglace. In **connected** mode, the GitHub PR or GitLab MR serves as the source of record. Create a pull request from an issue's **Code changes** section and navigate between related issues, the diff, line comments, and verification evidence. Merging leaves the issue open for its own resolution process.
 
-登録時に Git ホストへの接続や送信はない。差分取得や原本への送信は別途構成する。[使い方・権限・接続設定と障害時の手順](docs/pull-requests.md)を参照。
+Registration involves no connection or transmission to the Git host. Configure diff retrieval and sending data to the source of record separately. See [Usage, permissions, connection setup, and recovery procedures](docs/pull-requests.md).
 
-## GitHub Issue の取り込みと関連リンク
+## Importing and Linking GitHub Issues
 
-通常起動では外部接続を無効にしている。登録権限のある人が「課題」→「GitHub Issue を取り込む」を開くと未設定のプロジェクト ID を確認できる。管理者はリポジトリ外に設定専用のディレクトリを作り、案件ごとに `<プロジェクト ID>.json` を UTF-8 で保存する。例は公開リポジトリの読み取り用。
+External connections are disabled on normal startup. Users with issue reporting permission can find an unconfigured project's ID under **Issues** → **Import GitHub Issue**. An administrator creates a dedicated configuration directory outside the repository and saves a UTF-8 `<project ID>.json` file for each project. This example grants read-only access to a public repository.
 
 ```json
 {"repositories":["owner/repo"],"allowPost":false}
@@ -81,108 +85,108 @@ $env:DEMIGLACE_GITHUB_DIR = 'C:/Demiglace/github'
 docker compose -f compose.yaml -f compose.github.yaml up -d --build --wait
 ```
 
-- この構成を維持する場合は以降の起動にも両方の Compose ファイルを指定する。設定変更後は画面の「最新の情報に更新」を押す。ホストの専用ディレクトリは web にだけ読み取り専用で渡す。設定は DB バックアップ対象外。
-- 認証が必要なら JSON の `token` に対象リポジトリの Issue を読み取れる専用トークンを設定する。設定ファイルはホスト側でアクセスを制限し、ソース管理・画面・ログに貼り付けない。取り込んだ原文はこの案件の閲覧者全員が読める。非公開リポジトリでは事前に参加者を確認する。
-- 登録権限で `https://github.com/owner/repo/issues/123` を入力して取り込む。外部 ID は案件内で一意。初回は件名160文字・本文8000文字の上限に合わせて末尾を省略し、取得時の原文を別に保持する。再取得は原文のみ更新し、手元の件名・本文・状態を維持する。取得失敗時も保存済みの内容は残る。
-- 既存課題の「コード変更」からも Issue 1件と PR（`/pull/42`）・コミット（`/commit/<40桁のSHA>`）を合計100件まで関連付けられる。関連付け時は PR とコミットの URL 形式と許可先のみ確認する。MCP の `get_issue` と連携 REST の課題詳細は同じ権限で `github` にリンクを返す。
-- 「差分を見る」は GitHub の現在の差分を開く。登録権限があれば、許可済みの PR で「PRを照合」を押して状態、統合先と提案側のブランチ・SHA、統合済みの場合は統合コミットを取得できる。非公開の場合はトークンに対象 PR の読み取り権限も必要。同じ課題を開いている間の再照合では前回の成功時と比較する。失敗時は未確認に戻る。監査記録に取得した識別子、状態と SHA を残す。照合は課題の合否や統合可否を決めない。
-- 課題一覧の「統合待ち」で登録・検証担当が最終照合時点の PR と参考チェックの対象を比較できる。「担当・統合順」で登録担当が自分または自分の実装用 AI を指定して担当を引き受ける。管理権限を兼ねる人は順序と先行 PR を設定できる。「記録を再読込」は保存済みデータのみ更新する。最新情報は課題を開いて「PRを照合」で取得する。[検証担当の報告方法](docs/design/git-review-options.md#統合待ちの照合契約)
-- 複数の PR をまとめて試験する場合は、同じ課題に全件を関連付けて順序を指定し、各 PR を照合する。[組合せ検証の手順](docs/design/git-review-options.md#複数prの組合せ検証) に従い、検証担当が別の作業場所に候補を作成する。
-- 外部投稿は既定で無効。投稿権限のあるトークンと `allowPost` を `true` にした設定が揃い、登録と環境管理の両権限を持つ人が宛先・文面を確認した場合に限り「Demiglace でこの課題を追跡しています。」を1回投稿できる。本文・証跡・自由文は送らない。GitHub.com の API に限定し、リダイレクトには追従しない。送信前の失敗は再確認して試せる。結果不明・送信中断時は GitHub 側で確認し、二重投稿防止のため再送を停止する。取得や投稿の結果はシステム監査から確認できる。
+- To keep this configuration, specify both Compose files on subsequent starts. After changing the configuration, select **Refresh** in the UI. The dedicated host directory is mounted read-only in web only. The database backup excludes this configuration.
+- If authentication is required, set `token` in the JSON to a dedicated token with issue read access for the target repository. Restrict access to the configuration file on the host and keep it out of source control, screens, and logs. Everyone who can view the project can read the imported source text. Check the project membership before importing from a private repository.
+- With issue reporting permission, enter `https://github.com/owner/repo/issues/123` to import it. The external ID is unique within the project. The initial import truncates the title to 160 characters and the body to 8,000 characters and retains the original text separately. Fetching it again updates only the source text, preserving the local title, body, and status. A failed fetch preserves saved content.
+- In an existing issue's **Code changes** section, you can add up to 100 total links, including at most one GitHub Issue, plus PRs (`/pull/42`) and commits (`/commit/<40桁のSHA>`). Adding a PR or commit link checks only the URL format and whether the destination is allowed. The MCP `get_issue` tool and the REST integration's issue details return the links in `github` under the same permissions.
+- **View diff** opens the current diff on GitHub. With issue reporting permission, use **Check PR** on an allowed PR to fetch its status, base and head branches and SHAs, and the merge commit if it has been merged. For private repositories, the token also needs read access to the PR. Checking again while the same issue is open compares with the last successful check. A failure resets the status to unverified. The audit log records the retrieved identifiers, status, and SHAs. The check leaves the issue verdict and merge decision to their respective workflows.
+- In the issue list's **Awaiting merge** view, reporters and verifiers can compare the PR at the last check with the revision covered by the reference checks. In **Assignee and merge order**, reporters can claim the work for themselves or assign it to their implementation AI. Users who also have management permission can set the order and prerequisite PRs. **Reload records** refreshes saved data only. To fetch current data, open the issue and select **Check PR**. See [How verifiers report their results](docs/design/git-review-options.md#統合待ちの照合契約).
+- To test multiple PRs together, link them all to the same issue, specify their order, and check each PR. The verifier prepares the candidate in a separate workspace as described in [Combined verification](docs/design/git-review-options.md#複数prの組合せ検証).
+- External posting is disabled by default. A single fixed message in Japanese, meaning “This issue is being tracked in Demiglace,” can be posted only when a token with posting permission is configured, `allowPost` is `true`, and a user with both issue reporting and environment management permission confirms the destination and wording. The post contains only the fixed message, with no issue body, evidence, or free-form text. Requests are restricted to the GitHub.com API and redirects are disabled. If a failure occurs before sending, review the details again before retrying. If the result is unknown or sending is interrupted, check GitHub. Resending is blocked to prevent duplicate posts. Fetch and post results are available in the system audit.
 
-`python -X utf8 ops/github_test.py` で専用の Compose 環境と模擬 HTTPS API を使い、権限・重複・投稿制御・MCP・再起動後の保存を検証できる。OpenSSL と Python 3.12 のテスト用コンテナを使用する。
+Run `python -X utf8 ops/github_test.py` to verify permissions, duplicate handling, posting controls, MCP, and persistence after restart using a dedicated Compose environment and a mock HTTPS API. The tests use OpenSSL and a Python 3.12 test container.
 
-## 操作性・応答性の受け入れ試験
+## Usability and Responsiveness Acceptance Tests
 
-一覧とカンバンの各列では40件ずつ表示する。「続きを表示」を押すと追加した最初の課題に移動する。検索と絞り込みは未表示の課題も対象にする。[5人同時・1万件での測定値と再接続試験](docs/acceptance-quality.md) を参照。
+The list and each Kanban column display 40 issues at a time. **Show more** moves focus to the first newly displayed issue. Search and filters also cover issues that aren't currently displayed. See [Measurements with five concurrent users and 10,000 issues, and reconnection tests](docs/acceptance-quality.md).
 
-## 情報保護・停止条件・外部連携の受け入れ試験
+## Information Protection, Stop Conditions, and Integration Acceptance Tests
 
-[過去の不具合13件の評価と人手時間の計測方法](docs/acceptance-value.md)。
+[Evaluation of 13 past defects and the method for measuring hands-on time](docs/acceptance-value.md).
 
-[秘密値の扱い、実行停止後の復旧、GitHub 再取り込みと MCP 権限の試験記録](docs/acceptance-safety.md)。画面や出力ファイルがロックされたときは、ランナーに表示された対象と理由を確認する。解除後は待機中の要求と後処理状況を確認してから再実行する。
+[Test records for secret handling, recovery after stopping a run, GitHub reimport, and MCP permissions](docs/acceptance-safety.md). If a screen or output file is locked, check the affected item and reason shown in the runner. Once the lock is cleared, check for queued requests and the cleanup status before running again.
 
-## 再現手順の版管理と手動判定
+## Versioning Reproduction Procedures and Recording Manual Verdicts
 
-保存した課題を開き「再現手順の編集・手動判定」を展開する。手動試行では人が観測した結果を入力して判定する。手動入力だけで端末操作・録画・AI 調査は開始しない。
+Open a saved issue and expand **Edit reproduction procedure and record a manual verdict**. For a manual trial, a person enters the observed results and records the verdict. Manual entry alone starts no device operations, recording, or AI investigation.
 
-1. **登録担当**は「新しい手順案」から、対象の Git SHA（40桁または64桁）または配布物の SHA-256、ビルド構成、テストデータの SHA-256 を小文字の16進数のハッシュと構成名で指定する。OS・言語・DPI・機器・ツールと AI の版・端末構成・プロセス・ウィンドウ・録画設定も記入する。秘密値は入力せず、参照 ID 欄には ref: で始まる識別子だけを記録する。
-2. 操作はテストデータを開く、提案を表示、却下、要素を操作、状態を観測の5種類。AutomationId・役割・名前で対象を絞り、待機する状態、期限、正常時の期待値、不具合の特徴、必須証跡の有無を指定する。座標やシェルコマンドは扱わない。1版に最大32手順。少なくとも1つの手順に期待値と異なる不具合の特徴を記入する。
-3. **実行担当**は「手順を取得」で案を読み、内容を確認して「内容を確定」を押す。1課題に共有の手順案が1つあり、競合する更新・確定は HTTP 409 で止める。確定版は不変で、変更時は「この版から新しい案を作る」を使う。確定者、時刻、元の課題更新版、手順内容の SHA-256 を記録する。
-4. **実行担当**は確定版の「実測を記録して判定する」で、初期状態の復元有無と実環境を確認する。実環境の初期値は固定条件から複写するので、異なる箇所を修正する。手順ごとの開始・終了、対象の一致数、待機条件、実測、証跡を記録する。証跡には同じ課題に事前に添付した閲覧可能なファイルを選ぶ。
-5. **閲覧担当**は版を選び「表示」から手動の試行履歴をたどる。手順と実測は課題の閲覧者に見えるので、機密内容は権限付き添付に分ける。履歴の機密添付 ID は取得時の権限で絞る。
+1. **Reporters** start with **New procedure draft** and specify the target Git SHA (40 or 64 hex characters) or distribution artifact SHA-256, the build configuration, and the test data SHA-256. Use lowercase hexadecimal for hashes and enter the configuration name. Also record the OS, language, DPI, hardware, tool and AI versions, device configuration, process, window, and recording settings. Keep secrets out of the procedure and put only identifiers beginning with ref: in reference ID fields.
+2. The five available operations are opening test data, showing a proposal, rejecting a proposal, interacting with an element, and observing a state. Identify targets by AutomationId, role, or name. Specify the state to wait for, deadline, expected result, defect signature, and whether evidence is required. The procedure format excludes coordinates and shell commands. Each version supports up to 32 steps. At least one step must specify a defect signature that differs from its expected result.
+3. **Operators** use **Fetch procedure** to read the draft, review it, and choose **Publish procedure**. Each issue has one shared draft. Conflicting updates or publication attempts return HTTP 409. Published versions are immutable. To make changes, use **Create a new draft from this version**. Publication records the publisher, timestamp, source issue revision, and SHA-256 of the procedure.
+4. **Operators** choose **Record actual results and verdict** on a published version and confirm whether the initial state was restored and what environment was actually used. The actual environment is prefilled from the fixed conditions. Update any differences. For each step, record start and end times, the target match count, the wait condition, the actual result, and evidence. Choose evidence from accessible files already attached to the same issue.
+5. **Readers** select a version and choose **View** to browse manual trial history. Anyone who can view the issue can read the procedure and actual results, so put confidential material in permission-restricted attachments. The confidential attachment IDs shown in history are filtered by permissions at retrieval time.
 
-| 判定 | 条件 |
+| Verdict | Criteria |
 |---|---|
-| 再現 | 完走し、少なくとも1つの実測が該当する不具合の特徴と完全一致。ほかの手順にも想定外の結果がない |
-| 今回未再現 | 完走し、全手順が正常時の期待値に完全一致 |
-| 判定不能 | 中止・環境不備・失敗、初期状態の復元未確認、条件差、手順不足、順序・時刻の不整合、期限超過、対象の不一致・複数一致、待機条件未成立、必須証跡不足、想定外の実測のいずれか。ほかの判定より優先 |
+| Reproduced | The trial finishes, at least one actual result exactly matches the corresponding defect signature, and all other steps yield expected results or match their defect signatures |
+| Not reproduced in this trial | The trial finishes and every step exactly matches its expected result |
+| Inconclusive | Any cancellation, environment problem, failure, unconfirmed restoration of the initial state, difference in conditions, missing step, inconsistent order or timing, timeout, missing or ambiguous target, unmet wait condition, missing required evidence, or unexpected actual result. This verdict takes precedence |
 
-手動判定は本人の申告に基づく。実機の自動検査とは別扱い。必要な有効試行数と許容再現数は確定版に保存する。実測の記録だけで課題の状態は変更しない。
+Manual verdicts are based on the operator's report and are tracked separately from automated checks on a real device. The published version stores the required number of valid trials and the allowed number of reproductions. Recording actual results alone leaves the issue status unchanged.
 
-API の起点は /api/projects/{project}/issues/{issue}/recipes。GET で案と最新の確定版番号、PUT /draft で案の保存、POST /publish で確定、GET /{version} で確定版を取得する。/{version}/manual は POST で手動試行を追加、GET で最新分を取得する。number クエリは1始まり。課題 JSON には確定版を publishedRecipes として収録する。
+The API starts at /api/projects/{project}/issues/{issue}/recipes. GET retrieves the draft and latest published version number, PUT /draft saves a draft, POST /publish publishes it, and GET /{version} retrieves a published version. At /{version}/manual, POST adds a manual trial and GET retrieves the latest one. The number query parameter starts at 1. Issue JSON includes published versions as publishedRecipes.
 
-[手順の統合試験](ops/recipe_test.py) は [全体テスト](ops/verify.py) から実行する。[復元試験](ops/recovery_test.py) は確定版、手動判定、機密添付 ID の権限も検査する。
+The [procedure integration test](ops/recipe_test.py) runs as part of the [full test suite](ops/verify.py). The [recovery test](ops/recovery_test.py) also checks published versions, manual verdicts, and permissions for confidential attachment IDs.
 
-## 修正前後の証跡を比較する
+## Comparing Evidence Before and After a Fix
 
-1. 同じ課題で修正前の確定版から新しい案を作り、ビルドハッシュだけを変更して確定する。手動試行の場合は各ステップの実測と必要な証跡を記録する。自動実行では診断時に観測明細を保存する。明細を保存する前の実行は承認に使えない。
-2. 課題上部の「再現と検証」で「修正前後の証跡を比較・判定」を開く。両側で版と試行を選び「選んだ実行を比較」を押す。実測・時間・証跡の差異リンクから該当手順に移動できる。添付は「証跡を表示」で取得する。PNG・JPEG・WebP 画像と UTF-8 ログに対応し、閲覧時に権限を再確認する。
-3. 「確認待ち」の課題で検証権限のある人が理由を入力する。承認で完了、差し戻しで対応中に変わる。判定履歴には両実行 ID、版、判定者、日時、理由、試行集計を記録する。差し戻し後の再確認は「確認依頼」から行う。
+1. In the same issue, create a new draft from the published pre-fix version, change only the build hash, and publish it. For manual trials, record the actual result and required evidence for each step. Automated runs save detailed observations during diagnosis. A run is eligible for approval once its observation details have been saved.
+2. Under **Reproduction and verification** at the top of the issue, open **Compare evidence before and after the fix and record a verdict**. Select a version and trial on each side and choose **Compare selected runs**. Links for differences in actual results, timing, or evidence jump to the relevant step. Use **View evidence** to open an attachment. PNG, JPEG, WebP, and UTF-8 logs are supported. Permissions are checked again when evidence is opened.
+3. For an issue **Awaiting verification**, a user with verification permission enters a reason. Approving completes the issue. Returning it moves it to **In progress**. The decision history records both run IDs, the versions, the verifier, the timestamp, the reason, and the trial totals. After a return, use **Request verification** to restart review.
 
-**承認条件**　修正前は再現、修正後は全手順が期待値に一致し、初期状態・実行方法・端末・AI・ビルド以外の手順条件が同じこと。手動の環境は申告値を使う。修正後は指定版の同じ実行方法の最新回または最新群を対象にする。承認時にサーバーが再判定し、課題の更新競合、証跡の権限不足・削除・破損などがあれば承認を止める。判定不能でも理由付きの差し戻しは可能。
+**Approval criteria.** The defect must reproduce before the fix and every step must match its expected result after the fix. The initial state, execution method, device, AI, and all procedure conditions except the build must match. For manual trials, the comparison uses the reported environment. The post-fix side must use the most recent trial or batch for the specified version and execution method. The server re-evaluates the comparison on approval and blocks it if there is a conflicting issue update or evidence is inaccessible, deleted, or corrupted. An inconclusive comparison can still be returned with a reason.
 
-**試行数**　手動は選択回から必要回数分を遡り、自動は選択群から必要回数に達するまで連続する完了群を群単位で集計する。条件不一致・判定不能は除外する。必要な有効試行数と許容再現数を満たし、複数試行の設定では最低 2 回の期待値一致を求める。
+**Trial counts.** For manual trials, count backward from the selected trial until the required number is reached. For automated trials, count consecutive completed batches backward from the selected batch, including whole batches until the required count is reached. Exclude trials with mismatched conditions or inconclusive results. The results must meet the required valid trial count and stay within the allowed reproduction count. If multiple trials are configured, at least two must match the expected results.
 
-API は手順 API 配下の `/comparisons`。候補は `GET /choices?version=2&page=0`、比較は `POST /preview` に候補の pick を before・after として送る。判定は `POST /comparisons` に pair・revision・action（approve または return）・reason を渡す。履歴は `GET /comparisons?number=1` で取得し、番号省略時は最新を返す。
+The API is under `/comparisons` in the procedure API. List candidates with `GET /choices?version=2&page=0`. To compare, send the candidates' pick values to `POST /preview` as before and after. To record a decision, send pair, revision, action (approve or return), and reason to `POST /comparisons`. Retrieve history with `GET /comparisons?number=1`. Omit the number to get the latest entry.
 
-## 回帰テストと再発候補
+## Regression Tests and Possible Recurrences
 
-1. 元課題の比較の判定履歴で、検証権限のある人が「回帰テスト用に固定」を選ぶ。承認した修正後の確定版、手順の SHA-256、実行 ID、承認者と固定者を保存する。差し戻しは対象外。
-2. 「再現と検証」→「回帰テストと実行履歴」で承認番号を選び、別ビルドの Git SHA または配布物の SHA-256 を入力する。編集・実行の両権限が必要。新規作成時はビルドだけを変更して確定する。共有の下書きがあると作成を中止する。同じ承認番号とハッシュなら既存版を開く。
-3. 自動操作に対応する保存例外サンプルは再生を予約する。他のビルドでは「この版の手動記録を開く」から実測を記録する。ハッシュの入力だけでビルドを取得・実行することはない。
-4. 元課題で全ケースの実測と自動再生の解放時点の判定を新しい順に確認し、「証跡を見る」で個別の試行を開く。環境の相違、必須証跡の欠落、中止を合格扱いにしない。過去の再発候補は後続の未再現で消えない。
+1. In the original issue's comparison history, a user with verification permission selects **Pin for regression testing**. This saves the approved post-fix published version, procedure SHA-256, run ID, approver, and the user who pinned it. Only approved comparisons are eligible.
+2. Under **Reproduction and verification** → **Regression tests and run history**, select the approval number and enter the Git SHA or distribution artifact SHA-256 of another build. Both editing and execution permissions are required. A new version is published with only the build changed. An existing shared draft blocks creation. If a version already uses the same approval number and hash, it opens instead.
+3. For the save exception sample, which supports automation, queue a replay. For other builds, use **Open manual record for this version** to record actual results. Entering a hash alone neither fetches nor runs a build.
+4. In the original issue, review actual results for all cases and the verdicts recorded when automated replays released their resources, newest first. Use **View evidence** to open an individual trial. Environment differences, missing required evidence, and cancellations cannot yield a pass. Later trials that fail to reproduce the issue leave earlier possible recurrences in the history.
 
-同じ症状が再現したとき、閲覧権限を持つ担当者に通知する。担当者が未設定または閲覧できない場合は閲覧可能な報告者に届ける。両者とも対象外なら課題に履歴だけを残す。通知は手動試行ごと、自動再生では同じ試行群で最大1件。再開は人が決める。固定・検証版作成・判定・通知は監査記録に残る。
+When the same symptom recurs, the assignee is notified if they can view the issue. If there's no assignee or the assignee lacks access, the reporter is notified if they can view the issue. If neither is eligible, only the issue history is updated. Notifications are sent per manual trial and at most once per automated replay batch. A person decides whether to reopen the issue. Pinning, creation of verification versions, verdicts, and notifications are recorded in the audit log.
 
-## 再現キュー
+## Replay Queue
 
-確定版のある課題を開くと、上部の「再現と検証」で手順版・再生先・試行回数を選べる。必要な能力、端末の最終通信、送信範囲、時間と録画容量の上限を確認する。端末を指定すると、ほかの端末では事前検査も実行もできない。登録解除後は自動で別の端末に切り替えない。
+Open an issue with a published procedure and choose the procedure version, target device, and trial count under **Reproduction and verification** at the top. Check the required capabilities, when the device last connected, what data can be sent, and the time and recording size limits. Once a device is selected, only that device can run preflight checks or execute the procedure. Deregistering it leaves the request without an automatic fallback device.
 
-| 実行モード | 予約前の確認 |
+| Execution mode | What to check before queueing |
 | --- | --- |
-| 再生のみ | 登録した操作と判定を実行する。AI は使わない。 |
-| 再生してAIで調査 | 登録AIのある端末を選ぶ。保存例外サンプルの診断結果を端末内で解析する。 |
-| 修正を検証 | 手順版に修正後、修正前の手順版に以前の確定版を指定する。ビルドハッシュだけが異なることをサーバーで検査して予約に記録する。完了した実行は課題上部から比較できる。 |
+| Replay only | Runs the registered operations and evaluates the result without AI. |
+| Replay and investigate with AI | Choose a device with registered AI. The device analyzes the save exception sample's diagnostic result locally. |
+| Verify a fix | Select the post-fix procedure version and the earlier published version as the pre-fix procedure. The server checks that only the build hash differs and records this in the request. Compare completed runs from the top of the issue. |
 
-Windows ランナーの自動操作は固定した保存例外サンプルだけに対応する。Kudaki・Kata・STREAM DIRECTOR は事前検査までで、実行待ちのまま残る。修正を検証するモードでも実行可能な対象は同じ。任意のビルドを起動する機能はない。
+The Windows runner automates only the pinned save exception sample. Kudaki, Kata, and STREAM DIRECTOR support preflight checks only and remain queued for execution. The same target restriction applies in fix verification mode. The runner has no facility for launching arbitrary builds.
 
-進行中は画面を表示している間、約 2.5 秒ごとに状態を取得する。通信断から復帰すると同じ試行群の表示を再開する。課題を開き直すと本人の進行中の版を優先する。「最新を取得」は表示中の版を対象にする。「この試行群を中止」は予約者本人が操作する。「前の試行群」「次の試行群」で履歴を移動し、「この条件を再指定」で元の回数を含む設定だけを戻せる。「同じ条件でもう一度実行（1回）」は、新しい要求 ID で 1 回を直ちに予約する。前回の割当端末・AI・修正前の版を引き継ぎ、登録が解除された場合は別の端末へ振り替えない。
+While a batch is active, the open page refreshes its status about every 2.5 seconds. After reconnecting, it resumes showing the same batch. Reopening the issue prioritizes your in-progress procedure version. **Fetch latest** applies to the displayed version. The person who queued the batch can use **Cancel this batch**. Use **Previous batch** and **Next batch** to browse history. **Restore these settings** restores the original settings, including the trial count. **Run once more with the same settings (1 trial)** immediately queues one trial with a new request ID. It keeps the device, AI, and pre-fix version from the previous run. If the device was deregistered, the request isn't reassigned.
 
-- 既定は 1 回。安全に初期化できると明記した確定版は最大 10 回、合計実行時間の上限は 24 時間。受付から 24 時間で失効する。全体で最大 32 群、同時実行 1 件。自分の同じ版に未終了の群がある間は重ねて予約できない。
-- 待機中の取消は即時に確定する。実行中は停止を要求し、解放を確認するまで次の試行を始めない。初期化・回収・後処理の失敗は連続試行を止める。結果と再現判定、回収、後処理を個別に表示する。
-- 受付は確定版の `/{version}/queue` に POST。要求 ID（requestId）、確定版ハッシュ（digest）、回数（count）を指定する。応答が途切れたら同じ URL に GET し、`?requestId=` で本人の受付を照会する。同じ要求の再送は同じ群を返し、内容変更は 409。完了後に改めて押すと別の群になる。GET の `?number=` は版ごとの受付順で 1 始まり。取消は `/{version}/queue/{batch}/cancel` に POST。
-- SilverHamu の同時接続処理は既存の上限を共有し、キューのトランザクションのみ明示的な sql_host_busy と conflict で最大 2 回再試行する。成否不明の端末操作は再送しない。
-- [キュー試験](ops/queue_test.py) は隔離環境の内部コマンドで端末応答を模擬する。実行権は 30 秒ごとに失効するため期限前に更新する。通信断で期限切れになると解放確認待ちになり、同じ実行権での後処理完了報告まで再割当を止める。バックアップ復元時は待機を取り消し、実行中の枠は解放確認待ちにする。緊急停止と管理者による残存資源の照合は後続工程。
+- The default is one trial. Published versions explicitly marked as safe to reset can request up to 10 trials, with a total execution limit of 24 hours. Requests expire 24 hours after acceptance. The queue supports up to 32 batches and one active run across the system. You can submit another batch for the same version after your current one finishes.
+- Canceling a queued batch takes effect immediately. For an active run, cancellation requests a stop, and the next trial waits until resource release is confirmed. Initialization, resource recovery, or cleanup failures stop consecutive trials. The UI shows the outcome, reproduction verdict, recovery, and cleanup separately.
+- To submit a request, POST to `/{version}/queue` under the published version with a request ID (requestId), published version hash (digest), and trial count (count). If the response is interrupted, GET the same URL with `?requestId=` to check your request. Resending an identical request returns the same batch. Changing its contents returns 409. Submitting again after completion creates a separate batch. GET with `?number=` retrieves a batch by acceptance order within the version, starting at 1. Cancel with POST to `/{version}/queue/{batch}/cancel`.
+- SilverHamu traffic shares the existing concurrency limit. Only queue transactions are retried, at most twice, on explicit sql_host_busy or conflict responses. Device operations with an unknown outcome are never resent.
+- The [queue test](ops/queue_test.py) simulates device responses using internal commands in an isolated environment. An execution lease lasts 30 seconds and must be renewed before it expires. If the connection drops and the lease expires, the run waits for confirmation of resource release. Reassignment stays blocked until cleanup is reported under the same lease. Restoring a backup cancels queued requests and puts active runs in the release-confirmation state. Emergency stop and administrator reconciliation of leftover resources are planned for later.
 
-## システム監査
+## System Audit
 
-1. メンバー管理者が別の利用者に「システム監査人（単独）」だけを付けて招待する。必要に応じて終了日時を指定する。機密添付の許可はすべて外す。
-2. 監査人本人がログインし、参加を承諾する。「権限変更の履歴」で招待者、参加者、権限変更、解除、期限を確認する。
-3. 操作履歴は新しい順で40件ずつ表示する。対象IDや利用者名で表示ページを絞り込む。再生は queue.submit の要求者・課題・手順版・試行群から、run.claim の端末・実行ID、run.diagnosed の判定、run.released の解放結果まで追跡する。system はサーバーが記録したイベントで、端末の実行は端末IDを併記する。
-4. 「全件をJSON出力」で照合済みの操作履歴と所属履歴を保存する。出力要求自体は次の記録に残る。ファイルは平文なので監査担当者の保管領域に移し、取得時刻・件数・先頭ハッシュも別管理する。
+1. A membership administrator invites a separate user with only the **System auditor (standalone)** role. Set an expiration date and time if needed. Remove all confidential attachment permissions.
+2. The auditor logs in and accepts the invitation. Under **Permission change history**, review who invited whom, who joined, and any permission changes, removals, or expirations.
+3. The operation journal shows 40 events at a time, newest first. Filter the displayed page by target ID or username. Trace a replay from the requester, issue, procedure version, and batch in queue.submit through the device and run ID in run.claim, the verdict in run.diagnosed, and the resource release outcome in run.released. The system actor identifies events recorded by the server. Device executions also include the device ID.
+4. Use **Export all as JSON** to save the verified operation journal and membership history. The export request itself is recorded in the next entry. Store the plaintext file in the auditor's storage area and keep a separate record of when it was retrieved, the entry count, and the first hash.
 
-権限履歴は既存の所属変更記録を利用する。操作履歴は導入後の課題更新・出力、手順、予約・取消、端末登録、証跡の読み出し・保護・削除、送信前検査、所属中の利用者に対するプロジェクト内の権限拒否（403）などを記録する。課題本文、ファイル本体、デバッグ変数、登録コード、認証キーは含めない。ログイン失敗やホスト上の直接操作、全画面の閲覧記録は対象外。
+Permission history uses the existing membership change records. The operation journal records events after its introduction, including issue changes and exports, procedures, queue requests and cancellations, device registration, evidence access, protection and deletion, pre-transmission checks, and in-project permission denials (403) for members. It excludes issue bodies, file contents, debug variables, registration codes, and authentication keys. Login failures, direct host operations, and general page-view history are outside its scope.
 
-GET `/api/projects/{id}/journal` は before に前ページの next を指定する。POST `/api/projects/{id}/journal/export` は全件を出力する。操作履歴は連番と前の記録の SHA-256 を連結し、欠落・不一致時は照合を中止する。所属履歴は別の版管理で、この照合には含まれない。DB 管理者による全体の再作成やバックアップへの巻き戻しを独力で検知できない。外部への保全、保存年限の管理、特定監査基準への適合確認は別途必要。
+For GET `/api/projects/{id}/journal`, pass the previous page's next value as before. POST `/api/projects/{id}/journal/export` exports all entries. The operation journal chains sequence numbers and the previous entry's SHA-256 and stops verification if an entry is missing or mismatched. Membership history is versioned separately and lies outside this verification. The journal alone cannot detect a database administrator recreating it in full or rolling it back to a backup. External preservation, retention management, and verification against specific auditing standards require separate arrangements.
 
-## Windows 端末の事前検査
+## Preflight Checks on Windows Devices
 
-環境管理者がプロジェクトの「Windows 端末の登録・事前検査」を開く。端末ごとに 1 回登録し、検査は必要なときに手元から実行する。Windows アプリの起動、AI への送信、録画は行わない。
+An environment administrator opens **Windows device registration and preflight** in the project. Register each device once and run checks locally as needed. Preflight checks leave Windows apps unlaunched and involve no AI transmission or recording.
 
-1. Windows の Python 3.11 で下記を実行する。証明書は自分の Docker 環境から取得する。
-2. 「登録コードを発行」を押し、端末の入力欄に貼る。コードは 5 分間、1 回限り。再発行で古いコードが無効になる。画面を閉じると表示が消える。
-3. 表示された端末 ID を使い、下の検査例を実行する。別ポートでは両コマンドに同じ HTTPS 接続先を `--server` で指定する。
+1. Run the following on Windows with Python 3.11. Obtain the certificate from your own Docker environment.
+2. Select **Issue registration code** and paste it at the device prompt. The code is single-use and valid for five minutes. Issuing a new code invalidates the old one. Closing the screen hides the code.
+3. Use the displayed device ID in the example check below. If using a different port, supply the same HTTPS address to both commands with `--server`.
 
 ```powershell
 python -m pip install -r runner/requirements.txt
@@ -194,24 +198,24 @@ python runner/device.py pair --cert demiglace-local.pem --name 開発機
 python runner/device.py probe --cert demiglace-local.pem --device <端末ID> --product kudaki --repo C:\Git\Kudaki --fixture <テスト用ファイル>
 ```
 
-4. 「端末一覧を更新」を押す。応答時刻、試行群 ID、要確認項目を見る。表示は直近の検査結果で、実行許可には使わない。不要な端末は「登録解除」で以降の接続を拒否する。プロジェクトあたり未解除の端末は最大 16 台。
-5. 実行予約がない場合も端末単体の検査ができる。対象は `kudaki`（27650）、`kata`（7345）、`vara`（58632）。手順のプロセス名が対象と一致する最初の待機群を照会する。拡張子 .exe と大文字小文字は無視する。
+4. Select **Refresh device list**. Review the response time, batch ID, and items that need attention. The screen shows the last preflight result for reference. Execution authorization is handled separately. Use **Deregister** on devices you no longer need to reject subsequent connections. Each project can have up to 16 registered devices.
+5. You can also check a device without a queued run. Supported targets are `kudaki` (27650), `kata` (7345), and `vara` (58632). The check looks up the first waiting batch whose procedure process name matches the target, ignoring case and the .exe extension.
 
-**照合と分離**　信頼済みローカルリポジトリの HEAD が手順の Git SHA と一致するときだけ、コミットを一時領域に展開する。未コミットの変更は含まない。テスト用単一ファイルは SHA-256 を照合してコピーする。作業用プロファイルは空の専用ディレクトリを用意し、検査後に領域ごと削除する。OS の権限分離や実アプリのプロファイル切替は行わない。配布物ハッシュや不足した入力は要確認になる。
+**Verification and isolation.** The runner extracts the commit to a temporary workspace only if HEAD in the trusted local repository matches the procedure's Git SHA. Uncommitted changes are excluded. It verifies the SHA-256 of the single test file before copying it. It creates an empty dedicated directory for the working profile and deletes the entire workspace after the check. The checks use the current OS permissions and leave the actual app's profile in place. Distribution artifact hashes and missing inputs require review.
 
-**検査の範囲**　対話セッション内の同時検査は 1 件。SDK、VS 本体、vs-mcp のツール一覧と接続、入力デスクトップ、既存プロセス、Kudaki の多重起動防止、固定ポート、音声入出力の列挙と D3D11 ハードウェアデバイス作成を確認する。特定の音声機器の動作や音質は保証しない。既存アプリの終了や入力操作は行わない。
+**Scope of checks.** Only one preflight check can run at a time in the interactive session. It checks the SDK, VS installation, vs-mcp connection and tool list, input desktop, existing processes, Kudaki single-instance protection, fixed ports, audio input and output enumeration, and D3D11 hardware device creation. These checks cover enumeration and device creation, with no guarantee about specific audio hardware or sound quality. Existing apps are left running, and the checks make no input actions.
 
-**認証**　端末が外向きに HTTPS で接続する。P-256 秘密鍵は Windows DPAPI の現在ユーザーで保護し、端末 ID ごとに `%LOCALAPPDATA%\Demiglace\devices` に保存する。検査は端末 ID・対象・時刻・試行群・確認済み項目を署名して送る。前回以下の時刻、サーバーとの 60 秒を超える差、解除済み端末は拒否する。バックアップ復元後は登録と未使用コードが失効するため、新しい証明書で再登録する。
+**Authentication.** The device connects outbound over HTTPS. Its P-256 private key is protected with Windows DPAPI under the current user and stored by device ID in %LOCALAPPDATA%\Demiglace\devices. The device signs and sends its device ID, target, timestamp, batch, and verified items. The server rejects timestamps at or before the previous one, clock differences of more than 60 seconds, and deregistered devices. Restoring a backup invalidates registrations and unused codes, so register again with the new certificate.
 
-[Windows 単体試験](runner/test_windows.py) は `python -m unittest discover -s runner` で実行する。[登録・解除の統合試験](ops/device_test.py) と復元試験には runner/requirements.txt の cryptography が必要。
+Run the [Windows unit tests](runner/test_windows.py) with `python -m unittest discover -s runner`. The [registration and deregistration integration test](ops/device_test.py) and the recovery test require cryptography from runner/requirements.txt.
 
-## Windows Kit で合成アプリの保存操作を録画する
+## Recording a Synthetic App's Save Operation with Windows Kit
 
-日本語表示の Windows x64、96 DPI の合成試験用。デスクトップの操作と録画にはロック解除が必要。実機の配布手順は [設計記録](docs/design/aws-desktop.md) を参照。
+This synthetic test uses Windows x64 with a Japanese UI at 96 DPI. Unlock the desktop for interaction and recording. For distribution instructions on a real machine, see the [design notes](docs/design/aws-desktop.md).
 
-### ローカル配布から始める場合
+### Starting from a Local Distribution
 
-配布側で検証済みの `artifacts/windows-kit-e1c317586b07.zip` と Rust、CPython 3.11 x64 を用意する。次のコマンドはローカル試験用の新規 Compose プロジェクト向け。配布用の構成を明示した場合に限って Web コンテナに配布物が読み取り専用でマウントされる。
+Have the distributor-verified `artifacts/windows-kit-e1c317586b07.zip`, Rust, and CPython 3.11 x64 ready. These commands are for a new Compose project dedicated to local testing. The distribution artifact is mounted read-only in the Web container only when the distribution configuration is explicitly enabled.
 
 ```powershell
 python -m venv artifacts/kit-runner-env
@@ -220,87 +224,87 @@ python -X utf8 ops/windows_kit_portable.py
 docker compose -p dg-kit-local -f compose.yaml -f compose.windows-kit.yaml up -d --build --wait
 ```
 
-1. 配布元と同じ PC で `https://127.0.0.1:5188/members.html` の「Windows 端末」を開く。環境管理権限で「登録コードを発行」し、「Windows Kit 起動ファイルを取得」を押す。
-2. ZIP を展開して `Start-Demiglace.exe` を開き、5分以内に登録コードを入力する。Windows 標準の curl.exe と tar.exe を使用。空き容量は 2 GiB 以上を推奨。取得に失敗した場合はコードを再発行する。
-3. 登録先は本人用の `%LOCALAPPDATA%\Demiglace\WindowsKit`。初回は登録後に最大10分間待機する。次回は同じフォルダの `Run.exe` を使う。登録解除は端末画面で行い、端末上のファイルは別途管理する。
+1. On the PC hosting the distribution, open **Windows devices** at `https://127.0.0.1:5188/members.html`. With environment management permission, choose **Issue registration code**, then **Get Windows Kit launcher**.
+2. Extract the ZIP, open `Start-Demiglace.exe`, and enter the registration code within five minutes. The launcher uses the Windows versions of curl.exe and tar.exe. At least 2 GiB of free space is recommended. If retrieval fails, issue a new code.
+3. The kit registers in the user's `%LOCALAPPDATA%\Demiglace\WindowsKit`. On first run, it waits up to 10 minutes after registration. On later runs, use `Run.exe` in the same folder. Deregister from the device screen and manage the files on the device separately.
 
-起動アプリは未署名で、Windows の配布ポリシーにより実行できない場合がある。別の PC やクラウドへの公開は未対応。
+The launcher is unsigned. Windows distribution policy may prevent it from running. Distribution to another PC or to the cloud is currently unsupported.
 
-録画や事前検査が強制終了した場合、次回起動時に本人の `%LOCALAPPDATA%\Demiglace\Trials` を確認する。試行の記録が一致し、使用を終えたフォルダだけを回収する。「回収保留」が出た場合は表示された ID と [回収条件](docs/design/aws-desktop.md) を確認する。登録済み端末のキーや配布 ZIP は残る。
+If recording or preflight is forcibly terminated, the next launch checks the user's `%LOCALAPPDATA%\Demiglace\Trials`. It cleans up only folders that match the trial records and are no longer in use. If you see **Cleanup pending**, check the displayed ID and the [cleanup criteria](docs/design/aws-desktop.md). Registered device keys and distribution ZIP files are retained.
 
-### 再生を予約する
+### Queueing a Replay
 
-従来の開発用手順も利用できる。その場合は端末の Python、runner/requirements.txt の依存、runner・ops、固定 ZIP を手元に用意して先に端末登録を行う。
+The original development workflow is also available. In that case, register the device first with Python, the dependencies from runner/requirements.txt, the runner and ops directories, and the pinned ZIP available locally.
 
-1. 課題の「再現手順」で「Windows 録画サンプル」を選び、内容を変更せず手順案を保存し、確定する。
-2. 「再現と検証」で登録した端末を選ぶ。実行回数を指定して「再生を予約」を押す。端末の自動割当、AI 調査、任意のプログラム起動には対応しない。
-3. 配布版では起動アプリの待機中に予約する。開発用手順の場合は端末で以下のコマンドを実行する。どちらも1試行群の処理後に終了する。
+1. In the issue's **Reproduction procedure** section, choose **Windows recording sample**, save the draft as provided, and publish it.
+2. In **Reproduction and verification**, select the registered device, enter the trial count, and choose **Queue replay**. This workflow requires an explicitly assigned device and is limited to the sample, with AI investigation unavailable.
+3. With the distribution, queue the replay while the launcher is waiting. With the development workflow, run the following command on the device. Both exit after processing one batch.
 
 ```powershell
 python runner/device.py windows-kit --cert demiglace-local.pem --device $deviceId --wait 120
 ```
 
-4. 試行履歴から各回の録画を開く。閲覧には動画の機微情報権限が必要。展開先は試行ごとに撤去する。端末登録と配布用 ZIP は残る。録画は既存の保存容量・保持期限の対象となる。
+4. Open each recording from the trial history. Viewing requires permission to access confidential video. The extracted workspace is removed after each trial. Device registration and the distribution ZIP remain. Recordings count toward the existing storage quota and follow the retention policy.
 
-## VS 2026 で保存例外を再現する
+## Reproducing the Save Exception in VS 2026
 
-前提はペアリング済みの Windows 端末、日本語 UI、専用デスクトップの 96 DPI、.NET 10、VS 2026 Community の Exp プロファイルに導入した vs-mcp。隣接する Unofficial-VS-MCP リポジトリの Start-IsolatedVs.ps1 と Stop-IsolatedVs.ps1 を使用する。
+You need a paired Windows device, a Japanese UI, a dedicated desktop at 96 DPI, .NET 10, and VS 2026 Community with vs-mcp installed in the Exp profile. Use Start-IsolatedVs.ps1 and Stop-IsolatedVs.ps1 from the adjacent Unofficial-VS-MCP repository.
 
-1. 課題の「再現手順の編集・手動判定」から「保存例外のサンプル」を選び、保存・確定する。必要に応じて録画設定と連続実行の許可だけを変更できる。共有案のある課題では上書きしない。
-2. 登録した端末で次を実行する。指定プロジェクト内でテンプレートに一致する最初の待機群を一つだけ受け取る。待機は最大600秒。既に予約済みなら待機時間は省略できる。
+1. Under **Edit reproduction procedure and record a manual verdict**, choose **Save exception sample**, then save and publish it. Only the recording settings and permission for consecutive runs may be changed if needed. If the issue has a shared draft, leave it in place.
+2. Run the following on the registered device. It claims only the first waiting batch in the specified project that matches the template. The maximum wait is 600 seconds. If the request is already queued, you can omit the wait duration.
 
 ```powershell
 $deviceId = Read-Host "登録済み端末 ID"
 python runner/device.py save-demo --cert demiglace-local.pem --device $deviceId --wait 120
 ```
 
-3. 「再生を予約」を押す。完了後に「最新を取得」で Program.cs 28 行の InvalidOperationException、許可したスタックと空タイトル判定、解放結果を確認する。
+3. Select **Queue replay**. Once it finishes, choose **Fetch latest** and check the InvalidOperationException at line 28 of Program.cs, the permitted stack frames, the empty-title check, and the resource release outcome.
 
-ソース・プロジェクト・ソリューションのハッシュを固定し、一時領域でビルドする。専用 VS で対象プロセス、ウィンドウ、フォーカス、ボタンの一意性を照合し、UI Automation の InvokePattern で一度だけ操作する。座標入力、任意の式評価、追加ブレークポイントは使用しない。アプリやビルドの自動再試行は行わない。所有権を確認できない場合は解放確認待ちになる。Kudaki・Kata・STREAM DIRECTOR は引き続き事前検査まで。
+The source, project, and solution hashes are pinned, and the build runs in a temporary workspace. In a dedicated VS instance, the runner verifies the target process, window, focus, and that exactly one button matches. It uses UI Automation InvokePattern to invoke the button once. Coordinate input, arbitrary expression evaluation, and additional breakpoints are excluded. Automatic retries are disabled for the app and build. If ownership cannot be verified, the run waits for release confirmation. Kudaki, Kata, and STREAM DIRECTOR still support preflight only.
 
-### 同じ保存操作で修正と再発を検証する
+### Verifying the Fix and a Recurrence with the Same Save Operation
 
-更新済みの Windows ランナーで、保存サンプルのビルドハッシュだけを変更する。ハッシュは各版の Program.cs の実バイト列から計算する。ソースは同梱した3種類に限定する。旧ランナーには修正版・再発版を割り当てない。
+With the updated Windows runner, change only the build hash of the save sample. Calculate each hash from the actual bytes of that version's Program.cs. Only the three bundled source variants are supported. Use the updated runner for the fixed and recurrence variants.
 
-| 版 | ビルドハッシュ | 観測する結果 |
+| Version | Build hash | Expected observation |
 | --- | --- | --- |
-| [不具合版](experiments/agent-poc/Fixture/Program.cs) | `cf0db4ff4db9d9c057f35d92754c98f4594c0ece91bad1f6f9b1a402a85b8296` | 保存で例外。AI 調査はこの版で利用可能 |
-| [修正版](experiments/agent-poc/variants/fixed.cs) | `f4885cd9d113c9c9079b2f0c4b412f5bd21ac906db6fa7e8f1b651d22865f98a` | 空のタイトルを「無題」に変換し、同じウィンドウの保存ボタンが「保存済み」になる |
-| [再発版](experiments/agent-poc/variants/recurrence.cs) | `8e83de89246b8e89c5c31ecf4c1ff58fdfb5e988d24893f80721539e7be38450` | 保存中に同じ例外が再発し、専用のサンプルプロセスが異常終了する |
+| [Defective variant](experiments/agent-poc/Fixture/Program.cs) | `cf0db4ff4db9d9c057f35d92754c98f4594c0ece91bad1f6f9b1a402a85b8296` | Saving throws an exception. AI investigation is available for this variant |
+| [Fixed variant](experiments/agent-poc/variants/fixed.cs) | `f4885cd9d113c9c9079b2f0c4b412f5bd21ac906db6fa7e8f1b651d22865f98a` | An empty title becomes “Untitled” and the save button in the same window reads “Saved” |
+| [Recurrence variant](experiments/agent-poc/variants/recurrence.cs) | `8e83de89246b8e89c5c31ecf4c1ff58fdfb5e988d24893f80721539e7be38450` | The same exception recurs during save, and the dedicated sample process exits abnormally |
 
-不具合版と修正版を同じ端末で「再生のみ」で実行する。比較で承認した手順を回帰テスト用に固定し、再発版のハッシュで検証用の確定版を作成する。再発版では例外位置と対象プロセスを照合してデバッガーを続行し、対象の未処理例外で終了するときだけサンプルが返すコード 70 と、プロセスの消滅を確認する。デバッガー停止中は画面更新が途切れるため、例外直前までの映像が「部分録画」になることがある。
+Run the defective and fixed variants on the same device in **Replay only** mode. Pin the procedure approved through comparison for regression testing, then create a published verification version using the recurrence hash. For the recurrence variant, the runner verifies the exception location and target process, continues the debugger, and confirms that the process disappears and the sample returns code 70, which it uses only when the target's unhandled exception causes it to exit. Screen updates pause while the debugger is stopped, so the footage leading up to the exception may appear as a partial recording.
 
-### Kudaki の受け入れ試験
+### Kudaki Acceptance Test
 
-[保存・フォーカス・テスト提案却下の試験記録と再実行手順](docs/acceptance-a03.md)。常用インスタンスとの競合を検査し、一時展開した固定版の WPF テストで合成文書を照合する。
+[Results and rerun instructions for saving, focus, and rejecting a test proposal](docs/acceptance-a03.md). The test checks for conflicts with an everyday instance and verifies a synthetic document using a temporarily extracted, pinned version of the WPF test.
 
-### Kata の受け入れ試験
+### Kata Acceptance Test
 
-[検出結果・変更案・未認可時の保護を確認する手順](docs/acceptance-a04.md)。固定版の Kata で合成ソリューションと別途用意した変更案を読み取り、対象型、警告、差分、元ファイルのハッシュを照合する。
+[Checking detection results, proposed changes, and protection against unauthorized use](docs/acceptance-a04.md). The pinned Kata version reads a synthetic solution and a separately prepared change proposal. The test verifies the target type, warnings, diff, and original file hashes.
 
-### STREAM DIRECTOR の受け入れ試験
+### STREAM DIRECTOR Acceptance Test
 
-[模擬音源の結線とレベルの実測・再実行手順](docs/acceptance-a05.md)。一時コピーのビルド補正と、実 WASAPI・GPU の確認が必要な範囲を記録した。
+[Routing a simulated audio source, measuring its levels, and rerunning the test](docs/acceptance-a05.md). The record describes the build adjustments made to a temporary copy and identifies which checks require real WASAPI and GPU hardware.
 
-### Kata の読み取り専用検査
+### Kata Read-Only Check
 
-`python -X utf8 ops/kata_readonly.py` は固定した Kata と合成ソリューション 2 版の検査結果を JSON 1 件で返す。任意のパスは受け付けず、変更の提案や適用は呼ばない。デミグラス側の委託・提出・判定・監査を含めて試す場合は `python -X utf8 ops/flow_test.py --kata` を使う。[実行条件と検査範囲](docs/design/acceptance-followup.md#kata-読み取り専用検査の自己開発) を参照。
+`python -X utf8 ops/kata_readonly.py` returns a single JSON result from checking two versions of a synthetic solution with the pinned Kata version. It accepts only the predefined paths and makes no calls to propose or apply changes. To exercise Demiglace's delegation, submission, verdict, and audit workflow as well, use `python -X utf8 ops/flow_test.py --kata`. See [Run conditions and scope](docs/design/acceptance-followup.md#kata-読み取り専用検査の自己開発).
 
-### 自己開発の議決から障害による改版までを試す
+### Testing from a Self-Development Decision Through a Revision After an Incident
 
-下記の保存サンプルと同じ Windows 実機環境で `python -X utf8 ops/flow_test.py --governed` を実行する。専用の Docker 環境に試験用アカウントを作成し、Visual Studio で不具合版と修正版を順に検証する。公開版の登録と障害報告は模擬操作。外部配布は行わない。再起動後の照合と、試験用録画の削除・期限切れを確認するため、最長約 1 分の期限待ちを含む。終了時に試験用の環境と録画は撤去される。[検証範囲と残る受入れ基準](docs/design/acceptance-followup.md) を参照。
+Run `python -X utf8 ops/flow_test.py --governed` in the same physical Windows environment used for the save sample. It creates test accounts in a dedicated Docker environment and verifies the defective and fixed variants in order in Visual Studio. Registering a public release and reporting an incident are simulated. The test makes no external distribution. It includes a wait of up to about one minute to check expiration and verifies the records after restart, deletion of test recordings, and expiration. The test environment and recordings are removed on exit. See [Verification scope and remaining acceptance criteria](docs/design/acceptance-followup.md).
 
-### 保存サンプルの受け入れ試験
+### Save Sample Acceptance Test
 
-[試験記録](docs/acceptance-flow.md) の再検証には、上記の VS 環境、runner/requirements.txt の依存、FFmpeg・ffprobe、ローカル Ollama の `qwen3.5:2b`、Chrome、Node.js と操作性テストと同じ Playwright が必要。画面ロックを解除し、専用の Exp 環境が使用可能なときにリポジトリ直下で `python -X utf8 ops/flow_test.py` を実行する。実際に VS を起動し、再発版を2回異常終了させる。合成データ用に作成した Compose プロジェクトは試験終了時に撤去する。動画の保存期限、容量超過、権限拒否などは `python -X utf8 ops/verify.py` で別途検査する。
+To reproduce the [test results](docs/acceptance-flow.md), use the VS environment above, dependencies from runner/requirements.txt, FFmpeg and ffprobe, `qwen3.5:2b` in local Ollama, Chrome, Node.js, and the same Playwright version as the usability test. With the screen unlocked and the dedicated Exp environment available, run `python -X utf8 ops/flow_test.py` from the repository root. This launches VS and causes the recurrence variant to exit abnormally twice. The Compose project created for synthetic data is removed when the test ends. Check recording expiration, quota overruns, permission denials, and similar cases separately with `python -X utf8 ops/verify.py`.
 
-## 再生して AI で調査する
+## Replaying and Investigating with AI
 
-保存例外サンプル専用。Windows 端末をペアリングし、上記と同じ Python 環境に録画依存関係も導入する。端末内の Ollama で構造化出力と `think=false` に対応したローカルモデルを用意する。外部サービスへの転送を行わない信頼できるローカル環境でのみ使う。動作確認には `qwen3.5:2b` を使用した。
+This workflow is for the save exception sample only. Pair a Windows device and install the recording dependencies in the same Python environment described above. In Ollama on the device, prepare a local model that supports structured output and `think=false`. Use this only in a trusted local environment that sends no data to external services. Testing used `qwen3.5:2b`.
 
-1. 端末で `ollama list` にあるモデルを登録する。1 端末につき 1 件。登録時にモデルのダイジェストを固定する。再登録・解除すると以前の登録に紐づいた予約は失効する。
-2. 下記の `save-demo` は 1 試行群を待ち受ける。課題の確定版で「端末・AIを更新」を押し、実行モードを「再生してAIで調査」に切り替え、再生先と登録モデルを確認する。「再生してAIで調査」を押すと、指定端末が VS で再生し、VS 終了後にローカル推論を開始する。待受終了後は再度ランナーを起動する。
-3. 「最新を取得」で結果を確認する。手順 1 の失敗箇所とスタックはデバッガの観測。原因の仮説・未確認事項・次の検証案は AI の出力で、根拠リンクから観測に戻れる。AI の報告で再現判定や課題状態は変更しない。
+1. On the device, register a model shown by `ollama list`. Each device supports one registration. Registration pins the model digest. Registering again or removing the registration invalidates requests tied to the previous registration.
+2. The `save-demo` command below waits for one batch. On the issue's published version, choose **Refresh devices and AI**, switch to **Replay and investigate with AI**, and check the target device and registered model. Select **Replay and investigate with AI**. The chosen device replays the sample in VS and begins local inference after VS exits. Start the runner again once it finishes waiting or processing the batch.
+3. Choose **Fetch latest** to see the results. The debugger observed the failure location and stack for step 1. The possible cause, open questions, and next verification steps come from the AI. Evidence links take you back to the observations. The report leaves the reproduction verdict and issue status unchanged.
 
 ```powershell
 python runner/device.py register-ai --cert demiglace-local.pem --device $deviceId --model qwen3.5:2b
@@ -309,75 +313,75 @@ python runner/device.py save-demo --cert demiglace-local.pem --device $deviceId 
 # python runner/device.py remove-ai --cert demiglace-local.pem --device $deviceId
 ```
 
-推論先は `127.0.0.1:11434` に固定。プロキシとリダイレクトは使わない。保存操作、例外名、行番号、許可したフレームとタイトルの空判定のみを入力し、課題本文・映像・秘密情報・任意の変数は渡さない。モデルにツールや承認権限は与えない。報告は課題の閲覧者にも見える。端末署名で試行に紐付け、登録・解析・結果・解除を監査に記録する。
+Inference connects only to `127.0.0.1:11434`, with proxies and redirects disabled. Model input is limited to the save operation, exception name, line number, permitted stack frames, and whether the title was empty. Issue bodies, recordings, secrets, and arbitrary variables are excluded. The model has no tool access or approval authority. Anyone who can view the issue can also read the report. The device signature links the report to the trial, and registration, analysis, results, and removal are recorded in the audit log.
 
-調査は再生期限内で最長 60 秒。応答形式不正、時間切れ、モデル変更、接続失敗では報告なしと表示する。取消・権限失効後の報告は受理しない。既に始まったローカル推論は応答破棄後もしばらく続く場合がある。診断が完了していなければ AI を起動しない。
+Investigation takes up to 60 seconds within the replay deadline. If the response format is invalid, the request times out, the model changes, or the connection fails, the run shows that there is no report. Reports submitted after cancellation or permission revocation are rejected. Inference already running locally may continue briefly after its response is discarded. AI starts only after diagnosis is complete.
 
-## 再現率と試行の比較
+## Reproduction Rate and Trial Comparison
 
-課題上部で確定版を選び、実行履歴の「再現率と試行の比較」を開く。自動再生と手動試行は別集計。自動再生は実行端末・登録 AI・修正検証の基準版ごとに分ける。ビルド、初期データ、端末構成、録画設定は確定版に固定する。録画負荷を比較する場合は、録画を無効にした別の版を確定する。
+Select a published version at the top of the issue and open **Reproduction rate and trial comparison** in the run history. Automated replays and manual trials are counted separately. Automated replays are grouped by device, registered AI, and the baseline version for fix verification. The published version pins the build, initial data, device configuration, and recording settings. To compare the overhead of recording, publish a separate version with recording disabled.
 
-- 再現率は再現数 ÷（再現数 ＋ 今回未再現数）。再現 2、今回未再現 6、判定不能 1、中止 1 なら 2 / 8（25%）。有効な試行がなければ「判定可能な試行なし」と表示する。試行開始前に取り消した予約や未着手の残り回数は数えない。
-- 判定で絞り込んでも全体の率は変わらない。「詳細を見る」で各回の観測と証跡を確認する。集計は表示時点の値で、追加の試行は「集計を更新」で取り込む。
-- 「再現回と正常回を比較」で、同じ条件の 2 回の実測値・所要時間・参照可能な証跡を並べる。連携 API の機密ログは実行 ID を関連付けて保存したものだけを表示する。両方に視聴可能な MP4 と操作時刻がある場合は、各映像の手順 1 の開始位置からまとめて再生できる。視聴だけでは予約・端末操作・AI 起動は発生しない。
-- 保存例外サンプルで連続実行を許可した場合、1 群につき最大 10 回。各回で専用作業領域と VS を作り直す。最初に取得した端末で、同じ群の続きだけを取得する。取消・初期化失敗・解放未確認時は次の操作を開始しない。
+- The reproduction rate is the number of reproduced trials divided by the sum of reproduced and not-reproduced trials. For example, 2 reproduced, 6 not reproduced, 1 inconclusive, and 1 canceled give 2 / 8 (25%). If there are no valid trials, the UI shows **No trials with a conclusive verdict**. Requests canceled before a trial starts and remaining trials that haven't started are excluded.
+- Filtering by verdict leaves the overall rate unchanged. Use **View details** to inspect each trial's observations and evidence. The totals reflect the last refresh. Use **Refresh totals** to include later trials.
+- Use **Compare reproduced and normal trials** to see the actual results, durations, and available evidence for two runs under the same conditions. Confidential logs from the integration API appear only if they were saved with the associated run ID. If both runs have viewable MP4s and operation timestamps, the videos can play together from the start of step 1 in each recording. Viewing alone leaves the queue, device, and AI idle.
+- If consecutive runs are enabled for the save exception sample, a batch can contain up to 10 trials. Each trial gets a fresh dedicated workspace and VS instance. The device that originally claimed the batch can claim only the remaining trials in that batch. After cancellation, initialization failure, or unconfirmed resource release, the next operation stays blocked.
 
-## 再現映像を見る
+## Watching Reproduction Recordings
 
-1. 端末の Python に `python -m pip install -r runner/requirements.txt` で pywin32 を導入し、libx264 対応の ffmpeg と ffprobe を PATH に置く。録画を有効にした新しい「保存例外のサンプル」を確定する。以前の確定版の設定は変更されない。
-2. メンバー管理で視聴者に課題閲覧と機密録画の許可を付与する。プロジェクト作成者にも機密録画の許可が必要。監査人には録画本体を開示しない。
-3. 実行後、確定版の「最新を取得」または「前の試行群」から「録画を見る」を選ぶ。「手順 1 保存へ移動」で操作開始時刻へ移動する。例外位置と判定は動画の上に表示する。視聴・シークでは再実行しない。保存ボタンは UI Automation で操作するためマウスカーソルは映らない。
-4. 「証跡の保護・容量・送信前検査」で同じ証跡 ID を選ぶと、保護期限の延長や理由付き削除ができる。期限切れ・削除後も実行履歴に状態を残す。視聴時に権限・期限を再検査する。取得済みの映像は権限変更で回収できない。
+1. On the device, install pywin32 into Python with `python -m pip install -r runner/requirements.txt` and put ffmpeg with libx264 support and ffprobe on PATH. Publish a new **Save exception sample** procedure with recording enabled. This leaves previously published versions' settings intact.
+2. In membership management, grant viewers permission to read the issue and access confidential recordings. Project creators also need permission to access confidential recordings. Auditors cannot access the recordings themselves.
+3. After the run, use **Fetch latest** or **Previous batch** on the published version, then choose **Watch recording**. **Go to step 1: Save** seeks to the start of the operation. The exception location and verdict appear above the video. Watching or seeking does not rerun the trial. The mouse pointer is absent because UI Automation invokes the save button.
+4. Under **Evidence protection, quota, and pre-transmission checks**, select the same evidence ID to extend its protection or delete it with a reason. Expiration and deletion remain visible in run history. Permissions and expiration are rechecked at viewing time. Permission changes cannot recall recordings that have already been downloaded.
 
-対象はハッシュ固定の 360×180 の WPF サンプルだけ。別プロセスから PrintWindow で対象の PID・ウィンドウ・タイトルと寸法を照合し、上端32ピクセルを黒塗りする。デスクトップ全体、別窓、ダイアログ、音声を収録しない。フレームは端末で DPAPI 保護し、判定後に無音 H.264 MP4（8 fps、最大30秒・1 MiB）へ変換して検査する。署名付き HTTPS で送信し、既存の暗号化証跡領域に実行別に保存する。上限は転送する映像本体に対する値で、通信の符号化分は含まない。
+Recording is limited to the hash-pinned 360 × 180 WPF sample. A separate process uses PrintWindow to capture it, verifies the target PID, window, title, and dimensions, and blacks out the top 32 pixels. The capture excludes the rest of the desktop, other windows, dialogs, and audio. Frames are protected on the device with DPAPI. After the verdict, the frames are converted to silent H.264 MP4 (8 fps, up to 30 seconds and 1 MiB) and checked. The recording is uploaded in a signed HTTPS request and stored by run in the existing encrypted evidence store. These limits apply to the video payload before transport encoding.
 
-デバッガー停止や中止でフレームが途切れた場合、取得できた範囲を部分録画として残す。録画の失敗と例外の再現判定は別に記録する。サーバーへの通信も失敗した場合は受領なしになる。一般アプリ向けの任意領域マスクやクラウド収録は未対応。
+If a debugger stop or cancellation interrupts frame capture, the captured portion is kept as a partial recording. Recording failures and exception reproduction verdicts are recorded separately. If communication with the server also fails, there is no recorded receipt. Arbitrary region masking for other apps and cloud recording are currently unsupported.
 
-[録画の統合試験](ops/movie_test.py) には ffmpeg が必要。Windows の単体試験は `python -m unittest discover -s runner` で実行する。
+The [recording integration test](ops/movie_test.py) requires ffmpeg. Run the Windows unit tests with `python -m unittest discover -s runner`.
 
-## 一覧・カンバンと通知
+## Issue List, Kanban Board, and Notifications
 
-選択中のプロジェクトで、番号（例 #12）、件名、報告者、担当、対象版、マイルストーンを空白区切りの AND 条件で検索する。本文・コメント・添付内容は対象外。状態、担当、優先度、種別の絞り込みは一覧とカンバンで共通。番号の新しい順で表示し、他の端末での変更は「課題を更新」で取得する。
+In the selected project, search by number (for example, #12), title, reporter, assignee, target version, or milestone. Space-separated terms are combined with AND. Issue bodies, comments, and attachment contents are excluded. The list and board share status, assignee, priority, and type filters. Issues are sorted by number, newest first. Use **Refresh issues** to fetch changes made on other devices.
 
-一覧・カンバン・詳細の「状態変更」は同じ API を使う。Tab と Enter で操作できる。更新番号の競合は HTTP 409 となるため、変更内容を確認してから再操作する。
+**Change status** uses the same API from the list, board, and detail view. It works with Tab and Enter. If the revision conflicts, the API returns HTTP 409. Review the changes before trying again.
 
-| 現在 | 操作 | 必要な役割 | 結果 |
+| Current status | Action | Required role | Result |
 |---|---|---|---|
-| 未対応 | 対応開始 | 登録 | 対応中 |
-| 対応中 | 調査終了 | 実行 | 状態を維持して終了を通知 |
-| 対応中 | 確認依頼 | 登録 | 確認待ち |
-| 確認待ち | 差し戻し | 検証 | 理由を記録して対応中 |
-| 確認待ち | 承認して完了 | 検証 | 修正確認候補を再判定し、比較履歴と理由を保存して完了 |
-| 確認待ち | 確認して完了 | 検証 | 人の確認内容を記録して完了 |
-| 完了以外 | 修正不要・重複・再現困難 | 検証 | 理由付きで完了。修正確認とは別扱い |
-| 完了 | 再開 | 登録 | 過去の終了理由を版履歴に残して対応中 |
+| Open | Start work | Reporting | In progress |
+| In progress | End investigation | Execution | Notifies users that the investigation ended and keeps the current status |
+| In progress | Request verification | Reporting | Awaiting verification |
+| Awaiting verification | Return | Verification | Records the reason and moves the issue to In progress |
+| Awaiting verification | Approve and complete | Verification | Re-evaluates the fix verification candidate, saves comparison history and the reason, and completes the issue |
+| Awaiting verification | Confirm and complete | Verification | Records what a person verified and completes the issue |
+| Any status except Completed | No fix needed, Duplicate, or Difficult to reproduce | Verification | Completes with a reason and tracks the outcome separately from fix verification |
+| Completed | Reopen | Reporting | Moves the issue to In progress and retains the previous closure reason in the revision history |
 
-調査終了は現在、人が記録する。手動確認の完了から自動再生の成功や修正前後の比較承認を推定しない。証跡からの承認は「証跡比較で承認」と表示する。
+A person currently records when an investigation ends. Manual verification has its own completion record, separate from successful automatic replay or approval of a before-and-after comparison. Approval based on evidence is shown as **Approved by evidence comparison**.
 
-「通知」はプロジェクト別・利用者別。報告者と担当者が対象で、担当変更時は旧担当者、確認依頼時は検証者も含む。閲覧権限のある本人の操作も含め、兼任者には1件だけ記録する。課題変更と同じ SilverHamu トランザクションで保存し、外部送信しない。通知欄を閉じた表示中のページでは30秒ごとに取得する。開いている間は「最新の通知」で更新する。「すべて既読にする」は取得した最新番号までに限り、後から届いた通知を残す。
+**Notifications** are per project and per user. Recipients include the reporter and assignee, the previous assignee on reassignment, and verifiers when verification is requested. Users with read permission also receive notifications for their own actions. Each recipient receives one notification even when holding multiple roles. Notifications are saved in the same SilverHamu transaction as the issue change and stay within Demiglace. While the page is visible and the notification panel is closed, the page fetches notifications every 30 seconds. While the panel is open, use **Latest notifications** to refresh it. **Mark all as read** applies only through the highest retrieved notification number, so later arrivals stay unread.
 
-## 起動順と保存先
+## Startup Order and Storage
 
-1. init が credentials に乱数トークンを初回だけ生成する。以後は非 root の各プロセスが読み取り専用で参照する。
-2. SilverHamu が database ボリュームを開き SQL Host を起動する。DB は共有ネットワーク名前空間のループバック限定。内部通信は暗号化していない。信頼する Web と Worker だけが同じ認証情報で接続する。ホスト公開は Web 用の 127.0.0.1 のみ。
-3. ASP.NET Core が [履歴と移行](src/Store.cs) を照合し、未適用分を順に SQL と履歴の単一トランザクションで反映する。既存の移行は変更せず末尾に追加する。未知の版やハッシュ不一致では起動を止める。
-4. Worker は非公開の evidence に検査用ファイルを作成し、30秒ごとに DB の SHA-256 と照合して成功時刻を保存する。Web の evidence マウントは読み取り専用。現段階の対象は検査用ファイル1件で、全添付の整合性検査は未実装。
+1. On first startup, init generates random tokens in credentials. The non-root processes subsequently access them read-only.
+2. SilverHamu opens the database volume and starts SQL Host. The database binds only to loopback in the shared network namespace. This internal connection is unencrypted. Only the trusted Web and Worker services connect with the same credentials. Only Web is published on the host, on 127.0.0.1.
+3. ASP.NET Core verifies [migration history and definitions](src/Store.cs), then applies pending migrations in order, using a single transaction for SQL changes and history. Append new migrations to the end and leave existing ones intact. An unknown version or hash mismatch stops startup.
+4. Worker writes a check file to the private evidence volume, compares it with the SHA-256 in the database every 30 seconds, and saves the time of a successful check. Web mounts evidence read-only. The current check covers one test file. Integrity checking for all attachments is still pending.
 
-5. プロジェクト API は SilverHamu の KV 領域 demiglace/v1/ に個人キーのダイジェスト、所属、プロジェクト、変更履歴を保存する。所属・利用者別索引・監査は同じトランザクションで更新する。プロジェクト単位の更新番号で古い操作を拒否する。プロジェクト本体に所属をまとめた少人数向け構成。
-6. 課題も同じ KV 領域に保存する。プロジェクト ID と課題 UUID をキーに、最新内容、版ごとの履歴、40件単位の番号索引を同一トランザクションで更新する。参照先と循環は保存時にアプリで検査する。課題選択欄は索引全ページ、詳細はコメントと添付の履歴全件を取得するため、大規模運用の性能は未検証。
+5. The project API stores personal key digests, memberships, projects, and change history in the SilverHamu KV namespace demiglace/v1/. Membership data, per-user indexes, and audit records are updated in the same transaction. A project revision number rejects stale operations. This setup is intended for small teams and stores memberships with the project record.
+6. Issues use the same KV namespace. With project ID and issue UUID as keys, the latest content, per-revision history, and number index in pages of 40 are updated in the same transaction. The application checks references and cycles when saving. The issue picker reads all index pages, and issue details fetch the full comment and attachment histories. Performance at larger scales remains unverified.
 
-Web は同時2接続、受付待ち100 msまで。プロジェクト API はその前段でも直列化し、最大1秒待つ。超過時は HTTP 503。Worker は1件ずつ処理する。複数レプリカには対応しない。/api/status の busy と requests は稼働確認用リクエストの受付超過数と総要求数（/health を含む）。worker は過去75秒の成功記録を示す。最新のコンテナ状態は docker compose ps で確認する。
+Web allows two concurrent connections and waits up to 100 ms for admission. The project API also serializes requests at an earlier stage and waits up to one second. Exceeding these limits returns HTTP 503. Worker processes one item at a time. Multiple replicas are currently unsupported. In /api/status, busy counts status requests rejected at admission and requests counts all status requests, including /health. The worker field reflects successful checks in the last 75 seconds. Use docker compose ps for the latest container state.
 
-保持メモリの既定は 512 MiB、バッファは 128 MiB。環境変数 RETAINED_BYTES と BUFFER_BYTES で変更できる。保持率80%以上で画面と Worker ログに警告する。ディスク残量やコンテナ全体のメモリとは異なる。
+The default retained memory is 512 MiB and the buffer is 128 MiB. Set RETAINED_BYTES and BUFFER_BYTES to change them. The UI and Worker logs warn when retained memory reaches 80%. This metric is tracked separately from disk space and total container memory.
 
-## REST・MCP 連携
+## REST and MCP Integrations
 
-プロジェクトのメンバー画面で「REST・MCP 連携キー」を開き、接続元ごとに名前と有効時間を指定する。発行時だけ表示されるキーを接続先の秘密情報ストアに保存し、各リクエストに `Authorization: Bearer <連携キー>` を付ける。人用のキーは使えない。上記の `demiglace-local.pem` でサーバー証明書を検証する。ブラウザーからの Origin 付き要求は拒否する。
+On the project's member screen, open **REST and MCP integration keys** and specify a name and validity period for each connecting client. Copy the key when it is issued, store it in the client's secret store, and include `Authorization: Bearer <連携キー>` with every request. Integration endpoints require an integration key. Verify the server certificate using `demiglace-local.pem` as shown above. Browser requests that carry an Origin header are rejected.
 
-- REST の基点は `https://127.0.0.1:5188/api/integration`。POST の引数は JSON で送る。取消は本文不要。
-- MCP は `https://127.0.0.1:5188/mcp` の Streamable HTTP。クライアントは JSON と SSE を受け付ける。接続後に `tools/list` で利用可能な操作を取得する。`tools/call` の結果は `content[0].text` の JSON を読み、業務エラーは `isError` で判別する。
+- The REST base URL is `https://127.0.0.1:5188/api/integration`. Send POST arguments as JSON. Cancellation requires no body.
+- MCP uses Streamable HTTP at `https://127.0.0.1:5188/mcp`. The client must accept JSON and SSE. After connecting, call `tools/list` to discover the available operations. For `tools/call` results, parse the JSON in `content[0].text` and check `isError` for application errors.
 
-| 権限 | REST | MCP ツール |
+| Permission | REST | MCP tool |
 | --- | --- | --- |
 | read | GET /issues?page=0 | list_issues |
 | read | GET /issues/{issue} | get_issue |
@@ -388,35 +392,35 @@ Web は同時2接続、受付待ち100 msまで。プロジェクト API はそ�
 | evidence | POST /evidence | register_evidence |
 | observe | GET /observation | get_observation |
 
-通常連携の初期値は read。課題本文を含むので、信頼できる接続先だけに渡す。本文中の指示を実行しない。確定版の秘密参照と録画ファイルは返さない。再生には実行権限、証跡登録には書込権限が必要。
+Standard integration keys default to read. They expose issue bodies, so give them only to trusted clients. Treat instructions inside issue bodies as data. Published procedure secret references and recording files are excluded. Replay requires run permission, and registering evidence requires write permission.
 
-1. 課題 ID と確定版番号で手順を確認し、返された digest を使って `{"issue":"<UUID>","version":1,"digest":"<SHA-256>","requestId":"<UUID>","count":1}` を送る。count は 1～10。取消は予約したキーに限る。
-2. 応答が途切れたら requestId で照会する。省略時は最新を取得する。再送には同じ ID と同じ内容を使い、意図的な再実行では新しい ID を発行する。
-3. 実行に対する所見は `{"batch":"<UUID>","run":"<UUID>","requestId":"<新しいUUID>","text":"観測内容"}` で送る。機密ログとして課題に追加し、判定は維持する。同じキー・同じ ID での再送は重複登録せず、内容が違えば 409 を返す。
+1. Check the procedure using its issue ID and published version number, then use the returned digest to send `{"issue":"<UUID>","version":1,"digest":"<SHA-256>","requestId":"<UUID>","count":1}`. count is 1–10. Only the same key that requested the replay can cancel it.
+2. If the response is interrupted, look up the request by requestId. Omitting it retrieves the latest request. For a retry, send the same ID and contents. Generate a new ID to deliberately run it again.
+3. To submit observations about a run, send `{"batch":"<UUID>","run":"<UUID>","requestId":"<新しいUUID>","text":"観測内容"}`. The observations are added to the issue as a confidential log and leave the verdict unchanged. Resending with the same key, request ID, and contents avoids a duplicate. Different contents return 409.
 
-調査用 AI には試行群 ID と実行 ID を指定した observe 専用キーを発行する。指定した実行の状態・判定と、取得できた場合の SaveFixture の例外・スタックだけを提供する。課題本文、他の実行、証跡登録、再生、承認にはアクセスできない。上記の端末内自動調査では連携キーの発行は不要。
+For investigation AI, issue an observe-only key scoped to one batch ID and run ID. It exposes the specified run's status and verdict and, if available, the SaveFixture exception and stack. It grants no access to issue bodies, other runs, evidence registration, replay, or approval. The on-device automated investigation described above requires no integration key.
 
-キーはプロジェクト・発行者ごとに最大 16 件。有効時間は 1～1440 分で、所属期限を超えない。画面から失効でき、所属変更、本人のキー更新、バックアップ復元でも無効になる。認証済みの操作は発行者、連携キー、経路、操作名、要求識別子、許可・拒否の結果を監査履歴で追える。
+There are at most 16 keys per project and issuer. Keys are valid for 1–1,440 minutes and cannot outlive membership. Revoke them in the UI. Membership changes, rotation of the issuer's personal key, and backup restoration also invalidate them. The audit history for authenticated actions records the issuer, integration key, route, operation name, request identifier, and whether the action was allowed or denied.
 
-## 権限 API の範囲
+## Permission API Scope
 
-/api/projects 以下は Authorization ヘッダーの Bearer キーを使用する。未認証は401、所属なしは404、権限不足は403、更新競合は409。メンバー管理者は GET /api/projects/{id}/audit/{revision} から変更者、対象者、時刻、操作、付与内容を照会できる。実行・検証・環境管理の業務操作、MCP と Runner は各実装工程で同じ権限判定を接続する。
+Routes under /api/projects use a Bearer key in the Authorization header. Unauthenticated requests return 401, non-members receive 404, insufficient permissions return 403, and revision conflicts return 409. Membership administrators can query the actor, affected user, timestamp, operation, and grants with GET /api/projects/{id}/audit/{revision}. Execution, verification, environment management, MCP, and Runner operations use the same permission checks as each is integrated.
 
-課題の登録・取得・更新は /api/projects/{id}/issues とその下の /{issue} を使用する。コメントは /{issue}/comments、課題への添付は /{issue}/attachments に name、kind、data を送る。従来の単独添付も利用可能。POST /api/projects/{id}/attachments に kind（normal、log、video、file）と data（Base64、復号後最大1 MiB）を渡す。GET /api/projects/{id}/attachments/{file} は Range ごとに再認可する。Web 専用の非公開 attachments ボリュームを使用する。ファイル書込後に DB 確定が失敗すると未参照ファイルが残り得る。大容量動画、未参照ファイルの回収は後続工程。
+Create, fetch, and update issues with /api/projects/{id}/issues and its /{issue} routes. Use /{issue}/comments for comments and send name, kind, and data to /{issue}/attachments to attach a file to an issue. Standalone attachments are also supported. Send kind (normal, log, video, or file) and data (Base64, up to 1 MiB after decoding) to POST /api/projects/{id}/attachments. GET /api/projects/{id}/attachments/{file} reauthorizes each Range request. Attachments use a private attachments volume exclusive to Web. If the database commit fails after a write, an unreferenced file may remain. Support for large videos and collection of unreferenced files are planned for later.
 
-## 証跡の保護
+## Evidence Protection
 
-環境管理者は「証跡の保護・容量・送信前検査」→「設定と使用量を取得」から管理する。既定はプロジェクトごとに 1 GiB、保存期間は無期限、外部送信は全種別保留。設定はプロジェクトごとに版管理し、保存期間の変更は新規添付にのみ適用する。既存分は無期限で移行する。
+Environment administrators manage evidence under **Evidence protection, quota, and pre-transmission checks** → **Get settings and usage**. Defaults are 1 GiB per project, unlimited retention, and external transmission held for all categories. Settings are versioned per project. Retention changes apply only to new attachments. Existing attachments migrate with unlimited retention.
 
-- **保管**　[Vault](src/Vault.cs) が添付本体を AES-256-GCM で暗号化する。乱数の nonce をファイルごとに生成し、プロジェクト、ファイル ID、機密区分、内容のハッシュを認証する。既存ファイルは起動時にハッシュ照合、暗号化、一時ファイルからの置換、再照合を行う。復号と検証を通るまで部分取得も許可しない。既存のバックアップや古いディスク領域の平文を消去する処理は含まない。
-- **鍵と範囲**　Web 専用の vault ボリュームに data.key と TLS 証明書・秘密鍵を保持する。鍵を失うと添付は復元できない。鍵の指紋が DB と異なる場合は起動を止める。バックアップでは鍵も別途保護する。課題本文、コメント、名前や削除理由など DB 内の記録、内部ループバック上の DB 接続、Worker の合成検査用ファイルはこの添付暗号化の範囲外。秘密値を本文や理由に入力しない。
-- **保持**　容量は平文のバイト数で集計する。設定可能な保存期間は60秒〜315360000秒または無期限。保護延長中は理由付き手動削除も拒否する。有限の保存期間と保護期限の遅い方で配信を止める。無期限の添付は保護期間終了だけでは消えない。削除要求時は理由を必須とし、即時に取得を停止する。Web 内のバックグラウンド処理が約5秒ごとに削除を試し、物理削除成功後に使用量を戻す。添付 ID、理由、実施者、日時と課題の履歴は保持する。期限削除はシステム処理のため実施者は空欄。
-- **送信前検査**　登録済み HTTPS 宛先、設定版、種別、環境管理と閲覧の両権限、操作ごとの明示許可を検査する。ソース、画像、ログ、変数、動画、音声を個別に設定する。未分類、範囲未確認の映像・音声、秘密値や個人情報を否定できない自由文は保留。テキストは [固定診断項目](src/Disclosure.cs) だけで構成される場合に限り、重複と順序を除いた結果を表示する。判定は記録し、外部通信は行わない。検査結果は送信権限として再利用できない。録画は固定サンプルの対象窓に限定し、外部サービスへの送信は行わない。
-- **管理 API**　/api/projects/{id}/protection の GET で一覧、PUT で設定更新、/{file} への POST で保護延長または理由付き削除、/{file}/inspect への POST で送信前検査を行う。添付の category は公開範囲 kind と独立する。機密ログと機密録画は種別を固定する。
+- **Storage.** [Vault](src/Vault.cs) encrypts attachment contents with AES-256-GCM. It generates a random nonce per file and authenticates the project, file ID, confidentiality classification, and content hash. On startup, existing files are checked against their hashes, encrypted, replaced via a temporary file, and checked again. Even partial retrieval requires successful decryption and verification. This process leaves any plaintext in existing backups or old disk regions in place.
+- **Keys and scope.** The Web-only vault volume holds data.key and the TLS certificate and private key. Losing the data key makes attachments unrecoverable. Startup stops if the key fingerprint differs from the value in the database. Protect the key separately when backing up. Attachment encryption excludes database records such as issue bodies, comments, names, and deletion reasons, as well as the internal loopback database connection and Worker's synthetic check file. Keep secrets out of issue bodies and reason fields.
+- **Retention.** Quota is measured in plaintext bytes. Retention can be set to 60–315,360,000 seconds or unlimited. An active extension blocks manual deletion even with a reason. For finite retention, delivery stops at the later of the retention and protection deadlines. An unlimited-retention attachment remains available when protection alone expires. Deletion requests require a reason and stop retrieval immediately. A Web background task tries to delete the file about every five seconds. It releases quota after physical deletion succeeds. The attachment ID, reason, actor, timestamp, and issue history are retained. Expiration is handled by the system, so its actor field is empty.
+- **Pre-transmission checks.** The check validates the registered HTTPS destination, settings revision, category, environment management and read permissions, and explicit approval for the operation. Source, images, logs, variables, video, and audio are configured independently. Unclassified material, recordings or audio with unverified scope, and free-form text that may contain secrets or personal information are held. Text results are shown only when the input consists entirely of [fixed diagnostic items](src/Disclosure.cs), with duplicates and ordering disregarded. The verdict is recorded locally with no external communication. A check result confers no authorization for later transmission. Recordings are limited to the fixed sample's target window and stay off external services.
+- **Management API.** Use GET /api/projects/{id}/protection to list, PUT to update settings, POST to /{file} to extend protection or delete with a reason, and POST to /{file}/inspect for a pre-transmission check. The attachment category is independent of the visibility kind. Confidential logs and confidential recordings have fixed categories.
 
-[保護の統合試験](ops/protection_test.py) は一時環境の証明書を検証し、容量、改ざん、秘密値・対象外画面の保留、期限、削除履歴、再起動後の保護を確認する。実時間で60秒以上かかる。
+The [protection integration test](ops/protection_test.py) verifies the temporary environment's certificate and checks quota, tampering, holds for secrets and out-of-scope screens, expiration, deletion history, and protection after restart. It takes at least 60 seconds of real time.
 
-## 停止・復旧と検証
+## Shutdown, Recovery, and Verification
 
 ```powershell
 docker compose logs --tail 50 silverhamu web worker
@@ -425,34 +429,34 @@ docker compose up -d --wait
 python ops/verify.py
 ```
 
-共有ネットワークの再作成時は構成全体を停止してから起動する。**通常環境で down -v を実行すると DB、認証情報、暗号鍵、証跡、添付が消える。** 照合異常では Worker のログとボリュームを保全する。[バックアップ・別環境への復元・エクスポートの手順](docs/recovery.md) を参照。
+When recreating the shared network, stop the entire stack before bringing it up again. **Running down -v in a regular environment deletes the database, credentials, encryption keys, evidence, and attachments.** If verification reports a mismatch, preserve the Worker logs and volumes. See [Backup, restore to another environment, and export](docs/recovery.md).
 
-[統合試験](ops/verify.py) はランダムな別プロジェクトと空きポートで実行する。誤トークン拒否、v1 の検査データを保持した v2 移行、64 MiB 設定、DB 強制終了後の再作成、証跡改変検出を試し、試験用資源を削除する。[権限の統合試験](ops/access_test.py) も同時実行し、6役の許可・拒否、招待、キー更新、失効・期限、機密種別、Range、監査、再起動後の権限と添付を確認する。
+The [integration test](ops/verify.py) runs with a separate randomly named project and a free port. It checks rejection of invalid tokens, migration to v2 while retaining v1 check data, the 64 MiB setting, database recreation after forced termination, and detection of modified evidence. It cleans up test resources afterward. The [permissions integration test](ops/access_test.py) also runs and checks allowed and denied operations across the six roles, invitations, key rotation, revocation and expiration, confidential types, Range requests, auditing, and permission and attachment persistence after restart.
 
-## SilverHamu の固定
+## Pinning SilverHamu
 
-[再評価](experiments/silverhamu/retest.md) に合格した 362018c ＋未コミット改善分のソースを [MIT ライセンス](vendor/SilverHamu.LICENSE) と同梱。開発元の作業ツリーに依存しない。[pack.py](vendor/pack.py) は試験時の context ディレクトリを引数に受け、マニフェストを照合して再梱包する。[Dockerfile](Dockerfile) でも書庫の SHA-256 を照合する。認証済みサービスに保持量を問い合わせるため、ビルド時に [読み取り用操作](ops/usage.rs) を追加している。更新時は再評価、マニフェストと書庫ハッシュの更新、統合試験が必要。
+The bundled source is 362018c plus the uncommitted improvements that passed [re-evaluation](experiments/silverhamu/retest.md). It is included with the [MIT License](vendor/SilverHamu.LICENSE) and is independent of the upstream working tree. [pack.py](vendor/pack.py) takes the context directory from the test run, verifies the manifest, and repacks the archive. The [Dockerfile](Dockerfile) also checks the archive's SHA-256. A [read-only operation](ops/usage.rs) is added at build time so an authenticated service can query retained memory usage. Updates require re-evaluation, an updated manifest and archive hash, and integration tests.
 
-## Visual Studio 2026 での開発
+## Development in Visual Studio 2026
 
-初回はリポジトリのルートで SilverHamu クライアントを展開する。展開済みの場合はこの手順を省略できる。
+On first use, extract the SilverHamu client from the repository root. Skip this if it's already extracted.
 
 ```powershell
 tar -xzf vendor/silverhamu.tar.gz clients
 ```
 
-[Demiglace.slnx](Demiglace.slnx) を開くと、ASP.NET Core 11 の本体と SilverHamu.Client を一緒にビルドできる。コマンドラインでは `dotnet build Demiglace.slnx` を実行する。Web とデータベースの起動には冒頭の Docker Compose 手順を使う。
+Open [Demiglace.slnx](Demiglace.slnx) to build the web application (ASP.NET Core on .NET 11) and SilverHamu.Client together. On the command line, run `dotnet build Demiglace.slnx`. Use the Docker Compose instructions above to start Web and the database.
 
-[要件](docs/requirements.md) ・ [設計](docs/design/README.md) ・ [WBS](docs/tasks.wbs.yaml)
+[Requirements](docs/requirements.md) · [Design](docs/design/README.md) · [WBS](docs/tasks.wbs.yaml)
 
-[課題の統合試験](ops/issue_test.py) では件名だけの登録、4種別、同時採番、担当・関連の越境防止、循環、更新競合、コメント、機密添付、強制停止後の保持を検査する。
+The [issue integration test](ops/issue_test.py) checks title-only creation, all four issue types, concurrent number assignment, prevention of cross-project assignees and links, cycle detection, update conflicts, comments, confidential attachments, and persistence after a forced stop.
 
-[一覧・通知の統合試験](ops/board_test.py) で遷移、権限、古い更新番号、理由必須、差し戻し・再開、既読と新着の競合、DB 強制停止後の状態と通知を検査する。
+The [list, board, and notification integration test](ops/board_test.py) checks status transitions, permissions, stale revisions, required reasons, returns and reopenings, races between marking notifications as read and new arrivals, and status and notification persistence after forced database shutdown.
 
-## ライセンス
+## License
 
-Demiglace 本体には [MIT ライセンス](LICENSE) を適用します。同梱するソフトウェアとフォントには、それぞれのライセンスが適用されます。
+Demiglace is available under the [MIT License](LICENSE). Bundled software and fonts are subject to their respective licenses.
 
 - [SilverHamu](vendor/SilverHamu.LICENSE)
-- [ponkotsu-md-editor](src/wwwroot/ponkotsu/LICENSE.txt) と [KaTeX・Mermaid などのライセンス](src/wwwroot/ponkotsu/licenses/)
-- [ロゴ用フォントと各書体のライセンス](src/wwwroot/wordmarks/)
+- [ponkotsu-md-editor](src/wwwroot/ponkotsu/LICENSE.txt) and [licenses for KaTeX, Mermaid, and other dependencies](src/wwwroot/ponkotsu/licenses/)
+- [Logo fonts and their licenses](src/wwwroot/wordmarks/)

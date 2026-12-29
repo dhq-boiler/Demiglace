@@ -1,12 +1,12 @@
 'use strict'
-let states = {open:'未対応',working:'対応中',review:'確認待ち',done:'完了'}
-const priorities = {urgent:'緊急',high:'高',normal:'通常',low:'低'}
-const issueTypes = {bug:'不具合',feature:'機能要求',improvement:'改善',task:'作業'}
-const actions = {authorize:'承認して次へ',step:'状態変更',recheck:'要件適合チェック依頼',rechecked:'要件適合チェックの回答',improvement:'改善依頼',workStop:'作業委託を停止',recovery:'AWS試験環境',regression:'再発候補',start:'対応開始',investigated:'調査終了',review:'確認依頼',return:'差し戻し',
-  complete:'確認して完了',reopen:'再開',duplicate:'重複',unneeded:'修正不要',unreproducible:'再現困難',assigned:'担当変更'}
+let states = {open:dgText('未対応'),working:dgText('対応中'),review:dgText('確認待ち'),done:dgText('完了')}
+const priorities = {urgent:dgText('緊急'),high:dgText('高'),normal:dgText('通常'),low:dgText('低')}
+const issueTypes = {bug:dgText('不具合'),feature:dgText('機能要求'),improvement:dgText('改善'),task:dgText('作業')}
+const actions = {authorize:dgText('承認して次へ'),step:dgText('状態変更'),recheck:dgText('要件適合チェック依頼'),rechecked:dgText('要件適合チェックの回答'),improvement:dgText('改善依頼'),workStop:dgText('作業委託を停止'),recovery:dgText('AWS試験環境'),regression:dgText('再発候補'),start:dgText('対応開始'),investigated:dgText('調査終了'),review:dgText('確認依頼'),return:dgText('差し戻し'),
+  complete:dgText('確認して完了'),reopen:dgText('再開'),duplicate:dgText('重複'),unneeded:dgText('修正不要'),unreproducible:dgText('再現困難'),assigned:dgText('担当変更')}
 let boardRoles=[], kanban=false, moving, receipt=0, cursor, inboxVersion=0
 function options(id,values){
-  el(id).replaceChildren(new Option('すべて',''),...Object.entries(values).map(([key,label])=>new Option(label,key)))
+  el(id).replaceChildren(new Option(dgText('すべて'),''),...Object.entries(values).map(([key,label])=>new Option(label,key)))
 }
 options('statusFilter',states)
 options('priorityFilter',priorities)
@@ -20,7 +20,7 @@ function clearBoard(){
   el('move').close()
   for(const id of ['notices','results','workflow','ownerFilter','matches']) el(id).replaceChildren()
   el('inbox').open=false
-  el('bell').textContent='通知'
+  el('bell').textContent=dgText('通知')
   filters.forEach(id=>el(id).value='')
 }
 function node(tag,text,cls=''){
@@ -40,10 +40,10 @@ function allowed(state){
 }
 function moveButton(x,preferred){
   const options=allowed(x.state)
-  const caption=options.includes('authorize')?'承認・差し戻し':options.length===1?flowCaption(x.state,options[0]):x.state==='review'?'完了・差し戻し':'状態変更'
+  const caption=options.includes('authorize')?dgText('承認・差し戻し'):options.length===1?flowCaption(x.state,options[0]):x.state==='review'?dgText('完了・差し戻し'):dgText('状態変更')
   const b=button(caption,()=>{
     if(current?.id===x.id && dirty){
-      showError('先に編集中の課題を保存してください。',b)
+      showError(dgText('先に編集中の課題を保存してください。'),b)
       return
     }
     moving=x
@@ -55,7 +55,7 @@ function moveButton(x,preferred){
     el('move').showModal()
   })
   b.type='button'
-  b.setAttribute('aria-label','#'+x.number+' の状態変更　'+caption)
+  b.setAttribute('aria-label','#'+x.number+dgText(' の状態変更　')+caption)
   return b
 }
 function explain(){
@@ -65,9 +65,9 @@ function explain(){
   el('reasonBox').hidden=!required
   el('reason').required=required
   el('explanation').textContent=edge?
-    (action==='authorize'?'承認理由を記録し、':'')+'「'+states[edge.to]+'」に変更します。'+
-    (edge.to==='done'?'人による確認内容を残します。':isEnd(issueFlow,edge.to)?'修正確認としては扱いません。':''):
-    action==='investigated'?'調査終了を通知します。状態は変わりません。':'理由を記録して終了します。修正確認としては扱いません。'
+    (action==='authorize'?dgText('承認理由を記録し、'):'')+'「'+states[edge.to]+dgText('」に変更します。')+
+    (edge.to==='done'?dgText('人による確認内容を残します。'):isEnd(issueFlow,edge.to)?dgText('修正確認としては扱いません。'):''):
+    action==='investigated'?dgText('調査終了を通知します。状態は変わりません。'):dgText('理由を記録して終了します。修正確認としては扱いません。')
 }
 el('action').onchange=explain
 el('cancelMove').onclick=()=>el('move').close()
@@ -84,10 +84,10 @@ el('transition').onsubmit=event=>{
       await openReport(next.id,true,false)
     }
     await loadInbox()
-    return '#'+next.number+'　'+flowCaption(x.state,action)+'を記録しました。現在は「'+states[next.state]+'」です。'
+    return '#'+next.number+'　'+flowCaption(x.state,action)+dgText('を記録しました。現在は「')+states[next.state]+dgText('」です。')
   })
 }
-function resolutionLabel(x){return x.resolution==='accepted'?'PMO受入れ':x.resolution==='verified'?'証跡比較で承認':x.resolution==='complete'?'手動確認':actions[x.resolution]}
+function resolutionLabel(x){return x.resolution==='accepted'?dgText('PMO受入れ'):x.resolution==='verified'?dgText('証跡比較で承認'):x.resolution==='complete'?dgText('手動確認'):actions[x.resolution]}
 function statusLabel(x){
   return states[x.state]+(x.resolution&&x.resolution!=='closed'?' ・ '+resolutionLabel(x):'')
 }
@@ -98,19 +98,19 @@ function reviewChecklist(request,legacy){
     const list=node('ul')
     for(const check of legacy){
       const item=node('li')
-      item.append(node('span','✓ 記録あり','checkStatus'),node('span',check.label))
+      item.append(node('span',dgText('✓ 記録あり'),'checkStatus'),node('span',check.label))
       list.append(item)
     }
-    section.append(node('strong','旧報告の確認項目（参考）'),
-      node('p','当時のテスト記録を表示しています。項目ごとの司法判定は記録されていません。'),list)
+    section.append(node('strong',dgText('旧報告の確認項目（参考）')),
+      node('p',dgText('当時のテスト記録を表示しています。項目ごとの司法判定は記録されていません。')),list)
     return section
   }
   const plan=request.criteria
-  if(!plan?.length)return node('p','旧形式の依頼のため、要件別の記録はありません。')
+  if(!plan?.length)return node('p',dgText('旧形式の依頼のため、要件別の記録はありません。'))
   const findings=request.response?.findings||[]
   const section=node('section','','reviewChecks')
   const list=node('ul')
-  const states={pass:'✓ 充足',fail:'× 未達',inconclusive:'− 未確認'}
+  const states={pass:dgText('✓ 充足'),fail:dgText('× 未達'),inconclusive:dgText('− 未確認')}
   let passed=0,failed=0
   for(const [i,criterion] of plan.entries()){
     const row=findings[i]?.key===criterion.key?findings[i]:null
@@ -126,9 +126,9 @@ function reviewChecklist(request,legacy){
     }else item.append(node('span',criterion.label))
     list.append(item)
   }
-  section.append(node('strong','要件チェックリスト　'+passed+' / '+plan.length+' 充足'),
-    node('p','未達 '+failed+' 件　未確認 '+(plan.length-passed-failed)+' 件'+
-      (findings.length?'　各項目を開くと根拠を確認できます。':'　全項目の充足が合格条件です。')),list)
+  section.append(node('strong',dgText('要件チェックリスト　')+passed+' / '+plan.length+dgText(' 充足')),
+    node('p',dgText('未達 ')+failed+dgText(' 件　未確認 ')+(plan.length-passed-failed)+dgText(' 件')+
+      (findings.length?dgText('　各項目を開くと根拠を確認できます。'):dgText('　全項目の充足が合格条件です。'))),list)
   return section
 }
 
@@ -143,65 +143,65 @@ async function refreshRechecks(sequence){
     const {request:r,state,total,eligible,entries,revision}=data
     box.hidden=false
     clearTimeout(reviewTimer)
-    const labels={none:'未依頼',pending:data.automatic?'自動チェック待ち':'回答待ち',running:'独立したAIが検証中',expired:'時間切れ・再依頼可能',answered:'回答あり',outdated:'旧版・条件変更あり',cancelled:'取消済み',accepted:'PMO受入れ完了'}
+    const labels={none:dgText('未依頼'),pending:data.automatic?dgText('自動チェック待ち'):dgText('回答待ち'),running:dgText('独立したAIが検証中'),expired:dgText('時間切れ・再依頼可能'),answered:dgText('回答あり'),outdated:dgText('旧版・条件変更あり'),cancelled:dgText('取消済み'),accepted:dgText('PMO受入れ完了')}
     const controls=node('div','','line')
-    const status=data.waitingFor?'先行課題 #'+data.waitingFor+' の解決待ち':labels[state]
-    box.replaceChildren(node('strong','要件適合チェック　'+status),controls)
+    const status=data.waitingFor?dgText('先行課題 #')+data.waitingFor+dgText(' の解決待ち'):labels[state]
+    box.replaceChildren(node('strong',dgText('要件適合チェック　')+status),controls)
     const add=(text,fn,style='')=>{
       const b=button(text,()=>run(fn),style)
       b.type='button'
       controls.append(b)
     }
     const change=async action=>{
-      if(dirty||el('note').value||el('file').value)throw Error('先に編集中の課題やコメント、添付を保存してください。')
-      if(current.revision!==revision)throw Error('課題を開き直してください。')
-      if(action==='request'&&data.waitingFor&&!confirm('参考チェックを依頼すると、現在の回答によるPMOの自動完了は止まります。依頼しますか？'))return
+      if(dirty||el('note').value||el('file').value)throw Error(dgText('先に編集中の課題やコメント、添付を保存してください。'))
+      if(current.revision!==revision)throw Error(dgText('課題を開き直してください。'))
+      if(action==='request'&&data.waitingFor&&!confirm(dgText('参考チェックを依頼すると、現在の回答によるPMOの自動完了は止まります。依頼しますか？')))return
       const result=await api(path,'POST',{action,revision,entries,sequence:total})
       render(result)
       moveFocus(box)
-      return action==='request'?'チェック依頼を登録しました。検証担当からの回答をお待ちください。':'依頼を取り消しました。'
+      return action==='request'?dgText('チェック依頼を登録しました。検証担当からの回答をお待ちください。'):dgText('依頼を取り消しました。')
     }
     if((!eligible||!data.canRequest)&&state!=='accepted'){
-      const hint=data.stopped?'緊急停止中のため要件適合チェックの受付を停止しています。':
-        data.governed?'この課題は割り当て済みの司法担当が検証します。':
-        !data.canRequest?'チェックの依頼には課題の編集権限が必要です。':
-        isEnd(issueFlow,current.state)?'終了した課題です。チェックには確認待ちへの遷移が必要です。':
-        current.state==='open'?'対応開始後、確認待ちにすると要件適合チェックを依頼できます。':
-        '確認待ちにすると「要件適合チェックを依頼」が表示されます。'
+      const hint=data.stopped?dgText('緊急停止中のため要件適合チェックの受付を停止しています。'):
+        data.governed?dgText('この課題は割り当て済みの司法担当が検証します。'):
+        !data.canRequest?dgText('チェックの依頼には課題の編集権限が必要です。'):
+        isEnd(issueFlow,current.state)?dgText('終了した課題です。チェックには確認待ちへの遷移が必要です。'):
+        current.state==='open'?dgText('対応開始後、確認待ちにすると要件適合チェックを依頼できます。'):
+        dgText('確認待ちにすると「要件適合チェックを依頼」が表示されます。')
       box.append(node('p',hint))
       if(!data.governed&&writable&&data.canRequest&&allowed(current.state).includes('review')){
         const prepare=moveButton(current,'review')
-        prepare.textContent=states.review+'に進む'
+        prepare.textContent=states.review+dgText('に進む')
         prepare.setAttribute('aria-label',prepare.textContent)
         controls.append(prepare)
       }
       if(!total)return
     }
     if(r){
-      box.append(node('p','第'+r.sequence+'回 ／ 課題版 '+r.revision+' ／ '+r.name+' が依頼　'+new Date(r.requested).toLocaleString('ja-JP')))
+      box.append(node('p',dgText('第')+r.sequence+dgText('回 ／ 課題版 ')+r.revision+' ／ '+r.name+dgText(' が依頼　')+new Date(r.requested).toLocaleString(dgPreferences.locale)))
       if(r.acceptance){
-        const result={accepted:'全項目の充足と検証ログを確認して完了',fail:'未達の項目があります',inconclusive:'証拠が不足しているか、検証対象が一致しません',
-          dependency:data.waitingFor?'全項目の充足と検証ログを確認済み':'先行課題で保留した回答です。この回答では自動完了しません。',
-          improvement:'未解決の改善依頼があります',workflow_review:'状態遷移の確認が必要です'}
-        const note=r.result?result[r.result.state]||'完了条件を確認できません':state==='pending'||state==='running'?
-          '司法AIが検証し、PMOが証拠と完了条件を確認します。':'この依頼では自動完了しません。'
-        box.append(node('strong','通常課題の受入れ ／ '+note),node('p','憲法 第'+r.acceptance.charter+'版 ／ 状態遷移図 第'+r.acceptance.flow+'版'))
+        const result={accepted:dgText('全項目の充足と検証ログを確認して完了'),fail:dgText('未達の項目があります'),inconclusive:dgText('証拠が不足しているか、検証対象が一致しません'),
+          dependency:data.waitingFor?dgText('全項目の充足と検証ログを確認済み'):dgText('先行課題で保留した回答です。この回答では自動完了しません。'),
+          improvement:dgText('未解決の改善依頼があります'),workflow_review:dgText('状態遷移の確認が必要です')}
+        const note=r.result?result[r.result.state]||dgText('完了条件を確認できません'):state==='pending'||state==='running'?
+          dgText('司法AIが検証し、PMOが証拠と完了条件を確認します。'):dgText('この依頼では自動完了しません。')
+        box.append(node('strong',dgText('通常課題の受入れ ／ ')+note),node('p',dgText('憲法 第')+r.acceptance.charter+dgText('版 ／ 状態遷移図 第')+r.acceptance.flow+dgText('版')))
         if(data.waitingFor){
-          const hint=node('p','再依頼は不要です。先行課題が解決すると、PMOが証拠と完了条件を再確認します。','acceptanceWait')
+          const hint=node('p',dgText('再依頼は不要です。先行課題が解決すると、PMOが証拠と完了条件を再確認します。'),'acceptanceWait')
           hint.setAttribute('role','status')
           box.append(hint)
         }
       }
       const a=r.response
       if(a){
-        const outcome={pass:'テスト範囲で充足',fail:'未達',inconclusive:'証拠不足'}
+        const outcome={pass:dgText('テスト範囲で充足'),fail:dgText('未達'),inconclusive:dgText('証拠不足')}
         const proof=document.createElement('details')
-        proof.append(node('summary','要件適合チェックの報告と証拠のハッシュ'),node('p',a.report),
-          node('small','成果物 SHA-256　'+a.artifact+' ／ 報告 SHA-256　'+a.digest))
+        proof.append(node('summary',dgText('要件適合チェックの報告と証拠のハッシュ')),node('p',a.report),
+          node('small',dgText('成果物 SHA-256　')+a.artifact+dgText(' ／ 報告 SHA-256　')+a.digest))
         box.append(node('strong',outcome[a.outcome]+'　'+a.account+' ／ '+a.model),reviewChecklist(r,data.legacyChecks),proof)
       }else if(state!=='cancelled')box.append(reviewChecklist(r))
-      if(r.sequence>1)add('前の依頼',()=>refreshRechecks(r.sequence-1))
-      if(r.sequence<total)add('次の依頼',()=>refreshRechecks(r.sequence+1))
+      if(r.sequence>1)add(dgText('前の依頼'),()=>refreshRechecks(r.sequence-1))
+      if(r.sequence<total)add(dgText('次の依頼'),()=>refreshRechecks(r.sequence+1))
     }
     if(eligible&&(!r||r.sequence===total)){
       if(state==='pending'||state==='running'||data.waitingFor){
@@ -232,23 +232,23 @@ async function refreshRechecks(sequence){
         }
       }
       if(state==='pending'||state==='running'){
-        box.append(node('small','依頼 ID　'+r.id+' ／ 課題 ID　'+current.id))
-        add('回答を確認',()=>refreshRechecks())
-        add('依頼票を保存',()=>{
+        box.append(node('small',dgText('依頼 ID　')+r.id+dgText(' ／ 課題 ID　')+current.id))
+        add(dgText('回答を確認'),()=>refreshRechecks())
+        add(dgText('依頼票を保存'),()=>{
           const link=document.createElement('a')
           const data={project:selected,issue:current.id,requestId:r.id,revision:r.revision,requested:r.requested}
           link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}))
           link.download='review-'+r.id+'.json'
           link.click()
           setTimeout(()=>URL.revokeObjectURL(link.href),30000)
-          return '担当者への引き渡し用に、本文と認証情報を含まない依頼票を保存しました。'
+          return dgText('担当者への引き渡し用に、本文と認証情報を含まない依頼票を保存しました。')
         })
-        if(data.canCancel && (writable || boardRoles.includes('manage')))add('依頼を取り消す',()=>change('cancel'))
-      }else if(writable && data.canRequest)add(r?.acceptance?'参考チェックを依頼':total?'要件適合チェックを再依頼':'要件適合チェックを依頼',()=>change('request'),data.waitingFor?'':'primary')
+        if(data.canCancel && (writable || boardRoles.includes('manage')))add(dgText('依頼を取り消す'),()=>change('cancel'))
+      }else if(writable && data.canRequest)add(r?.acceptance?dgText('参考チェックを依頼'):total?dgText('要件適合チェックを再依頼'):dgText('要件適合チェックを依頼'),()=>change('request'),data.waitingFor?'':'primary')
     }
     if(data.waitingFor)box.append(controls)
-    else if(data.automatic&&!data.stopped)box.append(node('p',data.online?'検証AI 接続中。依頼順にこのPCでテストとCodexの検証を実行し、結果を自動登録します。':'検証AIの接続待ち。実行PCのログオン後に自動で処理します。'))
-    if(!r?.acceptance)box.append(node('p','要件ごとに証拠を照合する参考チェックです。正式な合格判定や課題の完了は行いません。'))
+    else if(data.automatic&&!data.stopped)box.append(node('p',data.online?dgText('検証AI 接続中。依頼順にこのPCでテストとCodexの検証を実行し、結果を自動登録します。'):dgText('検証AIの接続待ち。実行PCのログオン後に自動で処理します。')))
+    if(!r?.acceptance)box.append(node('p',dgText('要件ごとに証拠を照合する参考チェックです。正式な合格判定や課題の完了は行いません。')))
   }
   render(await api(path+(sequence?'?sequence='+sequence:'')))
 }
@@ -257,9 +257,9 @@ function showWorkflow(x){
   box.replaceChildren()
   if(!x) return
   box.append(node('strong',statusLabel(x)))
-  if(approvalLocked(x.state))box.append(node('small','承認中は編集できません。変更する場合は差し戻してください。'))
+  if(approvalLocked(x.state))box.append(node('small',dgText('承認中は編集できません。変更する場合は差し戻してください。')))
   if(allowed(x.state).length) box.append(moveButton(x))
-  if(x.reason) box.append(node('p',(x.resolution?'終了理由・確認内容　':'変更理由　')+x.reason))
+  if(x.reason) box.append(node('p',(x.resolution?dgText('終了理由・確認内容　'):dgText('変更理由　'))+x.reason))
 }
 function detailButton(x){
   return button('#'+x.number+'　'+x.title,()=>run(async()=>{
@@ -277,17 +277,17 @@ function card(x){
   typeLabel.dataset.type=x.type
   typeLabel.prepend(workspaceIcon(x.type))
   meta.append(typeLabel,node('span',priorities[x.priority],x.priority))
-  if(issueFlow.nodes.some(n=>n.id===x.state&&n.approver===flowViewer&&flowViewer))meta.append(node('strong','あなたの承認待ち','myApproval'))
+  if(issueFlow.nodes.some(n=>n.id===x.state&&n.approver===flowViewer&&flowViewer))meta.append(node('strong',dgText('あなたの承認待ち'),'myApproval'))
   if(!kanban) meta.append(node('strong',statusLabel(x)))
   else if(x.resolution&&x.resolution!=='closed') meta.append(node('strong',resolutionLabel(x)))
   const who=assignmentLabel(x)
   const title=node('div','','ticketTitle')
   title.append(detailButton(x))
   title.append(tagBadges(x.tags||[]))
-  item.append(meta,title,node('small',who+(x.due?' ／ 期限 '+x.due:'')))
+  item.append(meta,title,node('small',who+(x.due?dgText(' ／ 期限 ')+x.due:'')))
   if(x.estimateHours!=null || x.remainingHours!=null){
-    const hours=n=>n==null?'未入力':n+'時間'
-    item.lastElementChild.append(node('span','見積 '+hours(x.estimateHours)+' ／ 残 '+hours(x.remainingHours),'issueHours'))
+    const hours=n=>n==null?dgText('未入力'):n+dgText('時間')
+    item.lastElementChild.append(node('span',dgText('見積 ')+hours(x.estimateHours)+dgText(' ／ 残 ')+hours(x.remainingHours),'issueHours'))
   }
   return item
 }
@@ -300,7 +300,7 @@ function addCards(box,issues,label){
     more.remove()
     box.append(...cards)
     if(offset<issues.length){
-      more.textContent=label+'の続きを表示（残り'+(issues.length-offset)+'件）'
+      more.textContent=label+dgText('の続きを表示（残り')+(issues.length-offset)+dgText('件）')
       box.append(more)
     }
     if(focus)cards[0].querySelector('.issueLink').focus()
@@ -308,13 +308,13 @@ function addCards(box,issues,label){
   append(false)
 }
 function assignmentLabel(x){
-  const account=x.assigneeName||'元メンバー'
-  return x.agentName?'AI　'+x.agentName+'（責任者 '+account+'）'+(x.agentActive===false?'・登録無効':''):
-    x.assignee?'人間　'+account:'未割り当て'
+  const account=x.assigneeName||dgText('元メンバー')
+  return x.agentName?'AI　'+x.agentName+dgText('（責任者 ')+account+'）'+(x.agentActive===false?dgText('・登録無効'):''):
+    x.assignee?dgText('人間　')+account:dgText('未割り当て')
 }
 function drawBoard(){
   const chosen=el('ownerFilter').value
-  const owners={none:'未割り当て'}
+  const owners={none:dgText('未割り当て')}
   for(const x of refs) if(x.assignee) owners[ownerValue(x.assignee,x.agentName)]=assignmentLabel(x)
   options('ownerFilter',owners)
   if(chosen && Object.hasOwn(owners,chosen)) el('ownerFilter').value=chosen
@@ -331,16 +331,16 @@ function render(){
     const text=normalize([states[x.state],...(x.tags||[]).map(id=>tagMap.get(id)?.label),x.title,x.reporter,assignmentLabel(x),x.targetVersion,x.milestone].join(' '))
     return words.every(w=>/^#?\d+$/.test(w) && w.replace('#','')===String(x.number) || text.includes(w))
   })
-  el('matches').textContent=shown.length+' / '+refs.length+' 件'
+  el('matches').textContent=shown.length+' / '+refs.length+dgText(' 件')
   updateStatePicks(state)
   const box=el('results')
   box.className=kanban?'kanban':'records'
   box.replaceChildren()
   if(!shown.length){
-    box.append(node('p',refs.length?'条件に一致する課題はありません。':'課題はまだありません。'))
+    box.append(node('p',refs.length?dgText('条件に一致する課題はありません。'):dgText('課題はまだありません。')))
     return
   }
-  if(!kanban){addCards(box,shown,'一覧');return}
+  if(!kanban){addCards(box,shown,dgText('一覧'));return}
   for(const [key,label] of Object.entries(states)){
     const lane=node('section','','lane '+key)
     const issues=shown.filter(x=>x.state===key)
@@ -365,7 +365,7 @@ async function loadInbox(before){
   if(version!==inboxVersion) return
   receipt=data.total
   cursor=data.items.at(-1)?.seq
-  el('bell').textContent='通知　未読 '+(data.total-data.seen)+' 件'
+  el('bell').textContent=dgText('通知　未読 ')+(data.total-data.seen)+dgText(' 件')
   el('inbox').dataset.unread=data.total-data.seen
   updateUnread()
   el('readAll').disabled=data.total===data.seen
@@ -373,15 +373,15 @@ async function loadInbox(before){
   const list=el('notices')
   list.replaceChildren()
   for(const {seq,notice:n} of oldestFirst(data.items)){
-    const x=refs.find(x=>x.id===n.issue)||{number:n.number,id:n.issue,title:'詳細を表示'}
+    const x=refs.find(x=>x.id===n.issue)||{number:n.number,id:n.issue,title:dgText('詳細を表示')}
     if(n.action==='prReview'){
-      row('notices',(seq>data.seen?'未読　':'')+'レビュー依頼　PR #'+n.version+' ／ '+n.by+' ／ '+new Date(n.at).toLocaleString('ja-JP'),
-        dutyAccess(dutyRoles).pulls?prDesk.link(n.version,'PR を開く'):detailButton(x))
+      row('notices',(seq>data.seen?dgText('未読　'):'')+dgText('レビュー依頼　PR #')+n.version+' ／ '+n.by+' ／ '+new Date(n.at).toLocaleString(dgPreferences.locale),
+        dutyAccess(dutyRoles).pulls?prDesk.link(n.version,dgText('PR を開く')):detailButton(x))
       continue
     }
-    row('notices',(seq>data.seen?'未読　':'')+(n.action.startsWith('go:')?'状態変更':actions[n.action])+(n.version?' ／ 手順 v'+n.version:'')+' ／ '+n.by+' ／ '+new Date(n.at).toLocaleString('ja-JP'),detailButton(x))
+    row('notices',(seq>data.seen?dgText('未読　'):'')+(n.action.startsWith('go:')?dgText('状態変更'):actions[n.action])+(n.version?dgText(' ／ 手順 v')+n.version:'')+' ／ '+n.by+' ／ '+new Date(n.at).toLocaleString(dgPreferences.locale),detailButton(x))
   }
-  if(!data.total) list.textContent='通知はありません。'
+  if(!data.total) list.textContent=dgText('通知はありません。')
 }
 el('readAll').onclick=()=>run(async()=>{
   await api('/'+selected+'/notifications/read','POST',{through:receipt})
@@ -391,5 +391,5 @@ el('older').onclick=()=>run(()=>loadInbox(cursor))
 el('latest').onclick=()=>run(()=>loadInbox())
 setInterval(async()=>{
   if(busy || document.hidden || !selected || el('issues').hidden || el('inbox').open || el('move').open) return
-  try{await loadInbox()}catch{el('bell').textContent='通知を取得できません。更新してください。'}
+  try{await loadInbox()}catch{el('bell').textContent=dgText('通知を取得できません。更新してください。')}
 },30000)

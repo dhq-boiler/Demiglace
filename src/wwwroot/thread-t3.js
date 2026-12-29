@@ -13,5 +13,5 @@ export async function decode(id){
   const uri='t3-thread://v2/'+environment+'/'+thread
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(uri))
   if(Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('').toUpperCase()!==match[2])return null
-  return {id,uri,source:'T3 Code',label:(child?'子スレッド ':'スレッド ')+(child||parent).slice(0,8)+' ／ 環境 '+environment.slice(0,8)}
+  return {id,uri,source:'T3 Code',label:(child?dgText('子スレッド '):dgText('スレッド '))+(child||parent).slice(0,8)+dgText(' ／ 環境 ')+environment.slice(0,8)}
 }

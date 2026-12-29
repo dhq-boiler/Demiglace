@@ -2,7 +2,7 @@ const assert=require('node:assert/strict')
 const fs=require('node:fs')
 const vm=require('node:vm')
 const inspect=vm.runInNewContext(fs.readFileSync('src/wwwroot/document-trace.js','utf8')+'\ndocumentTrace.inspect',
-  {documentTitles:{requirements:'要件定義書',basic:'基本設計書',detailed:'詳細設計書'}})
+  {dgText:value=>value,documentTitles:{requirements:'要件定義書',basic:'基本設計書',detailed:'詳細設計書'}})
 const req='### 要求 R-001\n- 要求：過大な申請を防ぐ\n- 出所：合成報告\n- 目的：過負荷を防ぐ\n- 要件：上限を設ける\n- 受入れ基準：20件以下'
 const basic='### 要求 R-001\n- 設計：保存前に検査\n- 制約・例外：超過なら差し戻す\n- 判断理由：一部保存を防ぐ'
 const detail='### 要求 R-001\n- 検証方法：境界値試験\n- 期待結果：20件保存\n- 反例：21件なら保存しない\n- 運用・再評価：超過ログを週次確認'

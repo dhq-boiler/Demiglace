@@ -1,7 +1,7 @@
 'use strict'
 const comparisonPath=()=>recipePath()+'/comparisons'
 const sides=['before','after']
-const sideTitle={before:'修正前',after:'修正後'}
+const sideTitle={before:dgText('修正前'),after:dgText('修正後')}
 const evidenceUrls=new Set()
 let previewPair,reviewNumber
 function clearPreview(){
@@ -22,7 +22,7 @@ function resetComparison(){
 }
 function pickLabel(row){
   const p=row.pick
-  return (p.automated?'自動・群 ':'手動 ')+p.number+' ／ '+verdictNames[row.verdict]+' ／ '+localDate(row.at)+' · '+p.id.slice(0,8)
+  return (p.automated?dgText('自動・群 '):dgText('手動 '))+p.number+' ／ '+verdictNames[row.verdict]+' ／ '+localDate(row.at)+' · '+p.id.slice(0,8)
 }
 async function choices(side,page=0){
   clearPreview()
@@ -31,7 +31,7 @@ async function choices(side,page=0){
   el('previewPair').disabled=true
   const data=await api(comparisonPath()+'/choices?version='+version+'&page='+page)
   for(const row of data.items)box.add(new Option(pickLabel(row),JSON.stringify(row.pick)))
-  if(!box.length)box.add(new Option('完了した試行なし',''))
+  if(!box.length)box.add(new Option(dgText('完了した試行なし'),''))
   el(side+'Older').disabled=!data.more
   el(side+'Newer').disabled=!page
   el(side+'Older').onclick=()=>run(()=>choices(side,page+1))
@@ -47,18 +47,18 @@ async function openCompare(){
     const version=node('select',''),trial=node('select','')
     version.id=side+'Version'
     trial.id=side+'Trial'
-    for(let n=playConfig.latest;n>0;n--)version.add(new Option('確定版 '+n,n))
+    for(let n=playConfig.latest;n>0;n--)version.add(new Option(dgText('確定版 ')+n,n))
     version.value=side==='after'?after:shownBatch?.request.baseline||after-1
     version.onchange=()=>run(()=>choices(side))
     trial.onchange=clearPreview
-    const label=node('label',sideTitle[side]+'の手順版'),pick=node('label',sideTitle[side]+'の試行')
+    const label=node('label',sideTitle[side]+dgText('の手順版')),pick=node('label',sideTitle[side]+dgText('の試行'))
     label.append(version)
     pick.append(trial)
     const nav=node('div','','line')
-    for(const [key,title] of [['Older','過去の試行'],['Newer','新しい試行']]){
+    for(const [key,title] of [['Older',dgText('過去の試行')],['Newer',dgText('新しい試行')]]){
       const btn=node('button',title)
       btn.id=side+key
-      btn.setAttribute('aria-label',sideTitle[side]+'の'+title)
+      btn.setAttribute('aria-label',sideTitle[side]+dgText('の')+title)
       nav.append(btn)
     }
     group.append(label,pick,nav)
@@ -74,7 +74,7 @@ el('refreshPicks').onclick=()=>run(openCompare)
 
 function evidencePanel(file,urls=evidenceUrls){
   const box=node('div','')
-  const show=button('証跡を表示　'+file.text,()=>run(async()=>{
+  const show=button(dgText('証跡を表示　')+file.text,()=>run(async()=>{
     const blob=await api('/'+selected+'/attachments/'+file.id,'GET',undefined,true)
     const bytes=new Uint8Array(await blob.arrayBuffer())
     const header=Array.from(bytes.slice(0,4)).join(',')
@@ -85,16 +85,16 @@ function evidencePanel(file,urls=evidenceUrls){
       img.alt=file.text
       img.src=URL.createObjectURL(new Blob([bytes],{type}))
       urls.add(img.src)
-      img.onerror=()=>box.replaceChildren(node('p','画像を表示できません。'))
+      img.onerror=()=>box.replaceChildren(node('p',dgText('画像を表示できません。')))
       box.replaceChildren(img)
-    }else if(file.kind==='video')box.replaceChildren(node('p','動画は実行履歴または添付から確認してください。'))
+    }else if(file.kind==='video')box.replaceChildren(node('p',dgText('動画は実行履歴または添付から確認してください。')))
     else{
       try{
         const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes)
         const log=node('pre',text)
         log.tabIndex=0
         box.replaceChildren(log)
-      }catch{box.replaceChildren(node('p','UTF-8 テキスト以外のファイルは添付から確認してください。'))}
+      }catch{box.replaceChildren(node('p',dgText('UTF-8 テキスト以外のファイルは添付から確認してください。')))}
     }
     moveFocus(box.firstElementChild)
   }))
@@ -102,54 +102,54 @@ function evidencePanel(file,urls=evidenceUrls){
   return box
 }
 function duration(o){
-  if(!o)return '未取得'
+  if(!o)return dgText('未取得')
   const ms=Date.parse(o.end)-Date.parse(o.start)
-  return ms>=0 && !o.start.startsWith('0001')?ms+' ms':'未取得'
+  return ms>=0 && !o.start.startsWith('0001')?ms+' ms':dgText('未取得')
 }
 function sidePanel(side,s,i){
   const panel=node('div','')
   panel.setAttribute('role','group')
-  panel.setAttribute('aria-label','手順 '+(i+1)+' '+sideTitle[side])
+  panel.setAttribute('aria-label',dgText('手順 ')+(i+1)+' '+sideTitle[side])
   const step=s.recipe.steps[i],o=s.observations?.[i]
-  panel.append(node('strong',sideTitle[side]),node('p',step?actionNames[step.action]+' ／ '+step.target:'手順なし'),
-    node('p','期待値　'+(step?.expected??'なし')),node('p','実測　'+(o?.actual||'未取得')),
-    node('small','所要時間 '+duration(o)+(o?' ／ 一致 '+o.matches+' 件 ／ '+(o.ready?'準備完了':'待機未成立'):'')))
-  if(step)panel.append(node('small','待機条件 '+step.ready+' ／ 制限 '+step.timeoutSeconds+'秒 ／ 不具合の特徴 '+(step.symptom||'なし')))
-  if(o?.missing)panel.append(node('p','証跡を参照できません。'))
+  panel.append(node('strong',sideTitle[side]),node('p',step?actionNames[step.action]+' ／ '+step.target:dgText('手順なし')),
+    node('p',dgText('期待値　')+(step?.expected??dgText('なし'))),node('p',dgText('実測　')+(o?.actual||dgText('未取得'))),
+    node('small',dgText('所要時間 ')+duration(o)+(o?dgText(' ／ 一致 ')+o.matches+dgText(' 件 ／ ')+(o.ready?dgText('準備完了'):dgText('待機未成立')):'')))
+  if(step)panel.append(node('small',dgText('待機条件 ')+step.ready+dgText(' ／ 制限 ')+step.timeoutSeconds+dgText('秒 ／ 不具合の特徴 ')+(step.symptom||dgText('なし'))))
+  if(o?.missing)panel.append(node('p',dgText('証跡を参照できません。')))
   else if(o?.evidence){
     const evidence=evidencePanel(o.evidence)
     const show=evidence.querySelector('button')
-    show.setAttribute('aria-label',show.textContent+' ／ 手順 '+(i+1)+' '+sideTitle[side])
+    show.setAttribute('aria-label',show.textContent+dgText(' ／ 手順 ')+(i+1)+' '+sideTitle[side])
     panel.append(evidence)
   }
-  else if(step?.evidenceRequired)panel.append(node('p','必須証跡なし'))
-  if(!i && s.trace)panel.append(node('pre','Program.cs '+s.trace.line+' 行\n'+s.trace.frames.join('\n')))
+  else if(step?.evidenceRequired)panel.append(node('p',dgText('必須証跡なし')))
+  if(!i && s.trace)panel.append(node('pre','Program.cs '+s.trace.line+dgText(' 行\n')+s.trace.frames.join('\n')))
   return panel
 }
 function renderComparison(data){
   const {before:a,after:b,blocks,passed,reproduced,excluded}=data
   const status=el('candidate'),list=el('stepPairs'),nav=el('changes')
-  status.append(node('strong',blocks.length?'承認できません':'修正確認候補'),
-    node('p','修正後の期待値一致 '+passed+' / '+(passed+reproduced)+' 有効試行 ／ 再現 '+reproduced+' ／ 除外 '+excluded),
-    node('small',(b.pick.automated?'選択群から過去に遡った連続完了群':'選択回を含む直近 '+b.recipe.minTrials+' 回')+
-      ' ／ 必要 '+b.recipe.minTrials+' 回 ／ 再現許容 '+b.recipe.maxReproductions+' 回'))
+  status.append(node('strong',blocks.length?dgText('承認できません'):dgText('修正確認候補')),
+    node('p',dgText('修正後の期待値一致 ')+passed+' / '+(passed+reproduced)+dgText(' 有効試行 ／ 再現 ')+reproduced+dgText(' ／ 除外 ')+excluded),
+    node('small',(b.pick.automated?dgText('選択群から過去に遡った連続完了群'):dgText('選択回を含む直近 ')+b.recipe.minTrials+dgText(' 回'))+
+      dgText(' ／ 必要 ')+b.recipe.minTrials+dgText(' 回 ／ 再現許容 ')+b.recipe.maxReproductions+dgText(' 回')))
   status.firstElementChild.id='candidateTitle'
   for(const reason of blocks)status.append(node('p',reason))
   const settings=node('div','','compareGrid')
-  const labels={...envLabels,recording:'録画'}
+  const labels={...envLabels,recording:dgText('録画')}
   for(const side of sides){
     const s=data[side],other=side==='before'?b:a
     const panel=node('div','')
     panel.append(node('strong',sideTitle[side]+' v'+s.pick.version+' ／ '+verdictNames[s.verdict]),
-      node('p','実行 '+s.pick.id),node('p','初期状態 '+(s.restored?'復元済み':'未確認')+' ／ '+(s.complete?'完了':'未完了')),
-      node('p','端末 '+(s.device||s.environment?.machine||'未確認')+' ／ AI '+(s.agent||s.environment?.ai||'未確認')))
+      node('p',dgText('実行 ')+s.pick.id),node('p',dgText('初期状態 ')+(s.restored?dgText('復元済み'):dgText('未確認'))+' ／ '+(s.complete?dgText('完了'):dgText('未完了'))),
+      node('p',dgText('端末 ')+(s.device||s.environment?.machine||dgText('未確認'))+' ／ AI '+(s.agent||s.environment?.ai||dgText('未確認'))))
     for(const [key,label] of Object.entries(labels)){
       const expected=s.recipe.environment[key],actual=s.environment?.[key]
       if(key==='buildHash'||expected!==other.recipe.environment[key]||actual!==other.environment?.[key]||actual!==expected)
-        panel.append(node('p',label+'　'+expected+(expected!==actual?' → 実測 '+(actual??'未取得'):'')))
+        panel.append(node('p',label+'　'+expected+(expected!==actual?dgText(' → 実測 ')+(actual??dgText('未取得')):'')))
     }
-    const fields={restore:'復元条件',capabilities:'必要な能力',timeoutSeconds:'制限秒数',minTrials:'必要な有効試行数',
-      maxReproductions:'再現許容数',safeRepeat:'連続実行'}
+    const fields={restore:dgText('復元条件'),capabilities:dgText('必要な能力'),timeoutSeconds:dgText('制限秒数'),minTrials:dgText('必要な有効試行数'),
+      maxReproductions:dgText('再現許容数'),safeRepeat:dgText('連続実行')}
     for(const [key,label] of Object.entries(fields))
       if(s.recipe[key]!==other.recipe[key])panel.append(node('p',label+'　'+s.recipe[key]))
     for(const reason of s.reasons)panel.append(node('p',reason))
@@ -158,7 +158,7 @@ function renderComparison(data){
   list.append(settings)
   const count=Math.max(a.recipe.steps.length,b.recipe.steps.length)
   for(let i=0;i<count;i++){
-    const item=node('section',''),heading=node('h4','手順 '+(i+1))
+    const item=node('section',''),heading=node('h4',dgText('手順 ')+(i+1))
     heading.id='compare-step-'+i
     heading.tabIndex=-1
     const grid=node('div','','compareGrid')
@@ -167,21 +167,21 @@ function renderComparison(data){
     list.append(item)
     const x=a.observations?.[i],y=b.observations?.[i]
     const changed=[]
-    if(JSON.stringify(a.recipe.steps[i])!==JSON.stringify(b.recipe.steps[i]))changed.push('手順')
-    if(!x||!y||x.actual!==y.actual||x.ready!==y.ready||x.matches!==y.matches)changed.push('実測')
-    if(duration(x)!==duration(y))changed.push('時間')
-    if(x?.evidence?.id!==y?.evidence?.id||x?.missing||y?.missing)changed.push('証跡')
+    if(JSON.stringify(a.recipe.steps[i])!==JSON.stringify(b.recipe.steps[i]))changed.push(dgText('手順'))
+    if(!x||!y||x.actual!==y.actual||x.ready!==y.ready||x.matches!==y.matches)changed.push(dgText('実測'))
+    if(duration(x)!==duration(y))changed.push(dgText('時間'))
+    if(x?.evidence?.id!==y?.evidence?.id||x?.missing||y?.missing)changed.push(dgText('証跡'))
     if(changed.length){
-      const link=node('a','手順 '+(i+1)+' ・ '+changed.join('、'))
+      const link=node('a',dgText('手順 ')+(i+1)+' ・ '+changed.join('、'))
       link.href='#'+heading.id
       nav.append(link)
     }
   }
-  if(!nav.children.length)nav.textContent='手順ごとの差異なし'
+  if(!nav.children.length)nav.textContent=dgText('手順ごとの差異なし')
   el('acceptFix').disabled=blocks.length>0
   el('reviewEntry').hidden=current.state!=='review'||!boardRoles.includes('approve')
-  el('reviewHint').textContent=current.state!=='review'?'判定できるのは確認待ちの課題です。':
-    !boardRoles.includes('approve')?'判定には検証権限が必要です。':'判定すると実行ID・判定者・日時・理由を保存します。'
+  el('reviewHint').textContent=current.state!=='review'?dgText('判定できるのは確認待ちの課題です。'):
+    !boardRoles.includes('approve')?dgText('判定には検証権限が必要です。'):dgText('判定すると実行ID・判定者・日時・理由を保存します。')
   el('compareResult').hidden=false
 }
 el('previewPair').onclick=()=>run(async()=>{
@@ -198,23 +198,23 @@ async function loadReviews(n){
   el('olderReview').disabled=!(reviewNumber>1)
   el('newerReview').disabled=!(reviewNumber<data.total)
   const box=el('reviewLog')
-  box.textContent='判定はまだありません。'
+  box.textContent=dgText('判定はまだありません。')
   const rec=data.record
   if(!rec)return
   const {before,after}=rec.pair
-  box.replaceChildren(node('strong',reviewNumber+' / '+data.total+'　'+(rec.action==='approve'?'承認':'差し戻し')),
-    node('p',rec.name+' ／ '+localDate(rec.at)+' ／ 課題の更新版 '+rec.revision),
-    node('p',rec.reason),node('p','期待値一致 '+rec.passed+' ／ 再現 '+rec.reproduced+' ／ 除外 '+rec.excluded),node('small','v'+before.version+'　'+before.id+' → v'+after.version+'　'+after.id))
+  box.replaceChildren(node('strong',reviewNumber+' / '+data.total+'　'+(rec.action==='approve'?dgText('承認'):dgText('差し戻し'))),
+    node('p',rec.name+' ／ '+localDate(rec.at)+dgText(' ／ 課題の更新版 ')+rec.revision),
+    node('p',rec.reason),node('p',dgText('期待値一致 ')+rec.passed+dgText(' ／ 再現 ')+rec.reproduced+dgText(' ／ 除外 ')+rec.excluded),node('small','v'+before.version+'　'+before.id+' → v'+after.version+'　'+after.id))
   if(rec.action==='approve'&&boardRoles.includes('approve'))
-    box.append(button('回帰テスト用に固定',()=>run(()=>pinRegression(reviewNumber))))
+    box.append(button(dgText('回帰テスト用に固定'),()=>run(()=>pinRegression(reviewNumber))))
 }
 el('olderReview').onclick=()=>run(()=>loadReviews(reviewNumber-1))
 el('newerReview').onclick=()=>run(()=>loadReviews(reviewNumber+1))
 function decide(action){
   const reason=el('reviewReason').value.trim()
-  if(!reason){el('reviewReason').setCustomValidity('判定理由を入力してください。');el('reviewReason').reportValidity();return}
+  if(!reason){el('reviewReason').setCustomValidity(dgText('判定理由を入力してください。'));el('reviewReason').reportValidity();return}
   run(async()=>{
-    if(dirty)throw Error('編集中の課題を先に保存してください。')
+    if(dirty)throw Error(dgText('編集中の課題を先に保存してください。'))
     await api(comparisonPath(),'POST',{...previewPair,action,reason})
     clearPreview()
     await loadRefs()
@@ -222,7 +222,7 @@ function decide(action){
     await loadInbox()
     await loadReviews()
     moveFocus(el('reviewLog'))
-    return action==='approve'?'比較を承認し、課題を完了にしました。':'理由を記録し、対応中に戻しました。'
+    return action==='approve'?dgText('比較を承認し、課題を完了にしました。'):dgText('理由を記録し、対応中に戻しました。')
   })
 }
 el('reviewReason').oninput=()=>el('reviewReason').setCustomValidity('')

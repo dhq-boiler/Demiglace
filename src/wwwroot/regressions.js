@@ -11,7 +11,7 @@ function resetRegression(){
 }
 function showCase(){
   const c=regressionCases[el('regressionCase').selectedIndex]
-  el('caseMeta').textContent=c.approvedBy+' が承認（'+localDate(c.approvedAt)+'） ／ '+c.registeredBy+' が固定　基準ビルド '+c.buildHash
+  el('caseMeta').textContent=c.approvedBy+dgText(' が承認（')+localDate(c.approvedAt)+'） ／ '+c.registeredBy+dgText(' が固定　基準ビルド ')+c.buildHash
 }
 async function pinRegression(review){
   await api(regressionPath()+'/'+review,'POST')
@@ -20,7 +20,7 @@ async function pinRegression(review){
   showCase()
   el('regressionPanel').open=true
   moveFocus(el('regressionCase'))
-  return '承認 #'+review+' の修正後の手順を固定しました。'
+  return dgText('承認 #')+review+dgText(' の修正後の手順を固定しました。')
 }
 async function inspectRegression(pick){
   await openPlayback(pick.version)
@@ -28,7 +28,7 @@ async function inspectRegression(pick){
   el('runHistory').open=true
   await loadRuns()
   const index=runGroups.findIndex(rows=>rows.some(r=>r.pick.id===pick.id))
-  if(index<0)throw Error('対象の試行が見つかりません。')
+  if(index<0)throw Error(dgText('対象の試行が見つかりません。'))
   el('runGroup').value=index
   renderGroup()
   await inspect([pick])
@@ -36,11 +36,11 @@ async function inspectRegression(pick){
 }
 function resultRow(r){
   const line=node('div','','line')
-  line.append(node('strong',r.outcome==='reproduced'?'再発候補':resultNames[r.outcome]),
-    node('span','承認 #'+r.review+' → v'+r.trial.version+' ／ '+r.buildHash.slice(0,12)),
-    node('small',localDate(r.at)+' ／ '+r.actor+' ／ '+(r.trial.automated?'自動':'手動')),
-    button('証跡を見る',()=>run(()=>inspectRegression(r.trial))))
-  line.querySelector('button').setAttribute('aria-label','証跡を見る ／ 承認 #'+r.review+' ／ v'+r.trial.version+' ／ '+localDate(r.at))
+  line.append(node('strong',r.outcome==='reproduced'?dgText('再発候補'):resultNames[r.outcome]),
+    node('span',dgText('承認 #')+r.review+' → v'+r.trial.version+' ／ '+r.buildHash.slice(0,12)),
+    node('small',localDate(r.at)+' ／ '+r.actor+' ／ '+(r.trial.automated?dgText('自動'):dgText('手動'))),
+    button(dgText('証跡を見る'),()=>run(()=>inspectRegression(r.trial))))
+  line.querySelector('button').setAttribute('aria-label',dgText('証跡を見る ／ 承認 #')+r.review+' ／ v'+r.trial.version+' ／ '+localDate(r.at))
   return line
 }
 async function loadRegressions(before){
@@ -54,11 +54,11 @@ async function loadRegressions(before){
   regressionPage=before
   const status=el('regressionStatus')
   status.replaceChildren()
-  if(candidate)status.append(node('strong','直近の再発候補（発生履歴）'),resultRow(candidate))
+  if(candidate)status.append(node('strong',dgText('直近の再発候補（発生履歴）')),resultRow(candidate))
   if(target){
-    status.append(node('p','回帰テスト v'+target.version+' ／ 承認 #'+target.review+' と同じ条件。'+
-      (config.fixture?'再生または手動で検証できます。':'自動操作は未対応です。手動で実測を記録してください。')))
-    if(canRun())status.append(button('この版の手動記録を開く',()=>run(async()=>{
+    status.append(node('p',dgText('回帰テスト v')+target.version+dgText(' ／ 承認 #')+target.review+dgText(' と同じ条件。')+
+      (config.fixture?dgText('再生または手動で検証できます。'):dgText('自動操作は未対応です。手動で実測を記録してください。'))))
+    if(canRun())status.append(button(dgText('この版の手動記録を開く'),()=>run(async()=>{
       if(!leaveRecipe())return
       book=await api(recipePath())
       await selectRecipe(target.version)
@@ -70,11 +70,11 @@ async function loadRegressions(before){
   status.hidden=!status.childElementCount
   el('regressionPanel').hidden=false
   const select=el('regressionCase'),previous=select.value
-  select.replaceChildren(...cases.map(c=>new Option('承認 #'+c.review+' ／ 手順 v'+c.version,c.review)))
+  select.replaceChildren(...cases.map(c=>new Option(dgText('承認 #')+c.review+dgText(' ／ 手順 v')+c.version,c.review)))
   if(cases.some(c=>String(c.review)===previous))select.value=previous
   showCase()
   el('prepareBox').hidden=!canRun()||!boardRoles.includes('write')
-  el('resultTitle').textContent='全テストケースの試行（古い順・全'+total+'件）'
+  el('resultTitle').textContent=dgText('全テストケースの試行（古い順・全')+total+dgText('件）')
   el('regressionList').replaceChildren(...oldestFirst(results).map(resultRow))
   el('firstResults').hidden=!before
   el('pastResults').hidden=!data.before
@@ -88,14 +88,14 @@ async function refreshRegressions(){
 el('firstResults').onclick=()=>run(()=>loadRegressions())
 el('regressionCase').onchange=showCase
 el('prepareRegression').onclick=()=>run(async()=>{
-  if(recipeDirty)throw Error('入力中の手順案・実測を先に保存してください。')
+  if(recipeDirty)throw Error(dgText('入力中の手順案・実測を先に保存してください。'))
   const c=regressionCases[el('regressionCase').selectedIndex]
   const buildHash=el('regressionHash').value.trim().toLowerCase()
   if(!/^[a-f0-9]{40}([a-f0-9]{24})?$/.test(buildHash)||buildHash===c.buildHash)
-    throw Error('基準と異なるビルドのハッシュを16進数40桁または64桁で入力してください。')
+    throw Error(dgText('基準と異なるビルドのハッシュを16進数40桁または64桁で入力してください。'))
   const target=await api(regressionPath()+'/'+c.review+'/builds','POST',{buildHash})
   book=await api(recipePath())
   await selectRecipe(target.version)
   moveFocus(el('playVersion'))
-  return '回帰テスト v'+target.version+' を開きました。実行はまだ開始していません。'
+  return dgText('回帰テスト v')+target.version+dgText(' を開きました。実行はまだ開始していません。')
 })

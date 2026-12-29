@@ -1,20 +1,20 @@
 'use strict'
 let dashboard=null, dashboardRoles=[], decisionLimit=5
-const decisionNames={vote:'要件の審議',appeal:'異議の審議',reconsider:'再審議',resolve:'改善の確認',blocked:'委託の停止'}
-const decisionReasons={approval_invalid:'承認が無効です',requirements_changed:'要件が改版されました',
-  no_finding:'司法の判定待ち',policy_changed:'テスト方針が変わりました',submission_changed:'再提出・再検証が必要です',
-  missing_plan:'テスト計画がありません',submission_mismatch:'成果物と判定対象が一致しません',
-  criteria_met:'必須テストをすべて達成',criteria_failed:'必須テストに未達があります',
-  missing_evidence:'証拠が不足しています',evidence_changed:'証拠を再確認してください',
-  appealed:'異議を審議中です',delegation_invalid:'担当の委任が失効しました',artifact_unavailable:'成果物を確認できません',
-  unverified_disclosure:'実装の初回開示を確認できません',disclosure_mismatch:'テスト計画の固定順を確認してください'}
+const decisionNames={vote:dgText('要件の審議'),appeal:dgText('異議の審議'),reconsider:dgText('再審議'),resolve:dgText('改善の確認'),blocked:dgText('委託の停止')}
+const decisionReasons={approval_invalid:dgText('承認が無効です'),requirements_changed:dgText('要件が改版されました'),
+  no_finding:dgText('司法の判定待ち'),policy_changed:dgText('テスト方針が変わりました'),submission_changed:dgText('再提出・再検証が必要です'),
+  missing_plan:dgText('テスト計画がありません'),submission_mismatch:dgText('成果物と判定対象が一致しません'),
+  criteria_met:dgText('必須テストをすべて達成'),criteria_failed:dgText('必須テストに未達があります'),
+  missing_evidence:dgText('証拠が不足しています'),evidence_changed:dgText('証拠を再確認してください'),
+  appealed:dgText('異議を審議中です'),delegation_invalid:dgText('担当の委任が失効しました'),artifact_unavailable:dgText('成果物を確認できません'),
+  unverified_disclosure:dgText('実装の初回開示を確認できません'),disclosure_mismatch:dgText('テスト計画の固定順を確認してください')}
 const decisionExplanation=code=>Object.hasOwn(decisionReasons,code)?decisionReasons[code]:
   Object.hasOwn(stopLabels,code)?stopLabels[code]:code
-const decisionMoney=n=>n==null?'未測定':n.toLocaleString('ja-JP')+'円'
-const decisionDate=t=>new Date(t).toLocaleString('ja-JP',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})
+const decisionMoney=n=>n==null?dgText('未測定'):n.toLocaleString(dgPreferences.locale)+dgText('円')
+const decisionDate=t=>new Date(t).toLocaleString(dgPreferences.locale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})
 const decisionDraft=()=>[...el('decisionRows').querySelectorAll('textarea')].some(t=>t.value.trim())
 function leaveDecision(){
-  return !decisionDraft()||confirm('入力中の結論を破棄しますか？')
+  return !decisionDraft()||confirm(dgText('入力中の結論を破棄しますか？'))
 }
 function resetDashboard(){
   choiceDetail=null
@@ -53,49 +53,49 @@ async function refreshDashboard(){
     const visible=data.items.filter(x=>!el('decisionMine').checked||x.actionable)
     visible.forEach((x,i)=>{if(editing.has(x.id))decisionLimit=Math.max(decisionLimit,i+1)})
     dashboard=data
-    el('decisionTime').textContent=decisionDate(data.asOf)+' 時点'
+    el('decisionTime').textContent=decisionDate(data.asOf)+dgText(' 時点')
     el('decisionError').hidden=true
     el('decisionBody').hidden=false
     const late=data.items.filter(x=>x.due&&Date.parse(x.due)<Date.parse(data.asOf)).length
     if(choiceDetail?.pending&&!data.items.some(x=>x.number===choiceDetail.sequence))choiceDetail=null
     if(choiceDetail?.choice&&data.wordmark?.choice.id===choiceDetail.choice.id)choiceDetail=data.wordmark
     showWordmark(choiceDetail?.choice?choiceDetail:data.wordmark)
-    el('waitingCount').textContent=(data.items.length+Number(wordmarkPending(data.wordmark)))+'件'
+    el('waitingCount').textContent=(data.items.length+Number(wordmarkPending(data.wordmark)))+dgText('件')
     el('decisionMine').closest('.decisionOrder').hidden=!data.items.length
-    el('lateCount').textContent=late?'期限超過 '+late+'件':'期限超過なし'
-    el('coverageValue').textContent=data.percent==null?'未測定':data.percent+'%'
-    el('coverageRatio').textContent=data.required?data.satisfied+' / '+data.required+'件が合格':'承認済み要件なし'
+    el('lateCount').textContent=late?dgText('期限超過 ')+late+dgText('件'):dgText('期限超過なし')
+    el('coverageValue').textContent=data.percent==null?dgText('未測定'):data.percent+'%'
+    el('coverageRatio').textContent=data.required?data.satisfied+' / '+data.required+dgText('件が合格'):dgText('承認済み要件なし')
     el('coverageBar').hidden=data.percent==null
     if(data.percent!=null)el('coverageBar').value=data.percent
     el('decisionCost').textContent=decisionMoney(data.yen)
     const seconds=data.elapsedSeconds
-    const elapsed=seconds==null?'未測定':seconds<60?seconds+'秒':Math.floor(seconds/60)+'分 '+Math.floor(seconds%60)+'秒'
+    const elapsed=seconds==null?dgText('未測定'):seconds<60?seconds+dgText('秒'):Math.floor(seconds/60)+dgText('分 ')+Math.floor(seconds%60)+dgText('秒')
     const stats=el('decisionStats')
     stats.replaceChildren()
-    for(const [label,value] of [['未実施',data.untested+'件'],['判定不能',data.inconclusive+'件'],
-      ['不合格',data.failed+'件'],['再審議',data.reconsider+'件'],['差し戻し',data.returns+'回'],
-      ['人の介入',data.interventions+'回'],['手戻り',data.rework+'回'],['所要時間',elapsed]]){
+    for(const [label,value] of [[dgText('未実施'),data.untested+dgText('件')],[dgText('判定不能'),data.inconclusive+dgText('件')],
+      [dgText('不合格'),data.failed+dgText('件')],[dgText('再審議'),data.reconsider+dgText('件')],[dgText('差し戻し'),data.returns+dgText('回')],
+      [dgText('人の介入'),data.interventions+dgText('回')],[dgText('手戻り'),data.rework+dgText('回')],[dgText('所要時間'),elapsed]]){
       const group=node('div','')
       group.append(node('dt',label),node('dd',value))
       stats.append(group)
     }
     const coverage=el('decisionCoverage')
     coverage.replaceChildren()
-    if(!data.required)coverage.append(node('p','要件が承認されると、ここで合格の根拠を確認できます。'))
+    if(!data.required)coverage.append(node('p',dgText('要件が承認されると、ここで合格の根拠を確認できます。')))
     for(const c of data.coverage){
       const box=node('article','')
       box.append(node('strong',c.status+'　'+c.title+'　v'+c.revision),
-        node('p',c.linked?'課題の合格 '+c.passed+' / '+c.linked+'件':'関連課題が未設定です。'))
+        node('p',c.linked?dgText('課題の合格 ')+c.passed+' / '+c.linked+dgText('件'):dgText('関連課題が未設定です。')))
       const nav=node('div','','line')
       if(dashboardRoles.includes('legislate'))nav.append(decisionBillButton(c.id))
       box.append(nav)
       for(const issue of dutyAccess(dashboardRoles).issues?c.issues:[]){
         const line=node('div','','line decisionEvidence')
-        line.append(decisionIssueButton(issue.id,'課題 #'+issue.number),
+        line.append(decisionIssueButton(issue.id,dgText('課題 #')+issue.number),
           node('span',issue.status+' ／ '+decisionExplanation(issue.reason)))
         if(issue.finding){
           const detail=node('details','')
-          detail.append(node('summary','判定ID'),node('code',issue.finding))
+          detail.append(node('summary',dgText('判定ID')),node('code',issue.finding))
           line.append(detail)
         }
         box.append(line)
@@ -108,11 +108,11 @@ async function refreshDashboard(){
     clearDecisionData()
     if(!token)throw error
     el('decisionError').hidden=false
-    el('decisionError').textContent='集計できませんでした。権限と接続を確認して、判断待ちを更新してください。'
+    el('decisionError').textContent=dgText('集計できませんでした。権限と接続を確認して、判断待ちを更新してください。')
   }
 }
 function decisionBillButton(id){
-  return button('要件審議を開く',()=>run(()=>openBill(id)))
+  return button(dgText('要件審議を開く'),()=>run(()=>openBill(id)))
 }
 function decisionIssueButton(id,label){
   return button(label,()=>run(async()=>{
@@ -126,22 +126,22 @@ function resolutionForm(x){
   const reason=node('textarea','')
   reason.maxLength=1000
   reason.required=true
-  const label=node('label',x.kind==='appeal'?'審議の結論と理由':'解決の根拠')
+  const label=node('label',x.kind==='appeal'?dgText('審議の結論と理由'):dgText('解決の根拠'))
   label.append(reason)
-  const save=node('button','解決を記録')
+  const save=node('button',dgText('解決を記録'))
   save.type='submit'
   form.append(label,save)
   form.onsubmit=event=>{
     event.preventDefault()
     run(async()=>{
-      if(!reason.value.trim())throw Error('理由を入力してください。')
+      if(!reason.value.trim())throw Error(dgText('理由を入力してください。'))
       const body={reason:reason.value.trim()}
       if(x.kind!=='appeal')body.finding=x.finding
       await api('/'+selected+'/issues/'+x.issue+'/improvements/'+x.id+'/resolve','POST',body)
       reason.value=''
       await refreshDashboard()
       moveFocus(el('decisionHeading'))
-      return '解決の記録を保存しました。'
+      return dgText('解決の記録を保存しました。')
     })
   }
   return form
@@ -151,34 +151,34 @@ function showDecisions(){
   const drafts=new Map([...list.querySelectorAll('textarea')].map(t=>[t.closest('article').dataset.request,t.value]))
   list.replaceChildren()
   const rows=dashboard.items.filter(x=>choiceDetail?.pending?x.number===choiceDetail.sequence:!el('decisionMine').checked||x.actionable)
-  if(!rows.length&&!wordmarkPending(dashboard.wordmark))list.append(node('p',dashboard.items.length?'現在の役割で対応できる案件はありません。':'現在、判断待ちはありません。','decisionEmpty'))
+  if(!rows.length&&!wordmarkPending(dashboard.wordmark))list.append(node('p',dashboard.items.length?dgText('現在の役割で対応できる案件はありません。'):dgText('現在、判断待ちはありません。'),'decisionEmpty'))
   for(const x of rows.slice(0,decisionLimit)){
     const card=node('article','','decisionCard')
     card.dataset.request=x.id
     const late=x.due&&Date.parse(x.due)<Date.parse(dashboard.asOf)
     const top=node('div','','decisionMeta')
-    const detail=node('a',choiceDetail?.pending?'← 意思決定一覧':'意思決定 #'+x.number+' の詳細')
+    const detail=node('a',choiceDetail?.pending?dgText('← 意思決定一覧'):dgText('意思決定 #')+x.number+dgText(' の詳細'))
     detail.href=projectPath('decisions',choiceDetail?.pending?null:x.number)
     top.append(detail)
     top.append(node('strong',decisionNames[x.kind]),node('span',x.due?
-      (late?'期限超過　':'期限　')+decisionDate(x.due):'期限未設定',late?'decisionLate':''))
+      (late?dgText('期限超過　'):dgText('期限　'))+decisionDate(x.due):dgText('期限未設定'),late?'decisionLate':''))
     const heading=node('h3',x.title+(x.revision?'　v'+x.revision:''))
     const explanation=x.kind==='appeal'?x.basis:decisionExplanation(x.basis)
     const nav=node('div','','line')
     if(x.kind==='vote'&&x.actionable)nav.append(decisionBillButton(x.id))
-    if(x.issue&&dashboardRoles.some(r=>['read','write','run','approve'].includes(r)))nav.append(decisionIssueButton(x.issue,'課題を開く'))
+    if(x.issue&&dashboardRoles.some(r=>['read','write','run','approve'].includes(r)))nav.append(decisionIssueButton(x.issue,dgText('課題を開く')))
     if(x.kind==='reconsider'&&dashboardRoles.includes('legislate')&&!x.actionable)
-      nav.append(button('審議一覧へ',()=>showPage('chamber','push',true)))
-    card.append(top,heading,node('p',explanation),node('p',x.impact+' ／ 推定費用 '+decisionMoney(x.yen),'decisionImpact'),
+      nav.append(button(dgText('審議一覧へ'),()=>showPage('chamber','push',true)))
+    card.append(top,heading,node('p',explanation),node('p',x.impact+dgText(' ／ 推定費用 ')+decisionMoney(x.yen),'decisionImpact'),
       node('p',x.options),nav)
     if(x.finding){
       const evidence=node('details','')
-      evidence.append(node('summary','判定ID'),node('code',x.finding))
+      evidence.append(node('summary',dgText('判定ID')),node('code',x.finding))
       card.append(evidence)
     }
     if(x.actionable&&['appeal','resolve','reconsider'].includes(x.kind)){
       const details=node('details','')
-      details.append(node('summary',x.kind==='appeal'?'審議の結論を記録':'解決の根拠を記録'),resolutionForm(x))
+      details.append(node('summary',x.kind==='appeal'?dgText('審議の結論を記録'):dgText('解決の根拠を記録')),resolutionForm(x))
       if(drafts.get(x.id)){
         details.open=true
         details.querySelector('textarea').value=drafts.get(x.id)
@@ -204,7 +204,7 @@ el('moreDecisions').onclick=()=>{
 el('decisionRefresh').onclick=()=>run(async()=>{
   showDocumentTask()
   await refreshDashboard()
-  if(dashboard)return '判断待ちを更新しました。'
+  if(dashboard)return dgText('判断待ちを更新しました。')
 })
 
 const wordmarkPending=w=>!!w&&!w.stale&&!w.choice.option
@@ -218,30 +218,30 @@ function showWordmark(w){
   box.dataset.request=c.id
   const options=c.prompt?c.prompt.options.map((entry,i)=>['choice'+(i+1),entry.label,entry.description]):[['playfairdisplay','Playfair Display'],['cormorantgaramond','Cormorant Garamond Italic'],
     ['bodonimoda','Bodoni Moda'],['parisienne','Parisienne']]
-  const heading=node('h3','#'+c.number+'　'+(c.prompt?.title||'Demiglace のロゴ書体'))
+  const heading=node('h3','#'+c.number+'　'+(c.prompt?.title||dgText('Demiglace のロゴ書体')))
   heading.tabIndex=-1
-  const detail=node('a','意思決定 #'+w.sequence+' の詳細')
+  const detail=node('a',dgText('意思決定 #')+w.sequence+dgText(' の詳細'))
   detail.href=projectPath('decisions',w===choiceDetail?null:w.sequence)
-  if(w===choiceDetail)detail.textContent='← 意思決定一覧'
+  if(w===choiceDetail)detail.textContent=dgText('← 意思決定一覧')
   detail.className='choiceLink'
   box.append(detail)
-  box.append(heading,node('small',c.name+' 宛て ／ 課題 第'+c.revision+'版 ／ '+decisionDate(c.requested)))
+  box.append(heading,node('small',c.name+dgText(' 宛て ／ 課題 第')+c.revision+dgText('版 ／ ')+decisionDate(c.requested)))
   if(c.prompt)box.append(node('p',c.prompt.guidance))
   if(c.option){
-    box.append(node('p','選定済み　'+options.find(([id])=>id===c.option)?.[1]+' ／ '+decisionDate(c.decided)))
+    box.append(node('p',dgText('選定済み　')+options.find(([id])=>id===c.option)?.[1]+' ／ '+decisionDate(c.decided)))
     return
   }
-  if(w.stale){box.append(node('p','課題の版が変わりました。最新の内容で選択を依頼してください。'));return}
+  if(w.stale){box.append(node('p',dgText('課題の版が変わりました。最新の内容で選択を依頼してください。')));return}
   const group=node('fieldset')
-  group.append(node('legend',c.prompt?'候補を1つ選んでください。':'採用する書体を1つ選んでください。下段はメニューでの表示例です。'))
+  group.append(node('legend',c.prompt?dgText('候補を1つ選んでください。'):dgText('採用する書体を1つ選んでください。下段はメニューでの表示例です。')))
   const grid=node('div','','markGrid')
-  const save=button('選択を確定',()=>run(async()=>{
+  const save=button(dgText('選択を確定'),()=>run(async()=>{
     const option=grid.querySelector('input:checked')?.value
     if(!option||box.dataset.request!==c.id)return
     await api('/'+selected+'/wordmark/choice','POST',{request:c.id,option})
     await refreshDashboard()
     moveFocus(box.querySelector('h3')||el('decisionHeading'))
-    return c.prompt?'選択を記録しました。':'書体の選択を記録しました。'
+    return c.prompt?dgText('選択を記録しました。'):dgText('書体の選択を記録しました。')
   }),'primary')
   save.type='button'
   save.disabled=true
@@ -253,7 +253,7 @@ function showWordmark(w){
     radio.value=id
     const caption=String.fromCharCode(65+index)+'　'+title
     radio.setAttribute('aria-label',caption)
-    const choose=()=>{save.disabled=false;save.textContent=caption+' に確定'}
+    const choose=()=>{save.disabled=false;save.textContent=caption+dgText(' に確定')}
     radio.onchange=choose
     if(draft===id){radio.checked=true;choose()}
     if(c.prompt){
@@ -274,5 +274,5 @@ function showWordmark(w){
     grid.append(card)
   }
   group.append(grid)
-  box.append(group,node('p',c.prompt?'確定後は変更できません。システムへの反映は別途行います。':'確定後は変更できません。選定結果を記録し、ロゴの変更は別途行います。'),save)
+  box.append(group,node('p',c.prompt?dgText('確定後は変更できません。システムへの反映は別途行います。'):dgText('確定後は変更できません。選定結果を記録し、ロゴの変更は別途行います。')),save)
 }

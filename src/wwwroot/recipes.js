@@ -1,12 +1,12 @@
 'use strict'
 let recipeDirty=false, evidenceOptions=[], book, displayed, historyNumber
 const recipePath = ()=>issueRoot()+'/'+current.id+'/recipes'
-const envLabels={buildHash:'Git SHA または配布物 SHA-256',configuration:'ビルド構成',fixtureHash:'テストデータ SHA-256',
-  os:'OS と版',language:'言語',dpi:'DPI',devices:'依存機器',tools:'ツールと版',ai:'AI と版',
-  machine:'端末・VM 構成',process:'プロセス',window:'ウィンドウ'}
-const actionNames={open_fixture:'テストデータを開く',show_test_proposal:'テスト提案を表示',reject_preview:'提案を却下',invoke:'要素を操作',observe:'状態を観測'}
-const verdictNames={reproduced:'再現',notReproduced:'今回未再現',inconclusive:'判定不能'}
-const selectors={automationId:'AutomationId',role:'役割',name:'名前'}
+const envLabels={buildHash:dgText('Git SHA または配布物 SHA-256'),configuration:dgText('ビルド構成'),fixtureHash:dgText('テストデータ SHA-256'),
+  os:dgText('OS と版'),language:dgText('言語'),dpi:'DPI',devices:dgText('依存機器'),tools:dgText('ツールと版'),ai:dgText('AI と版'),
+  machine:dgText('端末・VM 構成'),process:dgText('プロセス'),window:dgText('ウィンドウ')}
+const actionNames={open_fixture:dgText('テストデータを開く'),show_test_proposal:dgText('テスト提案を表示'),reject_preview:dgText('提案を却下'),invoke:dgText('要素を操作'),observe:dgText('状態を観測')}
+const verdictNames={reproduced:dgText('再現'),notReproduced:dgText('今回未再現'),inconclusive:dgText('判定不能')}
+const selectors={automationId:'AutomationId',role:dgText('役割'),name:dgText('名前')}
 const canRun=()=>boardRoles.includes('run')
 function clearRecipe(){
   clearPlayback()
@@ -47,9 +47,9 @@ function environment(box,data){
     const input=control(box,name,title,data[name],name==='dpi'?'number':'text')
     if(name==='buildHash') input.pattern='[a-f0-9]{40}|[a-f0-9]{64}'
     if(name==='fixtureHash') input.pattern='[a-f0-9]{64}'
-    if(name.endsWith('Hash')) input.placeholder='小文字の16進数'
+    if(name.endsWith('Hash')) input.placeholder=dgText('小文字の16進数')
   }
-  control(box,'recording','録画あり',data.recording,'checkbox')
+  control(box,'recording',dgText('録画あり'),data.recording,'checkbox')
 }
 function values(box){
   return Object.fromEntries([...box.querySelectorAll('input,select')].map(x=>
@@ -57,20 +57,20 @@ function values(box){
 }
 function addStep(s={}){
   const box=node('fieldset','','recipeGrid')
-  box.append(node('legend','手順 '+(el('recipeSteps').childElementCount+1)))
-  control(box,'action','操作',s.action??'observe',actionNames)
-  control(box,'selector','識別方法',s.selector??'automationId',selectors)
-  control(box,'target','対象要素',s.target)
-  control(box,'ready','待機する状態',s.ready)
-  control(box,'expected','正常時の期待値',s.expected)
-  control(box,'symptom','不具合の特徴（該当手順のみ）',s.symptom,'text',false)
-  control(box,'timeoutSeconds','期限（秒）',s.timeoutSeconds??30,'number').min=1
-  control(box,'evidenceRequired','証跡が必須',s.evidenceRequired,'checkbox')
-  const remove=button('手順を外す',()=>{
+  box.append(node('legend',dgText('手順 ')+(el('recipeSteps').childElementCount+1)))
+  control(box,'action',dgText('操作'),s.action??'observe',actionNames)
+  control(box,'selector',dgText('識別方法'),s.selector??'automationId',selectors)
+  control(box,'target',dgText('対象要素'),s.target)
+  control(box,'ready',dgText('待機する状態'),s.ready)
+  control(box,'expected',dgText('正常時の期待値'),s.expected)
+  control(box,'symptom',dgText('不具合の特徴（該当手順のみ）'),s.symptom,'text',false)
+  control(box,'timeoutSeconds',dgText('期限（秒）'),s.timeoutSeconds??30,'number').min=1
+  control(box,'evidenceRequired',dgText('証跡が必須'),s.evidenceRequired,'checkbox')
+  const remove=button(dgText('手順を外す'),()=>{
     if(el('recipeSteps').childElementCount===1) return
     box.remove()
     recipeDirty=true
-    el('recipeSteps').querySelectorAll('legend').forEach((v,i)=>v.textContent='手順 '+(i+1))
+    el('recipeSteps').querySelectorAll('legend').forEach((v,i)=>v.textContent=dgText('手順 ')+(i+1))
     el('addStep').disabled=false
   })
   remove.type='button'
@@ -80,15 +80,15 @@ function addStep(s={}){
 }
 el('addStep').onclick=()=>{addStep();recipeDirty=true}
 el('recipeForm').oninput=el('trialForm').oninput=()=>{recipeDirty=true}
-function leaveRecipe(){return !recipeDirty||confirm('未保存の手順案・実測を破棄しますか？')}
+function leaveRecipe(){return !recipeDirty||confirm(dgText('未保存の手順案・実測を破棄しますか？'))}
 function drawRecipe(version,edit){
   displayed=version
   const recipe=version?.recipe??{environment:{dpi:96,recording:true},timeoutSeconds:180,minTrials:1,maxReproductions:0,steps:[{}]}
   const published=!!version?.approvedBy
   el('recipePanel').hidden=false
   el('recipePick').replaceChildren()
-  if(book.draft) el('recipePick').add(new Option('手順案','draft'))
-  for(let n=book.latest;n>0;n--) el('recipePick').add(new Option('確定版 '+n,n))
+  if(book.draft) el('recipePick').add(new Option(dgText('手順案'),'draft'))
+  for(let n=book.latest;n>0;n--) el('recipePick').add(new Option(dgText('確定版 ')+n,n))
   el('recipeOpen').disabled=!el('recipePick').length
   el('recipePick').value=published?version.version:'draft'
   if(el('recipePick').selectedIndex<0 && el('recipePick').length) el('recipePick').selectedIndex=0
@@ -97,9 +97,9 @@ function drawRecipe(version,edit){
   el('saveRecipe').hidden=!edit
   el('publishRecipe').hidden=published||!version||!canRun()
   el('manualPanel').hidden=!published||edit
-  el('recipeMeta').textContent=edit?'手順案 ／ 保存すると共有の下書きを更新します。'+(version&&!published?' 保存済み SHA-256 '+version.digest:''):
-    (published?'確定版 '+version.version+' ／ 確定者 '+version.approvedBy:'手順案')+
-    ' ／ 作成者 '+version.author+' ／ 課題の更新版 '+version.issueRevision+' ／ SHA-256 '+version.digest
+  el('recipeMeta').textContent=edit?dgText('手順案 ／ 保存すると共有の下書きを更新します。')+(version&&!published?dgText(' 保存済み SHA-256 ')+version.digest:''):
+    (published?dgText('確定版 ')+version.version+dgText(' ／ 確定者 ')+version.approvedBy:dgText('手順案'))+
+    dgText(' ／ 作成者 ')+version.author+dgText(' ／ 課題の更新版 ')+version.issueRevision+' ／ SHA-256 '+version.digest
   environment(el('fixedEnv'),recipe.environment)
   el('recipeSteps').replaceChildren()
   const formFields=el('recipeForm').elements
@@ -123,25 +123,25 @@ async function loadBook(){
   book=await api(recipePath())
   if(book.draft||book.latest) await selectRecipe(book.draft?'draft':book.latest)
   else if(writable) drawRecipe(null,true)
-  else {el('recipePanel').hidden=true;return '確定版や手順案はまだありません。'}
+  else {el('recipePanel').hidden=true;return dgText('確定版や手順案はまだありません。')}
 }
 el('recipeLoad').onclick=()=>run(()=>leaveRecipe()?loadBook():null)
 el('recipeOpen').onclick=()=>run(()=>leaveRecipe()?selectRecipe(el('recipePick').value):null)
 el('recipeNew').onclick=()=>run(async()=>{
   if(!leaveRecipe()) return
   book=await api(recipePath())
-  if(book.draft && !confirm('共有の手順案があります。新規入力を開始しますか？')) return
+  if(book.draft && !confirm(dgText('共有の手順案があります。新規入力を開始しますか？'))) return
   drawRecipe(null,true)
 })
 for(const id of ['fixtureRecipe','kitRecipe']) el(id).onclick=()=>run(async()=>{
   if(!leaveRecipe())return
   book=await api(recipePath())
-  if(book.draft) throw Error('共有の手順案があります。別の課題でサンプルを開いてください。')
+  if(book.draft) throw Error(dgText('共有の手順案があります。別の課題でサンプルを開いてください。'))
   drawRecipe(null,true)
   const template=await api(recipePath()+'/fixture'+(id==='kitRecipe'?'?kit=1':''))
-  drawRecipe({recipe:template,version:book.latest+1,digest:'',author:'サンプル'},true)
+  drawRecipe({recipe:template,version:book.latest+1,digest:'',author:dgText('サンプル')},true)
   el('publishRecipe').hidden=true
-  el('recipeMeta').textContent=el(id).textContent+' ／ 手順案を保存してから確定してください。'
+  el('recipeMeta').textContent=el(id).textContent+dgText(' ／ 手順案を保存してから確定してください。')
   recipeDirty=true
 })
 el('recipeCopy').onclick=()=>{if(leaveRecipe()) {drawRecipe(displayed,true);recipeDirty=true}}
@@ -150,19 +150,19 @@ form('recipeForm',async()=>{
   const recipe={safeRepeat:el("safeRepeat").checked,environment:values(el('fixedEnv')),steps:[...el('recipeSteps').children].map(values)}
   for(const key of ['restore','capabilities','secretRef']) recipe[key]=el('recipeForm').elements.namedItem(key).value||null
   for(const key of ['timeoutSeconds','minTrials','maxReproductions']) recipe[key]=Number(el('recipeForm').querySelector('[name="'+key+'"]').value)
-  if(!recipe.steps.some(s=>s.symptom.trim())) throw Error('少なくとも1つの手順に不具合の特徴を入力してください。')
-  if(recipe.steps.some(s=>s.symptom.trim()===s.expected.trim())) throw Error('正常時の期待値と不具合の特徴は異なる値を指定してください。')
-  if(recipe.maxReproductions>=recipe.minTrials) throw Error('許容再現数は必要な有効試行数より少なくしてください。')
+  if(!recipe.steps.some(s=>s.symptom.trim())) throw Error(dgText('少なくとも1つの手順に不具合の特徴を入力してください。'))
+  if(recipe.steps.some(s=>s.symptom.trim()===s.expected.trim())) throw Error(dgText('正常時の期待値と不具合の特徴は異なる値を指定してください。'))
+  if(recipe.maxReproductions>=recipe.minTrials) throw Error(dgText('許容再現数は必要な有効試行数より少なくしてください。'))
   book=await api(recipePath()+'/draft','PUT',{generation:book.generation,recipe})
   drawRecipe(book.draft,true)
-  return '手順案を保存しました。実行権限のある人が確定できます。'
+  return dgText('手順案を保存しました。実行権限のある人が確定できます。')
 })
 el('publishRecipe').onclick=()=>run(async()=>{
-  if(recipeDirty) throw Error('変更した内容を先に保存してください。')
-  if(!confirm('表示中の手順案を確定しますか？ 確定後の変更は別版になります。')) return
+  if(recipeDirty) throw Error(dgText('変更した内容を先に保存してください。'))
+  if(!confirm(dgText('表示中の手順案を確定しますか？ 確定後の変更は別版になります。'))) return
   await api(recipePath()+'/publish','POST',{generation:book.generation})
   await loadBook()
-  return '手順を確定しました。端末の操作は開始していません。'
+  return dgText('手順を確定しました。端末の操作は開始していません。')
 })
 function initTrial(){
   el('trialForm').reset()
@@ -170,16 +170,16 @@ function initTrial(){
   el('observations').replaceChildren()
   displayed.recipe.steps.forEach((s,index)=>{
     const box=node('fieldset','','recipeGrid')
-    box.append(node('legend','手順 '+(index+1)+' ／ '+s.target))
-    box.append(node('small','期待値 '+s.expected+(s.symptom?' ／ 不具合 '+s.symptom:''),'wide'))
-    control(box,'actual','実測（未取得は空欄）','','text',false)
-    control(box,'matchCount','一致した要素数',0,'number')
-    control(box,'start','開始（現地時刻）','','datetime-local')
-    control(box,'end','終了（現地時刻）','','datetime-local')
-    control(box,'ready','待機条件が成立',false,'checkbox')
-    const choices={'':'なし'}
+    box.append(node('legend',dgText('手順 ')+(index+1)+' ／ '+s.target))
+    box.append(node('small',dgText('期待値 ')+s.expected+(s.symptom?dgText(' ／ 不具合 ')+s.symptom:''),'wide'))
+    control(box,'actual',dgText('実測（未取得は空欄）'),'','text',false)
+    control(box,'matchCount',dgText('一致した要素数'),0,'number')
+    control(box,'start',dgText('開始（現地時刻）'),'','datetime-local')
+    control(box,'end',dgText('終了（現地時刻）'),'','datetime-local')
+    control(box,'ready',dgText('待機条件が成立'),false,'checkbox')
+    const choices={'':dgText('なし')}
     for(const e of evidenceOptions) choices[e.id]=e.text+' ／ '+e.id.slice(0,8)
-    control(box,'evidence',s.evidenceRequired?'証跡（必須）':'証跡','',choices,false)
+    control(box,'evidence',s.evidenceRequired?dgText('証跡（必須）'):dgText('証跡'),'',choices,false)
     el('observations').append(box)
   })
 }
@@ -193,17 +193,17 @@ async function historyAt(n){
   el('previousTrial').hidden=!n && data.total<2 || data.number===1
   el('nextTrial').hidden=!data.number||data.number>=data.total
   const box=el('trialHistory')
-  box.textContent='記録はまだありません。'
+  box.textContent=dgText('記録はまだありません。')
   if(!data.total) return
   const {actor,result,input,recorded}=data.trial
   box.replaceChildren(node('strong',data.number+' / '+data.total+'　'+verdictNames[result.verdict]))
-  box.append(actor+' ／ '+new Date(recorded).toLocaleString('ja-JP'))
+  box.append(actor+' ／ '+new Date(recorded).toLocaleString(dgPreferences.locale))
   for(const reason of result.reasons) box.append('\n'+reason)
   for(const key of result.differences){
     const id=key[0].toLowerCase()+key.slice(1)
-    box.append('\n'+(envLabels[id]||'録画')+'　'+displayed.recipe.environment[id]+' → '+(input.environment[id]??'未取得'))
+    box.append('\n'+(envLabels[id]||dgText('録画'))+'　'+displayed.recipe.environment[id]+' → '+(input.environment[id]??dgText('未取得')))
   }
-  for(const o of input.observations) box.append('\n手順 '+o.step+'　実測 '+(o.actual||'未取得')+' ／ '+new Date(o.start).toLocaleString('ja-JP')+' 〜 '+new Date(o.end).toLocaleString('ja-JP')+(o.evidence?' ／ '+o.evidence:''))
+  for(const o of input.observations) box.append(dgText('\n手順 ')+o.step+dgText('　実測 ')+(o.actual||dgText('未取得'))+' ／ '+new Date(o.start).toLocaleString(dgPreferences.locale)+' 〜 '+new Date(o.end).toLocaleString(dgPreferences.locale)+(o.evidence?' ／ '+o.evidence:''))
 }
 el('previousTrial').onclick=()=>run(()=>historyAt(historyNumber-1))
 el('nextTrial').onclick=()=>run(()=>historyAt(historyNumber+1))
@@ -213,7 +213,7 @@ form('trialForm',async()=>{
     const {matchCount,...o}=values(box)
     o.matches=matchCount
     if(!o.start&&!o.end&&!o.actual&&!o.evidence) continue
-    if(!o.start||!o.end) throw Error('観測した手順の開始・終了を入力してください。')
+    if(!o.start||!o.end) throw Error(dgText('観測した手順の開始・終了を入力してください。'))
     observations.push({...o,step:index+1,start:new Date(o.start).toISOString(),end:new Date(o.end).toISOString(),evidence:o.evidence||null})
   }
   const input={environment:values(el('actualEnv')),status:el('trialStatus').value,restored:el('restored').checked,observations}
@@ -224,5 +224,5 @@ form('trialForm',async()=>{
   await historyAt()
   await refreshRegressions()
   moveFocus(el('trialHistory'))
-  return '手動記録の判定　'+verdictNames[trial.result.verdict]
+  return dgText('手動記録の判定　')+verdictNames[trial.result.verdict]
 })

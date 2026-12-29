@@ -30,9 +30,9 @@ el('applyShortcuts').onclick=()=>{
   shortcutDialog.close()
   try{
     localStorage.setItem(submitPreference,submitMode)
-    setNotice('実行キーの設定を保存しました。',el('openShortcuts'))
+    setNotice(dgText('実行キーの設定を保存しました。'),el('openShortcuts'))
   }catch{
-    showError('このブラウザには保存できないため、今回の画面だけに適用しました。',el('openShortcuts'))
+    showError(dgText('このブラウザには保存できないため、今回の画面だけに適用しました。'),el('openShortcuts'))
   }
 }
 function handleSubmitKey(event,form,multiline){

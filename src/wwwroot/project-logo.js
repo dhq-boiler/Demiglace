@@ -32,7 +32,7 @@ async function loadLogo(project,entry){
     if(epoch===logoEpoch&&entry.isConnected&&Number(entry.dataset.logoVersion||0)<=data.revision)
       displayLogo(project,entry,data)
   }catch{
-    if(epoch===logoEpoch&&entry.isConnected)entry.append(node('small','ロゴ取得失敗'))
+    if(epoch===logoEpoch&&entry.isConnected)entry.append(node('small',dgText('ロゴ取得失敗')))
   }
 }
 function resetLogoSettings(){
@@ -72,14 +72,14 @@ el('logoFile').onchange=async event=>{
   const generation=++logoEdit
   el('saveLogo').disabled=true
   const status=el('logoStatus')
-  status.textContent='プレビューを準備中…'
+  status.textContent=dgText('プレビューを準備中…')
   try{
     if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>4194304)
-      throw Error('4 MiB 以下の PNG・JPEG・WebP を選んでください。')
+      throw Error(dgText('4 MiB 以下の PNG・JPEG・WebP を選んでください。'))
     const bitmap=await createImageBitmap(file)
     try{
       if(generation!==logoEdit)return
-      if(bitmap.width*bitmap.height>16777216)throw Error('画像の解像度を下げてください。')
+      if(bitmap.width*bitmap.height>16777216)throw Error(dgText('画像の解像度を下げてください。'))
       const scale=96/Math.max(bitmap.width,bitmap.height)
       const w=bitmap.width*scale,h=bitmap.height*scale
       const canvas=document.createElement('canvas')
@@ -90,24 +90,24 @@ el('logoFile').onchange=async event=>{
       logoDraft=btoa(String.fromCharCode(...pixels))
       paintLogo(el('logoPreview'),logoDraft)
       el('logoEmpty').hidden=true
-      status.textContent='プレビューを確認して「ロゴを保存」を押してください。'
+      status.textContent=dgText('プレビューを確認して「ロゴを保存」を押してください。')
       el('saveLogo').disabled=false
     }finally{bitmap.close()}
   }catch(error){
     if(generation!==logoEdit)return
     el('logoFile').value=''
-    status.textContent=error.name==='Error'?error.message:'画像を読み取れませんでした。'
+    status.textContent=error.name==='Error'?error.message:dgText('画像を読み取れませんでした。')
     el('saveLogo').disabled=!logoDraft
   }
 }
 async function saveLogo(remove){
   if(logoSaving||logoVersion===null||(!remove&&!logoDraft))return
-  if(remove&&!confirm('参加者全員の画面からプロジェクトロゴを解除しますか？'))return
+  if(remove&&!confirm(dgText('参加者全員の画面からプロジェクトロゴを解除しますか？')))return
   const generation=++logoEdit,project=selected
   logoSaving=true
   el('logoSettings').inert=true
   const status=el('logoStatus')
-  status.textContent='保存中…'
+  status.textContent=dgText('保存中…')
   try{
     const data=await api('/'+project+'/logo','PUT',{revision:logoVersion,pixels:remove?null:logoDraft,remove})
     if(generation!==logoEdit)return
@@ -115,7 +115,7 @@ async function saveLogo(remove){
     const entry=el('projects').querySelector('[data-project="'+project+'"]')
     entry.dataset.logoVersion=data.revision
     displayLogo(project,entry,data)
-    status.textContent=remove?'ロゴを解除しました。':'ロゴを保存しました。'
+    status.textContent=remove?dgText('ロゴを解除しました。'):dgText('ロゴを保存しました。')
   }catch(error){
     if(generation===logoEdit)status.textContent=error.message
   }finally{

@@ -13,7 +13,7 @@ function issueTool(panelId,route,render){
   panel.ontoggle=()=>{if(panel.open&&current)run(()=>refresh())}
   async function refresh(suffix='',body,method=body?'POST':'GET'){
     const url=issueRoot()+'/'+current.id+'/'+route,seq=++panel.sequence
-    status.textContent='確認中…'
+    status.textContent=dgText('確認中…')
     try{
       const data=await api(url+suffix,method,body)
       if(seq!==panel.sequence||!current||url!==issueRoot()+'/'+current.id+'/'+route)return
@@ -31,11 +31,11 @@ function issueTool(panelId,route,render){
       }
       status.textContent=''
       render({data,root,status,refresh,button,add})
-      button(root,'最新の状態に更新',()=>refresh())
+      button(root,dgText('最新の状態に更新'),()=>refresh())
     }catch(e){
       if(panel.sequence===seq){
         panel.sequence--
-        status.textContent='未確認。権限・版と入力を確認してから開き直してください。'
+        status.textContent=dgText('未確認。権限・版と入力を確認してから開き直してください。')
       }
       throw e
     }

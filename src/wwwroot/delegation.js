@@ -5,7 +5,7 @@ function resetDelegation(show=false){
   el('delegationBody').replaceChildren()
   el('policyStatus').textContent=''
 }
-const delegationModes={auto:'自律実行可',ask:'人の承認待ち',deny:'禁止'}
+const delegationModes={auto:dgText('自律実行可'),ask:dgText('人の承認待ち'),deny:dgText('禁止')}
 function policyElement(parent,tag,text){
   const node=document.createElement(tag)
   node.textContent=text
@@ -18,35 +18,35 @@ async function loadDelegation(method='GET',body,consent=false){
   if(current?.id!==id||url!==issueRoot()+'/'+id+'/delegation')return
   const root=el('delegationBody'), add=policyElement
   root.replaceChildren()
-  el('policyStatus').textContent=(data.stopped?'緊急停止中 ／ ':'')+'課題 v'+data.revision+' ／ 監督責任者　'+(data.responsible||'未割当')
+  el('policyStatus').textContent=(data.stopped?dgText('緊急停止中 ／ '):'')+dgText('課題 v')+data.revision+dgText(' ／ 監督責任者　')+(data.responsible||dgText('未割当'))
   const assignment=add(root,'section','')
   await showAssignment(assignment,url.slice(0,-'delegation'.length)+'assignment',data)
   const w=data.order
   if(w){
     const box=add(root,'section','')
-    add(box,'h4',workStates[w.state]+' ／ 試行 '+w.attempts+' / '+w.maxAttempts)
+    add(box,'h4',workStates[w.state]+dgText(' ／ 試行 ')+w.attempts+' / '+w.maxAttempts)
     if(w.stopReason){
-      add(box,'p',(stopLabels[w.stopReason]||w.stopReason)+'。未実施の作業と証拠を照合し、停止を確認してから新しい版で再計画してください。')
+      add(box,'p',(stopLabels[w.stopReason]||w.stopReason)+dgText('。未実施の作業と証拠を照合し、停止を確認してから新しい版で再計画してください。'))
     }
     if(data.pending){
-      add(box,'p','次の1回に人の承認が必要です。承認後に実装担当が再取得できます。')
-      add(box,'p','許可 '+w.allowed.join('、')+' ／ 除外 '+(w.denied.join('、')||'なし'))
-      add(box,'p','上限 '+w.maxYen+'円・'+w.maxTokens+'トークン ／ 期限 '+new Date(w.deadline).toLocaleString('ja-JP'))
+      add(box,'p',dgText('次の1回に人の承認が必要です。承認後に実装担当が再取得できます。'))
+      add(box,'p',dgText('許可 ')+w.allowed.join('、')+dgText(' ／ 除外 ')+(w.denied.join('、')||dgText('なし')))
+      add(box,'p',dgText('上限 ')+w.maxYen+dgText('円・')+w.maxTokens+dgText('トークン ／ 期限 ')+new Date(w.deadline).toLocaleString(dgPreferences.locale))
       if(data.mayApprove){
-        const reason=add(add(box,'label','判断理由'),'input','')
+        const reason=add(add(box,'label',dgText('判断理由')),'input','')
         reason.maxLength=500
         for(const allow of [true,false]){
-          const button=add(box,'button',allow?'この試行を承認':'却下して中止')
+          const button=add(box,'button',allow?dgText('この試行を承認'):dgText('却下して中止'))
           button.type='button'
           button.onclick=()=>run(async()=>{
-            if(!reason.value.trim())throw Error('理由を入力してください。')
+            if(!reason.value.trim())throw Error(dgText('理由を入力してください。'))
             if(current?.id===id)await loadDelegation('POST',{order:w.id,version:w.version,revision:data.revision,
               stamp:data.stamp,allow,reason:reason.value},true)
           })
         }
       }
     }
-    if(!['submitted','cancelled'].includes(w.state))for(const task of w.tasks.slice(w.done))add(box,'p','未実施　'+task)
+    if(!['submitted','cancelled'].includes(w.state))for(const task of w.tasks.slice(w.done))add(box,'p',dgText('未実施　')+task)
   }
   for(const rule of data.rules){
     const group=add(root,'details','')
@@ -57,7 +57,7 @@ async function loadDelegation(method='GET',body,consent=false){
       const line=add(group,'div','')
       line.className='line'
       const value=project?rule.project:rule.local
-      const label=add(line,'label',project?'プロジェクト全体':'この課題')
+      const label=add(line,'label',project?dgText('プロジェクト全体'):dgText('この課題'))
       if(!data.manage){add(label,'span',delegationModes[value]);continue}
       const input=add(label,'select','')
       for(const [key,name] of Object.entries(delegationModes)){
@@ -66,7 +66,7 @@ async function loadDelegation(method='GET',body,consent=false){
         input.add(option)
       }
       input.value=value
-      const button=add(line,'button',project?'全体に適用':'課題に適用')
+      const button=add(line,'button',project?dgText('全体に適用'):dgText('課題に適用'))
       button.type='button'
       button.disabled=true
       input.onchange=()=>{button.disabled=input.value===value}
@@ -75,16 +75,16 @@ async function loadDelegation(method='GET',body,consent=false){
         await loadDelegation('PUT',{revision:data.revision,projectRevision:data.stamp.project,localRevision:data.stamp.local,
           project,rule:{operation:rule.operation,environment:rule.environment,mode:input.value}})
         moveFocus(el('policyRefresh'))
-        return '委任条件を更新しました。'
+        return dgText('委任条件を更新しました。')
       })
     }
   }
   if(data.history?.length){
-    const names={queued:'受付',held:'保留',approved:'着手承認',started:'着手',reported:'報告',handoff:'担当変更',project:'全体設定',issue:'課題設定',approve:'承認',reject:'却下',deny:'禁止',hold:'保留',allow:'許可',resume:'承認後の着手'}
-    add(root,'h4','判断履歴（古い順）')
+    const names={queued:dgText('受付'),held:dgText('保留'),approved:dgText('着手承認'),started:dgText('着手'),reported:dgText('報告'),handoff:dgText('担当変更'),project:dgText('全体設定'),issue:dgText('課題設定'),approve:dgText('承認'),reject:dgText('却下'),deny:dgText('禁止'),hold:dgText('保留'),allow:dgText('許可'),resume:dgText('承認後の着手')}
+    add(root,'h4',dgText('判断履歴（古い順）'))
     for(const h of data.history){
       const rule=data.rules.find(x=>h.reason.startsWith(x.operation+' / '))
-      add(root,'p',new Date(h.at).toLocaleString('ja-JP')+'　'+(h.by||'失効')+'　'+names[h.action]+'　'+
+      add(root,'p',new Date(h.at).toLocaleString(dgPreferences.locale)+'　'+(h.by||dgText('失効'))+'　'+names[h.action]+'　'+
         (rule?rule.label+' ／ '+delegationModes[h.reason.split(' / ')[2]]:h.reason))
     }
   }

@@ -24,9 +24,9 @@ function applyIssueFlow(data,viewer){
   const initial=!flowViewer
   flowViewer=viewer
   issueFlow=data
-  states=Object.fromEntries(data.nodes.map(n=>[n.id,n.label]))
+  states=Object.fromEntries(data.nodes.map(n=>[n.id,dgState(n.label)]))
   for(const key of Object.keys(actions))if(key.startsWith('go:'))delete actions[key]
-  for(const n of data.nodes)actions['go:'+n.id]=n.label+'へ'
+  for(const n of data.nodes)actions['go:'+n.id]=dgState(n.label)+dgText('へ')
   options('statusFilter',states)
   const mine=data.nodes.find(n=>n.approver&&n.approver===viewer)
   el('statusFilter').value=initial&&mine&&prior==='review'?mine.id:states[prior]?prior:''
@@ -51,24 +51,24 @@ function selectFlowNode(id){
   el('flowType').value=isEnd(flowDraft,id)?'end':'normal'
   el('flowType').disabled=!!baseLabels[id]
   el('flowApprover').disabled=!!baseLabels[id]||isEnd(flowDraft,id)
-  el('applyNode').textContent=n?'状態を更新':'状態を追加'
+  el('applyNode').textContent=n?dgText('状態を更新'):dgText('状態を追加')
   el('clearNode').hidden=!n
   el('removeNode').hidden=!n||!!baseLabels[id]
   for(const b of el('flowGraph').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.id===id))
-  flowStatus(n?'「'+n.label+'」を選択中。遷移先を選ぶか、下の欄で編集してください。':'追加した状態は前後の状態と矢印でつないでください。')
+  flowStatus(n?'「'+n.label+dgText('」を選択中。遷移先を選ぶか、下の欄で編集してください。'):dgText('追加した状態は前後の状態と矢印でつないでください。'))
 }
-const roleNames={approve:'検証',write:'登録',run:'再現実行'}
+const roleNames={approve:dgText('検証'),write:dgText('登録'),run:dgText('再現実行')}
 let editingEdge=null
 function edgeError(e,prior){
   const {from,to}=e
-  if(!prior&&flowDraft.edges.length>=32)return '矢印は32本までです。'
-  if(from===to||to==='open'||from==='open'&&to==='review'||to==='done'&&from!=='review')return 'この経路は開始または最終確認の条件に反します。'
+  if(!prior&&flowDraft.edges.length>=32)return dgText('矢印は32本までです。')
+  if(from===to||to==='open'||from==='open'&&to==='review'||to==='done'&&from!=='review')return dgText('この経路は開始または最終確認の条件に反します。')
   const source=flowNode(flowDraft,from),target=flowNode(flowDraft,to)
-  if(isEnd(flowDraft,from)&&(isEnd(flowDraft,to)||target.approver||to==='review'))return '再開先には通常状態を選んでください。'
-  if(source.approver&&isEnd(flowDraft,to)||from==='review'&&target.approver)return '承認を飛ばす経路は設定できません。'
+  if(isEnd(flowDraft,from)&&(isEnd(flowDraft,to)||target.approver||to==='review'))return dgText('再開先には通常状態を選んでください。')
+  if(source.approver&&isEnd(flowDraft,to)||from==='review'&&target.approver)return dgText('承認を飛ばす経路は設定できません。')
   const action=flowAction(e,flowDraft)
   if(flowDraft.edges.some(x=>x!==prior&&x.from===from&&flowAction(x,flowDraft)===action))
-    return '同じ操作の経路があります。一覧の「編集」から変更してください。'
+    return dgText('同じ操作の経路があります。一覧の「編集」から変更してください。')
 }
 function edgeInput(){
   return {from:el('edgeFrom').value,to:el('edgeTo').value,label:el('edgeLabel').value.trim()||null,
@@ -83,7 +83,7 @@ function edgeHint(){
   if(!must&&el('edgeReason').disabled)el('edgeReason').checked=!!editingEdge?.requireReason
   el('edgeReason').disabled=must
   if(must)el('edgeReason').checked=true
-  el('edgeHint').textContent=edgeError(e,editingEdge)||('必要な権限　'+roleNames[flowRole(edgeInput(),flowDraft)]+(must?' ／ 理由は必須です。':''))
+  el('edgeHint').textContent=edgeError(e,editingEdge)||(dgText('必要な権限　')+roleNames[flowRole(edgeInput(),flowDraft)]+(must?dgText(' ／ 理由は必須です。'):''))
 }
 function editEdge(e){
   editingEdge=e
@@ -94,11 +94,11 @@ function editEdge(e){
   el('edgeLabel').value=e?.label||''
   el('edgeRole').value=e?.role||''
   el('edgeReason').checked=!!e?.requireReason
-  el('edgeSave').textContent=e?'遷移を更新':'遷移を追加'
+  el('edgeSave').textContent=e?dgText('遷移を更新'):dgText('遷移を追加')
   el('edgeCancel').hidden=!e
   edgeHint()
   if(e)el('edgeLabel').focus()
-  else el('edgeHint').textContent='遷移元と遷移先を選んでください。既存の矢印は下の一覧から編集できます。'
+  else el('edgeHint').textContent=dgText('遷移元と遷移先を選んでください。既存の矢印は下の一覧から編集できます。')
 }
 for(const id of ['edgeFrom','edgeTo','edgeRole'])el(id).onchange=edgeHint
 el('edgeCancel').onclick=()=>editEdge(null)
@@ -109,7 +109,7 @@ el('edgeForm').onsubmit=ev=>{
   if(editingEdge)Object.assign(editingEdge,e)
   else flowDraft.edges.push(e)
   drawFlow(true)
-  flowStatus('遷移を反映しました。保存前に図を確認してください。')
+  flowStatus(dgText('遷移を反映しました。保存前に図を確認してください。'))
 }
 function toggleEdge(from,to){
   if(from===to)return selectFlowNode(null)
@@ -121,13 +121,13 @@ function toggleEdge(from,to){
     edges.push({from,to})
   }else edges.splice(index,1)
   drawFlow(true)
-  flowStatus(index<0?'矢印を追加しました。':'矢印を解除しました。')
+  flowStatus(index<0?dgText('矢印を追加しました。'):dgText('矢印を解除しました。'))
   el('flowGraph').querySelector('[data-id="'+to+'"]').focus()
 }
 function drawFlow(changed=false){
   flowChanged=changed
   const {revision}=flowDraft
-  el('flowVersion').textContent='第'+revision+'版'+(changed?' ・ 未保存':'')
+  el('flowVersion').textContent=dgText('第')+revision+dgText('版')+(changed?dgText(' ・ 未保存'):'')
   el('saveFlow').disabled=!changed
   editEdge(null)
   renderFlowDiagram(flowDraft,el('flowGraph'),el('edgeList'),flowPeople)
@@ -187,15 +187,15 @@ function renderFlowDiagram(flow,graph,list,people){
     canvas.append(path)
     const line=node('div','','line')
     const description=label(from)+' → '+label(to)
-    const summary=[description,edge.label,roleNames[flowRole(edge,flow)],flowReason(edge,flow)?'理由必須':''].filter(Boolean).join(' ／ ')
+    const summary=[description,edge.label,roleNames[flowRole(edge,flow)],flowReason(edge,flow)?dgText('理由必須'):''].filter(Boolean).join(' ／ ')
     path.append(svg('title',{}))
     path.firstChild.textContent=summary
     line.append(node('span',summary))
     if(editable){
-      const modify=button('編集',()=>editEdge(edge.original))
-      const remove=button('解除',()=>toggleEdge(from,to))
-      modify.setAttribute('aria-label',description+' を編集')
-      remove.setAttribute('aria-label',description+' を解除')
+      const modify=button(dgText('編集'),()=>editEdge(edge.original))
+      const remove=button(dgText('解除'),()=>toggleEdge(from,to))
+      modify.setAttribute('aria-label',description+dgText(' を編集'))
+      remove.setAttribute('aria-label',description+dgText(' を解除'))
       line.append(modify,remove)
     }else line.tabIndex=0
     line.onmouseenter=line.onfocusin=()=>path.classList.add('traceEdge')
@@ -210,8 +210,8 @@ function renderFlowDiagram(flow,graph,list,people){
     b.dataset.id=n.id
     b.style.left=x(n.id)-half+'px'
     b.style.width=2*half+'px'
-    b.append(node('small',n.approver?(editable?'承認 ／ '+(people.find(m=>m.id===n.approver)?.name||'要再設定'):'承認'):
-      n.terminal?'終了':baseLabels[n.id]?({open:'開始',working:'作業',review:'確認',done:'終了'})[n.id]:'追加状態'),node('strong',n.label))
+    b.append(node('small',n.approver?(editable?dgText('承認 ／ ')+(people.find(m=>m.id===n.approver)?.name||dgText('要再設定')):dgText('承認')):
+      n.terminal?dgText('終了'):baseLabels[n.id]?({open:dgText('開始'),working:dgText('作業'),review:dgText('確認'),done:dgText('終了')})[n.id]:dgText('追加状態')),node('strong',n.label))
     graph.append(b)
     b.style.top=top+'px'
     const highlight=active=>{
@@ -225,7 +225,7 @@ function renderFlowDiagram(flow,graph,list,people){
 async function openFlow(){
   const [data,p]=await Promise.all([api('/'+selected+'/issue-flow'),api('/'+selected+'/members')])
   flowPeople=Object.entries(p.members).filter(([,g])=>g.current&&!g.pending&&g.roles.includes('approve')).map(([id,g])=>({id,name:g.name}))
-  el('flowApprover').replaceChildren(new Option('なし（通常状態）',''),
+  el('flowApprover').replaceChildren(new Option(dgText('なし（通常状態）'),''),
     ...flowPeople.map(m=>new Option(m.name,m.id)))
   flowDraft=data
   drawFlow()
@@ -233,7 +233,7 @@ async function openFlow(){
   el('flowViewport').scrollLeft=0
 }
 el('configureFlow').onclick=()=>run(openFlow)
-function discardFlow(){return !flowChanged||confirm('保存していない状態遷移図の変更を破棄しますか？')}
+function discardFlow(){return !flowChanged||confirm(dgText('保存していない状態遷移図の変更を破棄しますか？'))}
 el('closeFlow').onclick=()=>{if(discardFlow())flowDialog.close()}
 flowDialog.oncancel=e=>{if(flowDialog.inert||!discardFlow())e.preventDefault()}
 el('reloadFlow').onclick=()=>{if(discardFlow()){flowDialog.close();run(openFlow)}}
@@ -245,33 +245,33 @@ el('flowType').onchange=()=>{
   el('flowApprover').onchange()
 }
 el('flowApprover').onchange=()=>{
-  if(!flowSelected)el('applyNode').textContent=el('flowApprover').value?'承認段階を追加':'状態を追加'
+  if(!flowSelected)el('applyNode').textContent=el('flowApprover').value?dgText('承認段階を追加'):dgText('状態を追加')
 }
 el('flowNodeForm').onsubmit=e=>{
   e.preventDefault()
   const label=el('flowLabel').value.trim(),approver=el('flowApprover').value||null
   const {nodes,edges}=flowDraft
   if(!label||label==='すべて'||nodes.some(n=>n.id!==flowSelected&&n.label.toLowerCase()===label.toLowerCase()))
-    return flowStatus('空欄や重複を避けて状態名を入力してください。',true)
+    return flowStatus(dgText('空欄や重複を避けて状態名を入力してください。'),true)
   if(approver&&nodes.some(n=>n.id!==flowSelected&&n.approver===approver))
-    return flowStatus('承認段階ごとに別の承認者を選んでください。',true)
+    return flowStatus(dgText('承認段階ごとに別の承認者を選んでください。'),true)
   const terminal=el('flowType').value==='end'&&flowSelected!=='done'
   const inserting=!flowSelected&&!!approver
   if(flowSelected)Object.assign(nodes.find(n=>n.id===flowSelected),{label,approver,terminal})
   else{
-    if(nodes.length>=12)return flowStatus('状態は12件までです。',true)
+    if(nodes.length>=12)return flowStatus(dgText('状態は12件までです。'),true)
     const id=newStep()
     if(inserting){
       const incoming=edges.filter(edge=>edge.to==='review')
-      if(!incoming.length)return flowStatus('最終確認への矢印をつないでから承認段階を追加してください。',true)
-      if(edges.length+2>32)return flowStatus('矢印は32本までです。',true)
+      if(!incoming.length)return flowStatus(dgText('最終確認への矢印をつないでから承認段階を追加してください。'),true)
+      if(edges.length+2>32)return flowStatus(dgText('矢印は32本までです。'),true)
       for(const edge of incoming)edge.to=id
       edges.push({from:id,to:'review'},{from:id,to:'working'})
     }
     nodes.splice(terminal?nodes.length:nodes.findIndex(n=>n.id==='review'),0,{id,label,approver,terminal})
   }
   drawFlow(true)
-  flowStatus(inserting?'「'+label+'」を最終確認の直前につなぎました。':'「'+label+'」を反映しました。必要な矢印をつないで保存してください。')
+  flowStatus(inserting?'「'+label+dgText('」を最終確認の直前につなぎました。'):'「'+label+dgText('」を反映しました。必要な矢印をつないで保存してください。'))
 }
 el('removeNode').onclick=()=>{
   if(!flowSelected||baseLabels[flowSelected])return
@@ -289,7 +289,7 @@ el('saveFlow').onclick=async()=>{
     if(page==='charter')await loadCharterPage()
     await run(async()=>{
       if(boardRoles.includes('read')||boardRoles.some(r=>['write','run','approve'].includes(r)))await loadRefs()
-      return '状態遷移図の第'+saved.revision+'版を保存しました。'
+      return dgText('状態遷移図の第')+saved.revision+dgText('版を保存しました。')
     })
   }catch(error){
     el('saveFlow').disabled=false

@@ -22,15 +22,15 @@ function resetWorkThreads(minutes){
       let adapter
       try{adapter=await source.load()}
       catch{
-        notes.push('連携機能を読み込めません。ページを再読み込みしてください。')
+        notes.push(dgText('連携機能を読み込めません。ページを再読み込みしてください。'))
         continue
       }
       const threads=await Promise.all(ids.map(adapter.decode))
       for(const thread of threads)if(thread)rows.push(workThreadRow(thread,base,issueId))
-      if(threads.includes(null))notes.push('照合できないリンクは表示していません。')
+      if(threads.includes(null))notes.push(dgText('照合できないリンクは表示していません。'))
     }
-    if(minutes.partial)notes.push('一部の関連を確認できません。')
-    if(rows.length)notes.unshift(rows.length+'件 ／ リンクは元の環境で使用できます。')
+    if(minutes.partial)notes.push(dgText('一部の関連を確認できません。'))
+    if(rows.length)notes.unshift(rows.length+dgText('件 ／ リンクは元の環境で使用できます。'))
     return {rows,message:notes.join(' ')}
   })
 }
@@ -47,7 +47,7 @@ function onThreadExpand(panel,box,load){
     box.replaceChildren()
     if(!panel.open)return
     // A late response can belong to a different issue, login, or previous opening.
-    const status=node('p','確認中…')
+    const status=node('p',dgText('確認中…'))
     status.setAttribute('role','status')
     box.append(status)
     try{
@@ -56,7 +56,7 @@ function onThreadExpand(panel,box,load){
       status.textContent=message
       box.append(...rows)
     }catch{
-      if(status.isConnected)status.textContent='取得できません。権限と接続を確認し、閉じてから開き直してください。'
+      if(status.isConnected)status.textContent=dgText('取得できません。権限と接続を確認し、閉じてから開き直してください。')
     }
   }
 }
@@ -66,34 +66,34 @@ function workThreadRow(thread,base,issueId){
   const heading=node('div','','line')
   const feedback=node('small')
   feedback.setAttribute('role','status')
-  const copy=button('リンクをコピー',async()=>{
+  const copy=button(dgText('リンクをコピー'),async()=>{
     for(const message of el('threadList').querySelectorAll('.threadRow>small'))message.replaceChildren()
     try{
       await navigator.clipboard.writeText(thread.uri)
-      feedback.textContent='コピーしました。'+thread.source+' に貼り付けてください。'
+      feedback.textContent=dgText('コピーしました。')+thread.source+dgText(' に貼り付けてください。')
     }catch{
       if(!feedback.isConnected)return
       const field=node('textarea')
       field.readOnly=true
       field.value=thread.uri
-      field.setAttribute('aria-label','作業スレッドのリンク')
-      feedback.replaceChildren('下のリンクを手動でコピーしてください。',field)
+      field.setAttribute('aria-label',dgText('作業スレッドのリンク'))
+      feedback.replaceChildren(dgText('下のリンクを手動でコピーしてください。'),field)
       field.select()
     }
   })
   copy.type='button'
-  copy.setAttribute('aria-label',thread.source+' '+thread.label+' のリンクをコピー')
+  copy.setAttribute('aria-label',thread.source+' '+thread.label+dgText(' のリンクをコピー'))
   heading.append(node('span',thread.source,'threadSource'),node('strong',thread.label),copy)
   const related=node('details'),body=node('div')
-  related.append(node('summary','同じスレッドで扱ったほかの課題'),body)
+  related.append(node('summary',dgText('同じスレッドで扱ったほかの課題')),body)
   row.append(heading,feedback,related)
   onThreadExpand(related,body,async()=>{
     const graph=await api(base+'minutes_snapshot/'+thread.id+'?direction=out&depth=1')
     const ids=new Set(threadLinks(graph,thread.id).map(edge=>edge.to.id))
-    if(!ids.delete(issueId))return {message:'現在の関連を確認できません。課題を開き直してください。',rows:[]}
+    if(!ids.delete(issueId))return {message:dgText('現在の関連を確認できません。課題を開き直してください。'),rows:[]}
     const rows=refs.filter(item=>ids.has(item.id)).sort((a,b)=>a.number-b.number).map(detailButton)
-    return {rows,message:graph.directTruncated||ids.size!==rows.length?'一部の課題を確認できません。課題一覧を更新してください。':
-      rows.length?'関連課題 '+rows.length+'件':'ほかの課題はありません。'}
+    return {rows,message:graph.directTruncated||ids.size!==rows.length?dgText('一部の課題を確認できません。課題一覧を更新してください。'):
+      rows.length?dgText('関連課題 ')+rows.length+dgText('件'):dgText('ほかの課題はありません。')}
   })
   return row
 }

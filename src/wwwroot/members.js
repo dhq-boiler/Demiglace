@@ -2,8 +2,8 @@
 const el = id => document.getElementById(id)
 // API cursors and audit exports depend on newest-first order. Reverse only a copy for presentation.
 const oldestFirst = newestFirst => [...newestFirst].reverse()
-const labels = {pm:'プロジェクトマネージャー（PM）',po:'プロダクトオーナー（PO）',read:'閲覧',write:'登録',run:'実行',approve:'検証',environment:'環境管理',manage:'メンバー管理',legislate:'要件審議',audit:'システム監査人（単独）'}
-const kinds = {log:'ログ',video:'録画',file:'ファイル'}
+const labels = {pm:dgText('プロジェクトマネージャー（PM）'),po:dgText('プロダクトオーナー（PO）'),read:dgText('閲覧'),write:dgText('登録'),run:dgText('実行'),approve:dgText('検証'),environment:dgText('環境管理'),manage:dgText('メンバー管理'),legislate:dgText('要件審議'),audit:dgText('システム監査人（単独）')}
+const kinds = {log:dgText('ログ'),video:dgText('録画'),file:dgText('ファイル')}
 for (const [id, options] of [['roles',labels],['sensitive',kinds]]) {
   for (const [value,text] of Object.entries(options)) {
     const box = document.createElement('input')
@@ -97,103 +97,103 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
   })
   if (!response.ok) {
     if(path.includes('/pulls')&&[400,403,404,409,413].includes(response.status))
-      throw Error(({400:'リポジトリ名、ブランチ名、関連課題、入力内容を確認してください。',403:'この操作の権限がないか、変更に関わった本人は判定できません。',404:'このプロジェクト内で対象が見つかりません。',409:'同じ変更が登録済みか、版、接続、操作条件が変わりました。入力を控えてから記録を更新してください。',413:'変更が大きすぎます。PR を分割してください。'})[response.status])
+      throw Error(({400:dgText('リポジトリ名、ブランチ名、関連課題、入力内容を確認してください。'),403:dgText('この操作の権限がないか、変更に関わった本人は判定できません。'),404:dgText('このプロジェクト内で対象が見つかりません。'),409:dgText('同じ変更が登録済みか、版、接続、操作条件が変わりました。入力を控えてから記録を更新してください。'),413:dgText('変更が大きすぎます。PR を分割してください。')})[response.status])
     if(response.status===422 && (path.endsWith('/constitution')||path.includes('/documents')))
-      throw Error('AIへの操作指示に見える記述があるため、処理を中止しました。文書・理由・抜粋を確認してください。')
+      throw Error(dgText('AIへの操作指示に見える記述があるため、処理を中止しました。文書・理由・抜粋を確認してください。'))
     if(path.endsWith('/plan')&&[400,403,409].includes(response.status))
-      throw Error(({400:'変更予定の相対パス、統合順、先行PRを確認してください。',403:'担当、変更予定または統合順を変更する権限がありません。',409:'担当・変更予定・照合記録の更新、または統合順の矛盾があります。入力を控えて統合待ちを開き直してください。'})[response.status])
-    if(path.endsWith('/logo')&&response.status===409)throw Error('別の人がロゴを変更しました。設定を開き直してください。')
-    if(path.endsWith('/name')&&response.status===409)throw Error('別の人が名前を変更しました。入力を控えてから開き直してください。')
-    if(path.endsWith('/name')&&response.status===400)throw Error('現在と異なる名前を1〜80文字で入力してください。')
+      throw Error(({400:dgText('変更予定の相対パス、統合順、先行PRを確認してください。'),403:dgText('担当、変更予定または統合順を変更する権限がありません。'),409:dgText('担当・変更予定・照合記録の更新、または統合順の矛盾があります。入力を控えて統合待ちを開き直してください。')})[response.status])
+    if(path.endsWith('/logo')&&response.status===409)throw Error(dgText('別の人がロゴを変更しました。設定を開き直してください。'))
+    if(path.endsWith('/name')&&response.status===409)throw Error(dgText('別の人が名前を変更しました。入力を控えてから開き直してください。'))
+    if(path.endsWith('/name')&&response.status===400)throw Error(dgText('現在と異なる名前を1〜80文字で入力してください。'))
     if(path.includes('/documents/git')&&[400,409].includes(response.status))
-      throw Error(response.status===409?'Git の内容または発議が更新されました。最新の状態を取得して確認してください。':'全ての文書に章があり、現行版と異なる変更があるか確認してください。')
+      throw Error(response.status===409?dgText('Git の内容または発議が更新されました。最新の状態を取得して確認してください。'):dgText('全ての文書に章があり、現行版と異なる変更があるか確認してください。'))
     if(path.includes('/documents/explanations')&&[400,409].includes(response.status))
-      throw Error(response.status===409?'版、担当、受付状態が変わりました。入力を控え、説明の状況を更新してください。':'対象の版と入力内容・文字数を確認してください。')
+      throw Error(response.status===409?dgText('版、担当、受付状態が変わりました。入力を控え、説明の状況を更新してください。'):dgText('対象の版と入力内容・文字数を確認してください。'))
     if(path.includes('/documents')&&[400,409].includes(response.status))
-      throw Error(response.status===409?'発議・分析・承認の状況が変わりました。入力を控えてから、最新の内容を確認してください。':'理由と変更する本文を確認してください。現行版と同じ本文は発議できません。')
-    if(path.endsWith('/constitution')&&response.status===409)throw Error('憲法かテスト条件が更新されました。入力を控えて開き直してください。')
-    if(path.includes('/requirements')&&response.status===422)throw Error('プロジェクト憲法の定足数、必要賛成数と提案者の投票条件を確認してください。')
-    if(path.endsWith('/assignee-flow'))throw Error(({400:'種別・状態・引き継ぎ先の重複や不足を確認してください。',
-      409:'担当ルールまたは構成が更新されました。憲章を再読み込みしてください。',
-      422:'担当者の所属と状態に必要な権限を確認してください。'})[response.status]||'担当ルールを取得できません。権限と接続を確認してください。')
-    if(path.endsWith('/issue-flow'))throw Error(({400:'開始から全状態に到達し、確認待ちへ進めるようにつないでください。承認段階は別々の承認者で、確認待ち直前の一本道にします。',
-      409:'設定が更新されたか、使用中の状態を削除・種別変更しようとしました。保存済みの図と課題を確認してください。',
-      422:'承認者には検証権限のある有効なメンバーを選んでください。'})[response.status]||'権限と接続を確認してください。')
+      throw Error(response.status===409?dgText('発議・分析・承認の状況が変わりました。入力を控えてから、最新の内容を確認してください。'):dgText('理由と変更する本文を確認してください。現行版と同じ本文は発議できません。'))
+    if(path.endsWith('/constitution')&&response.status===409)throw Error(dgText('憲法かテスト条件が更新されました。入力を控えて開き直してください。'))
+    if(path.includes('/requirements')&&response.status===422)throw Error(dgText('プロジェクト憲法の定足数、必要賛成数と提案者の投票条件を確認してください。'))
+    if(path.endsWith('/assignee-flow'))throw Error(({400:dgText('種別・状態・引き継ぎ先の重複や不足を確認してください。'),
+      409:dgText('担当ルールまたは構成が更新されました。憲章を再読み込みしてください。'),
+      422:dgText('担当者の所属と状態に必要な権限を確認してください。')})[response.status]||dgText('担当ルールを取得できません。権限と接続を確認してください。'))
+    if(path.endsWith('/issue-flow'))throw Error(({400:dgText('開始から全状態に到達し、確認待ちへ進めるようにつないでください。承認段階は別々の承認者で、確認待ち直前の一本道にします。'),
+      409:dgText('設定が更新されたか、使用中の状態を削除・種別変更しようとしました。保存済みの図と課題を確認してください。'),
+      422:dgText('承認者には検証権限のある有効なメンバーを選んでください。')})[response.status]||dgText('権限と接続を確認してください。'))
     if(path.endsWith('/issue-agents') && method==='PUT' && response.status===409)
-      throw Error('登録内容が変更されたか、上限に達しました。人間の一覧に戻ってAIエージェントを開き直してください。')
+      throw Error(dgText('登録内容が変更されたか、上限に達しました。人間の一覧に戻ってAIエージェントを開き直してください。'))
     if(path.endsWith('/issue-agents') && [400,404,409].includes(response.status))
-      throw Error(({400:'AI名を確認してください。',404:'登録が見つかりません。課題を開き直してください。',
-        409:'同じ名前が登録済みか、プロジェクトの上限（128件）に達しました。'})[response.status])
+      throw Error(({400:dgText('AI名を確認してください。'),404:dgText('登録が見つかりません。課題を開き直してください。'),
+        409:dgText('同じ名前が登録済みか、プロジェクトの上限（128件）に達しました。')})[response.status])
     if(path.endsWith('/tags') && [400,409,422].includes(response.status))
-      throw Error(({400:'ラベルは1〜40文字で入力し、色を指定してください。',409:'タグが変更されました。「最新の状態に更新」で最新の一覧を確認してください。',
-        422:body.remove?'使用中のタグです。課題から外してから削除してください。':'同じラベルのタグがあります。'})[response.status])
+      throw Error(({400:dgText('ラベルは1〜40文字で入力し、色を指定してください。'),409:dgText('タグが変更されました。「最新の状態に更新」で最新の一覧を確認してください。'),
+        422:body.remove?dgText('使用中のタグです。課題から外してから削除してください。'):dgText('同じラベルのタグがあります。')})[response.status])
     if(path.endsWith('/billing') && response.status===409)
-      throw Error('見積または照合記録が一致しません。見積履歴から最新版を開き、再発時は監査人に確認してください。')
+      throw Error(dgText('見積または照合記録が一致しません。見積履歴から最新版を開き、再発時は監査人に確認してください。'))
     if(path.split('?')[0].endsWith('/cloud/quotes') && method==='GET' && response.status===409){
       el('quoteArchive').replaceChildren()
       el('quoteArchive').hidden=true
-      throw Error('見積履歴と監査記録が一致しないため、一覧を閉じました。監査人に確認してください。')
+      throw Error(dgText('見積履歴と監査記録が一致しないため、一覧を閉じました。監査人に確認してください。'))
     }
     if(path.includes('/cloud/quotes/') && method==='GET' && response.status===409)
-      throw Error('見積と照合記録の整合性を確認できません。監査人に確認してください。')
+      throw Error(dgText('見積と照合記録の整合性を確認できません。監査人に確認してください。'))
     if(path.includes('/requirements') && [400,403,404,409].includes(response.status))
-      throw Error(({400:'議員を2人以上選び、議決条件と入力内容を確認してください。',403:'議決権または議員の有効期限を確認してください。',
-        404:'このプロジェクトの要件・課題IDを確認してください。',409:'既に投票済みか、版が変わりました。最新の要件を開いてください。'})[response.status])
+      throw Error(({400:dgText('議員を2人以上選び、議決条件と入力内容を確認してください。'),403:dgText('議決権または議員の有効期限を確認してください。'),
+        404:dgText('このプロジェクトの要件・課題IDを確認してください。'),409:dgText('既に投票済みか、版が変わりました。最新の要件を開いてください。')})[response.status])
     if(path.endsWith('/cloud/rehearsals/confirmation') && response.status===409)
-      throw Error('確認条件が変わったか期限を過ぎました。見積履歴から対象の再見積を開き直してください。')
+      throw Error(dgText('確認条件が変わったか期限を過ぎました。見積履歴から対象の再見積を開き直してください。'))
     if(path.includes('/cloud/rehearsals') && [409,429].includes(response.status))
-      throw Error(response.status===429?'共通予算が不足しています。試験予算を確認してください。':
-        '予約済み、期限切れ、または状態が変わっています。試験予算を更新して見積と実行枠を確認してください。')
+      throw Error(response.status===429?dgText('共通予算が不足しています。試験予算を確認してください。'):
+        dgText('予約済み、期限切れ、または状態が変わっています。試験予算を更新して見積と実行枠を確認してください。'))
     if(path.includes('/cloud/reference-quotes/')&&response.status===409)
-      throw Error('元の試算または料金表を確認できないため、再比較できません。')
+      throw Error(dgText('元の試算または料金表を確認できないため、再比較できません。'))
     if(path.endsWith('/cloud/reference-quotes')&&response.status===409)
-      throw Error('公開料金表を読み込めません。保存済みの料金表を確認してください。')
-    if(path.includes('/journal')&&response.status===409)throw Error('監査記録の整合性を確認できません。出力を中止しました。')
+      throw Error(dgText('公開料金表を読み込めません。保存済みの料金表を確認してください。'))
+    if(path.includes('/journal')&&response.status===409)throw Error(dgText('監査記録の整合性を確認できません。出力を中止しました。'))
     if(response.status===401){
       const expired=authorization.startsWith('Session ')
       if(!expired||authorization==='Session '+token) logout(expired)
-      if(expired)throw Error('ログインの有効期限が切れました。個人用キーを再入力してください。')
+      if(expired)throw Error(dgText('ログインの有効期限が切れました。個人用キーを再入力してください。'))
     }
     if(/\/(join-requests|join-gate|publication)(\/|\?|$)/.test(path))throw Error(({
-      400:'選択と期限を確認してください。承認や公開には有効な期限が必要です。',
-      403:'操作に必要な役割、付与できる権限の範囲、期限を確認してください。',
-      404:'受付コードや対象が無効です。現在の受付状況を確認してください。',
-      409:'申請、権限または版が変わったか、すでに登録されています。最新の状況に更新してください。'
-    })[response.status]||'情報を取得できません。再読み込みしてください。')
+      400:dgText('選択と期限を確認してください。承認や公開には有効な期限が必要です。'),
+      403:dgText('操作に必要な役割、付与できる権限の範囲、期限を確認してください。'),
+      404:dgText('受付コードや対象が無効です。現在の受付状況を確認してください。'),
+      409:dgText('申請、権限または版が変わったか、すでに登録されています。最新の状況に更新してください。')
+    })[response.status]||dgText('情報を取得できません。再読み込みしてください。'))
     if(path.endsWith('/automation') && response.status===409)
-      throw Error('受付状態が変わりました。最新の状態を確認してください。')
+      throw Error(dgText('受付状態が変わりました。最新の状態を確認してください。'))
     if(path.endsWith('/clients') && response.status===409 && (await api('/'+selected+'/automation')).stopped){
       await refreshControl()
-      throw Error('緊急停止中のため連携キーを発行できません。')
+      throw Error(dgText('緊急停止中のため連携キーを発行できません。'))
     }
     if(path.includes('/clients')&&[400,404,409].includes(response.status))
-      throw Error(({400:'連携名・有効時間・対象 ID を確認してください。',404:'対象が見つかりません。試行群と実行の組み合わせを確認してください。',409:'有効なキーは最大16件です。不要なキーを失効してください。'})[response.status])
+      throw Error(({400:dgText('連携名・有効時間・対象 ID を確認してください。'),404:dgText('対象が見つかりません。試行群と実行の組み合わせを確認してください。'),409:dgText('有効なキーは最大16件です。不要なキーを失効してください。')})[response.status])
     if(path.endsWith('/video') && response.status===403)
-      throw Error('録画の閲覧許可がありません。最新の記録を取得してください。')
+      throw Error(dgText('録画の閲覧許可がありません。最新の記録を取得してください。'))
     if(path.includes('/queue') && [400,403,404,409,429].includes(response.status))
-      throw Object.assign(Error(({400:'手順版と試行回数を確認してください。',403:'実行権限を確認してください。',
-        404:'試行群が見つかりません。',409:'すでに予約中か、要求内容が異なります。最新を取得してください。',
-        429:'キューが満杯です。時間をおいてください。'})[response.status]),{status:response.status})
-    if(response.status===410) throw Error('期限切れまたは削除済みです。最新の情報を取得してください。')
-    if(response.status===413) throw Error('容量上限を超えます。添付サイズと使用量を確認してください。')
+      throw Object.assign(Error(({400:dgText('手順版と試行回数を確認してください。'),403:dgText('実行権限を確認してください。'),
+        404:dgText('試行群が見つかりません。'),409:dgText('すでに予約中か、要求内容が異なります。最新を取得してください。'),
+        429:dgText('キューが満杯です。時間をおいてください。')})[response.status]),{status:response.status})
+    if(response.status===410) throw Error(dgText('期限切れまたは削除済みです。最新の情報を取得してください。'))
+    if(response.status===413) throw Error(dgText('容量上限を超えます。添付サイズと使用量を確認してください。'))
     if(path.includes('/protection') && [400,409].includes(response.status))
-      throw Error(response.status===400?'容量、保存期間、HTTPS の宛先、保護期限を確認してください。':'保護中または設定が競合しています。最新の情報を取得してください。')
+      throw Error(response.status===400?dgText('容量、保存期間、HTTPS の宛先、保護期限を確認してください。'):dgText('保護中または設定が競合しています。最新の情報を取得してください。'))
     if(path.includes('/comparisons') && [400,403,404,409,503].includes(response.status))
-      throw Error(({400:'修正前には修正後より古い版を指定し、判定理由を確認してください。',403:'比較または判定の権限を確認してください。',
-        404:'対象の試行が見つかりません。試行を更新してください。',409:'課題・試行・証跡の状態を再確認してください。再比較が必要です。',
-        503:'証跡またはサーバの状態を確認できません。判定履歴を確認してください。'})[response.status])
-    if(path.includes('/github'))throw Error(({400:'GitHub の正規 URL を入力してください。',403:'許可済みのリポジトリと操作権限を確認してください。',
-      409:'リンクまたは投稿の競合です。最新の課題と GitHub を確認してください。',422:'Issue の URL を確認してください。PR は /pull/ の URL で関連付けます。',
-      502:'GitHub との通信に失敗しました。手元の課題は維持されます。投稿結果は GitHub で確認してください。'})[response.status]||'GitHub の設定と通信状態を確認してください。')
+      throw Error(({400:dgText('修正前には修正後より古い版を指定し、判定理由を確認してください。'),403:dgText('比較または判定の権限を確認してください。'),
+        404:dgText('対象の試行が見つかりません。試行を更新してください。'),409:dgText('課題・試行・証跡の状態を再確認してください。再比較が必要です。'),
+        503:dgText('証跡またはサーバの状態を確認できません。判定履歴を確認してください。')})[response.status])
+    if(path.includes('/github'))throw Error(({400:dgText('GitHub の正規 URL を入力してください。'),403:dgText('許可済みのリポジトリと操作権限を確認してください。'),
+      409:dgText('リンクまたは投稿の競合です。最新の課題と GitHub を確認してください。'),422:dgText('Issue の URL を確認してください。PR は /pull/ の URL で関連付けます。'),
+      502:dgText('GitHub との通信に失敗しました。手元の課題は維持されます。投稿結果は GitHub で確認してください。')})[response.status]||dgText('GitHub の設定と通信状態を確認してください。'))
     if(path.includes('/regressions') && response.status===409)
-      throw Error('共有の手順案を確認し、確定してから再試行してください。承認済みの記録だけを固定できます。')
+      throw Error(dgText('共有の手順案を確認し、確定してから再試行してください。承認済みの記録だけを固定できます。'))
     if(path.includes('/recipes') && [400,409].includes(response.status))
-      throw Error(response.status===409?'手順案が更新されました。内容を控えてから手順を再取得してください。':'ハッシュ、対象、期限、期待値と不具合の特徴、試行数を確認してください。')
+      throw Error(response.status===409?dgText('手順案が更新されました。内容を控えてから手順を再取得してください。'):dgText('ハッシュ、対象、期限、期待値と不具合の特徴、試行数を確認してください。'))
     if(path.includes('/issues') && [400,409,422].includes(response.status))
-      throw new Error(({400:'入力内容、日付、添付サイズを確認してください。',409:'他の人が更新しました。入力を控えてから詳細を開き直してください。',422:'親・依存先の循環、自己参照、担当者の所属、タグが削除されていないかを確認してください。'})[response.status])
-    throw new Error(({400:'役割と期限を確認してください。',401:'キーが無効です。再入力してください。',
-      403:'操作権限がありません。最新の情報に更新してください。',404:'対象が見つかりません。ログイン名と所属を確認してください。',
-      409:'更新が競合したか、無期限の管理者がいなくなります。最新の情報に更新してください。'})[response.status] || '応答を確認できません。再送する前に最新の情報に更新してください。')
+      throw new Error(({400:dgText('入力内容、日付、添付サイズを確認してください。'),409:dgText('他の人が更新しました。入力を控えてから詳細を開き直してください。'),422:dgText('親・依存先の循環、自己参照、担当者の所属、タグが削除されていないかを確認してください。')})[response.status])
+    throw new Error(({400:dgText('役割と期限を確認してください。'),401:dgText('キーが無効です。再入力してください。'),
+      403:dgText('操作権限がありません。最新の情報に更新してください。'),404:dgText('対象が見つかりません。ログイン名と所属を確認してください。'),
+      409:dgText('更新が競合したか、無期限の管理者がいなくなります。最新の情報に更新してください。')})[response.status] || dgText('応答を確認できません。再送する前に最新の情報に更新してください。'))
   }
   if(download) return response.blob()
   if(response.status!==204) return response.json()
@@ -257,10 +257,10 @@ async function run(task){
   nextFocus=null
   busy = true
   el('home').inert = el('login').inert = el('logout').disabled = true
-  setNotice('確認中…',null,'pending')
+  setNotice(dgText('確認中…'),null,'pending')
   try { setNotice(await task(),origin) }
   catch(error){
-    showError(error.constructor===Error ? error.message : '接続を確認して、最新の情報に更新してください。',origin)
+    showError(error.constructor===Error ? error.message : dgText('接続を確認して、最新の情報に更新してください。'),origin)
   } finally {
     busy = false
     updateNavigation()
@@ -290,8 +290,8 @@ function row(id,text,...buttons){
 }
 function roles(g){
   return g.roles.map(v=>labels[v]).join('・') +
-    (g.sensitive.length ? ' ／ 機密許可 '+g.sensitive.map(v=>kinds[v]).join('・') : '') +
-    (g.until ? ' ／ '+new Date(g.until).toLocaleString('ja-JP')+'まで' : '')
+    (g.sensitive.length ? dgText(' ／ 機密許可 ')+g.sensitive.map(v=>kinds[v]).join('・') : '') +
+    (g.until ? ' ／ '+new Date(g.until).toLocaleString(dgPreferences.locale)+dgText('まで') : '')
 }
 let memberBeingEdited
 function edit(g,invite=false){
@@ -311,8 +311,8 @@ function edit(g,invite=false){
   el('name').value = g?.name || ''
   el('memberDisplay').value=g?.displayName||''
   el('memberDisplay').placeholder=g?.name||''
-  el('mode').textContent = g ? '表示名・役割・期限を変更' : 'メンバーを招待'
-  el('save').textContent = g ? '変更を保存' : '招待する'
+  el('mode').textContent = g ? dgText('表示名・役割・期限を変更') : dgText('メンバーを招待')
+  el('save').textContent = g ? dgText('変更を保存') : dgText('招待する')
   el('cancel').hidden = !g
   if(!g){previewRoles();return}
   for(const id of ['roles','sensitive'])
@@ -334,7 +334,7 @@ async function refresh(id=selected,duty=id===selected?chosenDuty:''){
     await refreshProject(project||id,project&&project!==id?'':duty,!!project)
     if(project&&project!==selected){
       showPage('projectHub','replace')
-      throw new Error('このプロジェクトを開く権限がないか、招待が未承諾です。')
+      throw new Error(dgText('このプロジェクトを開く権限がないか、招待が未承諾です。'))
     }
     if(initial||(!changed&&route().number&&page==='decisions'))await restorePage()
     else showPage(changed?'':page,'replace',true)
@@ -365,8 +365,8 @@ async function refreshProject(id,duty,strict=false){
   el('webVersion').textContent=el('webVersion').hidden?'':'Web v'+data.version
   el('systemRole').hidden=!systemAdmin
   el('create').hidden=!systemAdmin
-  el('catalogTitle').textContent=systemAdmin?'プロジェクト一覧':'参加先'
-  el('catalogGuide').textContent=systemAdmin?'デミグラスシステム管理者 ／ プロジェクトの作成と一覧の確認ができます。':'参加中のプロジェクトを開くか、招待の承諾・参加申請に進んでください。'
+  el('catalogTitle').textContent=systemAdmin?dgText('プロジェクト一覧'):dgText('参加先')
+  el('catalogGuide').textContent=systemAdmin?dgText('デミグラスシステム管理者 ／ プロジェクトの作成と一覧の確認ができます。'):dgText('参加中のプロジェクトを開くか、招待の承諾・参加申請に進んでください。')
   el('otherProjects').replaceChildren()
   el('unassigned').hidden=true
   el('home').hidden = el('logout').hidden = false
@@ -386,17 +386,17 @@ async function refreshProject(id,duty,strict=false){
   rememberProject(data.user,selected)
   if(p)setDuty(p.grant,selected===id?duty:'')
   rememberSession()
-  if(!data.projects.length) el('projects').textContent = '参加中のプロジェクトはありません。'
+  if(!data.projects.length) el('projects').textContent = dgText('参加中のプロジェクトはありません。')
   for(const p of data.projects){
     if(p.grant.pending){
-      row('projects',p.name+' ／ 招待中 ／ '+roles(p.grant),button('参加する',()=>run(async()=>{
+      row('projects',p.name+dgText(' ／ 招待中 ／ ')+roles(p.grant),button(dgText('参加する'),()=>run(async()=>{
         await api('/'+p.id+'/accept?revision='+p.revision,'POST')
         await refresh(p.id)
   moveFocus(el('heading'))
-        return '参加しました。'
+        return dgText('参加しました。')
       }),'primary'))
     } else {
-      const entry = row('projects',p.name+' ／ '+profileName(p.grant.roles),button('開く',()=>run(async()=>{
+      const entry = row('projects',p.name+' ／ '+profileName(p.grant.roles),button(dgText('開く'),()=>run(async()=>{
         const again=selected===p.id
         if(await refresh(p.id)&&again)showPage('','replace',true)
       })))
@@ -438,12 +438,12 @@ async function refreshProject(id,duty,strict=false){
   revision = project.revision
   members = Object.values(project.members)
   for (const g of members){
-    row('members',(g.displayName?g.displayName+'（@'+g.name+'）':g.name)+' ／ '+profileName(g.roles)+' ／ '+(!g.current?'期限切れ ／ ':g.pending?'招待中 ／ ':'')+roles(g),
-      button('編集',()=>edit(g)),button('失効',()=> {
-        if(confirm(g.name+' の参加または招待を失効させますか？')) run(async()=>{
+    row('members',(g.displayName?g.displayName+'（@'+g.name+'）':g.name)+' ／ '+profileName(g.roles)+' ／ '+(!g.current?dgText('期限切れ ／ '):g.pending?dgText('招待中 ／ '):'')+roles(g),
+      button(dgText('編集'),()=>edit(g)),button(dgText('失効'),()=> {
+        if(confirm(g.name+dgText(' の参加または招待を失効させますか？'))) run(async()=>{
           await api('/'+selected+'/members/'+g.name+'?revision='+revision,'DELETE')
           await refresh()
-          return '失効しました。'
+          return dgText('失効しました。')
         })
       },'danger'))
   }
@@ -464,23 +464,23 @@ form('create',async()=>{
   const p = await api('','POST',{name:el('title').value})
   el('title').value=''
   await refresh(p.id)
-  return '作成者に6つの役割を付与しました。機密添付の閲覧には追加の許可が必要です。'
+  return dgText('作成者に6つの役割を付与しました。機密添付の閲覧には追加の許可が必要です。')
 })
 form('edit',async()=>{
   if (!memberBeingEdited && members.some(g=>g.name===el('name').value))
-    throw new Error('登録済みのメンバーです。一覧の「編集」から変更してください。')
+    throw new Error(dgText('登録済みのメンバーです。一覧の「編集」から変更してください。'))
   const checked = id=>Array.from(el(id).querySelectorAll(':checked'),box=>box.value)
   const until = el('until').value
   const grant = {revision, roles:checked('roles'),sensitive:checked('sensitive'),until:until?new Date(until).toISOString():null}
-  if(grant.roles.includes("audit")&&(grant.roles.length!==1||grant.sensitive.length))throw Error("監査人は他の役割・機密閲覧許可と併用できません。")
-  if(!grant.roles.length) throw new Error('役割を1つ以上選択してください。')
+  if(grant.roles.includes("audit")&&(grant.roles.length!==1||grant.sensitive.length))throw Error(dgText("監査人は他の役割・機密閲覧許可と併用できません。"))
+  if(!grant.roles.length) throw new Error(dgText('役割を1つ以上選択してください。'))
   if(memberBeingEdited){
     grant.displayName=el('memberDisplay').value.trim()
     if(memberBeingEdited.until&&el('until').value===el('until').dataset.initial)grant.until=memberBeingEdited.until
   }
   await api('/'+selected+'/members/'+encodeURIComponent(memberBeingEdited?.name??el('name').value),'PUT',grant)
   await refresh()
-  return '保存しました。招待中の利用者は本人の参加操作が必要です。'
+  return dgText('保存しました。招待中の利用者は本人の参加操作が必要です。')
 })
 el('refresh').onclick = ()=>run(()=>refresh())
 el('logout').onclick = ()=>{

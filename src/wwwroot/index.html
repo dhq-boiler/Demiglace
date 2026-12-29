@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>稼働状況 | Demiglace</title>
+<script src="/preferences.js"></script>
 <style>
 *{box-sizing:border-box}
 body{overflow-wrap:anywhere;margin:0;background:#f5f4ee;color:#203730;font:1rem/1.65 system-ui,sans-serif}
@@ -25,9 +26,11 @@ a:focus-visible,button:focus-visible{outline:3px solid #ad491f;outline-offset:4p
 @media(prefers-reduced-motion:reduce){button,button:active{transition:none;transform:none}}
 </style>
 <link rel="stylesheet" href="workspace.css">
+<link rel="stylesheet" href="/dark.css">
+<link rel="stylesheet" href="/preferences.css">
 <link rel="icon" type="image/png" sizes="128x128" href="demiglace-128.png">
 <main class="health">
-<header><div class="brand"><img src="demiglace-128.png" width="34" height="34" alt="">Demiglace</div><a href="/">プロジェクトへ →</a></header>
+<header><div class="brand"><img src="demiglace-128.png" width="34" height="34" alt="">Demiglace</div><div class="preferences"></div><a href="/">プロジェクトへ →</a></header>
 <h1>稼働状況</h1>
 <p id="summary" role="status">接続を確認中…</p>
 <article>
@@ -38,6 +41,8 @@ a:focus-visible,button:focus-visible{outline:3px solid #ad491f;outline-offset:4p
 </article>
 <footer><small id="time"></small><button>再確認</button></footer>
 </main>
+<script src="/en.js"></script>
+<script src="/locale.js"></script>
 <script>
 const find = id => document.getElementById(id)
 const bar = document.querySelector('progress')
@@ -45,29 +50,29 @@ let active
 async function refresh(){
   active?.abort()
   const controller = active = new AbortController()
-  find('summary').textContent = '接続を確認中…'
+  find('summary').textContent = dgText('接続を確認中…')
   try {
     const response = await fetch('/api/status',{signal:AbortSignal.any([controller.signal,AbortSignal.timeout(8000)])})
     if(!response.ok) throw Error()
     const data = await response.json()
     if(controller !== active) return
-    find('db').textContent = '接続済み'
-    find('worker').textContent = data.worker ? '直近75秒以内に成功' : '成功記録なし（直近75秒）'
+    find('db').textContent = dgText('接続済み')
+    find('worker').textContent = data.worker ? dgText('直近75秒以内に成功') : dgText('成功記録なし（直近75秒）')
     bar.max = data.limitBytes
     bar.value = data.retainedBytes
     bar.hidden = false
     find('usage').textContent = Math.ceil(data.retainedBytes/1024).toLocaleString()+' KiB / '+(data.limitBytes/1048576).toLocaleString()+' MiB'
-    find('summary').textContent = data.warning ? '保持メモリの使用率が80%以上です。' :
-      data.worker ? 'Web、API、データベース、検査ジョブは正常です。' : '検査の完了を待っています。しばらくしてから再確認してください。'
+    find('summary').textContent = data.warning ? dgText('保持メモリの使用率が80%以上です。') :
+      data.worker ? dgText('Web、API、データベース、検査ジョブは正常です。') : dgText('検査の完了を待っています。しばらくしてから再確認してください。')
   } catch {
     if(controller !== active) return
     bar.hidden = true
-    for(const id of ['db','worker','usage']) find(id).textContent = '不明'
-    find('summary').textContent = '状態を取得できません。再確認しても続く場合はコンテナのログを確認してください。'
+    for(const id of ['db','worker','usage']) find(id).textContent = dgText('不明')
+    find('summary').textContent = dgText('状態を取得できません。再確認しても続く場合はコンテナのログを確認してください。')
   }
-  find('time').textContent = '確認時刻 '+new Date().toLocaleTimeString('ja-JP')
+  find('time').textContent = dgText('確認時刻 ')+new Date().toLocaleTimeString(dgPreferences.locale)
 }
-document.querySelector('button').onclick = refresh
+document.querySelector('footer button').onclick = refresh
 refresh()
 </script>
 </html>

@@ -1,9 +1,9 @@
 'use strict'
-const chamberState={pending:'決定待ち',approved:'承認',rejected:'否決',superseded:'旧版'}
-const votesByName={yes:'賛成',no:'反対',hold:'保留',object:'異議'}
+const chamberState={pending:dgText('決定待ち'),approved:dgText('承認'),rejected:dgText('否決'),superseded:dgText('旧版')}
+const votesByName={yes:dgText('賛成'),no:dgText('反対'),hold:dgText('保留'),object:dgText('異議')}
 let chamberData, currentBill, billDirty=false
 const chamberPath=()=>'/'+selected+'/requirements'
-function leaveBill(){return !billDirty || confirm('入力中の提案・投票を破棄しますか？')}
+function leaveBill(){return !billDirty || confirm(dgText('入力中の提案・投票を破棄しますか？'))}
 function resetChamber(){
   chamberData=currentBill=null
   billDirty=false
@@ -21,13 +21,13 @@ async function loadChamber(page=0){
   const rules=data.rules
   const minimum=Math.max(rules.quorum,rules.requiredYes)
   const available=data.voters.length-(rules.separateAuthor?1:0)
-  el('billRules').textContent=rules.revision?'憲法 第'+rules.revision+'版 ／ 定足数 '+rules.quorum+'人以上・必要賛成 '+rules.requiredYes+'票以上'+(rules.separateAuthor?' ／ 提案者は投票不可':''):''
+  el('billRules').textContent=rules.revision?dgText('憲法 第')+rules.revision+dgText('版 ／ 定足数 ')+rules.quorum+dgText('人以上・必要賛成 ')+rules.requiredYes+dgText('票以上')+(rules.separateAuthor?dgText(' ／ 提案者は投票不可'):''):''
   el('billNew').disabled=available<minimum
-  el('billInfo').textContent=available<minimum?'提案には「要件審議」の参加者が'+minimum+'人以上必要です。':
-    data.items.length?'提案の古い順 ／ '+(page+1)+'ページ':'まだ提案はありません。'
+  el('billInfo').textContent=available<minimum?dgText('提案には「要件審議」の参加者が')+minimum+dgText('人以上必要です。'):
+    data.items.length?dgText('提案の古い順 ／ ')+(page+1)+dgText('ページ'):dgText('まだ提案はありません。')
   for(const item of oldestFirst(data.items))
     row('billList',chamberState[item.status]+'　'+item.title+'　v'+item.revision,
-      button('審議を開く',()=>run(()=>openBill(item.id))))
+      button(dgText('審議を開く'),()=>run(()=>openBill(item.id))))
   el('billPrev').hidden=!page
   el('billNext').hidden=!data.more
 }
@@ -45,30 +45,30 @@ function drawBill(b){
     return node
   }
   const title=show('h3',b.title+'　v'+b.revision)
-  if(b.charterRevision)view.append(button('適用した憲法 第'+b.charterRevision+'版',()=>openConstitution(b.charterRevision)))
+  if(b.charterRevision)view.append(button(dgText('適用した憲法 第')+b.charterRevision+dgText('版'),()=>openConstitution(b.charterRevision)))
   show('strong',chamberState[b.status]+' ／ '+b.basis)
-  show('p',b.authorName+'　'+new Date(b.created).toLocaleString('ja-JP')+'\n提案理由　'+b.reason)
+  show('p',b.authorName+'　'+new Date(b.created).toLocaleString(dgPreferences.locale)+dgText('\n提案理由　')+b.reason)
   show('p',b.body)
-  show('h4','受入れ基準')
+  show('h4',dgText('受入れ基準'))
   show('p',b.acceptance)
   const details=show('details','')
   const summary=document.createElement('summary')
-  summary.textContent='要件IDと版の照合'
+  summary.textContent=dgText('要件IDと版の照合')
   details.append(summary,document.createTextNode(b.id+' ／ SHA-256 '+b.contentDigest))
-  if(b.issues.length)show('p','関連課題　'+b.issues.join('、'))
-  show('h4','有効票 ／ 定足数 '+(b.quorum??'未設定')+'人・必要賛成 '+(b.requiredYes??'未設定')+'票')
-  show('p','賛成 '+b.yes+'　反対 '+b.no+'　保留 '+b.hold+'　異議 '+b.objections)
+  if(b.issues.length)show('p',dgText('関連課題　')+b.issues.join('、'))
+  show('h4',dgText('有効票 ／ 定足数 ')+(b.quorum??dgText('未設定'))+dgText('人・必要賛成 ')+(b.requiredYes??dgText('未設定'))+dgText('票'))
+  show('p',dgText('賛成 ')+b.yes+dgText('　反対 ')+b.no+dgText('　保留 ')+b.hold+dgText('　異議 ')+b.objections)
   for(const person of b.electors){
     const vote=b.ballots.find(v=>v.voter===person.id)
-    show('p',person.name+(b.vetoes.includes(person.id)?'（拒否権あり）':'')+
-      (b.invalid.includes(person.id)?'［失効］':'')+'　'+(vote?
-        votesByName[vote.choice]+'　'+new Date(vote.at).toLocaleString('ja-JP')+'\n'+vote.reason:'未投票'))
+    show('p',person.name+(b.vetoes.includes(person.id)?dgText('（拒否権あり）'):'')+
+      (b.invalid.includes(person.id)?dgText('［失効］'):'')+'　'+(vote?
+        votesByName[vote.choice]+'　'+new Date(vote.at).toLocaleString(dgPreferences.locale)+'\n'+vote.reason:dgText('未投票')))
   }
   const nav=show('div','')
   nav.className='line'
-  if(b.revision>1)nav.append(button('前の版',()=>run(()=>openBill(b.id,b.revision-1))))
-  if(b.status==='superseded')nav.append(button('現行版',()=>run(()=>openBill(b.id))))
-  else nav.append(button('改正を提案',()=>editBill(b)))
+  if(b.revision>1)nav.append(button(dgText('前の版'),()=>run(()=>openBill(b.id,b.revision-1))))
+  if(b.status==='superseded')nav.append(button(dgText('現行版'),()=>run(()=>openBill(b.id))))
+  else nav.append(button(dgText('改正を提案'),()=>editBill(b)))
   el('ballot').reset()
   el('ballot').hidden=b.status==='superseded'||!b.voters.includes(chamberData.me)||
     b.invalid.includes(chamberData.me)||b.ballots.some(v=>v.voter===chamberData.me)
@@ -87,7 +87,7 @@ function editBill(b){
   const form=el('proposal')
   form.reset()
   form.hidden=false
-  el('billMode').textContent=b?'改正案 ／ v'+(b.revision+1):'新しい要件'
+  el('billMode').textContent=b?dgText('改正案 ／ v')+(b.revision+1):dgText('新しい要件')
   if(b){
     for(const key of ['title','body','acceptance','quorum','requiredYes'])form.elements[key].value=b[key]
     form.elements.issues.value=b.issues.join('\n')
@@ -100,19 +100,19 @@ function editBill(b){
     field.min=rules[key]
     field.value=Math.max(rules[key],Number(field.value))
   }
-  legend.textContent='議決対象者を'+Math.max(rules.quorum,rules.requiredYes)+'人以上選択'
+  legend.textContent=dgText('議決対象者を')+Math.max(rules.quorum,rules.requiredYes)+dgText('人以上選択')
   el('electors').replaceChildren(legend)
   for(const person of chamberData.voters){
     if(chamberData.rules.separateAuthor&&person.id===chamberData.me)continue
     const group=document.createElement('div')
     group.className='line'
-    for(const [key,text] of [['voters',person.name],['vetoes','拒否権']]){
+    for(const [key,text] of [['voters',person.name],['vetoes',dgText('拒否権')]]){
       const label=document.createElement('label'), box=document.createElement('input')
       box.type='checkbox'
       box.name=key
       box.value=person.id
       box.checked=b?b[key].includes(person.id):key==='voters'
-      box.setAttribute('aria-label',key==='voters'?text:person.name+' の拒否権')
+      box.setAttribute('aria-label',key==='voters'?text:person.name+dgText(' の拒否権'))
       label.append(box,text)
       group.append(label)
     }
@@ -138,8 +138,8 @@ async function saveBill(path,method,body){
   const saved=await api(chamberPath()+path,method,body)
   drawBill(saved)
   try {await loadChamber();drawBill(saved);await refreshDashboard()}
-  catch {return '記録済みです。一覧は「最新の要件」で再取得してください。'}
-  return '記録しました。'+chamberState[saved.status]+' ／ '+saved.basis
+  catch {return dgText('記録済みです。一覧は「最新の要件」で再取得してください。')}
+  return dgText('記録しました。')+chamberState[saved.status]+' ／ '+saved.basis
 }
 form('proposal',()=>{
   const data=new FormData(el('proposal'))
@@ -151,7 +151,7 @@ form('proposal',()=>{
   body.conflict=data.has('conflict')
   body.issues=body.issues.trim().split(/[\s,、]+/).filter(Boolean)
   body.revision=currentBill?.revision||0
-  if(body.vetoes.some(id=>!body.voters.includes(id)))throw Error('拒否権者を議決対象者に含めてください。')
+  if(body.vetoes.some(id=>!body.voters.includes(id)))throw Error(dgText('拒否権者を議決対象者に含めてください。'))
   return saveBill(currentBill?'/'+currentBill.id:'',currentBill?'PUT':'POST',body)
 })
 form('ballot',()=>saveBill('/'+currentBill.id+'/votes','POST',

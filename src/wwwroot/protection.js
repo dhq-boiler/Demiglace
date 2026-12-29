@@ -1,5 +1,5 @@
 'use strict'
-const categories={source:'ソース',image:'画像',log:'ログ',variables:'変数',video:'動画',audio:'音声'}
+const categories={source:dgText('ソース'),image:dgText('画像'),log:dgText('ログ'),variables:dgText('変数'),video:dgText('動画'),audio:dgText('音声')}
 let rules, fileId
 for(const [value,title] of Object.entries(categories)){
   const label=document.createElement('label'),box=document.createElement('input')
@@ -21,11 +21,11 @@ function initProtection(roles=[]){
   fileId=null
 }
 const policyPath=()=>'/'+selected+'/protection'
-const localDate=v=>new Date(v).toLocaleString('ja-JP')
-const bytes=v=>v.toLocaleString('ja-JP')+' B'
+const localDate=v=>new Date(v).toLocaleString(dgPreferences.locale)
+const bytes=v=>v.toLocaleString(dgPreferences.locale)+' B'
 function expiryText(item){
-  return '保存 '+(item.expires?localDate(item.expires)+'まで':'無期限')+
-    (item.protectUntil?' ／ 保護 '+localDate(item.protectUntil)+'まで':'')
+  return dgText('保存 ')+(item.expires?localDate(item.expires)+dgText('まで'):dgText('無期限'))+
+    (item.protectUntil?dgText(' ／ 保護 ')+localDate(item.protectUntil)+dgText('まで'):'')
 }
 async function loadPolicy(){
   const data=await api(policyPath())
@@ -39,8 +39,8 @@ async function loadPolicy(){
   el('manageFile').hidden=true
   el('inventory').replaceChildren()
   for(const m of data.files){
-    const status=m.deletedAt?'削除済み '+localDate(m.deletedAt):m.blocked?'削除待ち':expiryText(m)
-    const buttons=m.blocked?[]:[button('管理',()=>{
+    const status=m.deletedAt?dgText('削除済み ')+localDate(m.deletedAt):m.blocked?dgText('削除待ち'):expiryText(m)
+    const buttons=m.blocked?[]:[button(dgText('管理'),()=>{
       fileId=m.file
       el('manageFile').reset()
       el('fileId').textContent=fileId
@@ -51,7 +51,7 @@ async function loadPolicy(){
     })]
     row('inventory',m.file+' ／ '+bytes(m.bytes)+' ／ '+status+(m.deleteReason?' ／ '+m.deleteReason:''),...buttons)
   }
-  if(!data.files.length) el('inventory').textContent='添付はありません。'
+  if(!data.files.length) el('inventory').textContent=dgText('添付はありません。')
 }
 el('reloadPolicy').onclick=()=>run(loadPolicy)
 form('policyForm',async()=>{
@@ -59,13 +59,13 @@ form('policyForm',async()=>{
     retentionSeconds:Number(el('ttl').value)||null,destination:el('destination').value.trim()||null,
     categories:Array.from(el('categories').querySelectorAll(':checked'),box=>box.value),revision:rules.revision})
   await loadPolicy()
-  return '設定を保存しました。保存期間は新規添付から適用されます。'
+  return dgText('設定を保存しました。保存期間は新規添付から適用されます。')
 })
 function operation(){
   const op=el('operation').value
   for(const id of ['extend','delete','inspect']) el(id+'Box').hidden=op!==id
   el('applyPolicy').textContent=el('operation').selectedOptions[0].textContent
-  el('consentText').textContent='保存済み送信先 '+(rules.destination||'（未設定）')+' 向けの検査を許可する'
+  el('consentText').textContent=dgText('保存済み送信先 ')+(rules.destination||dgText('（未設定）'))+dgText(' 向けの検査を許可する')
   el('consent').checked=false
   el('verdict').textContent=''
 }
@@ -77,22 +77,22 @@ form('manageFile',async()=>{
     el('verdict').textContent=''
     const result=await api(path+'/inspect','POST',{destination:rules.destination||'',revision:rules.revision,approved:el('consent').checked})
     el('consent').checked=false
-    const reasons={approval:'明示許可がありません',destination:'宛先が未登録です',category:'種別が未許可です',
-      policyChanged:'設定が更新されました。再取得してください',scopeUnverified:'収録範囲を確認できません',
-      unverified:'許可された診断項目以外が含まれます'}
-    el('verdict').textContent=result.hold?'送信保留 ／ '+reasons[result.hold]:'検査通過（未送信） ／ '+result.preview.join('、')
+    const reasons={approval:dgText('明示許可がありません'),destination:dgText('宛先が未登録です'),category:dgText('種別が未許可です'),
+      policyChanged:dgText('設定が更新されました。再取得してください'),scopeUnverified:dgText('収録範囲を確認できません'),
+      unverified:dgText('許可された診断項目以外が含まれます')}
+    el('verdict').textContent=result.hold?dgText('送信保留 ／ ')+reasons[result.hold]:dgText('検査通過（未送信） ／ ')+result.preview.join('、')
     return
   }
   if(op==='delete'){
     const reason=el('deleteReason').value.trim()
-    if(!reason) throw Error('削除理由を入力してください。')
-    if(!confirm(fileId+' を削除します。元に戻せません。続けますか？')) return
+    if(!reason) throw Error(dgText('削除理由を入力してください。'))
+    if(!confirm(fileId+dgText(' を削除します。元に戻せません。続けますか？'))) return
     await api(path,'POST',{reason})
   }else{
-    if(!el('protectUntil').value) throw Error('保護期限を指定してください。')
+    if(!el('protectUntil').value) throw Error(dgText('保護期限を指定してください。'))
     await api(path,'POST',{until:new Date(el('protectUntil').value).toISOString()})
   }
   await loadPolicy()
   if(current) showEntries((await api(issueRoot()+'/'+current.id)).entries)
-  return op==='delete'?'配信を停止しました。削除状況は再取得して確認してください。':'保護期限を延長しました。'
+  return op==='delete'?dgText('配信を停止しました。削除状況は再取得して確認してください。'):dgText('保護期限を延長しました。')
 })

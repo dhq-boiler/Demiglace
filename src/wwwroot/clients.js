@@ -11,26 +11,26 @@ function displayControl(data){
   list.hidden=!pending.length
   if(pending.length){
     const title=document.createElement('strong')
-    title.textContent='停止・回収が未確認の再生 '+pending.length+'件'
+    title.textContent=dgText('停止・回収が未確認の再生 ')+pending.length+dgText('件')
     const rows=document.createElement('ul')
     for(const run of pending){
       const item=document.createElement('li')
-      const status=run.state==='blocked'?'回収未確認':'停止要求中'
-      item.textContent='#'+run.issueNumber+' ／ レシピ第'+run.version+'版・予約'+run.number+
-        ' ／ '+(run.deviceName||'端末名なし')+' ／ '+status+' ／ 開始 '+localDate(run.started)
+      const status=run.state==='blocked'?dgText('回収未確認'):dgText('停止要求中')
+      item.textContent='#'+run.issueNumber+dgText(' ／ レシピ第')+run.version+dgText('版・予約')+run.number+
+        ' ／ '+(run.deviceName||dgText('端末名なし'))+' ／ '+status+dgText(' ／ 開始 ')+localDate(run.started)
       rows.append(item)
     }
-    list.append(title,rows,'実行先で終了を確認し、後処理が済んだら「状態を更新」を押してください。')
+    list.append(title,rows,dgText('実行先で終了を確認し、後処理が済んだら「状態を更新」を押してください。'))
   }
   const panel=el('automationPanel')
   panel.hidden=false
   panel.classList.toggle('halted',stopped)
-  el('automationState').textContent=(stopped?'受付停止中 ／ 端末の停止は未確認':'受付中')+
-    (data.changedAt?' ／ 最終変更 '+localDate(data.changedAt):'')
+  el('automationState').textContent=(stopped?dgText('受付停止中 ／ 端末の停止は未確認'):dgText('受付中'))+
+    (data.changedAt?dgText(' ／ 最終変更 ')+localDate(data.changedAt):'')
   el('automationHint').textContent=stopped?
-    '各端末で実行中の処理を確認してください。再開しても失効したキーと取り消した審査依頼は復活しません。':
-    '緊急停止すると、このプロジェクトの全員の連携キーが失効し、AIの再生・審査・PMO自動完了を停止します。'
-  el('automationAction').textContent=stopped?'受付を再開':'緊急停止'
+    dgText('各端末で実行中の処理を確認してください。再開しても失効したキーと取り消した審査依頼は復活しません。'):
+    dgText('緊急停止すると、このプロジェクトの全員の連携キーが失効し、AIの再生・審査・PMO自動完了を停止します。')
+  el('automationAction').textContent=stopped?dgText('受付を再開'):dgText('緊急停止')
   el('automationAction').classList.toggle('danger',!stopped)
   el('clientForm').hidden=stopped
   if(stopped){forgetKey();el('clientList').replaceChildren()}
@@ -44,8 +44,8 @@ el('automationRefresh').onclick=()=>run(refreshControl)
 el('automationAction').onclick=()=>run(async()=>{
   const project=selected, state=controlVersion
   if(!state)return
-  const message=state.stopped?'端末と権限を確認し、新しい依頼の受付を再開しますか？':
-    '全員のREST・MCPキーを失効し、処理中と待機中の審査を取り消します。元には戻せません。緊急停止しますか？'
+  const message=state.stopped?dgText('端末と権限を確認し、新しい依頼の受付を再開しますか？'):
+    dgText('全員のREST・MCPキーを失効し、処理中と待機中の審査を取り消します。元には戻せません。緊急停止しますか？')
   if(!confirm(el('heading').textContent+'\n'+message))return
   try{
     const result=await api('/'+project+'/automation','POST',{action:state.stopped?'resume':'stop',revision:state.revision})
@@ -70,7 +70,7 @@ function initClients(roles=[]){
   el('clientForm').hidden=false
   el('clients').open=false
   el('clients').hidden=!roles.some(role=>['read','write','run','approve'].includes(role))
-  el('clientAgent').replaceChildren(new Option('通常の連携',''))
+  el('clientAgent').replaceChildren(new Option(dgText('通常の連携'),''))
   el('agentLimits').textContent=''
   for(const opt of el('clientMode').options)opt.disabled=['govern','impact','inspect','translate','explain','dispatch','handoff'].includes(opt.value)
   el('clientForm').reset()
@@ -94,20 +94,20 @@ el('clientMode').onchange=changeClientMode
 el('clients').ontoggle=()=>{if(!el('clients').open)forgetKey();else if(selected)run(refreshControl)}
 el('dismissKey').onclick=forgetKey
 el('issuedKey').onclick=()=>el('issuedKey').select()
-const scopeLabels={handoff:'担当変更専用',translate:'翻訳専用',inspect:'要件インスペクション専用',dispatch:'担当課題の自動着手専用',explain:'コードの説明専用',impact:'文書の影響分析専用',govern:'統治案件の担当操作',read:'課題閲覧',run:'再生・取消',evidence:'機密ログ登録',observe:'1実行の観測のみ'}
+const scopeLabels={handoff:dgText('担当変更専用'),translate:dgText('翻訳専用'),inspect:dgText('要件インスペクション専用'),dispatch:dgText('担当課題の自動着手専用'),explain:dgText('コードの説明専用'),impact:dgText('文書の影響分析専用'),govern:dgText('統治案件の担当操作'),read:dgText('課題閲覧'),run:dgText('再生・取消'),evidence:dgText('機密ログ登録'),observe:dgText('1実行の観測のみ')}
 async function listClients(){
   const clients=await api(clientsPath())
   el('clientList').replaceChildren()
-  if(!clients.length)el('clientList').textContent='有効な連携キーはありません。'
+  if(!clients.length)el('clientList').textContent=dgText('有効な連携キーはありません。')
   for(const client of clients){
     const detail=client.scopes.map(x=>scopeLabels[x]).join('・')
-    row('clientList',(client.agentName?'AI　':'')+client.name+' ／ '+detail+' ／ 期限 '+localDate(client.expires)+
-      (client.scopes.includes('handoff')?' ／ 課題 '+client.issue:'')+(client.run?' ／ 実行 '+client.run:'')+' ／ キー ID '+client.id,button('失効',()=>run(async()=>{
-        if(!confirm(client.name+' の連携を停止しますか？ このキーの実行予約も停止対象になります。'))return
+    row('clientList',(client.agentName?'AI　':'')+client.name+' ／ '+detail+dgText(' ／ 期限 ')+localDate(client.expires)+
+      (client.scopes.includes('handoff')?dgText(' ／ 課題 ')+client.issue:'')+(client.run?dgText(' ／ 実行 ')+client.run:'')+dgText(' ／ キー ID ')+client.id,button(dgText('失効'),()=>run(async()=>{
+        if(!confirm(client.name+dgText(' の連携を停止しますか？ このキーの実行予約も停止対象になります。')))return
         forgetKey()
         await api(clientsPath()+'/'+client.id,'DELETE')
         await listClients()
-        return '連携キーを失効しました。'
+        return dgText('連携キーを失効しました。')
       }),'danger'))
   }
 }
@@ -136,5 +136,5 @@ form('clientForm',async()=>{
   el('issuedKey').select()
   hideKey=setTimeout(forgetKey,60000)
   await listClients()
-  return '発行しました。キーの表示は今回限りです。'
+  return dgText('発行しました。キーの表示は今回限りです。')
 })

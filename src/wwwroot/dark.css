@@ -1,0 +1,500 @@
+@media (forced-colors: none) {
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --paper: #111c1b;
+    --deep: #0d2929;
+    --ink: #e6f1ed;
+    --muted: #b2c7c0;
+    --line: #415b56;
+    --teal: #93dfc5;
+    --shadow: 0 4px 16px #0004;
+    --dark-surface: #192825;
+    --dark-raised: #233632;
+    --dark-input: #12221f;
+    --dark-control-border: #698780;
+    --dark-action: #235e50;
+    --dark-action-hover: #2d6c5c;
+    --dark-focus: #ffd398;
+    --dark-positive-bg: #1d4136;
+    --dark-warning-bg: #44331d;
+    --dark-warning: #ffd394;
+    --dark-error-bg: #462a29;
+    --dark-error: #ffb8ad;
+    --dark-info-bg: #23394b;
+    --dark-info: #b2d9fc;
+    --dark-purple-bg: #362c47;
+    --dark-purple: #dfc5ff;
+
+    /* Shared surfaces, controls and navigation */
+    body {
+      background: var(--paper);
+      color: var(--ink);
+    }
+    &::selection,
+    ::selection {
+      background: #a4e3cd;
+      color: #102921;
+    }
+    a, summary { color: var(--teal); }
+    a:hover, summary:hover { color: #beffe7; }
+    small { color: var(--muted); }
+    form, .item, dialog {
+      background: var(--dark-surface);
+      color: var(--ink);
+    }
+    .item.selected { border-color: var(--teal); }
+    dialog::backdrop, #move::backdrop, #prDialog::backdrop, #docDialog::backdrop,
+    #flowEditor::backdrop, #constitution::backdrop, #projectHistory::backdrop,
+    #shortcutDialog::backdrop {
+      background: #050e0dc9;
+    }
+    input, select, textarea {
+      background: var(--dark-input);
+      border-color: var(--dark-control-border);
+      color: var(--ink);
+    }
+    ::placeholder { color: var(--muted); opacity: 1; }
+    input[type="checkbox"], input[type="radio"], input[type="range"], progress,
+    #tagChoices input, .accessDesk input[type="checkbox"], .markOption input[type="radio"] {
+      accent-color: var(--teal);
+    }
+    input::file-selector-button {
+      background: var(--dark-raised);
+      border: 1px solid var(--dark-control-border);
+      border-radius: .35rem;
+      color: var(--ink);
+    }
+    button {
+      background: var(--dark-raised);
+      border-color: var(--dark-control-border);
+      color: var(--ink);
+    }
+    button:hover:enabled, input:not(:disabled)::file-selector-button:hover {
+      background: #314b44;
+      border-color: var(--teal);
+    }
+    .primary, form button:not([type="button"]), button[aria-pressed="true"],
+    #historyFilter [aria-pressed="true"], #issueNav a[aria-current] {
+      background: var(--dark-action);
+      border-color: var(--teal);
+      color: var(--ink);
+    }
+    .primary:enabled:hover, form button:not([type="button"]):enabled:hover,
+    button[aria-pressed="true"]:enabled:hover, #playback button.primary:enabled:hover,
+    #historyFilter [aria-pressed="true"]:enabled:hover, #issueNav a[aria-current]:hover {
+      background: var(--dark-action-hover);
+    }
+    .danger { color: var(--dark-error); }
+    :focus-visible, #reviewLog:focus-visible, #candidate:focus-visible,
+    #rail :focus-visible, #tagChoices label:focus-within, .markOption:focus-within,
+    input:focus-visible, select:focus-visible, textarea:focus-visible {
+      outline: 2px solid var(--dark-focus);
+      outline-offset: 3px;
+    }
+    #heading:focus-visible { text-decoration-color: var(--dark-focus); }
+    #shortcuts a:focus { background: var(--dark-surface); }
+    button:disabled, input:disabled, select:disabled, textarea:disabled,
+    form button:not([type="button"]):disabled, .primary:disabled,
+    button[aria-pressed="true"]:disabled, #fields :disabled, #recipeInputs :disabled,
+    .trialObservation button:disabled, #cloud button.requiresFreshQuote:disabled {
+      background: var(--dark-raised);
+      border-color: var(--dark-control-border);
+      color: var(--muted);
+      opacity: 1;
+    }
+    button:disabled { cursor: not-allowed; }
+    kbd, :not(pre) > code {
+      background: var(--dark-raised);
+      color: var(--ink);
+    }
+    mark {
+      background: var(--dark-warning-bg);
+      color: var(--dark-warning);
+    }
+    th { background: var(--dark-raised); }
+    .health article, main:has(#home[hidden]) { background: var(--dark-surface); }
+    .health article, .health section + section { border-color: var(--line); }
+    .health strong { color: var(--teal); }
+    #login { background: transparent; }
+    #login pre { background: var(--dark-raised); }
+    #notice #dismissNotice:is(:hover, :focus-visible) { background: #ffffff1a; }
+    main #notice:has(#message:not(:empty)) { background: var(--dark-positive-bg); }
+    main #notice:has(#message.error:not(:empty)) { background: var(--dark-error-bg); }
+    #message { color: var(--teal); }
+    #message.error { color: var(--dark-error); }
+    #fields input[type="number"]:focus { background: var(--dark-input); }
+
+    /* Overview, board and issue activity */
+    #decisions, #issues, #chamber, #journal, #panel > details, #admin,
+    #projectHub[open], #myRoles[open], .decisionOrder, .ticket,
+    #decisionRows form, #decisionStats div, #timelinePopup,
+    #entries .eventRow, .overviewLinks a, #rechecks .reviewChecks {
+      background: var(--dark-surface);
+    }
+    .decisionTotals, #inbox, .lane, #statePicks span, #issueNav,
+    .records .ticket:is(:focus-within, :hover), #issueNav a:is(:hover, :focus-visible),
+    .overviewLinks a:is(:hover, :focus-visible) {
+      background: var(--dark-raised);
+    }
+    #statePicks [aria-pressed="true"] span { background: #ffffff26; }
+    .decisionTotals, .decisionTotals > div + div, #decisionStats,
+    #decisions article, .decisionEmpty, .decisionEvidence, #wordmarkRequest,
+    .records .ticket + .ticket, .ticket, #fields h4, #issueNav, #chamber,
+    #electors .line, #entries .eventRow, .overviewLinks a, .tagRow {
+      border-color: var(--line);
+    }
+    #decisionStats, #coverageBar { background: var(--line); }
+    #coverageBar::-webkit-progress-bar { background: var(--line); }
+    #coverageBar::-webkit-progress-value { background: var(--teal); }
+    #coverageBar::-moz-progress-bar { background: var(--teal); }
+    #decisionTime, .decisionImpact, .decisionMeta, .decisionOrder, #decisionStats dt,
+    .metadata, .tagEmpty, #entries .line, .overviewLinks span,
+    .overviewLinks a > :last-child, #timelineReviewHint {
+      color: var(--muted);
+    }
+    .eyebrow, .decisionTotals strong, .ticket .issueLink, button.issueLink,
+    #entries .line strong, #projectOverview, .choiceLink, .overviewLinks a,
+    #currentShortcut {
+      color: var(--teal);
+    }
+    #decisionError, .decisionLate, .urgent, .high, .ticketType[data-type="bug"],
+    #flowStatus.error, #regressionStatus > strong, #regressionStatus .line strong {
+      color: var(--dark-error);
+    }
+    .metadata strong, .reviewChecks .checkStatus, .tagGroup .tagChip, .tagRow .tagChip {
+      background: var(--dark-raised);
+      color: var(--ink);
+      border-color: var(--line);
+    }
+    .decisionMeta strong, [data-state="done"] .metadata strong, .reviewChecks .pass,
+    .overviewLinks a > :first-child, .overviewLinks b, #timelinePopup button:enabled:is(:hover, :focus-visible),
+    #manageTags, #tagChoices label:is(:hover, :has(:checked)),
+    #shortcutOptions label:has(:checked), .threadRow .threadSource {
+      background: var(--dark-positive-bg);
+      color: var(--teal);
+    }
+    #manageTags:hover { background: var(--dark-action); }
+    [data-state="working"] .metadata strong,
+    .overviewLinks :is([href$="/issues"], [href$="/tags"]) > :first-child {
+      background: var(--dark-info-bg);
+      color: var(--dark-info);
+    }
+    [data-state="review"] .metadata strong,
+    .overviewLinks :is([href$="/judges/"], [href$="/requirements"]) > :first-child {
+      background: var(--dark-warning-bg);
+      color: var(--dark-warning);
+    }
+    .overviewLinks :is([href$="/members"], [href$="/clients"], [href$="/audit"], [href$="/protection"]) > :first-child {
+      background: var(--dark-purple-bg);
+      color: var(--dark-purple);
+    }
+    .ticketType[data-type="improvement"] { color: var(--teal); }
+    .ticketType[data-type="feature"] { color: var(--dark-purple); }
+    .ticketType[data-type="task"] { color: var(--dark-info); }
+    .lane h3::before { background: var(--muted); }
+    .working h3::before { background: var(--dark-info); }
+    .review h3::before { background: var(--dark-warning); }
+    .done h3::before { background: var(--teal); }
+    #tagChoices label:is(:hover, :has(:checked)), #manageTags,
+    #entries .eventRow[data-kind="comment"] { border-color: var(--dark-control-border); }
+    #entries::before { background: var(--line); }
+    #entries .eventRow::before {
+      background: var(--muted);
+      box-shadow: 0 0 0 4px var(--dark-surface);
+    }
+    #entries .eventRow:is([data-kind="rechecked"], [data-kind="decided"])::before {
+      background: var(--teal);
+      box-shadow: 0 0 0 4px var(--dark-positive-bg);
+    }
+    #rechecks, #automationPanel {
+      background: var(--dark-positive-bg);
+      border-color: var(--dark-control-border);
+      color: var(--ink);
+    }
+    .reviewChecks li, #projectEvents li { border-color: var(--line); }
+    #rechecks .acceptanceWait, .myApproval, .pullOverlap {
+      background: var(--dark-warning-bg);
+      border-color: var(--dark-warning);
+      color: var(--dark-warning);
+    }
+    .reviewChecks .fail, #automationPanel.halted, #pendingReplays {
+      background: var(--dark-error-bg);
+      border-color: var(--dark-error);
+      color: var(--dark-error);
+    }
+    .threadRow { background: var(--dark-raised); }
+    .threadRow small:not(:empty) { color: var(--muted); }
+    .threadRow .issueLink { background: var(--dark-input); color: var(--teal); }
+
+    /* Playback, configuration and participation */
+    #trialHistory, #batchInfo, #pairBox, #deviceList article, #journalRows article,
+    #playback, .compareGrid pre, .pullProgress, #gitLinks .pullResult, #billDetail,
+    #viewReader, .accessChecks {
+      background: var(--dark-surface);
+      border-color: var(--line);
+    }
+    #recipes, .movie, #scopeBox, #progressBox, .compareGrid > div, #candidate,
+    #reviewLog, #regressionStatus, #regressionPanel, #gitImport, #gitPanel, #pullQueue,
+    #rolePreview, .viewStats div, .accessCard, .publicPreview:not(:empty), .logoSample {
+      background: var(--dark-raised);
+      border-color: var(--line);
+    }
+    .compareGrid > div + div, #runRate {
+      background: var(--dark-info-bg);
+      border-color: var(--dark-info);
+    }
+    #newKey, .diagnosis, #dutyName {
+      background: var(--dark-positive-bg);
+      border-color: var(--teal);
+    }
+    .diagnosis a, #dutyName, .viewStats dd, .accessDesk > summary { color: var(--teal); }
+    #duty { background: var(--dark-input); }
+    #syncWarning { color: var(--dark-warning); }
+    .dutyWarning {
+      background: var(--dark-warning-bg);
+      color: var(--dark-warning);
+    }
+    .dutyBar, #playBuild, #stepInfo, .pullProgress summary span, .pullProgress small,
+    .accessCard small, .accessEvents, .logoSample { color: var(--muted); }
+    .pullProgress:is([data-state="partial"], [data-state="unconfirmed"]) {
+      border-inline-start-color: var(--dark-warning);
+    }
+    #logoSettings { border-color: var(--line); }
+
+    /* Cloud quotes and public rate reference */
+    .trialTotals div, #budgetHistory article, .trialFacts div, #quoteForm button[type="reset"],
+    #cloud :is(fieldset, article, #quoteArchive, #quoteOutput), #publicRates {
+      background: var(--dark-surface);
+    }
+    .trialObservation { background: var(--dark-raised); }
+    .trialTotals div:first-child, #cloud .quoteNotice, #cloud article.quoteBest,
+    #quoteForm button[type="reset"]:hover, #referenceSelection:has(option:checked:not([value=""])) {
+      background: var(--dark-positive-bg);
+      color: var(--teal);
+    }
+    #cloud .priceDeadline { color: var(--teal); }
+    #trialBudget .trialStop, .trialObservation.attention, #cloud .priceDeadline.expired,
+    .capacityNotice, #cloud .billing .overEstimate, #cloud .scopeDifference {
+      background: var(--dark-warning-bg);
+      border-color: var(--dark-warning);
+      color: var(--dark-warning);
+    }
+    .trialFacts .attention, .trialObservation.attention strong { color: var(--dark-warning); }
+
+    /* Constitution, documents, diagrams and code review */
+    .charterPart, .flowCanvas .flowState:not([aria-pressed="true"]), .flowFooter,
+    .handoffStage, .handoffJump, .handoffPerson.isEmpty, .docSheet, .traceRow,
+    .explainFlow li, .explainQuiz, .explainSource, .prBox, .prPatch, .prSearch,
+    .prSummary, #pulls .prAddComment, .prThread, #prDialog {
+      background: var(--dark-surface);
+      border-color: var(--line);
+    }
+    .flowCanvas .flowState:not([aria-pressed="true"]), .handoffJump, #pulls .prAddComment {
+      border-color: var(--dark-control-border);
+      color: var(--teal);
+    }
+    .flowCanvas .flowState.endNode { border-color: var(--teal); }
+    .flowViewport {
+      background-color: var(--paper);
+      background-image: radial-gradient(var(--line) 1px, transparent 1px);
+    }
+    .flowCanvas marker path { fill: var(--teal); }
+    .flowCanvas path[data-from] { stroke: var(--teal); }
+    .flowCanvas path[stroke-dasharray="6 4"] { stroke: var(--muted); }
+    .flowCanvas path.traceEdge { stroke: var(--dark-warning); }
+    .amendmentChanges, #charterEdges .line:is(:hover, :focus-visible), .handoffStageName,
+    .handoffRow, #assigneeHint, .docTrace, .traceCheck, .gitToc, .prOption, .prHint,
+    .prBranch bdi, .prTag, .docTag, .docImpact {
+      background: var(--dark-raised);
+      border-color: var(--line);
+    }
+    .prBranch bdi, .prTag, .docTag, .docImpact, .prHint { color: var(--ink); }
+    #amendmentList > li:not(:last-child)::before { border-color: var(--line); }
+    #amendmentList > li::after {
+      background: var(--dark-surface);
+      border-color: var(--muted);
+      box-shadow: 0 0 0 3px var(--dark-surface);
+    }
+    #amendmentList > li.latestAmendment::after {
+      background: var(--teal);
+      border-color: var(--teal);
+    }
+    .amendmentChanges li::marker, .handoffArrow, .handoffJump,
+    .docTrace summary, .gitPin summary, .gitDiff summary, .prPositive {
+      color: var(--teal);
+    }
+    .flowLegend, .handoffCaption, .handoffList, .handoffPaths p, .handoffPair small,
+    .handoffPerson.isEmpty, .traceRow .traceChange, .traceRow dt, .gitFile, .prCodeRow > span {
+      color: var(--muted);
+    }
+    #charterGraph .endNode, .charterVersion, .handoffPair.isNext,
+    .handoffJump:is(:hover, :focus-visible), .documentTask:not(:empty), .docState,
+    .docImpact.affected, .docCompare > div:last-child, .docCompare > div:last-child mark,
+    .gitStatus, .gitToc button:hover, .gitToc button[aria-current="page"],
+    .prTag:is(.independent, .open, .pass, .approve, .added),
+    #pulls .prTabs button:is(:hover, [aria-selected="true"]) {
+      background: var(--dark-positive-bg);
+      border-color: var(--dark-control-border);
+      color: var(--teal);
+    }
+    .handoffStage[aria-current] { border-color: var(--teal); }
+    .handoffStage[aria-current] .handoffStageName, #pulls .prAddComment:is(:hover, :focus-visible),
+    .explainFlow li::before {
+      background: var(--dark-action);
+      color: var(--ink);
+    }
+    .handoffStage:focus { outline-color: var(--dark-focus); }
+    .handoffPerson, .codeExplain, .prTag.linked, .prHunk {
+      background: var(--dark-info-bg);
+      border-color: var(--dark-control-border);
+      color: var(--dark-info);
+    }
+    .codeExplain summary, .explainFlow li + li::after { color: var(--dark-info); }
+    .handoffPerson.isAgent, .prTag.merged {
+      background: var(--dark-purple-bg);
+      color: var(--dark-purple);
+    }
+    .handoffJump.isBack, .docCaution, .traceRow summary .traceRisk, .prBad, .prReasons {
+      color: var(--dark-warning);
+    }
+    .docAlert, .docImpact.uncertain, .docCaution, .docCompare mark, .traceIssues,
+    .gitStatus.gitOffline, .explainSource .selectedLine, .prTag:is(.wait, .changes) {
+      background: var(--dark-warning-bg);
+      border-color: var(--dark-warning);
+      color: var(--dark-warning);
+    }
+    .explainSource .selectedLine { outline-color: var(--dark-warning); }
+    #docError { color: var(--dark-error); }
+    .timelineDiff del, .prTag:is(.removed, .closed, .fail), .prCodeRow.prDelete {
+      background: var(--dark-error-bg);
+      color: var(--dark-error);
+    }
+    .timelineDiff ins, .prCodeRow.prAdd {
+      background: var(--dark-positive-bg);
+      color: var(--teal);
+    }
+    .prCodeRow code { background: transparent; color: inherit; }
+    .prTabs, .prEvent, .prCodeRow > span { border-color: var(--line); }
+    #pulls .prTabs button[aria-selected="true"] { box-shadow: inset 0 -3px var(--teal); }
+    .prEvent::before {
+      background: var(--teal);
+      box-shadow: 0 0 0 3px var(--dark-surface);
+    }
+
+    /* Embedded Markdown hosts */
+    :is(#mdHost, #noteMdHost) iframe, .commentView iframe, .docBody iframe, .charterBody iframe,
+    .publicPreview iframe {
+      background: var(--dark-surface);
+      border-color: var(--dark-control-border);
+    }
+    :is(#mdHost, #noteMdHost):focus-within iframe { outline-color: var(--dark-focus); }
+
+    /* Markdown editor and reader documents with their own theme root */
+    &[data-mode] {
+      --accent-color: var(--teal);
+      --accent-color-hover: #beffe7;
+      --accent-pink: var(--dark-purple);
+      --background: var(--dark-surface);
+      --background-alt: var(--dark-raised);
+      --background-dark: var(--dark-input);
+      --preview-bg: var(--dark-surface);
+      --border: var(--line);
+      --border-light: var(--dark-control-border);
+      --border-info: var(--dark-info);
+      --text-primary: var(--ink);
+      --text-secondary: var(--muted);
+      --text-muted: var(--muted);
+      --text-info: var(--dark-info);
+      --text-blockquote: var(--muted);
+      --text-invert: var(--ink);
+      --code-bg: var(--dark-raised);
+      --background-code: var(--dark-input);
+      --code-text: var(--teal);
+      --info-bg: var(--dark-info-bg);
+      --primary-fill: var(--dark-action);
+      --primary-hover: var(--dark-action-hover);
+      --text: var(--ink);
+      --surface: var(--dark-raised);
+      --rule: var(--line);
+    }
+    &[data-mode] .ponkotsu-md-editor-toolbar,
+    &[data-mode] :is(#toolbar-toolbox, #ponkotsu-table-picker, #ponkotsu-writing-dialog, .ponkotsu-design-dialog) {
+      background-color: var(--dark-raised);
+      border-color: var(--line);
+      color: var(--ink);
+      color-scheme: dark;
+    }
+    &[data-mode] :is(#ponkotsu-writing-dialog input, #ponkotsu-writing-dialog button,
+                     #toolbar-math-guide-btn, .ponkotsu-diagram-actions button) {
+      background: var(--dark-input);
+      border-color: var(--dark-control-border);
+      color: var(--ink);
+    }
+    &[data-mode] .ponkotsu-md-editor-toolbar button:enabled:is(:hover, :active),
+    &[data-mode] #toolbar-math-guide-btn:enabled:is(:hover, :active) {
+      background-color: var(--dark-action-hover);
+    }
+    &[data-mode] :is(#toolbar-toolbox-btn, #toolbar-preview-btn, #ponkotsu-writing-dialog button[type="submit"],
+                     .ponkotsu-design-actions button:last-child, .ponkotsu-table-editor button[data-action="update"]) {
+      background-color: var(--primary-fill);
+      color: var(--ink);
+      &:enabled:is(:hover, :active) { background-color: var(--primary-hover); }
+    }
+    &[data-mode] #markdownHelpPopover {
+      background: var(--dark-surface) !important;
+      color: var(--ink) !important;
+    }
+    &[data-mode] #markdownHelpPopoverClose { color: var(--ink); }
+    &[data-mode] #editor_content:focus-visible { border-color: var(--dark-focus); }
+    &[data-mode] dialog.ponkotsu-table-editor {
+      --pte-line: var(--line);
+      --pte-accent: var(--primary-fill);
+      --pte-surface: var(--dark-surface);
+      --pte-wash: var(--dark-raised);
+    }
+    &[data-mode] table[data-range-active] [data-range-selected],
+    &[data-mode] .ponkotsu-table-editor [data-drop-edge] {
+      --pte-range-line: var(--teal);
+      --pte-marker: var(--teal);
+    }
+    &[data-mode] :is(#ponkotsu-math-guide, #ponkotsu-mermaid-guide, #ponkotsu-mermaid-viewer) {
+      --ink: var(--text-primary);
+      --muted: var(--text-muted);
+      --line: var(--border);
+      --wash: var(--dark-raised);
+      --accent: var(--teal);
+      background: var(--dark-surface);
+      color-scheme: dark;
+
+      & :is(.pmg-search, .pmd-search, .pmg-input, .pmg-preview, .pmg-editor, .pmd-editor,
+            .pmg-code, .pmg-secondary, .pmg-modes button) { background-color: var(--dark-input); }
+      & :is(.pmg-primary, .pmd-primary, .pmg-mark, .pmd-mark,
+            button[aria-pressed="true"]:is(.pmg-chip, .pmd-chip, [data-mode])) {
+        background: var(--primary-fill);
+        color: var(--text-invert);
+      }
+      & .pmd-source {
+        --source-bg: var(--dark-input);
+        --source-error: var(--dark-error-bg);
+        --source-error-ink: var(--dark-error);
+      }
+      & .pmd-token-diagram { color: var(--dark-purple); }
+      & .pmd-token-keyword { color: var(--dark-info); }
+      & .pmd-token-string { color: var(--dark-warning); }
+      & .pmd-token-arrow { color: var(--dark-error); }
+      & .pmd-token-comment { color: var(--text-muted); }
+    }
+    &[data-mode] #markdownPreview pre code { background: transparent; color: inherit; }
+    &[data-mode] #markdownPreview a { color: var(--teal) !important; }
+    &[data-mode] #markdownPreview .dgLink {
+      background: var(--dark-positive-bg);
+      color: var(--teal);
+    }
+    &[data-mode] #markdownPreview .dgLink:is(:hover, :focus-visible),
+    &[data-mode] #markdownPreview .dgPassage:hover > .dgLink {
+      background: var(--dark-action);
+    }
+    &[data-mode] #markdownPreview .dgPassage:focus,
+    &[data-mode] #markdownPreview :focus-visible { outline-color: var(--dark-focus); }
+  }
+}

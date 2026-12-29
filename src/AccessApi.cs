@@ -81,6 +81,7 @@ static partial class AccessApi
         group.MapDelete("/session",(HttpContext c)=>BrowserSession.End(c));
         MapParticipation(group);
         MapPublication(app,group,slots);
+        MapDogfooding(app,slots);
         MapDelegation(group);
         MapLegislation(group);
         MapDocuments(group);

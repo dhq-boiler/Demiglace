@@ -11,10 +11,10 @@ const gitBooks=(()=>{
   function pin(p,current=false){
     const box=node('details','','gitPin')
     const rev=current?p.integratedCommit:p.commit
-    box.append(node('summary',(current?p.target:p.branch)+'　'+short(rev)+'　版と参照先'),
-      node('div','リポジトリ　'+p.label),
-      node('div','発議　'+p.branch+'　'+p.commit+'　'+localDate(p.fetchedAt)))
-    if(p.integratedCommit)box.append(node('div','統合　'+p.target+'　'+p.integratedCommit+'　'+localDate(p.integratedAt)))
+    box.append(node('summary',(current?p.target:p.branch)+'　'+short(rev)+dgText('　版と参照先')),
+      node('div',dgText('リポジトリ　')+p.label),
+      node('div',dgText('発議　')+p.branch+'　'+p.commit+'　'+localDate(p.fetchedAt)))
+    if(p.integratedCommit)box.append(node('div',dgText('統合　')+p.target+'　'+p.integratedCommit+'　'+localDate(p.integratedAt)))
     for(const [i,kind] of kinds().entries())box.append(node('div',documentTitles[kind]+'　'+p.paths[i]))
     return box
   }
@@ -25,23 +25,23 @@ const gitBooks=(()=>{
     box.append(info)
     if(!feed?.fresh){
       box.classList.add('gitOffline')
-      info.append(node('strong',feed?'Git の最終取得 '+localDate(feed.fetchedAt)+'（15分以上経過）':'Git の参照先を確認できません'),
-        node('div',current?'承認済みの保存版を表示中　取得 '+localDate(current.integratedAt):
-          '取得を再開してから、最新の状態に更新してください。'))
+      info.append(node('strong',feed?dgText('Git の最終取得 ')+localDate(feed.fetchedAt)+dgText('（15分以上経過）'):dgText('Git の参照先を確認できません')),
+        node('div',current?dgText('承認済みの保存版を表示中　取得 ')+localDate(current.integratedAt):
+          dgText('取得を再開してから、最新の状態に更新してください。')))
       return box
     }
     const changes=feed.trees.filter(t=>t.changed)
-    const initial=data.git.match?'Git 連携を審議中':'Git 連携の候補'
-    info.append(node('strong',feed.label+'　'+(current?(changes.length?'Git に変更あり':'現行版と一致'):initial)),
-      node('div','取得 '+localDate(feed.fetchedAt)+'　'+feed.trees.map(t=>t.branch+' '+short(t.commit)).join(' ／ ')))
+    const initial=data.git.match?dgText('Git 連携を審議中'):dgText('Git 連携の候補')
+    info.append(node('strong',feed.label+'　'+(current?(changes.length?dgText('Git に変更あり'):dgText('現行版と一致')):initial)),
+      node('div',dgText('取得 ')+localDate(feed.fetchedAt)+'　'+feed.trees.map(t=>t.branch+' '+short(t.commit)).join(' ／ ')))
     if(canPropose&&(manage||changes.length))
-      box.append(documentButton(current?'Git から発議':'Git の参照先を設定',()=>compose(data,false),'primary'))
+      box.append(documentButton(current?dgText('Git から発議'):dgText('Git の参照先を設定'),()=>compose(data,false),'primary'))
     return box
   }
   function reader(parent,chapters,title,source){
     const box=node('div','','gitReader'),toc=node('nav','','gitToc'),area=node('div','','gitPage')
-    toc.setAttribute('aria-label',title+'の目次')
-    toc.append(node('strong','目次　'+chapters.length+'章'))
+    toc.setAttribute('aria-label',title+dgText('の目次'))
+    toc.append(node('strong',dgText('目次　')+chapters.length+dgText('章')))
     let active,reader
     function choose(index){
       if(active===index)return
@@ -49,7 +49,7 @@ const gitBooks=(()=>{
       if(reader){reader.clearMarkdown();readers.delete(reader)}
       links.forEach((link,i)=>link.setAttribute('aria-current',i===index?'page':'false'))
       const chapter=chapters[index],view=node('div','','docBody'),raw=node('details')
-      raw.append(node('summary','原文を見る'),node('pre',chapter.body))
+      raw.append(node('summary',dgText('原文を見る')),node('pre',chapter.body))
       const file=node('div',chapter.path,'gitFile')
       file.setAttribute('role','status')
       area.replaceChildren(file,view,raw)
@@ -70,7 +70,7 @@ const gitBooks=(()=>{
     parent.append(box)
     const ref=passageTarget(page)
     const which=ref?.version===source&&source?ref.chapter-1:null
-    if(which!=null&&!chapters[which])box.prepend(node('p','指定された章が見つかりません。','docAlert'))
+    if(which!=null&&!chapters[which])box.prepend(node('p',dgText('指定された章が見つかりません。'),'docAlert'))
     choose(chapters[which]?which:Math.max(0,chapters.findIndex(ch=>/(^|\/)README\.md$/i.test(ch.path))))
   }
   function diff(parent,title,before,after){
@@ -86,20 +86,20 @@ const gitBooks=(()=>{
   }
   function compare(section,old,edit,preview=false){
     const prev=new Map(old.chapters?.map(c=>[c.path,c.body]))
-    if(old.body)diff(section,'移行前の本文を確認',old.body,'')
+    if(old.body)diff(section,dgText('移行前の本文を確認'),old.body,'')
     const next=new Map(edit.chapters.map(c=>[c.path,c.body]))
     let count=0
     for(const path of new Set([...next.keys(),...prev.keys()])){
       if(prev.get(path)===next.get(path))continue
       count++
-      diff(section,(!next.has(path)?'削除':!prev.has(path)?'追加':'変更')+'　'+path,prev.get(path)??'',next.get(path)??'')
+      diff(section,(!next.has(path)?dgText('削除'):!prev.has(path)?dgText('追加'):dgText('変更'))+'　'+path,prev.get(path)??'',next.get(path)??'')
     }
-    if(!count)section.append(node('p','章の内容は同じです。参照先を確認してください。','docMuted'))
+    if(!count)section.append(node('p',dgText('章の内容は同じです。参照先を確認してください。'),'docMuted'))
     if(preview)return
     const detail=node('details')
-    detail.append(node('summary','この版を読む　'+edit.chapters.length+'章'))
+    detail.append(node('summary',dgText('この版を読む　')+edit.chapters.length+dgText('章')))
     detail.ontoggle=()=>{
-      if(detail.open&&detail.children.length===1)reader(detail,edit.chapters,documentTitles[edit.kind]+'の変更案')
+      if(detail.open&&detail.children.length===1)reader(detail,edit.chapters,documentTitles[edit.kind]+dgText('の変更案'))
     }
     section.append(detail)
   }
@@ -109,31 +109,31 @@ const gitBooks=(()=>{
     if(c.status!=='pending')return
     const match=data.git.match
     if(!match.valid){
-      panel.append(node('p','Git の取得状態か対象コミットが変わったため、承認を保留しています。再取得後に確認し、内容が変わった場合は再発議してください。','docAlert'))
+      panel.append(node('p',dgText('Git の取得状態か対象コミットが変わったため、承認を保留しています。再取得後に確認し、内容が変わった場合は再発議してください。'),'docAlert'))
       return
     }
     if(!match.integrated){
-      panel.append(node('p',c.git.target+' への統合待ちです。承認後も全章が一致するまで現行版を維持します。','docMuted'))
+      panel.append(node('p',c.git.target+dgText(' への統合待ちです。承認後も全章が一致するまで現行版を維持します。'),'docMuted'))
       return
     }
-    panel.append(node('p',c.git.target+' の '+short(match.commit)+' と全章が一致しています。','docMuted'))
+    panel.append(node('p',c.git.target+dgText(' の ')+short(match.commit)+dgText(' と全章が一致しています。'),'docMuted'))
     if(!data.canPropose||!['pm','po'].every(role=>c.approvals.some(a=>a.role===role&&a.valid)))return
-    panel.append(documentButton('統合を確認して反映',()=>{
-      const body=documentForm('発議 '+c.number+' を現行版に反映',
-        'PM と PO の承認と統合先の全章をもう一度照合します。Git には書き込みません。','現行版に反映',()=>
+    panel.append(documentButton(dgText('統合を確認して反映'),()=>{
+      const body=documentForm(dgText('発議 ')+c.number+dgText(' を現行版に反映'),
+        dgText('PM と PO の承認と統合先の全章をもう一度照合します。Git には書き込みません。'),dgText('現行版に反映'),()=>
           api(docPath()+'/decisions','POST',{requestId:c.id,action:'publish',integratedCommit:match.commit}))
-      body.append(pin(c.git),node('p','統合先　'+c.git.target+'　'+match.commit))
+      body.append(pin(c.git),node('p',dgText('統合先　')+c.git.target+'　'+match.commit))
     },'primary'))
   }
   function compose(data,replace,draftReason=''){
     const {feed,manage,current}=data.git,prior=replace?data.change:null
     const controls=node('div','','gitSettings'),results=node('div','','gitPreview')
-    const reason=documentArea('変更の理由',prior?.reason??draftReason,500,2)
+    const reason=documentArea(dgText('変更の理由'),prior?.reason??draftReason,500,2)
     let ticket=0,approval
-    const form=documentForm(current?'Git の変更を発議':'Git の参照先を設定',
-      'Git で編集した3文書を一緒に審議します。承認・統合後は Git のみで本文を編集します。'+
-      (replace?' 以前の分析・承認は引き継ぎません。':''),'発議して影響分析を依頼',()=>{
-        if(!approval)throw Error('先に変更点を確認してください。')
+    const form=documentForm(current?dgText('Git の変更を発議'):dgText('Git の参照先を設定'),
+      dgText('Git で編集した3文書を一緒に審議します。承認・統合後は Git のみで本文を編集します。')+
+      (replace?dgText(' 以前の分析・承認は引き継ぎません。'):''),dgText('発議して影響分析を依頼'),()=>{
+        if(!approval)throw Error(dgText('先に変更点を確認してください。'))
         return api(docPath()+'/git','POST',{...approval,reason:reason.lastChild.value})
       })
     function select(parent,text){
@@ -142,12 +142,12 @@ const gitBooks=(()=>{
       parent.append(label)
       return s
     }
-    const branch=select(form,feed.label+'　発議するブランチ')
-    for(const t of feed.trees)branch.add(new Option(t.branch+'　'+short(t.commit)+(t.branch===feed.target?'（統合先）':''),t.branch))
+    const branch=select(form,feed.label+dgText('　発議するブランチ'))
+    for(const t of feed.trees)branch.add(new Option(t.branch+'　'+short(t.commit)+(t.branch===feed.target?dgText('（統合先）'):''),t.branch))
     branch.value=(feed.trees.find(t=>t.branch===prior?.git.branch)??feed.trees.find(t=>t.changed)??feed.trees[0]).branch
-    const preview=documentButton('変更点を確認',check)
+    const preview=documentButton(dgText('変更点を確認'),check)
     const send=el('sendDoc')
-    form.append(controls,preview,results,reason,node('p','発議すると、現行版・変更案と理由を専用AIが取得できます。全章に機密や外部に送れない情報がないか確認してください。','docCaution'))
+    form.append(controls,preview,results,reason,node('p',dgText('発議すると、現行版・変更案と理由を専用AIが取得できます。全章に機密や外部に送れない情報がないか確認してください。'),'docCaution'))
     function reset(){
       ticket++
       results.replaceChildren()
@@ -182,7 +182,7 @@ const gitBooks=(()=>{
       const now=ticket,tree=feed.trees.find(t=>t.branch===branch.value)
       const input={latest:data.latest,repository:feed.repository,target:feed.target,branch:tree.branch,
         commit:tree.commit,replace:prior?.id,paths:manage?[...controls.querySelectorAll('select')].map(s=>s.value):feed.paths}
-      const msg=node('p','変更点を取得中…')
+      const msg=node('p',dgText('変更点を取得中…'))
       msg.setAttribute('role','status')
       results.append(msg)
       try{
@@ -190,16 +190,16 @@ const gitBooks=(()=>{
         if(now!==ticket||!results.isConnected)return
         results.replaceChildren(pin(info.pin))
         for(const edit of info.changes){
-          results.append(node('strong',documentTitles[edit.kind]+'　全'+edit.chapters.length+'章'))
+          results.append(node('strong',documentTitles[edit.kind]+dgText('　全')+edit.chapters.length+dgText('章')))
           compare(results,data.current.find(d=>d.kind===edit.kind),edit,true)
         }
-        const trace=documentTrace.report(data.current,info.changes,'発議前の対応表')
+        const trace=documentTrace.report(data.current,info.changes,dgText('発議前の対応表'))
         if(trace)results.append(trace)
         approval={...input,digests:info.pin.digests}
         send.disabled=false
         moveFocus(results.querySelector('summary'))
       }catch(e){
-        msg.textContent=e.constructor===Error?e.message:'取得に失敗しました。再読み込みしてください。'
+        msg.textContent=e.constructor===Error?e.message:dgText('取得に失敗しました。再読み込みしてください。')
       }
     }
   }

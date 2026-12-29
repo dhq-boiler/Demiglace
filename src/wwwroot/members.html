@@ -3,6 +3,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>プロジェクト・課題・メンバー | Demiglace</title>
+<script src="/preferences.js"></script>
 <link rel="stylesheet" href="/members.css">
 <link rel="stylesheet" href="/dashboard.css">
 <link rel="stylesheet" href="/workspace.css">
@@ -12,6 +13,8 @@
 <link rel="stylesheet" href="/documents.css">
 <link rel="stylesheet" href="/issue-tools.css">
 <link rel="stylesheet" href="/pulls.css">
+<link rel="stylesheet" href="/dark.css">
+<link rel="stylesheet" href="/preferences.css">
 <link rel="icon" type="image/png" sizes="128x128" href="/demiglace-128.png">
 <main>
 <div id="playUpdates" class="srOnly" role="status" aria-atomic="true"></div>
@@ -21,6 +24,7 @@
 </nav>
 <header id="rail">
 <div class="brand"><img src="/demiglace-128.png" width="34" height="34" alt="">Demiglace</div>
+<div class="preferences"></div>
 <div class="welcome"><h1>開発の判断に、<br>確かな証跡を。</h1>
 <p>要件から不具合の再現、修正後の検証まで。<br>ひとつのプロジェクトで追跡できます。</p>
 <img class="layers" alt="" src="/layers.svg" width="640" height="480"></div>
@@ -367,7 +371,7 @@
 <p id="issueInfo" tabindex="-1"></p><div id="workflow" class="line"></div>
 <section id="rechecks" hidden aria-label="要件適合チェック" tabindex="-1"></section>
 <fieldset id="fields">
-<label class="wide">件名（必須）<input name="title" required maxlength="160" placeholder="例　変更を却下しても文書に差分が残る"></label>
+<label class="wide">件名（必須）<input name="title" required maxlength="160" placeholder="例　変更を却下しても文書に差分が残る"><small id="publicTitleNotice" hidden>このプロジェクトの件名と状態は一般公開されます。件名に個人情報や秘密情報を含めないでください。 <a href="/public/dogfooding" target="_blank" rel="noopener noreferrer">公開一覧を確認 ↗</a></small></label>
 <div class="wide" id="tagArea" hidden><strong id="tagHeading">タグ</strong>
 <div class="tagGroup" role="group" aria-labelledby="tagHeading" id="tagChoices"></div></div>
 <label>種別<select name="type"><option value="bug">不具合</option><option value="feature">機能要求</option><option value="improvement">改善</option><option value="task">作業</option></select></label>
@@ -845,6 +849,8 @@
 </div>
 <p id="charterMessage" role="status"></p>
 </dialog>
+<script src="/en.js"></script>
+<script src="/locale.js"></script>
 <script src="/members.js"></script>
 <script src="/constitution.js"></script>
 <script src="/charter-history.js"></script>

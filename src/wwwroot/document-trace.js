@@ -56,24 +56,24 @@ const documentTrace=(()=>{
         const blocks=current?.[kind],label=documentTitles[kind]
         const signature=list=>list?.map(b=>[b.path,b.lines.join('\n').trim()])
         if(changes&&JSON.stringify(signature(prior?.[kind]))!==JSON.stringify(signature(blocks)))
-          changed.push(label+(!blocks?'を削除':prior?.[kind]?'を変更':'を追加'))
+          changed.push(label+(!blocks?dgText('を削除'):prior?.[kind]?dgText('を変更'):dgText('を追加')))
         if(!current)continue
-        if(!blocks){issues.push(label+'に記載なし');continue}
-        if(blocks.length>1)issues.push(label+'でIDが重複')
+        if(!blocks){issues.push(label+dgText('に記載なし'));continue}
+        if(blocks.length>1)issues.push(label+dgText('でIDが重複'))
         for(const block of blocks){
           const fields=[...columns[kind]]
           if(kind==='basic'&&ai.some(k=>block.values.has(k)))fields.push(...ai)
           const blanks=fields.filter(k=>missing(block.values.get(k)))
-          if(blanks.length)issues.push(label+' '+block.line+'行目の未確定項目　'+blanks.join('、'))
-          if(block.duplicates.size)issues.push(label+'で項目が重複　'+[...block.duplicates].join('、'))
+          if(blanks.length)issues.push(label+' '+block.line+dgText('行目の未確定項目　')+blanks.join('、'))
+          if(block.duplicates.size)issues.push(label+dgText('で項目が重複　')+[...block.duplicates].join('、'))
         }
       }
-      if(!current)issues.push('全ての文書から削除。関連する実装・テストの扱いを確認してください。')
+      if(!current)issues.push(dgText('全ての文書から削除。関連する実装・テストの扱いを確認してください。'))
       else if(prior&&changed.length&&changed.length<3)
-        issues.push('変更していない文書への影響を確認してください。')
+        issues.push(dgText('変更していない文書への影響を確認してください。'))
       const evidence=current?.detailed?.[0]?.values
       const openReview=evidence&&review.some(k=>evidence.has(k))?review.filter(k=>missing(evidence.get(k))):[]
-      if(openReview.length)issues.push('実装レビューで補う項目　'+openReview.join('、'))
+      if(openReview.length)issues.push(dgText('実装レビューで補う項目　')+openReview.join('、'))
       const risk=evidence?.get('未確認・残るリスク')
       rows.push({id,prior,current,changed,issues,risk})
     }
@@ -86,13 +86,13 @@ const documentTrace=(()=>{
     const scenario=fields.get('検証方法')
     if(missing(scenario))return
     const reviewBox=node('section','','traceCheck')
-    reviewBox.append(node('strong','実装を読む前に、結果を予想する'),node('p',scenario))
+    reviewBox.append(node('strong',dgText('実装を読む前に、結果を予想する')),node('p',scenario))
     const answer=node('details')
-    answer.append(node('summary','期待結果・反例・根拠を見る'))
+    answer.append(node('summary',dgText('期待結果・反例・根拠を見る')))
     for(const key of ['期待結果','反例',...review]){
-      answer.append(node('strong',key),node('p',fields.get(key)||'未記入'))
+      answer.append(node('strong',dgText(key)),node('p',fields.get(key)||dgText('未記入')))
     }
-    answer.append(node('p','どの条件を外すと反例を見逃しますか。参照先のコードと試験結果を開き、説明と一致するか確かめてください。','docMuted'))
+    answer.append(node('p',dgText('どの条件を外すと反例を見逃しますか。参照先のコードと試験結果を開き、説明と一致するか確かめてください。'),'docMuted'))
     reviewBox.append(answer)
     parent.append(reviewBox)
     return true
@@ -100,12 +100,12 @@ const documentTrace=(()=>{
   function describe(parent,record){
     for(const kind of kinds){
       for(const block of record?.[kind]??[]){
-        parent.append(node('strong',[documentTitles[kind],block.path,block.line+'行目'].filter(Boolean).join('　')))
+        parent.append(node('strong',[documentTitles[kind],block.path,block.line+dgText('行目')].filter(Boolean).join('　')))
         const list=node('dl')
         const names=new Set([...columns[kind],...block.values.keys()])
         for(const name of names){
           const value=block.values.get(name)
-          list.append(node('dt',name),node('dd',value||'未記入',missing(value)?'docCaution':''))
+          list.append(node('dt',name),node('dd',value||dgText('未記入'),missing(value)?'docCaution':''))
         }
         parent.append(list)
       }
@@ -116,21 +116,21 @@ const documentTrace=(()=>{
     if(!rows.length)return null
     const box=node('details','','docTrace')
     const flagged=rows.filter(r=>r.issues.length).length
-    box.append(node('summary',title+'　'+rows.length+'件'+(changes?' ／ 変更 '+rows.filter(r=>r.changed.length).length+'件':'')+
-      ' ／ 記載・変更の確認 '+flagged+'件'))
+    box.append(node('summary',title+'　'+rows.length+dgText('件')+(changes?dgText(' ／ 変更 ')+rows.filter(r=>r.changed.length).length+dgText('件'):'')+
+      dgText(' ／ 記載・変更の確認 ')+flagged+dgText('件')))
     box.addEventListener('toggle',()=>{
       if(!box.open||box.children.length>1)return
       const body=node('div','','traceBody')
-      body.append(node('p','「### 要求 R-001」形式の項目だけを照合します。記載の有無を示す目安です。内容や証拠は原文と照らしてください。','docMuted'))
+      body.append(node('p',dgText('「### 要求 R-001」形式の項目だけを照合します。記載の有無を示す目安です。内容や証拠は原文と照らしてください。'),'docMuted'))
       const search=node('input')
       search.type='search'
-      search.placeholder='ID・要求・実装箇所などで検索'
-      search.setAttribute('aria-label','要求の対応表を検索')
+      search.placeholder=dgText('ID・要求・実装箇所などで検索')
+      search.setAttribute('aria-label',dgText('要求の対応表を検索'))
       search.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()}
       const count=node('span')
       count.setAttribute('role','status')
       const list=node('div')
-      const more=documentButton('さらに20件表示',()=>render(limit+20,true))
+      const more=documentButton(dgText('さらに20件表示'),()=>render(limit+20,true))
       let limit=20
       function render(n,append=false){
         const start=append?limit:0
@@ -138,16 +138,16 @@ const documentTrace=(()=>{
         const query=search.value.trim().toLowerCase()
         const matches=query?rows.filter(r=>r.id.toLowerCase().includes(query)||
           [r.current,r.prior].some(row=>Object.values(row??{}).flat().some(b=>b.lines.join('\n').toLowerCase().includes(query)))):rows
-        count.textContent=matches.length+'件中 '+Math.min(n,matches.length)+'件を表示'
+        count.textContent=matches.length+dgText('件中 ')+Math.min(n,matches.length)+dgText('件を表示')
         if(!append)list.replaceChildren()
         for(const row of matches.slice(start,n)){
           const item=node('details','','traceRow')
           const name=(row.current??row.prior).requirements?.[0].values.get('要求')
           const summary=node('summary')
-          summary.append(node('strong',row.id),node('span',name||'要求名なし'))
+          summary.append(node('strong',row.id),node('span',name||dgText('要求名なし')))
           if(row.changed.length)summary.append(node('span',row.changed.join('、'),'traceChange'))
-          if(row.issues.length)summary.append(node('span','確認 '+row.issues.length+'点','docCaution'))
-          if(!missing(row.risk))summary.append(node('span','残るリスク　'+row.risk,'traceRisk'))
+          if(row.issues.length)summary.append(node('span',dgText('確認 ')+row.issues.length+dgText('点'),'docCaution'))
+          if(!missing(row.risk))summary.append(node('span',dgText('残るリスク　')+row.risk,'traceRisk'))
           item.append(summary)
           item.addEventListener('toggle',()=>{
             if(!item.open||item.children.length>1)return
@@ -158,14 +158,14 @@ const documentTrace=(()=>{
             }
             if(explain(item,row)){
               const full=node('details','','traceSources')
-              full.append(node('summary','文書ごとの記載と行番号を見る'))
+              full.append(node('summary',dgText('文書ごとの記載と行番号を見る')))
               describe(full,row.current)
               item.append(full)
             }else if(row.current)describe(item,row.current)
-            if(request&&row.current)item.append(documentButton('この要求のコードを説明',()=>request(row)))
+            if(request&&row.current)item.append(documentButton(dgText('この要求のコードを説明'),()=>request(row)))
             if(row.prior&&row.changed.length){
               const old=node('details')
-              old.append(node('summary','変更前の記載'))
+              old.append(node('summary',dgText('変更前の記載')))
               describe(old,row.prior)
               item.append(old)
             }
@@ -184,28 +184,28 @@ const documentTrace=(()=>{
   }
   function editor(content,before,fields){
     const tools=node('details','','docTrace')
-    tools.append(node('summary','要求IDで設計・検証をつなぐ（任意）'),
-      node('p','同じIDのひな形を選択中の文書の末尾に追加します。既にあるIDはその文書では飛ばします。'))
-    const label=node('label','要求ID'),id=node('input')
+    tools.append(node('summary',dgText('要求IDで設計・検証をつなぐ（任意）')),
+      node('p',dgText('同じIDのひな形を選択中の文書の末尾に追加します。既にあるIDはその文書では飛ばします。')))
+    const label=node('label',dgText('要求ID')),id=node('input')
     id.maxLength=8
     id.onkeydown=e=>{if(e.key==='Enter')e.preventDefault()}
     label.append(id)
     const option=node('label'),include=node('input')
     include.type='checkbox'
-    option.append(include,'基本設計にAIの利用条件を含める')
+    option.append(include,dgText('基本設計にAIの利用条件を含める'))
     const drafts=()=>fields.filter(f=>f.box.checked).map(f=>({kind:f.kind,body:f.input.value}))
     const message=node('p')
     message.setAttribute('role','status')
     const preview=node('div')
     const refresh=()=>{
-      const trace=report(before,drafts(),'発議前の対応表')
-      preview.replaceChildren(trace??node('p','対象の見出しがありません。例　### 要求 R-001'))
+      const trace=report(before,drafts(),dgText('発議前の対応表'))
+      preview.replaceChildren(trace??node('p',dgText('対象の見出しがありません。例　### 要求 R-001')))
       if(trace)trace.open=true
       moveFocus(preview.firstChild.querySelector('summary')??preview.firstChild)
     }
-    const add=documentButton('ひな形を追加',()=>{
+    const add=documentButton(dgText('ひな形を追加'),()=>{
       const key=id.value.trim()
-      if(!/^R-[0-9]{3,6}$/.test(key)){message.textContent='R- に続けて半角数字を3〜6桁入力してください。';id.focus();return}
+      if(!/^R-[0-9]{3,6}$/.test(key)){message.textContent=dgText('R- に続けて半角数字を3〜6桁入力してください。');id.focus();return}
       const existing=read(drafts()).get(key)
       const additions=[]
       for(const {box,input,kind} of fields){
@@ -214,16 +214,16 @@ const documentTrace=(()=>{
         if(kind==='basic'&&include.checked)names.push(...ai)
         if(kind==='detailed')names.push(...review)
         const body=input.value+(input.value?'\n\n':'')+'### 要求 '+key+'\n'+names.map(k=>'- '+k+'：未記入').join('\n')
-        if(body.length>input.maxLength){message.textContent=documentTitles[kind]+'が文字数上限を超えるため、追加しませんでした。';return}
+        if(body.length>input.maxLength){message.textContent=documentTitles[kind]+dgText('が文字数上限を超えるため、追加しませんでした。');return}
         const parsed=read([{kind,body}]).get(key)
-        if(!parsed){message.textContent=documentTitles[kind]+'のコードブロックを閉じてください。';return}
+        if(!parsed){message.textContent=documentTitles[kind]+dgText('のコードブロックを閉じてください。');return}
         additions.push({input,body,kind})
       }
-      if(!additions.length){message.textContent='選択中の文書に '+key+' は追加済みです。';return}
+      if(!additions.length){message.textContent=dgText('選択中の文書に ')+key+dgText(' は追加済みです。');return}
       for(const {input,body} of additions)input.value=body
       documentDirty=true
       preview.replaceChildren()
-      message.textContent=key+' を追加しました。'+additions.map(a=>documentTitles[a.kind]).join('、')
+      message.textContent=key+dgText(' を追加しました。')+additions.map(a=>documentTitles[a.kind]).join('、')
       const {input,body}=additions[0]
       moveFocus(input)
       const pos=body.indexOf('未記入',body.lastIndexOf('### 要求 '))
@@ -237,9 +237,9 @@ const documentTrace=(()=>{
       id.value='R-'+String(i).padStart(3,'0')
     }
     suggest()
-    tools.append(label,option,add,documentButton('次の未使用IDを選ぶ',suggest),message)
+    tools.append(label,option,add,documentButton(dgText('次の未使用IDを選ぶ'),suggest),message)
     content.insertBefore(tools,fields[0].box.closest('.docField'))
-    content.append(documentButton('要求の対応表を確認',refresh),preview)
+    content.append(documentButton(dgText('要求の対応表を確認'),refresh),preview)
     content.oninput=e=>{
       if(e.target.closest('.docField'))preview.replaceChildren()
     }

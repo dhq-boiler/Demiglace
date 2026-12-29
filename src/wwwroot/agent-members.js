@@ -1,5 +1,5 @@
 'use strict'
-const agentLabels={...scopeLabels,builder:'実装',supervisor:'監督',judge:'司法'}
+const agentLabels={...scopeLabels,builder:dgText('実装'),supervisor:dgText('監督'),judge:dgText('司法')}
 const agentDuties=['builder','supervisor','judge']
 const agentPath=()=>'/'+selected+'/issue-agents'
 let agentDirectory,editingAgent
@@ -39,14 +39,14 @@ el('showAgents').onclick=()=>run(async()=>{
 function setAgentPermissions(values=[]){
   const allowed=agentDirectory.owners.find(o=>o.id===el('agentOwner').value)?.permissions||[]
   const box=el('agentPermissions')
-  box.replaceChildren(node('legend','許可する操作'))
+  box.replaceChildren(node('legend',dgText('許可する操作')))
   for(const key of ['read','run','evidence','observe','impact','inspect','translate','explain','dispatch','handoff']){
     const label=node('label',''),input=document.createElement('input')
     input.type='checkbox'
     input.value=key
     input.checked=values.includes(key)
     input.disabled=!allowed.includes(key)
-    label.append(input,agentLabels[key]+(input.disabled?'（責任者の権限外）':''))
+    label.append(input,agentLabels[key]+(input.disabled?dgText('（責任者の権限外）'):''))
     box.append(label)
   }
   const read=box.querySelector('[value=read]')
@@ -63,7 +63,7 @@ function setAgentPermissions(values=[]){
     if(box.querySelector(':is([value=run],[value=evidence]):checked'))read.checked=read.disabled=true
   }
   box.onchange=duty.onchange=sync
-  el('agentDuty').replaceChildren(new Option('なし',''),...agentDuties.filter(k=>allowed.includes(k)).map(k=>new Option(agentLabels[k],k)))
+  el('agentDuty').replaceChildren(new Option(dgText('なし'),''),...agentDuties.filter(k=>allowed.includes(k)).map(k=>new Option(agentLabels[k],k)))
   el('agentDuty').value=values.find(k=>agentDuties.includes(k))||''
   sync()
 }
@@ -75,8 +75,8 @@ function editAgent(agent){
   owner.disabled=el('agentAlias').readOnly=!!agent
   el('agentAlias').value=agent?.name||''
   el('cancelAgent').hidden=!agent
-  el('agentMode').textContent=agent?'AIの権限を編集':'AIエージェントを登録'
-  el('saveAgent').textContent=agent?'変更を保存':'登録する'
+  el('agentMode').textContent=agent?dgText('AIの権限を編集'):dgText('AIエージェントを登録')
+  el('saveAgent').textContent=agent?dgText('変更を保存'):dgText('登録する')
   el('saveAgent').disabled=!owner.value
   setAgentPermissions(agent?.permissions)
 }
@@ -85,15 +85,15 @@ el('cancelAgent').onclick=()=>editAgent()
 function renderAgentRoster(data){
   agentDirectory=data
   el('agentRoster').replaceChildren()
-  if(!data.items.length)el('agentRoster').textContent='AIエージェントは未登録です。'
+  if(!data.items.length)el('agentRoster').textContent=dgText('AIエージェントは未登録です。')
   for(const a of data.items){
     const active=data.owners.some(o=>o.id===a.owner)
-    const rights=active?a.permissions.map(k=>agentLabels[k]).join('・')||'担当名のみ':'責任者が無効'
-    const change=button('権限を編集',()=>{editAgent(a);moveFocus(el('agentPermissions').querySelector('input:enabled'))})
+    const rights=active?a.permissions.map(k=>agentLabels[k]).join('・')||dgText('担当名のみ'):dgText('責任者が無効')
+    const change=button(dgText('権限を編集'),()=>{editAgent(a);moveFocus(el('agentPermissions').querySelector('input:enabled'))})
     change.disabled=!active
-    row('agentRoster','AI　'+a.name+' ／ 責任者 '+(a.account||'元メンバー')+' ／ '+rights,change,
-      button('登録解除',()=>run(async()=>{
-        if(confirm(a.name+' の登録を解除し、専用キーを失効しますか？'))return saveAgentPolicy(a.owner,a.name,[],true)
+    row('agentRoster','AI　'+a.name+dgText(' ／ 責任者 ')+(a.account||dgText('元メンバー'))+' ／ '+rights,change,
+      button(dgText('登録解除'),()=>run(async()=>{
+        if(confirm(a.name+dgText(' の登録を解除し、専用キーを失効しますか？')))return saveAgentPolicy(a.owner,a.name,[],true)
       }),'danger'))
   }
   editAgent()
@@ -112,27 +112,27 @@ async function saveAgentPolicy(owner,name,permissions,remove=false){
     showMemberGroup(true)
   }
   moveFocus(el('showAgents'))
-  return remove?'AIの登録を解除しました。':'AIの権限を保存しました。専用キーは連携キー画面で発行してください。'
+  return remove?dgText('AIの登録を解除しました。'):dgText('AIの権限を保存しました。専用キーは連携キー画面で発行してください。')
 }
 form('agentPolicy',async()=>{
   const owner=el('agentOwner').value,name=el('agentAlias').value
   if(!editingAgent&&agentDirectory.items.some(a=>a.name===name&&a.owner===owner))
-    throw Error('登録済みです。一覧の「権限を編集」を選んでください。')
+    throw Error(dgText('登録済みです。一覧の「権限を編集」を選んでください。'))
   const values=[...el('agentPermissions').querySelectorAll(':checked')].map(i=>i.value)
   for(const key of ['impact','inspect','translate','explain'])
     if(values.includes(key)&&agentDirectory.items.some(a=>a!==editingAgent&&a.permissions.includes(key)))
-      throw Error(agentLabels[key]+'の担当は登録済みです。変更する場合は先に現在の担当の許可を外してください。')
+      throw Error(agentLabels[key]+dgText('の担当は登録済みです。変更する場合は先に現在の担当の許可を外してください。'))
   if(el('agentDuty').value)values.push(el('agentDuty').value)
   return saveAgentPolicy(owner,name,values)
 })
 async function loadMyAgents(){
   const {items}=await api(agentPath()+'?mine=true')
   const select=el('clientAgent')
-  select.replaceChildren(new Option('通常の連携',''),...items.filter(a=>a.permissions.length).map(a=>new Option('AI　'+a.name,a.name)))
+  select.replaceChildren(new Option(dgText('通常の連携'),''),...items.filter(a=>a.permissions.length).map(a=>new Option('AI　'+a.name,a.name)))
   select.onchange=()=>{
     const agent=items.find(a=>a.name===select.value)
     const rights=agent?.permissions
-    el('agentLimits').textContent=agent?'許可範囲　'+rights.map(k=>agentLabels[k]).join('・'):''
+    el('agentLimits').textContent=agent?dgText('許可範囲　')+rights.map(k=>agentLabels[k]).join('・'):''
     el('clientName').readOnly=!!agent
     el('clientName').value=agent?.name||''
     for(const [id,scope,role] of [['clientRun','run','run'],['clientEvidence','evidence','write']]){

@@ -1,6 +1,6 @@
 'use strict'
 let playConfig,trackId=0,pollTimer,clockTimer
-const modeName=req=>req.agentId?'再生してAIで調査':req.baseline?'修正を検証':'再生のみ'
+const modeName=req=>req.agentId?dgText('再生してAIで調査'):req.baseline?dgText('修正を検証'):dgText('再生のみ')
 const activeBatch=b=>b && ['waiting','active','stopping','blocked'].includes(b.state)
 const playOptions=(version,baseline)=>recipePath()+'/playback'+(version?'?version='+version+(baseline?'&baseline='+baseline:''):'')
 function announcePlayback(text){
@@ -22,10 +22,10 @@ function fillDevices(id=''){
   const ai=el('playMode').value==='ai'
   const devices=playConfig.devices.filter(d=>!ai||d.agent)
   picker.replaceChildren()
-  if(!ai)picker.add(new Option(playConfig.kit?'録画用の端末を選択':'対応端末に自動割当',''))
+  if(!ai)picker.add(new Option(playConfig.kit?dgText('録画用の端末を選択'):dgText('対応端末に自動割当'),''))
   for(const d of devices)picker.add(new Option(d.name+' · '+d.id.slice(0,8),d.id))
   if(id && devices.some(d=>d.id===id))picker.value=id
-  if(!picker.length)picker.add(new Option('登録AIのある端末なし',''))
+  if(!picker.length)picker.add(new Option(dgText('登録AIのある端末なし'),''))
   picker.disabled=devices.length===0
   updateControls()
 }
@@ -37,19 +37,19 @@ function updateControls(){
   const ai=mode==='ai',verify=mode==='verify'
   const agent=ai && d?.agent
   el('agentRow').hidden=!ai
-  el('agent').replaceChildren(new Option(agent?agent.model+' · '+agent.digest.slice(0,8):'未登録',agent?agent.id:''))
+  el('agent').replaceChildren(new Option(agent?agent.model+' · '+agent.digest.slice(0,8):dgText('未登録'),agent?agent.id:''))
   el('agent').disabled=true
   el('baselineRow').hidden=!verify
-  const note=ai&&!playConfig.supportsAgent?'AI 調査は保存例外サンプルの不具合版で利用できます。':ai?(agent?'端末内のOllamaに保存操作・例外名・行番号・スタック・タイトルの空判定だけを渡します。':
-    '保存例外サンプル用のAIを端末で登録し、端末・AIを更新してください。'):
-    verify?(!el('baseline').value?'修正前と修正後の確定版が必要です。':
-      compatible?'修正前 '+baselineHash.slice(0,12)+' → 修正後 '+r.environment.buildHash.slice(0,12)+' ／ ビルド以外は同一です。':
-      'ビルドだけを変更した確定版を選んでください。手順やテスト条件の変更は比較できません。'):'AIへの送信なし。'
-  const seen=d?(d.seen?'最終通信 '+localDate(d.seen):'通信未確認'):devices.length?'端末指定なし':'端末登録待ち'
-  el('capability').textContent=r.environment.process+' ／ 必要な能力 '+r.capabilities+' ／ '+seen
-  el('agentNote').textContent=(playConfig.kit?'指定端末で合成アプリの保存操作を実行し、結果と対象窓の無音MP4を返します。Windows Kit 専用ランナーが必要です。':fixture?'保存テストの'+playConfig.sample+'を操作し、判定・取得できたスタック'+(r.environment.recording?'・対象窓の無音MP4':'')+'をサーバに返します。':
-    'Windows端末では事前検査まで。ビルドとデータのハッシュを端末に渡し、検査結果を受け取ります。自動操作・録画は未対応です。')+note
-  el('enqueue').textContent=ai?'▶ 再生してAIで調査':verify?'▶ 修正を検証':'▶ 再生を予約'
+  const note=ai&&!playConfig.supportsAgent?dgText('AI 調査は保存例外サンプルの不具合版で利用できます。'):ai?(agent?dgText('端末内のOllamaに保存操作・例外名・行番号・スタック・タイトルの空判定だけを渡します。'):
+    dgText('保存例外サンプル用のAIを端末で登録し、端末・AIを更新してください。')):
+    verify?(!el('baseline').value?dgText('修正前と修正後の確定版が必要です。'):
+      compatible?dgText('修正前 ')+baselineHash.slice(0,12)+dgText(' → 修正後 ')+r.environment.buildHash.slice(0,12)+dgText(' ／ ビルド以外は同一です。'):
+      dgText('ビルドだけを変更した確定版を選んでください。手順やテスト条件の変更は比較できません。')):dgText('AIへの送信なし。')
+  const seen=d?(d.seen?dgText('最終通信 ')+localDate(d.seen):dgText('通信未確認')):devices.length?dgText('端末指定なし'):dgText('端末登録待ち')
+  el('capability').textContent=r.environment.process+dgText(' ／ 必要な能力 ')+r.capabilities+' ／ '+seen
+  el('agentNote').textContent=(playConfig.kit?dgText('指定端末で合成アプリの保存操作を実行し、結果と対象窓の無音MP4を返します。Windows Kit 専用ランナーが必要です。'):fixture?dgText('保存テストの')+playConfig.sample+dgText('を操作し、判定・取得できたスタック')+(r.environment.recording?dgText('・対象窓の無音MP4'):'')+dgText('をサーバに返します。'):
+    dgText('Windows端末では事前検査まで。ビルドとデータのハッシュを端末に渡し、検査結果を受け取ります。自動操作・録画は未対応です。'))+note
+  el('enqueue').textContent=ai?dgText('▶ 再生してAIで調査'):verify?dgText('▶ 修正を検証'):dgText('▶ 再生を予約')
   el('enqueue').disabled=!!((playConfig.kit&&!d)||(ai&&!agent)||(verify&&!compatible)||(activeBatch(shownBatch)&&shownBatch.actor===el('user').textContent))
   el('repeatBatch').hidden=!canRun()||!shownBatch||!!activeBatch(shownBatch)
   el('rerun').hidden=el('repeatBatch').hidden||!shownBatch?.runs.length
@@ -65,16 +65,16 @@ async function openPlayback(version){
   el('playVersion').replaceChildren()
   el('baseline').replaceChildren()
   for(let n=config.latest;n>=1;n--){
-    el('playVersion').add(new Option('確定版 '+n,n))
-    if(n<target.version)el('baseline').add(new Option('確定版 '+n,n))
+    el('playVersion').add(new Option(dgText('確定版 ')+n,n))
+    if(n<target.version)el('baseline').add(new Option(dgText('確定版 ')+n,n))
   }
   el('playVersion').value=target.version
-  el('playBuild').textContent='ビルド '+r.environment.buildHash.slice(0,12)
+  el('playBuild').textContent=dgText('ビルド ')+r.environment.buildHash.slice(0,12)
   el('playBuild').title=r.environment.buildHash
   el('queueEntry').hidden=el('enqueue').hidden=el('refreshAgents').hidden=el('scopeBox').hidden=!canRun()
   el('playMode').value='play'
   const max=r.safeRepeat?Math.min(10,Math.floor(86400/r.timeoutSeconds)):1
-  el('attempts').replaceChildren(...Array.from({length:max},(_,i)=>new Option((i+1)+' 回',i+1)))
+  el('attempts').replaceChildren(...Array.from({length:max},(_,i)=>new Option((i+1)+dgText(' 回'),i+1)))
   fillDevices()
   el('playEmpty').hidden=true
   el('playback').hidden=false
@@ -94,7 +94,7 @@ async function configureMode(id){
 }
 async function restoreSettings(req){
   const d=playConfig.devices.find(x=>req.agentId?x.agent?.id===req.agentId:x.id===req.deviceId)
-  if((req.deviceId||req.agentId)&&!d)throw Error('元の端末またはAIが解除されています。端末・AIを更新してください。')
+  if((req.deviceId||req.agentId)&&!d)throw Error(dgText('元の端末またはAIが解除されています。端末・AIを更新してください。'))
   el('playMode').value=req.agentId?'ai':req.baseline?'verify':'play'
   if(req.baseline)el('baseline').value=req.baseline
   el('attempts').value=req.count
@@ -108,18 +108,18 @@ el('playMode').onchange=el('baseline').onchange=()=>run(()=>configureMode(el('pl
 el('playDevice').onchange=updateControls
 el('checkPublished').onclick=()=>run(async()=>{
   await openPlayback()
-  if(!playConfig)return '確定した再現手順はまだありません。'
+  if(!playConfig)return dgText('確定した再現手順はまだありません。')
   moveFocus(el('playVersion'))
-  return '確定版を取得しました。再生は開始していません。'
+  return dgText('確定版を取得しました。再生は開始していません。')
 })
 el('refreshAgents').onclick=()=>run(async()=>{
   playConfig=await api(playOptions(playConfig.target.version,el('baseline').value))
   fillDevices(el('playDevice').value)
-  return '再生先を更新しました。選択内容を確認してください。'
+  return dgText('再生先を更新しました。選択内容を確認してください。')
 })
 el('repeatBatch').onclick=()=>run(async()=>{
   await restoreSettings(previousSettings())
-  return '履歴の条件を設定しました。まだ予約していません。'
+  return dgText('履歴の条件を設定しました。まだ予約していません。')
 })
 
 function previousSettings(){
@@ -133,7 +133,7 @@ el('rerun').onclick=()=>run(async()=>{
   if(el('enqueue').disabled || req.digest!==playConfig.target.digest ||
      (req.deviceId && el('playDevice').value!==req.deviceId) ||
      (req.agentId && el('agent').value!==req.agentId))
-    throw Error('端末・AI・手順版が一致しません。設定を更新してください。')
+    throw Error(dgText('端末・AI・手順版が一致しません。設定を更新してください。'))
   return submitReplay()
 })
 
@@ -152,32 +152,32 @@ function trackBatch(batch,active,waitingFor){
   const r=playConfig.target.recipe
   const step=r.steps[0]
   const reason={
-    registration:'Windows端末の登録を待っています。',
-    preflight:'端末の事前検査を受信しました。自動実行には未対応です。',
-    capacity:'同時実行枠の解放を待っています。',
-    offline:'直近2分に端末からの応答がありません。ランナーを確認してください。'
+    registration:dgText('Windows端末の登録を待っています。'),
+    preflight:dgText('端末の事前検査を受信しました。自動実行には未対応です。'),
+    capacity:dgText('同時実行枠の解放を待っています。'),
+    offline:dgText('直近2分に端末からの応答がありません。ランナーを確認してください。')
   }
   const detail={
-    waiting:reason[waitingFor]||(playConfig.kit?'指定した端末で windows-kit ランナーを起動してください。':playConfig.fixture?'対応端末の取得待ちです。指定先で save-demo が待機中か確認してください。':
-      '事前検査のみ対応しています。検査後も自動実行待ちのままです。'),
-    preparing:'初期状態を復元しています。',
-    playing:r.steps.length===1?'手順 1 / 1　'+actionNames[step.action]+' ／ '+step.target:'全 '+r.steps.length+' 手順 ／ 現在の番号は未報告です。',
-    diagnosing:'観測値を照合しています。',investigating:'診断結果から原因の仮説を作成しています。',
-    stopping:'端末からの停止・解放報告を待っています。',blocked:'端末の解放が未確認です。再割当を停止しています。',
-    revoked:'実行権限・端末・AIの登録を確認してください。',expired:'受付期限を過ぎました。'
+    waiting:reason[waitingFor]||(playConfig.kit?dgText('指定した端末で windows-kit ランナーを起動してください。'):playConfig.fixture?dgText('対応端末の取得待ちです。指定先で save-demo が待機中か確認してください。'):
+      dgText('事前検査のみ対応しています。検査後も自動実行待ちのままです。')),
+    preparing:dgText('初期状態を復元しています。'),
+    playing:r.steps.length===1?dgText('手順 1 / 1　')+actionNames[step.action]+' ／ '+step.target:dgText('全 ')+r.steps.length+dgText(' 手順 ／ 現在の番号は未報告です。'),
+    diagnosing:dgText('観測値を照合しています。'),investigating:dgText('診断結果から原因の仮説を作成しています。'),
+    stopping:dgText('端末からの停止・解放報告を待っています。'),blocked:dgText('端末の解放が未確認です。再割当を停止しています。'),
+    revoked:dgText('実行権限・端末・AIの登録を確認してください。'),expired:dgText('受付期限を過ぎました。')
   }
-  const status='第'+batch.number+'群 ／ '+queueLabels[phase]+' ／ '+batch.runs.length+' / '+batch.request.count+' 回'+(detail[phase]?'　'+detail[phase]:'')
-  const result=status+(!active && last && verdictNames[last.verdict]?' ／ 最終試行 '+verdictNames[last.verdict]:'')
+  const status=dgText('第')+batch.number+dgText('群 ／ ')+queueLabels[phase]+' ／ '+batch.runs.length+' / '+batch.request.count+dgText(' 回')+(detail[phase]?'　'+detail[phase]:'')
+  const result=status+(!active && last && verdictNames[last.verdict]?dgText(' ／ 最終試行 ')+verdictNames[last.verdict]:'')
   if(el('playStatus').textContent!==result)el('playStatus').textContent=result
   announcePlayback(result)
-  el('stepInfo').textContent=active?'自動更新中 ・ 画面を閉じても予約は継続します。':''
+  el('stepInfo').textContent=active?dgText('自動更新中 ・ 画面を閉じても予約は継続します。'):''
   el('remaining').textContent=''
   if(!active)return
   if(phase!=='blocked'){
     const end=waiting?Date.parse(batch.expires):Math.min(Date.parse(batch.expires),Date.parse(last.deadline))
     const tick=()=>{
       const sec=Math.max(0,Math.ceil((end-Date.now())/1000))
-      el('remaining').textContent=(waiting?'受付期限まで ':'実行期限まで ')+(sec>=3600?Math.floor(sec/3600)+'時間 ':'')+Math.floor(sec/60)%60+'分 '+sec%60+'秒'
+      el('remaining').textContent=(waiting?dgText('受付期限まで '):dgText('実行期限まで '))+(sec>=3600?Math.floor(sec/3600)+dgText('時間 '):'')+Math.floor(sec/60)%60+dgText('分 ')+sec%60+dgText('秒')
     }
     tick()
     clockTimer=setInterval(tick,1000)
@@ -198,21 +198,21 @@ function trackBatch(batch,active,waitingFor){
             const lostFocus=el('batchInfo').contains(document.activeElement)||document.activeElement===el('cancelBatch')
             showQueue(result)
             if(lostFocus && (document.activeElement===document.body||el('cancelBatch').hidden))moveFocus(el('playStatus'))
-            if(recovered)announcePlayback('通信が復旧しました。'+el('playStatus').textContent)
+            if(recovered)announcePlayback(dgText('通信が復旧しました。')+el('playStatus').textContent)
             if(!activeBatch(next))await refreshRegressions()
             return
           }
           if(recovered){
-            el('stepInfo').textContent='通信が復旧しました。自動更新中です。'
-            announcePlayback('通信が復旧しました。'+el('playStatus').textContent)
+            el('stepInfo').textContent=dgText('通信が復旧しました。自動更新中です。')
+            announcePlayback(dgText('通信が復旧しました。')+el('playStatus').textContent)
           }
         }
       }catch(error){
         if(id!==trackId)return
-        if(error.status===403||error.status===404){clearPlayback();announcePlayback('実行状況を取得できません。課題と閲覧権限を確認してください。');return}
-        el('syncWarning').textContent='通信が途切れました。最後の確認結果を表示中です。自動で再接続します。'
+        if(error.status===403||error.status===404){clearPlayback();announcePlayback(dgText('実行状況を取得できません。課題と閲覧権限を確認してください。'));return}
+        el('syncWarning').textContent=dgText('通信が途切れました。最後の確認結果を表示中です。自動で再接続します。')
         el('syncWarning').hidden=false
-        el('stepInfo').textContent='再接続中 ／ 残り時間は推定です。'
+        el('stepInfo').textContent=dgText('再接続中 ／ 残り時間は推定です。')
         announcePlayback(el('syncWarning').textContent)
       }
     }

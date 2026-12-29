@@ -61,6 +61,7 @@ sealed partial class Store
                 AssigneeName=x.Assignee is Guid a ? p.Members.GetValueOrDefault(a)?.Caption() : null })
             .ToArray();
         return new { items = summaries, agents, viewer=actor,flow=page==0?Flow(project):null, more = count > (long)end*PageSize,
+            publicIssueIndex = project==DogfoodingProject,
             tags = page == 0 ? TagsFor(project) : null,
             candidates = p.Members[actor].Allows("write") && page == 0 ? Candidates(p).ToArray() : [] };
     }

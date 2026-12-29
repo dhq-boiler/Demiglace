@@ -1,24 +1,24 @@
 'use strict'
 const railItems = [
-  ['projectHub','プロジェクト','M3 6h7l2 2h9v12H3zM3 11h18'],
-  ['specDoc','要件定義書','M6 3h12v18H6zM9 8h6M9 12h3M9 16l2 2 4-4'],
-  ['basicDoc','基本設計書','M3 4h18v16H3zM3 9h18M10 9v11'],
-  ['detailDoc','詳細設計書','M5 3h14v18H5zM10 9l-3 3 3 3M14 9l3 3-3 3'],
-  ['charter','プロジェクト憲章','M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'],
-  ['decisions','意思決定','M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z'],
-  ['chamber','要件審議','M5 3h14v18H5zM9 8h6M9 12h6M9 16h3'],
-  ['journal','システム監査','M12 2l9 4v6q-1 6-9 10-8-4-9-10V6zM8 12l3 3 5-6'],
-  ['issues','課題一覧','M3 6l2 2 4-5M12 6h9M3 13l2 2 4-5M12 13h9M4 20h4M12 20h9'],
-  ['pulls','プルリクエスト','M6 8v8M4 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M4 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M18 16V9q0-3-3-3h-3l3-3m-3 3 3 3'],
-  ['tagManager','タグ管理','M3 3h9l9 9-9 9-9-9zM8 8h.1'],
-  ['inbox','通知','M3 17h18l-2-3V9a7 7 0 00-14 0v5zM10 21h4'],
-  ['reportTop','開いている課題','M5 3h14v18H5zM10 8l6 4-6 4z'],
-  ['clients','連携キー','M14 13a6 6 0 10-3-3L3 18v3h4v-3h3zM16 7h.1'],
-  ['devices','Windows 端末','M3 4h18v13H3zM12 17v4M8 21h8'],
-  ['cloud','クラウド見積','M6 18a4 4 0 010-8 6 6 0 0112-1 4.5 4.5 0 010 9zM9 9l3 3 3-3M12 12v4M9 14h6'],
-  ['trialBudget','試験予算','M3 5h18v15H3zM3 9h18M7 15h4'],
-  ['protection','証跡の保護','M5 10h14v11H5zM8 10V7a4 4 0 018 0v3M12 14v3'],
-  ['admin','メンバー','M12 8a4 4 0 11-8 0 4 4 0 018 0M2 21v-2a6 5 0 0112 0v2M16 5q6 3 0 6M17 15q5 1 5 6']
+  ['projectHub',dgText('プロジェクト'),'M3 6h7l2 2h9v12H3zM3 11h18'],
+  ['specDoc',dgText('要件定義書'),'M6 3h12v18H6zM9 8h6M9 12h3M9 16l2 2 4-4'],
+  ['basicDoc',dgText('基本設計書'),'M3 4h18v16H3zM3 9h18M10 9v11'],
+  ['detailDoc',dgText('詳細設計書'),'M5 3h14v18H5zM10 9l-3 3 3 3M14 9l3 3-3 3'],
+  ['charter',dgText('プロジェクト憲章'),'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'],
+  ['decisions',dgText('意思決定'),'M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z'],
+  ['chamber',dgText('要件審議'),'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3'],
+  ['journal',dgText('システム監査'),'M12 2l9 4v6q-1 6-9 10-8-4-9-10V6zM8 12l3 3 5-6'],
+  ['issues',dgText('課題一覧'),'M3 6l2 2 4-5M12 6h9M3 13l2 2 4-5M12 13h9M4 20h4M12 20h9'],
+  ['pulls',dgText('プルリクエスト'),'M6 8v8M4 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M4 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M18 16V9q0-3-3-3h-3l3-3m-3 3 3 3'],
+  ['tagManager',dgText('タグ管理'),'M3 3h9l9 9-9 9-9-9zM8 8h.1'],
+  ['inbox',dgText('通知'),'M3 17h18l-2-3V9a7 7 0 00-14 0v5zM10 21h4'],
+  ['reportTop',dgText('開いている課題'),'M5 3h14v18H5zM10 8l6 4-6 4z'],
+  ['clients',dgText('連携キー'),'M14 13a6 6 0 10-3-3L3 18v3h4v-3h3zM16 7h.1'],
+  ['devices',dgText('Windows 端末'),'M3 4h18v13H3zM12 17v4M8 21h8'],
+  ['cloud',dgText('クラウド見積'),'M6 18a4 4 0 010-8 6 6 0 0112-1 4.5 4.5 0 010 9zM9 9l3 3 3-3M12 12v4M9 14h6'],
+  ['trialBudget',dgText('試験予算'),'M3 5h18v15H3zM3 9h18M7 15h4'],
+  ['protection',dgText('証跡の保護'),'M5 10h14v11H5zM8 10V7a4 4 0 018 0v3M12 14v3'],
+  ['admin',dgText('メンバー'),'M12 8a4 4 0 11-8 0 4 4 0 018 0M2 21v-2a6 5 0 0112 0v2M16 5q6 3 0 6M17 15q5 1 5 6']
 ]
 const workspacePaths={
   ...Object.fromEntries(railItems.map(([id,,path])=>[id,path])),
@@ -129,8 +129,8 @@ function drawOverview(){
     const link=node('a','')
     link.href=projectPath(key)
     link.append(workspaceIcon(key),node('strong',label),node('span',dutyAccess(dutyRoles)[key]))
-    if(key==='issues'&&!usesReader(key))link.append(node('b',refs.length+'件'))
-    if(key==='decisions'&&dashboard)link.append(node('b','判断待ち '+el('waitingCount').textContent))
+    if(key==='issues'&&!usesReader(key))link.append(node('b',refs.length+dgText('件')))
+    if(key==='decisions'&&dashboard)link.append(node('b',dgText('判断待ち ')+el('waitingCount').textContent))
     link.append(workspaceIcon('next'))
     links.append(link)
   }
@@ -199,7 +199,7 @@ function showPage(id,mode='push',focus=false,invite=false){
   if(id!=='reportTop')el('workThreads').open=false
   hide(el('playback'),id!=='playback')
   el('playEmpty').hidden=id!=='playback'||!el('playback').hidden
-  el('emptyPlayHint').textContent=writable?'再現手順を作成し、確定するとここで再生・検証できます。':'編集担当者が手順を確定すると、ここで結果を確認できます。'
+  el('emptyPlayHint').textContent=writable?dgText('再現手順を作成し、確定するとここで再生・検証できます。'):dgText('編集担当者が手順を確定すると、ここで結果を確認できます。')
   hide(el('activity'),!['activity','comments'].includes(id))
   hide(el('recipes'),id!=='activity')
   hide(el('comments'),id!=='comments')
@@ -223,8 +223,8 @@ function showPage(id,mode='push',focus=false,invite=false){
     link.href=projectPath(link.dataset.page)
     if(link.dataset.page===menu)link.setAttribute('aria-current','page')
   }
-  const section={reportTop:'詳細',playback:'再現と検証',activity:'再現手順',comments:'タイムライン'}
-  const label=inviting?'メンバーを招待':id==='overview'?'プロジェクトダッシュボード':detail?section[id]+' | '+el('issueHeading').textContent:
+  const section={reportTop:dgText('詳細'),playback:dgText('再現と検証'),activity:dgText('再現手順'),comments:dgText('タイムライン')}
+  const label=inviting?dgText('メンバーを招待'):id==='overview'?dgText('プロジェクトダッシュボード'):detail?section[id]+' | '+el('issueHeading').textContent:
     id==='issues'?issueDesk(dutyRoles).title:railItems.find(([key])=>key===id)[1]
   document.title=(selected&&id!=='projectHub'?el('heading').textContent+' ｜ ':'')+label+' | Demiglace'
   const fragment=mode==='replace'&&(documentPages[id]||id==='charter')&&route().project===selected&&passageTarget(id)?location.hash:''
@@ -303,10 +303,10 @@ function updateNavigation(){
       const link=document.createElement('a')
       link.dataset.page=id
       link.href=projectPath(id)
-      link.append(workspaceIcon(id),id==='projectHub'?(systemAdmin?'プロジェクト一覧':'参加先'):id==='issues'?issueDesk(dutyRoles).title:label)
+      link.append(workspaceIcon(id),id==='projectHub'?(systemAdmin?dgText('プロジェクト一覧'):dgText('参加先')):id==='issues'?issueDesk(dutyRoles).title:label)
       const action=dutyAccess(dutyRoles)[id]
       link.title=action
-      if(action.startsWith('閲覧のみ'))link.append(node('small','閲覧','readBadge'))
+      if(action.startsWith(dgText('閲覧のみ')))link.append(node('small',dgText('閲覧'),'readBadge'))
       if(id==='inbox')link.append(node('span','','unread'))
       link.onclick=event=>{
         if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return
@@ -318,7 +318,7 @@ function updateNavigation(){
   }
   if(!visible.length){
     page=''
-    document.title='ログイン | Demiglace'
+    document.title=dgText('ログイン | Demiglace')
     return
   }
   updateUnread()
@@ -349,7 +349,7 @@ function updateStatePicks(selectedState){
   const box=el('statePicks')
   const counts={'':refs.length}
   for(const item of refs)counts[item.state]=(counts[item.state]||0)+1
-  for(const [state,label] of Object.entries({'':'すべて',...states})){
+  for(const [state,label] of Object.entries({'':dgText('すべて'),...states})){
     let pick=box.querySelector('[data-state="'+state+'"]')
     if(!pick){
       pick=button(label,()=>{

@@ -62,7 +62,7 @@ function passageLinks(doc,content,scope,active){
     const type=item.tagName==='P'?'p':'h',block=type+(++counts[type])
     const url=scope.base+block
     item.classList.add('dgPassage')
-    const label=(type==='h'?'見出し':'段落')+counts[type]+'へのリンクをコピー'
+    const label=(type==='h'?dgText('見出し'):dgText('段落'))+counts[type]+dgText('へのリンクをコピー')
     const copy=doc.createElement('button')
     copy.type='button'
     copy.className='dgLink'
@@ -76,11 +76,11 @@ function passageLinks(doc,content,scope,active){
         await navigator.clipboard.writeText(url)
         if(!active())return
         copy.classList.add('copied')
-        copy.title='コピーしました'
-        setNotice('リンクをコピーしました。閲覧には対象プロジェクトへの参加が必要です。')
+        copy.title=dgText('コピーしました')
+        setNotice(dgText('リンクをコピーしました。閲覧には対象プロジェクトへの参加が必要です。'))
         setTimeout(()=>{copy.classList.remove('copied');copy.title=label},1800)
       }catch{
-        if(active())window.prompt('リンクを選択してコピーしてください。',url)
+        if(active())window.prompt(dgText('リンクを選択してコピーしてください。'),url)
       }
     }
     item.prepend(copy)
@@ -89,7 +89,7 @@ function passageLinks(doc,content,scope,active){
   if(scope.target)requestAnimationFrame(()=>requestAnimationFrame(()=>{
     if(!active())return
     if(!destination?.isConnected){
-      setNotice('指定された見出しまたは段落が見つかりません。')
+      setNotice(dgText('指定された見出しまたは段落が見つかりません。'))
       return
     }
     destination.tabIndex=-1

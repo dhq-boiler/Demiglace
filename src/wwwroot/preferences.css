@@ -1,0 +1,32 @@
+.preferences{display:inline-flex;align-items:center;gap:.45rem;flex:none}
+.preferences button,#rail .preferences button{
+  display:inline-flex;align-items:center;justify-content:center;gap:.4rem;
+  margin:0;padding:0 .66rem;height:2.4rem;min-width:2.4rem;min-height:2.4rem;
+  font:600 .83rem/1.2 system-ui,sans-serif;letter-spacing:.02em;
+  background:transparent;color:inherit;border:1px solid currentColor;
+  border-color:color-mix(in srgb,currentColor 45%,transparent);
+  border-radius:.65rem;cursor:pointer;white-space:nowrap;box-shadow:none
+}
+.preferences button:hover,#rail .preferences button:hover{background:color-mix(in srgb,currentColor 10%,transparent)}
+.preferences button:focus-visible{outline:3px solid currentColor;outline-offset:3px}
+.preferences svg{width:1.1rem;height:1.1rem;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.preferences .themeSwitch svg{width:1.3rem;height:1.3rem}
+.preferences .sun,.preferences .moon{transform-origin:center}
+[data-theme=dark] .preferences .moon,[data-theme=light] .preferences .sun{opacity:0;transform:rotate(-45deg) scale(.45)}
+.health header{flex-wrap:wrap;gap:1rem}
+.health .preferences{margin-left:auto}
+@media(min-width:901px){
+  #rail:has(#railNav:not(:empty)) .brand{padding-bottom:0}
+  #rail .preferences{margin-inline-start:.6rem}
+  main:has(#home[hidden]) #rail .preferences{margin:0}
+}
+@media(max-width:460px){
+  #rail .preferences{gap:.3rem}
+  #rail .preferences button{padding:0 .45rem}
+  #rail .localeSwitch svg{display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+  .preferences .sun,.preferences .moon{transition:opacity .14s ease-out,transform .2s ease-out}
+  .preferences button{transition:background-color .16s ease-out,transform .14s ease-out}
+  .preferences button:active{transform:scale(.95)}
+}

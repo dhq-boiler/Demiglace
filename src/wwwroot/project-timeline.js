@@ -22,7 +22,7 @@ function updateNameButton(){
 async function loadProjectHistory({edit=false,save=false,older=false}={}){
   const project=selected,request=++historyRequest
   const members=memberView
-  el('historyLabel').textContent=(members?'メンバーの変更履歴':'プロジェクト名の履歴')+'（古い順）'
+  el('historyLabel').textContent=(members?dgText('メンバーの変更履歴'):dgText('プロジェクト名の履歴'))+dgText('（古い順）')
   el('nameHistory').setAttribute('aria-pressed',String(!members))
   el('memberHistory').setAttribute('aria-pressed',String(members))
   if(!older&&!save){
@@ -33,7 +33,7 @@ async function loadProjectHistory({edit=false,save=false,older=false}={}){
   const status=el('projectHistoryStatus')
   const events=el('projectEvents')
   const input=el('nextProjectName')
-  status.textContent=save?'保存中…':'確認中…'
+  status.textContent=save?dgText('保存中…'):dgText('確認中…')
   projectHistory.inert=true
   try{
     const data=save
@@ -56,16 +56,16 @@ async function loadProjectHistory({edit=false,save=false,older=false}={}){
       item.tabIndex=-1
       rows.push(item)
       if(members){
-        const actions={'display-name':'表示名を変更',create:'管理者として参加',invite:'招待',accept:'参加を承諾',change:'権限・期限を変更',revoke:'参加・招待を失効'}
-        const describe=g=>g?(g.displayName||g.name)+' ／ '+(g.pending?'招待中 ／ ':'')+roles(g)+(g.until?'':' ／ 無期限'):'未所属'
-        item.append(node('small',new Date(event.at).toLocaleString('ja-JP')+' ／ 操作者 '+event.actor),
+        const actions={'display-name':dgText('表示名を変更'),create:dgText('管理者として参加'),invite:dgText('招待'),accept:dgText('参加を承諾'),change:dgText('権限・期限を変更'),revoke:dgText('参加・招待を失効')}
+        const describe=g=>g?(g.displayName||g.name)+' ／ '+(g.pending?dgText('招待中 ／ '):'')+roles(g)+(g.until?'':dgText(' ／ 無期限')):dgText('未所属')
+        item.append(node('small',new Date(event.at).toLocaleString(dgPreferences.locale)+dgText(' ／ 操作者 ')+event.actor),
           node('strong',event.target+' ／ '+actions[event.action]),
-          node('div','変更前　'+describe(event.previous)),node('div','変更後　'+describe(event.grant)))
+          node('div',dgText('変更前　')+describe(event.previous)),node('div',dgText('変更後　')+describe(event.grant)))
       }else{
-        item.append(node('small',new Date(event.at).toLocaleString('ja-JP')+' ／ '+event.actor),
-          node('strong',event.previous===null?'プロジェクトを作成':'プロジェクト名を変更'))
-        if(event.previous!==null)item.append(node('div','変更前　'+event.previous))
-        item.append(node('div',(event.previous===null?'':'変更後　')+event.name))
+        item.append(node('small',new Date(event.at).toLocaleString(dgPreferences.locale)+' ／ '+event.actor),
+          node('strong',event.previous===null?dgText('プロジェクトを作成'):dgText('プロジェクト名を変更')))
+        if(event.previous!==null)item.append(node('div',dgText('変更前　')+event.previous))
+        item.append(node('div',(event.previous===null?'':dgText('変更後　'))+event.name))
       }
       item.dataset.revision=event.revision
       olderNames=event.revision
@@ -73,7 +73,7 @@ async function loadProjectHistory({edit=false,save=false,older=false}={}){
     events.prepend(...oldestFirst(rows))
     el('lastProjectEvent').hidden=events.children.length<2
     el('olderProjectEvents').hidden=!data.more
-    status.textContent=save?'プロジェクト名を保存しました。':''
+    status.textContent=save?dgText('プロジェクト名を保存しました。'):''
     projectHistory.inert=false
     if(older)events.firstElementChild?.focus()
     else if(edit)input.focus()
@@ -87,7 +87,7 @@ async function loadProjectHistory({edit=false,save=false,older=false}={}){
 }
 function openProjectHistory(edit,members=false){
   resetProjectHistory()
-  el('projectHistoryTitle').textContent=edit?'プロジェクト設定':'プロジェクトのタイムライン'
+  el('projectHistoryTitle').textContent=edit?dgText('プロジェクト設定'):dgText('プロジェクトのタイムライン')
   el('historyFilter').hidden=edit||!dutyRoles.some(role=>['manage','audit'].includes(role))
   memberView=members&&!el('historyFilter').hidden
   projectHistory.showModal()
@@ -113,8 +113,8 @@ el('projectRename').onsubmit=event=>{
 }
 function leaveProjectHistory(){
   if(projectHistory.inert||logoSaving)return
-  if(logoDraft&&!confirm("保存していないロゴを破棄しますか？"))return
-  if(!el('projectRename').hidden&&previousName!==el('nextProjectName').value&&!confirm('編集中の名前を破棄しますか？'))return
+  if(logoDraft&&!confirm(dgText("保存していないロゴを破棄しますか？")))return
+  if(!el('projectRename').hidden&&previousName!==el('nextProjectName').value&&!confirm(dgText('編集中の名前を破棄しますか？')))return
   resetProjectHistory()
 }
 el('closeProjectHistory').onclick=leaveProjectHistory

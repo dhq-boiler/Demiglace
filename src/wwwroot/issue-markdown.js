@@ -2,7 +2,7 @@
 let mdTemplate
 function createMarkdown(comment=false,reader=null){
   let mdSession
-  const label=comment?'コメント':'詳細'
+  const label=comment?dgText('コメント'):dgText('詳細')
   const limit=comment?4000:8000
   const control=id=>el(comment?'noteMd'+id.slice(2):id)
   const canEditMarkdown=()=>!reader&&writable&&(comment||!approvalLocked(current?.state))
@@ -22,13 +22,13 @@ function createMarkdown(comment=false,reader=null){
   function updateMarkdown(s){
     if(reader)return
     const view=s.editor?.isPreview()
-    control('mdPreview').textContent=view?'編集に戻る':'プレビュー'
+    control('mdPreview').textContent=view?dgText('編集に戻る'):dgText('プレビュー')
     control('mdImage').disabled=!!view||!s.editor||s.processing
     control('mdPreview').disabled=!s.editor||s.processing
     control('mdMode').disabled=s.processing
     const n=s.source.value.length
     const added=activeImages(s)
-    control('mdCount').textContent=n+' / '+limit+'文字'+(added.length?' ・ 未保存の画像 '+added.length+'枚':'')
+    control('mdCount').textContent=n+' / '+limit+dgText('文字')+(added.length?dgText(' ・ 未保存の画像 ')+added.length+dgText('枚'):'')
     control('mdCount').classList.toggle('error',n>limit)
   }
   async function insertMarkdownImage(s,file,range){
@@ -38,31 +38,31 @@ function createMarkdown(comment=false,reader=null){
     const status=control('mdStatus')
     try{
       if(!['image/png','image/jpeg','image/webp'].includes(file.type)||file.size>16*1024*1024)
-        throw Error('16 MiB 以下の PNG・JPEG・WebP を選んでください。')
-      status.textContent='画像を準備中…'
+        throw Error(dgText('16 MiB 以下の PNG・JPEG・WebP を選んでください。'))
+      status.textContent=dgText('画像を準備中…')
       const image=await createImageBitmap(file)
       const canvas=document.createElement('canvas')
       try{
-        if(image.width*image.height>16777216)throw Error('画像の解像度を下げてください。')
+        if(image.width*image.height>16777216)throw Error(dgText('画像の解像度を下げてください。'))
         canvas.width=image.width
         canvas.height=image.height
         canvas.getContext('2d').drawImage(image,0,0)
       }finally{image.close()}
       const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'))
       if(s!==mdSession)return
-      if(!range.current())throw Error('編集位置が変わりました。もう一度挿入してください。')
+      if(!range.current())throw Error(dgText('編集位置が変わりました。もう一度挿入してください。'))
       const id=crypto.randomUUID()
-      const label=range.text.slice(range.start,range.end).replace(/[\[\]\r\n]/g,' ').trim()||'画像'
+      const label=range.text.slice(range.start,range.end).replace(/[\[\]\r\n]/g,' ').trim()||dgText('画像')
       const markdown='!['+label+imagePath(id)
-      if(range.text.length-range.end+range.start+markdown.length>limit)throw Error('画像を含めて'+limit+'文字以内にしてください。')
+      if(range.text.length-range.end+range.start+markdown.length>limit)throw Error(dgText('画像を含めて')+limit+dgText('文字以内にしてください。'))
       const added=activeImages(s)
       if(!blob||added.length>=12||added.reduce((size,[,b])=>size+b.size,blob.size)>1048576)
-        throw Error('今回追加する画像は PNG 変換後の合計で 1 MiB・12枚までです。画像を縮小してください。')
+        throw Error(dgText('今回追加する画像は PNG 変換後の合計で 1 MiB・12枚までです。画像を縮小してください。'))
       s.pending.set(id,blob)
       range.insert(range.start,range.end,markdown,0)
-      status.textContent='画像を挿入しました。保存すると共有されます。'
+      status.textContent=dgText('画像を挿入しました。保存すると共有されます。')
     }catch(error){
-      if(s===mdSession)status.textContent=error.name==='Error'?error.message:'画像を読み取れませんでした。'
+      if(s===mdSession)status.textContent=error.name==='Error'?error.message:dgText('画像を読み取れませんでした。')
     }finally{
       s.processing=false
       if(s===mdSession)updateMarkdown(s)
@@ -71,8 +71,8 @@ function createMarkdown(comment=false,reader=null){
   async function markdownImages(){
     const s=mdSession
     if(!s)return []
-    if(s.processing)throw Error('画像の準備が終わってから保存してください。')
-    if(s.source.value.length>limit)throw Error(label+'は'+limit+'文字以内にしてください。')
+    if(s.processing)throw Error(dgText('画像の準備が終わってから保存してください。'))
+    if(s.source.value.length>limit)throw Error(label+dgText('は')+limit+dgText('文字以内にしてください。'))
     return Promise.all(activeImages(s).map(async([id,blob])=>{
       const data=await new Promise((resolve,reject)=>{
         const reader=new FileReader()
@@ -96,8 +96,8 @@ function createMarkdown(comment=false,reader=null){
       const url=URL.createObjectURL(blob)
       s.urls.push(url)
       img.src=url
-      img.onerror=()=>img.replaceWith('画像を表示できません')
-    }catch{img.replaceWith('画像を取得できません（期限・権限・接続を確認）')}
+      img.onerror=()=>img.replaceWith(dgText('画像を表示できません'))
+    }catch{img.replaceWith(dgText('画像を取得できません（期限・権限・接続を確認）'))}
   }
   function mountMarkdown(entries){
     clearMarkdown()
@@ -119,7 +119,7 @@ function createMarkdown(comment=false,reader=null){
   }
   async function openMarkdownFrame(s,preview){
     const frame=document.createElement('iframe')
-    frame.title=reader?(reader.title||'コメント本文'):label+'の Markdown エディタ'
+    frame.title=reader?(reader.title||dgText('コメント本文')):label+dgText('の Markdown エディタ')
     const host=reader?.host||control('mdHost')
     host.replaceChildren(frame)
     const active=()=>mdSession===s&&host.firstChild===frame
@@ -133,7 +133,7 @@ function createMarkdown(comment=false,reader=null){
       frame.remove()
       if(reader){host.textContent=reader.text;return}
       s.source.hidden=false
-      control('mdStatus').textContent='エディタを読み込めません。Markdown 原文を表示しています。'
+      control('mdStatus').textContent=dgText('エディタを読み込めません。Markdown 原文を表示しています。')
     }
     try{
       if(!mdTemplate){
@@ -147,6 +147,7 @@ function createMarkdown(comment=false,reader=null){
         if(!active()||frame.contentWindow.location.href==='about:blank')return
         try{
           const win=frame.contentWindow,doc=win.document,editor=win.postwpEditor
+          dgLocalizeShell(doc)
           const input=doc.getElementById('editor_content')
           const output=doc.getElementById('markdownPreview')
           const fragment=win.postwpPreviewFragment
@@ -163,7 +164,7 @@ function createMarkdown(comment=false,reader=null){
             return content
           }
           doc.getElementById('toolbar-preview-btn')?.style.setProperty('display','none')
-          output.setAttribute('aria-label',reader?.title||label+'のプレビュー')
+          output.setAttribute('aria-label',reader?.title||label+dgText('のプレビュー'))
           input.setAttribute('aria-label',label)
           editor.setText(s.source.value)
           editor.setPreview(preview)
@@ -182,6 +183,7 @@ function createMarkdown(comment=false,reader=null){
           }
           if(!canEditMarkdown())return
           if(comment&&!preview&&document.activeElement===frame)input.focus()
+          input.addEventListener('input',dgPreferences.markDirty)
           input.addEventListener('keydown',event=>{
             if(active()&&canEditMarkdown()&&!editor.isPreview())handleSubmitKey(event,el(comment?'addNote':'report'),true)
           },true)
@@ -204,7 +206,9 @@ function createMarkdown(comment=false,reader=null){
           })
         }catch{fallback()}
       }
-      frame.srcdoc=mdTemplate.replace('<html lang="ja">','<html lang="ja" data-mode="'+mode+'">')
+      frame.dataset.markdown=''
+      frame.srcdoc=mdTemplate.replace('<html lang="ja">','<html lang="ja" data-theme="'+document.documentElement.dataset.theme+'" data-mode="'+mode+'">')
+        .replace('</head>','<link rel="stylesheet" href="/dark.css"></head>')
         .replace('<head>',`<head><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src data: 'self'; img-src blob:; frame-src 'self'; form-action 'none'"><base href="/ponkotsu/">`)
     }catch{fallback()}
   }

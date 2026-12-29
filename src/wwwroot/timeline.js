@@ -27,9 +27,9 @@ function syncTimelineActions(data){
   el('timelineActions').hidden=!writable||!data||!el('addNote').hidden||!el('addFile').hidden
   el('newReview').disabled=!data?.canRequest
   el('editTicket').disabled=!!data?.governed||approvalLocked(current?.state)
-  el('timelineReviewHint').textContent=!data||data.canRequest?'':data.stopped?'緊急停止中のため依頼できません。':
-    data.governed?'分掌済みのため担当者のみ操作できます。':
-    data.pending?'依頼済みです。':'確認待ちになると依頼できます。'
+  el('timelineReviewHint').textContent=!data||data.canRequest?'':data.stopped?dgText('緊急停止中のため依頼できません。'):
+    data.governed?dgText('分掌済みのため担当者のみ操作できます。'):
+    data.pending?dgText('依頼済みです。'):dgText('確認待ちになると依頼できます。')
 }
 timelinePlus.onclick=()=>timelinePopup(el('timelinePopup').hidden)
 document.addEventListener('click',e=>{
@@ -67,19 +67,19 @@ el('newReview').onclick=()=>{
 async function timelineReview(action,expected){
   const data=timelineSnapshot
   if(!data||current.revision!==data.revision||expected!=null&&expected!==data.sequence)
-    throw Error('履歴が変わりました。課題を開き直してください。')
-  if(dirty||el('note').value||el('file').value)throw Error('編集中の内容を保存してから操作してください。')
+    throw Error(dgText('履歴が変わりました。課題を開き直してください。'))
+  if(dirty||el('note').value||el('file').value)throw Error(dgText('編集中の内容を保存してから操作してください。'))
   const {revision,entries,sequence}=data
   await api(issueRoot()+'/'+current.id+'/rechecks','POST',{action,revision,entries,sequence})
   await loadTimeline()
   await refreshRechecks()
   moveFocus(el('entries').lastElementChild)
-  return action==='request'?'要件適合チェックを依頼しました。':'依頼を取り消しました。'
+  return action==='request'?dgText('要件適合チェックを依頼しました。'):dgText('依頼を取り消しました。')
 }
 
 function timelineAttachment(item,e){
   const path='/'+selected+'/attachments/'+e.id
-  const link=node('a','ダウンロード　'+e.text)
+  const link=node('a',dgText('ダウンロード　')+e.text)
   link.href='#'
   link.download=e.text
   link.onclick=event=>{
@@ -118,10 +118,10 @@ const timelineImages=new IntersectionObserver(entries=>{
     if(row.target.isConnected)row.target.querySelector('img')?.fetchPreview()
   }
 },{rootMargin:'250px'})
-const diffLabels={title:'件名',body:'詳細',type:'種別',priority:'優先度',assignee:'担当者',agentName:'AI担当',
-  due:'期限',foundVersion:'発見版',targetVersion:'対象版',milestone:'マイルストーン',environment:'環境',
-  expected:'期待結果',actual:'実際の結果',frequency:'頻度',steps:'再現手順',parent:'親課題',dependencies:'依存先',
-  estimateHours:'見積',remainingHours:'残',tags:'タグ'}
+const diffLabels={title:dgText('件名'),body:dgText('詳細'),type:dgText('種別'),priority:dgText('優先度'),assignee:dgText('担当者'),agentName:dgText('AI担当'),
+  due:dgText('期限'),foundVersion:dgText('発見版'),targetVersion:dgText('対象版'),milestone:dgText('マイルストーン'),environment:dgText('環境'),
+  expected:dgText('期待結果'),actual:dgText('実際の結果'),frequency:dgText('頻度'),steps:dgText('再現手順'),parent:dgText('親課題'),dependencies:dgText('依存先'),
+  estimateHours:dgText('見積'),remainingHours:dgText('残'),tags:dgText('タグ')}
 function timelineDiff(item,changes){
   function value(field,v){
     if(v==null)return ''
