@@ -118,7 +118,7 @@ sealed partial class Store
             if(batch.Project!=project) throw new Denied(404);
             return batch;
         }
-        if(project==DogfoodingProject)
+        if(IsGuestProject(project))
         {
             // Trace, replay and improvement records mix content from other issues and earlier versions.
             if(action is "get_trace" or "get_improvements" or "get_recipe" or "get_observation" or "request_replay" or "get_replay")

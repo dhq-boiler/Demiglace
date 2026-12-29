@@ -126,7 +126,7 @@ window.guestAdmin = (() => {
         live, config.canManage ? () => candidates(s, s.issue) : null)
       if (live) {
         const link = node('a', t('公開プロジェクトを開く ↗', 'Open public project ↗'))
-        link.href = '/public/dogfooding'
+        link.href = config.path
         link.target = '_blank'
         link.rel = 'noopener noreferrer'
         content.append(link)

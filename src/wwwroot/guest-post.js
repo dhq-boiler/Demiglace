@@ -121,7 +121,7 @@ const postScope=(()=>{
     el('limitedNotes').hidden=!access||!current
     if(row){
       const link=node('a',t('公開課題 #','Public issue #')+row.number+' ↗')
-      link.href='/public/dogfooding#/issues/'+row.number
+      link.href=access.path+'#/issues/'+row.number
       link.target='_blank'
       link.rel='noopener noreferrer'
       const copy=node('button',t('公開リンクをコピー','Copy public link'))

@@ -71,7 +71,7 @@ sealed partial class Store
         if(old!=null && (old.Digest.Length==0)!=(account.Digest.Length==0))
             foreach(var project in Index(old.Id))
             {
-                if(project!=DogfoodingProject)continue;
+                if(!IsGuestProject(project))continue;
                 ResetLimitedProjectRead(project,old.Id);
                 Save(DocumentTerm(project,old.Id,"access-owner"),new GuidRef(Guid.NewGuid()));
                 Save(DocumentTerm(project,old.Id,"write"),new GuidRef(Guid.NewGuid()));
@@ -114,7 +114,7 @@ sealed partial class Store
             var p = Load<Project>($"project/{id}");
             if (p != null && p.Members.TryGetValue(user, out var g) && g.Current)
                 yield return new { id, p.Name, p.Revision, hasLogo=!g.Pending && p.HasLogo, grant = g,
-                    visibility=!g.Pending && id==DogfoodingProject && GuestLive(p,GuestAt(id))?"public":"private" };
+                    visibility=!g.Pending && IsGuestProject(id) && GuestLive(p,GuestAt(id))?"public":"private" };
         }
     }
 

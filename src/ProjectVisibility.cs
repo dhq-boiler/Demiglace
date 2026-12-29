@@ -36,7 +36,7 @@ sealed partial class Store
     public object RestrictGuestIssue(Guid id,Human actor,Guid issue,GuestConfirm input)
     {
         var p=Require(id,actor.Id,"po");
-        if(id!=DogfoodingProject || !IsGuestOwner(p,actor.Id))throw new Denied(403);
+        if(!IsGuestProject(id) || !IsGuestOwner(p,actor.Id))throw new Denied(403);
         var book=GuestAt(id)??PrivateBook();
         if(input.Revision!=book.Revision)throw new Denied(409);
         GetIssue(id,issue);

@@ -142,7 +142,7 @@ sealed partial class Store
             InvalidHours(f.EstimateHours) || InvalidHours(f.RemainingHours) ||
             f.Dependencies is {Length: >100} ||
             f.Dependencies?.Distinct().Count() != f.Dependencies?.Length) throw new Denied(400);
-        if(project==DogfoodingProject)
+        if(IsGuestProject(project))
             foreach(var value in new[]{f.Title,f.Body,f.Actual,f.Expected,f.Environment,f.Steps,f.FoundVersion,f.TargetVersion,f.Frequency,f.Milestone})CheckPostText(value);
         if (f.Tags != null)
         {
@@ -249,9 +249,9 @@ sealed partial class Store
     Guid RecordEntry(Guid project,Human actor,Guid issue,string text,string? kind,Guid id,Guid? runId,bool markdown=false)
     {
         var key = $"entries/{project}/{issue}";
-        if(project==DogfoodingProject && kind==null)CheckPostText(text);
+        if(IsGuestProject(project) && kind==null)CheckPostText(text);
         int n = checked(Count(key)+1);
-        Save($"{key}/{n}", new Entry(id, actor.Id, actor.Name, DateTimeOffset.UtcNow, markdown?text:text.Trim(), kind, RunId:runId,Markdown:markdown,ProjectOnly:project==DogfoodingProject && kind==null));
+        Save($"{key}/{n}", new Entry(id, actor.Id, actor.Name, DateTimeOffset.UtcNow, markdown?text:text.Trim(), kind, RunId:runId,Markdown:markdown,ProjectOnly:IsGuestProject(project) && kind==null));
         Save(key, new IssueCount(n));
         var target=kind==null?IndexNode(project,RefOf("minutes",id),n.ToString()):
             IndexNode(project,RefOf("evidence",id),Meta(project,id).Digest,file:id);

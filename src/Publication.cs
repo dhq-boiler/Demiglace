@@ -18,7 +18,7 @@ sealed partial class Store
     PublishedPage PageAt(Guid project)=>Load<PublishedPage>(PagePath(project))??new(0);
 
     bool LiveEdition(Project p,GalleryPreview copy)=>
-        p.Id!=DogfoodingProject &&
+        !IsGuestProject(p.Id) &&
         copy.Draft.Until>DateTimeOffset.UtcNow && DocumentReviewer(p,copy.Owner,"po") &&
         TermFor(p.Id,copy.Owner,"access-owner")==copy.Term &&
         (copy.Draft.Items.Length==0 || p.Members[copy.Owner].Allows("read"));
@@ -26,7 +26,7 @@ sealed partial class Store
     public object Publication(Guid id,Human actor)
     {
         var p=Require(id,actor.Id,"po");
-        if(id==DogfoodingProject)return new {workspace=true,live=GuestLive(p,GuestAt(id)),canRead=p.Members[actor.Id].Allows("read")};
+        if(IsGuestProject(id))return new {workspace=true,live=GuestLive(p,GuestAt(id)),canRead=p.Members[actor.Id].Allows("read")};
         var page=PageAt(id);
         var live=page.Content!=null && LiveEdition(p,page.Content);
         return new {page.Revision,page.Changed,live,canStop=page.Link!=null,
@@ -54,7 +54,7 @@ sealed partial class Store
     public object PreviewPublication(Guid id,Human actor,PublicDraft input)
     {
         var p=Require(id,actor.Id,"po");
-        if(id==DogfoodingProject)throw new Denied(409);
+        if(IsGuestProject(id))throw new Denied(409);
         var items=ProjectFields(p,actor.Id,input);
         var preview=new GalleryPreview(Guid.NewGuid(),actor.Id,TermFor(id,actor.Id,"access-owner"),DateTimeOffset.UtcNow,input,items);
         Save(PreviewPath(id,actor.Id),preview);

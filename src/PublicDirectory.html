@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="ja" data-dogfooding data-directory>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>公開プロジェクト | Demiglace</title>
+  <link rel="icon" href="{{logo}}">
+  <script nonce="{{nonce}}">{{preferences}}</script>
+  <style nonce="{{nonce}}">
+    @font-face{font-family:Parisienne;src:url({{wordmark}}) format("truetype");font-display:swap}
+    {{styles}}
+  </style>
+</head>
+<body>
+<header>
+  <div class="dirWrap">
+    <div class="dirTop">
+      <div class="dirBrand"><img src="{{logo}}" alt="" width="36" height="36">Demiglace</div>
+      <div class="preferences"></div>
+    </div>
+    <div class="dirIntro">
+      <div>
+        <h1><span lang="ja">公開プロジェクト</span><span lang="en">Public projects</span></h1>
+        <p lang="ja">ログインせずに、課題や開発の進み具合を確認できます。</p>
+        <p lang="en">Explore issues and follow development without signing in.</p>
+      </div>
+      <img src="{{art}}" width="640" height="480" alt="">
+    </div>
+  </div>
+</header>
+<main class="dirWrap">
+  <div class="dirTools">
+    <h2><span lang="ja">プロジェクト一覧</span><span lang="en">Projects</span><span id="dirCount" hidden></span></h2>
+    <button id="dirRefresh" type="button" hidden>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 6M20 4v6h-6"/></svg>
+      <span lang="ja">更新</span><span lang="en">Refresh</span>
+    </button>
+  </div>
+  <div id="dirNotice" role="status" aria-live="polite" hidden>
+    <svg aria-hidden="true" viewBox="0 0 64 64"><path d="M8 44V18a4 4 0 0 1 4-4h13l6 7h21a4 4 0 0 1 4 4v5"/><path d="M8 48l6-17a3 3 0 0 1 3-2h40a3 3 0 0 1 3 4l-6 17a4 4 0 0 1-4 3H12a4 4 0 0 1-4-5Z"/></svg>
+    <p></p>
+  </div>
+  <ul id="dirCards" class="dirCards" hidden></ul>
+  <noscript>一覧の表示には JavaScript が必要です。 Enable JavaScript to view public projects.</noscript>
+</main>
+<footer class="dirWrap">
+  <div><span lang="ja">メンバーの方は、クライアント証明書を選択してアクセスしてください。</span><span lang="en">Members can sign in by selecting their client certificate when visiting this site.</span></div>
+  <a href="https://github.com/dhq-boiler/Demiglace" rel="noreferrer">Demiglace on GitHub ↗</a>
+</footer>
+<script nonce="{{nonce}}">{{script}}</script>
+</body>
+</html>

@@ -13,7 +13,7 @@ record GuestEvent(DateTimeOffset Time,string Kind,string? Before=null,string? Af
 record GuestTicket(int Number,string Type,string State,string Title,string? Body,GuestEvent[] Events);
 record GuestRecord(int Number,GuestTicket? Ticket,bool History,Guid[] Comments,string? Ai,bool? ResumeBody=null);
 record GuestBook(int Revision,Guid Owner,Guid Term,string Name,int Flow,int Last,Dictionary<Guid,Guid> Publishers,
-    Dictionary<Guid,GuestRecord> Items);
+    Dictionary<Guid,GuestRecord> Items,string? PublicPath=null);
 record GuestPreview(Guid Id,DateTimeOffset Created,GuestPlan Plan,string Stamp);
 
 sealed partial class Store
@@ -45,10 +45,11 @@ sealed partial class Store
         Save(key,new IssueCount(parts));
     }
 
-    GuestBook? GuestAt(Guid p)=>p==DogfoodingProject ? ReadGuest<GuestBook>(GuestRoot(p)) : null;
+    GuestBook? GuestAt(Guid p)=>IsGuestProject(p) ? ReadGuest<GuestBook>(GuestRoot(p)) : null;
     bool IsGuestOwner(Project p,Guid actor)=>DocumentReviewer(p,actor,"po") && p.Members[actor].Allows("read");
     bool GuestLive(Project p,GuestBook? book)=>book!=null && book.Owner!=Guid.Empty &&
-        p.Id==DogfoodingProject && IsGuestOwner(p,book.Owner) &&
+        IsGuestProject(p.Id) && (book.PublicPath??"/public/dogfooding")==GuestPaths[p.Id] &&
+        IsGuestOwner(p,book.Owner) &&
         book.Term==TermFor(p.Id,book.Owner,"access-owner") && book.Flow==Flow(p.Id).Revision;
 
     bool GuestWriter(Project p,Guid actor,GuestBook? book)=>book!=null &&
@@ -78,7 +79,7 @@ sealed partial class Store
 
     bool IssueTransferAllowed(Guid project,Issue item)
     {
-        if(project!=DogfoodingProject)return true;
+        if(!IsGuestProject(project))return true;
         return ActiveGuestBook(project)?.Items.GetValueOrDefault(item.Id)?.Ai is {} allowed && allowed==GuestInput(item);
     }
 
@@ -88,10 +89,10 @@ sealed partial class Store
         return book!=null && Load<Project>($"project/{project}") is {} p && GuestLive(p,book)?book:null;
     }
 
-    static object TransferFields(Guid project,IssueFields f)=>project!=DogfoodingProject?f:
+    static object TransferFields(Guid project,IssueFields f)=>!IsGuestProject(project)?f:
         new {f.Type,f.Title,f.Body,f.Expected,f.Actual,f.Steps};
 
-    static object TransferIssue(Guid project,Issue item)=>project!=DogfoodingProject?item:
+    static object TransferIssue(Guid project,Issue item)=>!IsGuestProject(project)?item:
         new {item.Id,item.Number,item.Revision,item.State,fields=TransferFields(project,item.Fields)};
 
     void RequireTransfer(Guid project,Issue item)
@@ -112,10 +113,10 @@ sealed partial class Store
 
     object? GuestAccess(Project p,Guid actor)
     {
-        if(p.Id!=DogfoodingProject)return null;
+        if(!IsGuestProject(p.Id))return null;
         var book=GuestAt(p.Id);
         var live=GuestLive(p,book);
-        return new {revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
+        return new {path=GuestPaths[p.Id],revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
             canManage=IsGuestOwner(p,actor),canStop=p.Members[actor].Allows("manage")||IsGuestOwner(p,actor),
             canPost=live&&GuestWriter(p,actor,book),
             restricted=book?.Items.Where(x=>x.Value.Ticket==null && x.Value.ResumeBody==null).Select(x=>x.Key).ToArray()??[],
@@ -126,7 +127,7 @@ sealed partial class Store
 
     public object GuestSettings(Guid id,Human actor,bool candidates=false)
     {
-        if(id!=DogfoodingProject)throw new Denied(404);
+        if(!IsGuestProject(id))throw new Denied(404);
         var p=Require(id,actor.Id,"read");
         if(!IsGuestOwner(p,actor.Id))
         {
@@ -146,7 +147,7 @@ sealed partial class Store
                 publicNumber=row?.Ticket?.Number,
                 defaults=candidates?GuestDefaults(id,GetIssue(id,x.Id),book?.Items.GetValueOrDefault(x.Id),live):null};
         }).ToArray();
-        return new {revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
+        return new {path=GuestPaths[id],revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
             canManage=true,canPost=live&&GuestWriter(p,actor.Id,book),members,states=flow.Nodes.Select(x=>x.Label).ToArray(),
             publishers=live?members.Where(m=>GuestWriter(p,m.id,book)).Select(m=>m.id).ToArray():[],items};
     }
@@ -207,7 +208,7 @@ sealed partial class Store
     (GuestBook Book,string Json,string Stamp) PrepareGuest(Project p,Human actor,GuestPlan plan)
     {
         var id=p.Id;
-        if(id!=DogfoodingProject || !IsGuestOwner(p,actor.Id))throw new Denied(403);
+        if(!IsGuestProject(id) || !IsGuestOwner(p,actor.Id))throw new Denied(403);
         var old=GuestAt(id);
         if(plan.Revision!=(old?.Revision??0))throw new Denied(409);
         if(plan.Items==null || plan.Publishers==null || plan.Publishers.Distinct().Count()!=plan.Publishers.Length ||
@@ -272,7 +273,7 @@ sealed partial class Store
         }
         if(choices.Count!=0)throw new Denied(409);
         var book=new GuestBook(checked(plan.Revision+1),actor.Id,TermFor(id,actor.Id,"access-owner"),
-            p.Name,flow.Revision,last,grants,records);
+            p.Name,flow.Revision,last,grants,records,GuestPaths[id]);
         var json=GuestJson(flow,book);
         var stamp=Hash(JsonSerializer.SerializeToUtf8Bytes(new {book,counts,p.Revision,json}));
         return (book,json,stamp);
@@ -290,7 +291,7 @@ sealed partial class Store
     public object ConfirmGuest(Guid id,Human actor,GuestConfirm input,bool stop)
     {
         var p=Find(id,actor.Id);
-        if(id!=DogfoodingProject || !(IsGuestOwner(p,actor.Id) || stop&&p.Members[actor.Id].Allows("manage")))
+        if(!IsGuestProject(id) || !(IsGuestOwner(p,actor.Id) || stop&&p.Members[actor.Id].Allows("manage")))
             throw new Denied(403);
         var current=GuestAt(id);
         if((current?.Revision??0)!=input.Revision)throw new Denied(409);
@@ -320,7 +321,7 @@ sealed partial class Store
     {
         var scope=edit.Audience;
         if(scope is not (null or "public" or "project" or "inherit"))throw new Denied(400);
-        if(p.Id!=DogfoodingProject)
+        if(!IsGuestProject(p.Id))
         {
             if(scope is "public" or "inherit")throw new Denied(403);
             return;
@@ -373,7 +374,7 @@ sealed partial class Store
 
     void GuestTransition(Project p,Guid? actor,Issue? prior,Issue next,DateTimeOffset at,IssueFlow flow)
     {
-        if(p.Id!=DogfoodingProject || prior==null)return;
+        if(!IsGuestProject(p.Id) || prior==null)return;
         var book=GuestAt(p.Id);
         if(book?.Items.GetValueOrDefault(next.Id) is not {} row)return;
         bool revoked=row.Ai!=null && row.Ai!=GuestInput(next);

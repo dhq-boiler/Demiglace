@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/dashboard.css">
 <link rel="stylesheet" href="/workspace.css">
 <link rel="stylesheet" href="/guest-admin.css">
+<link rel="stylesheet" href="/public-directory.css">
 <link rel="stylesheet" href="/limited.css">
 <link rel="stylesheet" href="/guest-post.css">
 <link rel="stylesheet" href="/participation.css">
@@ -47,6 +48,8 @@
 <label>個人用キー<input id="key" type="password" autocomplete="off" required></label>
 <button class="enter">ログイン <span aria-hidden="true">→</span></button>
 <small>個人用キーは保存しません。同じタブでは再読み込み後も最長8時間ログインを維持します。</small>
+<h3 id="dirHeading" hidden></h3>
+<ul id="dirCards" class="dirCards" aria-labelledby="dirHeading" hidden></ul>
 <details><summary>初めて使う場合</summary>ホストのプロジェクトフォルダで次のコマンドを実行します。alice を自分のログイン名に変更してください。<pre>docker compose exec web dotnet Demiglace.dll user create-admin alice</pre></details>
 </form>
 <div id="home" hidden>
@@ -914,4 +917,5 @@
 <script src="/participation.js"></script>
 <script src="/pulls.js"></script>
 <script src="/workspace.js"></script>
+<script src="/public-directory.js"></script>
 </html>

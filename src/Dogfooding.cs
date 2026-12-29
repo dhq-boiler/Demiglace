@@ -1,12 +1,5 @@
 using System.Security.Cryptography;
 
-sealed partial class Store
-{
-    internal static readonly Guid DogfoodingProject=
-        Guid.TryParseExact(Environment.GetEnvironmentVariable("DG_PUBLIC_DOGFOODING_PROJECT"),"D",out var id)
-            ?id:Guid.Empty;
-}
-
 static partial class AccessApi
 {
     static void MapGuestAdmin(RouteGroupBuilder group)
@@ -28,17 +21,27 @@ static partial class AccessApi
 
     static void MapDogfooding(WebApplication app,SemaphoreSlim slots)
     {
-        const string path="/public/dogfooding";
-        var project=Store.DogfoodingProject;
-        if(project==Guid.Empty)return;
         var visitor=new SemaphoreSlim(1);
-        app.MapMethods(path,["GET","HEAD"],async Task<IResult>(HttpContext c)=>{
+        MapPage("/public-projects",null);
+        foreach(var entry in Store.GuestPaths)MapPage(entry.Value,entry.Key);
+
+        void MapPage(string path,Guid? project)=>app.MapMethods(path,["GET","HEAD"],async Task<IResult>(HttpContext c)=>{
             var headers=c.Response.Headers;
             headers.CacheControl="private, no-store";
             headers.XContentTypeOptions="nosniff";
             headers["Referrer-Policy"]="no-referrer";
             if(c.Request.Path.Value!=path || c.Request.QueryString.HasValue)return Results.NotFound();
-            string json;
+            var nonce=Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
+            headers["Content-Security-Policy"]=$"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src data:; font-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+            if(project==null)
+            {
+                headers.Vary="Accept";
+                if(c.Request.Headers.Accept.ToString()!="application/json")
+                    return Results.Content(DirectoryHtml(nonce),"text/html; charset=utf-8");
+                if(Store.GuestPaths.Count==0)return Results.Json(Array.Empty<PublicCard>());
+            }
+            string? workspace=null;
+            PublicCard[]? cards=null;
             // Anonymous requests must not queue ahead of member writes.
             if(!visitor.Wait(0))return Results.StatusCode(503);
             try
@@ -51,7 +54,8 @@ static partial class AccessApi
                     {
                         using var store=new Store();
                         store.BeginAccess();
-                        json=store.PublicWorkspace(project);
+                        if(project is Guid id)workspace=store.PublicWorkspace(id);
+                        else cards=store.PublicProjects();
                         store.FinishAccess();
                     }
                     finally{slots.Release();}
@@ -60,9 +64,7 @@ static partial class AccessApi
             }
             catch(Denied error){return Results.StatusCode(error.Status==404?404:503);}
             finally{visitor.Release();}
-            var nonce=Convert.ToBase64String(RandomNumberGenerator.GetBytes(24));
-            headers["Content-Security-Policy"]=$"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'nonce-{nonce}'; img-src data:; font-src data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
-            return Results.Content(GuestHtml(json,nonce),"text/html; charset=utf-8");
+            return workspace==null?Results.Json(cards):Results.Content(GuestHtml(workspace,nonce),"text/html; charset=utf-8");
         });
     }
 }

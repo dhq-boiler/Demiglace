@@ -1,8 +1,10 @@
 # Public project workspace
 
-[Explore Demiglace dogfooding](https://demiglace.dhq-boiler.dev/public/dogfooding)
+Open [Public projects](https://demiglace.dhq-boiler.dev/) and select a project to visit its dashboard. A browser with a valid member certificate keeps the sign-in form and shows the same project cards below it. If the browser asks for a client certificate, visitors can dismiss the prompt without selecting one.
 
-The project is **Private** until its product owner (PO) approves the public preview. While it is Private, the link returns 404.
+The [direct link to Demiglace dogfooding](https://demiglace.dhq-boiler.dev/public/dogfooding) works after the PO approves publication. The directory shows only the approved project name, public path and public issue count. Private projects and one-off sharing links never appear. A failed refresh clears the cards and offers a retry.
+
+The project is **Private** until its product owner (PO) approves the public preview. While it is Private, its direct link returns 404.
 
 Visitors can open a dashboard, list, board, workflow diagram, issue or timeline without signing in. The public page never sends project credentials to refresh its data. It checks the same page every minute while visible and when the tab becomes visible. On failure it clears the old data. Stopping access cannot recall copies someone already saved.
 
@@ -41,12 +43,15 @@ To close the project, the PO or a project manager with read access selects **Pub
 
 ## Hosting and upgrades
 
-- Set `DG_PUBLIC_DOGFOODING_PROJECT` on Web only to one project UUID in hyphenated form. Missing, zero or invalid IDs disable the route. Other projects retain their separate snapshot controls. The designated project uses this workspace instead of snapshot publication.
+- Set `DG_PUBLIC_DOGFOODING_PROJECT` on Web to the UUID of the dogfooding project in hyphenated form. An absent, zero or invalid UUID disables that route.
+- To make additional workspaces eligible, set `DG_PUBLIC_WORKSPACES` on Web to semicolon-separated `slug=project-uuid` pairs. The limit is 16 workspaces including dogfooding. Use unique lowercase slugs of 1–40 ASCII letters, digits or hyphens, starting with a letter. UUIDs and `dogfooding` are reserved. Add a matching exact proxy rule for each route. Never recycle a public path. A different path requires fresh approval.
+- Configuration alone does not publish anything. Each configured project uses workspace publication and its separate external AI consent rules. Check pending automation before switching. Projects outside this list retain their separate snapshot controls. Make a workspace Private before removing its configuration.
 - **Upgrading from the automatic title index closes that index immediately.** The public path returns 404 until the first PO approval. Past exposure of a title gives no consent to publish other fields. Keep the proxy closed if rolling back to an older build that exposes all titles.
-- Allow only GET and HEAD on the exact HTTPS path `/public/dogfooding`. Reject query strings and alternate paths. Strip credentials, cookies, forwarding headers and request bodies there. Keep upstream TLS verification enabled. Preserve the certificate and authentication checks on every other path, including assets and APIs. Test both sides of the proxy before sharing the URL.
+- At the HTTPS proxy, add [the directory location](../ops/public-directory.nginx.conf) and allow exactly `~^NONE:/$ 0;` alongside the existing dogfooding rule in the map keyed by `$ssl_client_verify:$request_uri`. Adjust the upstream and host for your installation. A valid client certificate keeps the member entry point. Anonymous GET and HEAD on `/` reach the self-contained directory. The same URL with `Accept: application/json` returns the cards. The upstream path `/public-projects` stays behind the client-certificate gate.
+- For each workspace allow only GET and HEAD on the exact approved HTTPS path, such as `/public/dogfooding`. Reject query strings and alternate paths. Strip credentials, cookies, forwarding headers and request bodies. Keep upstream TLS verification enabled. Preserve the certificate and authentication checks on all other paths including assets and APIs. When rolling back, close the anonymous root before reverting the Web image.
 - The page embeds its own assets. The serialized public data is limited to 4,000,000 characters. Reduce the selection if it exceeds the limit. The publication and the ordinary issue update commit together.
 - The globe changes the interface language between Japanese and English. The sun and moon change the theme. No issue content is sent for translation by the page. Explicit preferences apply to this browser and origin.
 
 ## Verify with synthetic projects
 
-Run `python -B -X utf8 ops/dogfooding_test.py` with Docker Compose, Node.js, Chrome and the project's Playwright dependency. Run `node ops/guest_workspace_ux.cjs` with the project UI dependencies on `NODE_PATH` and the .NET 11 SDK to exercise responsive layouts, keyboard access, stop and recovery. Both suites use synthetic content. Add `--sample` to the Node command to generate and check `artifacts/144-guest-sample.html`, an offline example with four fictional issues.
+Run `python -B -X utf8 ops/public_directory_test.py` with OpenSSL and the Nginx stable-alpine image to verify the certificate boundary, directory transitions and guest navigation in a disposable environment. Run `python -B -X utf8 ops/dogfooding_test.py` with Docker Compose, Node.js, Chrome and the project's Playwright dependency. Run `node ops/guest_workspace_ux.cjs` with the project UI dependencies on `NODE_PATH` and the .NET 11 SDK to exercise responsive layouts, keyboard access, stop and recovery. Both suites use synthetic content. Add `--sample` to the Node command to generate and check `artifacts/144-guest-sample.html`, an offline example with four fictional issues.

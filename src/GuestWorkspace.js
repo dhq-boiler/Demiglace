@@ -38,7 +38,7 @@
     ['comment', ['コメント', 'Comment']]
   ])
   const live = window === window.top && /^https?:$/.test(location.protocol) &&
-    location.pathname === '/public/dogfooding'
+    /^\/public\/[a-z][a-z0-9-]{0,39}$/.test(location.pathname)
   const preview = location.href === 'about:srcdoc'
   const limits = new Map()
   let previewHash = '#/'
@@ -368,7 +368,11 @@
   }
 
   function localize() {
-    el('projectRole').textContent = text('公開プロジェクト', 'Public project')
+    if (live) {
+      const directory = node('a', text('← 公開プロジェクト一覧', '← Public projects'))
+      directory.href = '/'
+      el('projectRole').replaceChildren(directory)
+    } else el('projectRole').textContent = text('公開プロジェクト', 'Public project')
     label(el('menuToggle'), text('メニュー', 'Menu'), 'menu')
     el('railNav').setAttribute('aria-label', text('プロジェクト内の移動', 'Project navigation'))
     for (const [id, , key, ja, en] of routes) label(el(id), text(ja, en), key)

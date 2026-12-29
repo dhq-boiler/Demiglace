@@ -31,7 +31,7 @@ sealed partial class Store
 
     void UpdateLimitedProjectRead(Guid project, Guid person, Grant? before, Grant? after)
     {
-        if (project != DogfoodingProject || project == Guid.Empty) return;
+        if (!IsGuestProject(project) || project == Guid.Empty) return;
         if (before?.Allows("read") == true && after?.Allows("read") == true) return;
         var key = LimitedReadKey(project, person);
         if (Load<LimitedReference>(key) is not null) Save(key, new LimitedReference(Guid.NewGuid()));
@@ -39,14 +39,14 @@ sealed partial class Store
 
     void ResetLimitedProjectRead(Guid project, Guid person)
     {
-        if (project != DogfoodingProject || project == Guid.Empty) return;
+        if (!IsGuestProject(project) || project == Guid.Empty) return;
         Save(LimitedReadKey(project, person), new LimitedReference(Guid.NewGuid()));
         Save($"{LimitedKey(project)}/accounts", new LimitedVersion(checked(LimitedAccountRevision(project) + 1)));
     }
 
     Project LimitedProject(Guid project, Human actor)
     {
-        if (project != DogfoodingProject || project == Guid.Empty) throw new Denied(404);
+        if (!IsGuestProject(project) || project == Guid.Empty) throw new Denied(404);
         CurrentAccount(actor);
         return Require(project, actor.Id, "read");
     }
