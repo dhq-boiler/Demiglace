@@ -36,9 +36,10 @@ const {port,key,reader,project,paging}=JSON.parse(require('node:fs').readFileSyn
    await p.waitForSelector('#home:not([inert]) #overview')
    const nav=p.locator('#railNav a[data-page=charter]')
    assert.equal(await nav.getAttribute('href'),'/projects/'+project+'/charter')
-   assert.equal(await nav.evaluate(a=>a.nextElementSibling.dataset.page),'decisions')
+   assert.equal(await nav.evaluate(a=>a.closest('.documentGroup').nextElementSibling.dataset.page),'decisions')
    assert.equal(await p.locator('#overviewLinks a[href$="/charter"]').count(),1)
    if(width<500)await p.click('#menuToggle')
+   await p.click('#railNav .documentGroup summary')
    await nav.click()
    if(paging)return p
    await p.waitForSelector('#charterGraph .flowState')

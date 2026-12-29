@@ -12,10 +12,20 @@ main:has(#rail),main:has(#issues:not([hidden])){max-width:none;margin:0;padding:
 #shortcuts{position:absolute}
 #rail{display:flex;flex-flow:column nowrap;align-items:stretch;gap:1rem;position:sticky;top:0;height:100dvh;overflow:auto;background:var(--deep);color:white;padding:1.7rem 1rem 1.2rem;z-index:4}
 #rail .brand{padding:0 .65rem 1rem}
-#rail a{margin:0;display:flex;gap:.75rem;align-items:center;text-decoration:none;padding:.65rem .85rem;font-weight:500;font-size:.93rem;border-radius:.55rem;color:#d6e9e6}
+#rail a,#railNav .documentGroup summary{margin:0;display:flex;gap:.75rem;align-items:center;text-decoration:none;padding:.65rem .85rem;font-weight:500;font-size:.93rem;border-radius:.55rem;color:#d6e9e6}
 #rail a:is(:hover,[aria-current]){background:#26504e;color:#fff}
 #rail a[aria-current]{box-shadow:inset 3px 0 #86e2c6}
-#railNav{display:grid;gap:.17rem}
+#railNav{display:grid;gap:.17rem;grid-template-columns:minmax(0,1fr)}
+#railNav .documentGroup{margin:0;min-width:0}
+#railNav .documentGroup summary{list-style:none}
+#railNav .documentGroup summary::-webkit-details-marker{display:none}
+#railNav .documentGroup summary::after{content:"";width:.45rem;height:.45rem;margin-inline:auto .2rem;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(-45deg)}
+#railNav .documentGroup[open] summary::after{transform:rotate(45deg)}
+#railNav .documentGroup summary:hover,#railNav .documentGroup:not([open]):has([aria-current]) summary{background:#26504e;color:#fff}
+#railNav .documentGroup:not([open]):has([aria-current]) summary{box-shadow:inset 3px 0 #86e2c6}
+#railNav .documentGroup>div{display:grid;gap:.17rem;margin:.15rem 0 .25rem 1.42rem;padding-left:.4rem;border-left:1px solid #537471}
+#railNav .documentGroup a{font-size:.875rem;gap:.5rem;padding:.58rem .45rem;overflow-wrap:anywhere}
+#railNav .documentGroup a svg{width:1rem;height:1rem}
 #railNav svg{width:1.2rem;height:1.2rem;stroke:currentColor;fill:none;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;flex:none}
 #railNav a:is([href="#clients"],[href="#decisions"]){margin-top:.7rem}
 #rail :focus-visible{outline-color:#ffd898}
@@ -116,6 +126,10 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--teal);outline-of
   #rail:has([aria-expanded=true]) :is(#railNav,.account,.statusLink){display:flex}
   #railNav{width:100%;flex-wrap:wrap;gap:.2rem}
   #railNav a{width:calc(50% - .12rem);padding:.65rem .4rem;font-size:.85rem;margin:0!important}
+  #railNav .documentGroup{width:100%}
+  #railNav .documentGroup summary{padding:.65rem .4rem;font-size:.85rem}
+  #railNav .documentGroup>div{grid-template-columns:repeat(auto-fit,minmax(min(100%,11rem),1fr));margin-left:.96rem}
+  #railNav .documentGroup a{width:100%}
   .account{flex:1}
   .content{padding:1rem 1rem 4rem}
   #panel>:is(section,details,div),#reportTop,#activity,#inbox,#projectHub{scroll-margin-top:5rem}
@@ -136,6 +150,8 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--teal);outline-of
   #rail a,button{transition:background-color .16s ease-out,transform .14s ease-out}
   #railNav,.content #panel:not([hidden]),#projectHub[open]>form{animation:reveal .18s ease-out}
   #rail a:active{transform:translateY(1px)}
+  #railNav .documentGroup summary::after{transition:transform .16s ease-out}
+  #railNav .documentGroup[open]>div{animation:reveal .16s ease-out}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 

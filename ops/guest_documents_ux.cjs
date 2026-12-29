@@ -1,16 +1,110 @@
 const assert=require('node:assert/strict')
 const {chromium}=require('playwright-core')
-const {url,project,owner}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+const {url,project,owner,samples}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
 assert.equal(new URL(url).hostname,'127.0.0.1')
+async function revealMenu(page){
+  if(await page.isVisible('#menuToggle') && await page.getAttribute('#menuToggle','aria-expanded')==='false')
+    await page.press('#menuToggle','Enter')
+}
+async function checkGroup(page,lang,expected){
+  await revealMenu(page)
+  const group=page.locator('#railNav .documentGroup')
+  const toggle=group.locator('summary')
+  const links=group.locator('a')
+  assert.equal(await toggle.textContent(),lang==='ja'?'ドキュメント':'Documents')
+  assert.equal(await group.evaluate(g=>g.open),false)
+  assert.deepEqual(await links.evaluateAll(items=>items.map(a=>a.dataset.page||a.hash.split('/').pop())),expected)
+  const names=lang==='ja'?['プロジェクト憲章','要件定義書','基本設計書','詳細設計書']:
+    ['Project charter','Requirements specification','High-level design','Detailed design']
+  assert.deepEqual(await links.allTextContents(),names.slice(0,expected.length))
+  await toggle.press('Enter')
+  await links.first().waitFor()
+  assert(await group.evaluate(g=>g.scrollWidth<=g.clientWidth+1 && [...g.querySelectorAll('a')].every(a=>a.scrollWidth<=a.clientWidth+1)))
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  assert.equal(await toggle.evaluate(s=>getComputedStyle(s,'::after').transitionDuration!=='0s'),
+    await page.evaluate(()=>!matchMedia('(prefers-reduced-motion: reduce)').matches))
+  if(process.env.DG_NAV_SHOTS && expected.length===4)
+    await page.locator('#rail').screenshot({path:'artifacts/nav-'+lang+'-'+expected[1]+'.png',animations:'disabled'})
+  await toggle.press('Space')
+  assert(await links.first().isHidden())
+  await toggle.press('Enter')
+  await page.keyboard.press('Tab')
+  assert(await links.first().evaluate(a=>document.activeElement===a))
+}
+async function navigation(browser,workspace,failures){
+  for(const [lang,width] of [['ja',1360],['en',320]]){
+    const ctx=await browser.newContext({ignoreHTTPSErrors:true,locale:lang,viewport:{width,height:900},
+      colorScheme:width===320?'dark':'light',reducedMotion:width===320?'reduce':'no-preference'})
+    await ctx.addInitScript(lang=>{
+      if(window===window.top && location.protocol==='https:')localStorage.setItem('demiglace.language',lang)
+    },lang)
+    ctx.setDefaultTimeout(9000)
+    const page=await ctx.newPage()
+    page.on('pageerror',e=>failures.push(e.message))
+    await page.goto(url+'/projects'+project+'/issues')
+    await page.fill('#key',owner)
+    await page.press('#key','Enter')
+    await page.waitForSelector('#home:not([inert]) #issues')
+    await checkGroup(page,lang,['charter','specDoc','basicDoc','detailDoc'])
+    await page.keyboard.press('Enter')
+    await page.waitForSelector('#charterHeading')
+    await page.reload()
+    await page.waitForSelector('#charterHeading')
+    await revealMenu(page)
+    const group=page.locator('.documentGroup')
+    assert(await group.locator('[data-page=charter][aria-current=page]').isVisible())
+    await group.locator('[data-page=detailDoc]').click()
+    await page.waitForURL('**/detailed-design')
+    await page.reload()
+    await page.waitForSelector('#home:not([inert]) #detailDoc')
+    await revealMenu(page)
+    assert(await group.locator('[data-page=detailDoc][aria-current=page]').isVisible())
+    await ctx.close()
+    const guest=await browser.newContext({locale:lang,viewport:{width,height:900},colorScheme:width===320?'dark':'light',
+      reducedMotion:width===320?'reduce':'no-preference'})
+    await guest.addInitScript(lang=>{
+      if(window===window.top && location.protocol==='https:')localStorage.setItem('demiglace.language',lang)
+    },lang)
+    guest.setDefaultTimeout(9000)
+    const tab=await guest.newPage()
+    tab.on('pageerror',e=>failures.push(e.message))
+    for(const count of [0,1,4]){
+      await tab.unroute(workspace)
+      await tab.route(workspace,route=>route.fulfill({path:require('node:path').join(samples,'books-'+count+'.html'),contentType:'text/html'}))
+      await tab.goto('about:blank')
+      await tab.goto(workspace)
+      await tab.waitForSelector('#overviewTitle')
+      if(!count){
+        await revealMenu(tab)
+        assert(await tab.isHidden('#publicBooks'))
+        assert.equal(await tab.locator('#publicBooks a').count(),0)
+        continue
+      }
+      await checkGroup(tab,lang,['charter','requirements','basic','detailed'].slice(0,count))
+      await tab.keyboard.press('Enter')
+      await tab.waitForURL(workspace+'#/documents/charter')
+      await tab.reload()
+      await tab.waitForSelector('#guestDocText .guestMarkdown')
+      await revealMenu(tab)
+      assert(await tab.locator('#publicBooks a[aria-current=page][href="#/documents/charter"]').isVisible())
+    }
+    await guest.close()
+    console.log('PASS G1-G5 navigation, permissions, 0/1/4 public documents, key presses, reload and layout '+lang+' '+width)
+  }
+}
+
 async function main(){
   const browser=await chromium.launch({channel:'chrome'})
   const failures=[]
   const workspace=url+'/public/dogfooding'
   try{
+    await navigation(browser,workspace,failures)
     for (const [lang,width,mode] of [['ja',1360,'light'],['en',360,'dark']]){
       const context=await browser.newContext({ignoreHTTPSErrors:true,locale:lang,viewport:{width,height:900},
         reducedMotion:width===360?'reduce':'no-preference',colorScheme:mode})
-      await context.addInitScript(lang=>localStorage.setItem('demiglace.language',lang),lang)
+      await context.addInitScript(lang=>{
+      if(window===window.top && location.protocol==='https:')localStorage.setItem('demiglace.language',lang)
+    },lang)
       context.setDefaultTimeout(8000)
       const page=await context.newPage()
       page.on('pageerror',err=>failures.push(err.message))

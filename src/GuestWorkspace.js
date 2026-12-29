@@ -11,6 +11,11 @@
     ['navFlow', '#/flow', 'flow', '状態遷移図', 'Workflow']
   ]
   const icons = {
+    charter: 'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
+    requirements: 'M6 3h12v18H6zM9 8h6M9 12h3M9 16l2 2 4-4',
+    basic: 'M3 4h18v16H3zM3 9h18M10 9v11',
+    detailed: 'M5 3h14v18H5zM10 9l-3 3 3 3M14 9l3 3-3 3',
+    books:'M3 4h4v16H3zM7 4h4v16H7zM13 5l4-1 5 15-4 1zM3 8h8M3 16h8',
     dashboard: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
     issues: 'M3 6l2 2 4-5M12 6h9M3 13l2 2 4-5M12 13h9M4 20h4M12 20h9',
     board: 'M3 4h4v12H3zM10 4h4v16h-4zM17 4h4v8h-4z',
@@ -44,18 +49,21 @@
   const limits = new Map()
   let previewHash = preview && document.body.dataset.document ? '#/documents/' + document.body.dataset.document : '#/'
   const bookLabels = {
-    charter: ['プロジェクト憲章','Project charter'], requirements: ['要件定義書','Requirements'],
-    basic: ['基本設計書','Basic design'], detailed: ['詳細設計書','Detailed design']
+    charter: ['プロジェクト憲章','Project charter'], requirements: ['要件定義書','Requirements specification'],
+    basic: ['基本設計書','High-level design'], detailed: ['詳細設計書','Detailed design']
   }
   function bookTitle(kind) { return text(...bookLabels[kind]) }
   function drawBooks() {
     const nav = el('publicBooks')
-    nav.replaceChildren()
-    nav.hidden = !data?.documents?.length
-    if (nav.hidden) return
-    nav.append(node('span',text('ドキュメント','Documents')))
-    for (const doc of data.documents)
-      nav.append(link('#/documents/' + doc.kind, bookTitle(doc.kind), 'details'))
+    const kinds = Object.keys(bookLabels).filter(kind => data?.documents?.some(doc => doc.kind === kind))
+    const key = root.lang + '/' + kinds.join('/')
+    if (nav.dataset.items === key) return
+    nav.dataset.items = key
+    nav.hidden = !kinds.length
+    if (nav.hidden) nav.open = false
+    label(nav.querySelector('summary'), text('ドキュメント','Documents'), 'books')
+    nav.querySelector('div').replaceChildren(...kinds.map(kind =>
+      link('#/documents/' + kind, bookTitle(kind), kind)))
   }
   function showBook(doc) {
     el('guestDocTitle').textContent = doc ? bookTitle(doc.kind) : text('この文書は公開されていません','This document is not public')
@@ -364,8 +372,10 @@
     const book = /^#\/documents\/([a-z]+)$/.exec(hash)
     if (book && data) showBook(data?.documents?.find(d => d.kind === book[1]))
     for (const a of el('publicBooks').querySelectorAll('a')) {
-      if (a.getAttribute('href') === hash) a.setAttribute('aria-current', 'page')
-      else a.removeAttribute('aria-current')
+      if (a.getAttribute('href') === hash) {
+        if (focus || !a.hasAttribute('aria-current')) el('publicBooks').open = true
+        a.setAttribute('aria-current', 'page')
+      } else a.removeAttribute('aria-current')
     }
     const view = book ? 'guestDocument' : detail ? 'reportTop' : hash === '#/flow' ? 'diagram' :
       hash === '#/issues' || hash === '#/board' ? 'issues' : 'overview'

@@ -8,15 +8,9 @@
 }
 #guestStatus { color: var(--muted); }
 #guestStatus:empty { margin: 0; }
-#publicBooks:not([hidden]) { display:grid; gap:.2rem; width:100%; margin-top:.5rem; }
-#publicBooks > span { padding:.65rem .7rem .3rem; font-size:.78rem; font-weight:700; color:#b3d3cc; }
 #guestDocRevision { color:var(--muted); }
 #guestDocText { max-width:60rem; }
 #guestDocText .guestMarkdown + .guestMarkdown { border-top:1px solid var(--line); margin-top:2rem; padding-top:1rem; }
-@media(max-width:900px) {
-  #publicBooks:not([hidden]) { display:flex; flex-wrap:wrap; }
-  #publicBooks > span { width:100%; }
-}
 #overviewLinks { margin: .95rem 0; }
 #overviewLinks a { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
 #overviewLinks a > svg { grid-row: 1 / 3; align-self: center; }

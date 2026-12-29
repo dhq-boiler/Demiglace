@@ -47,6 +47,9 @@ def exercise(temp):
             assert all(secret not in raw for secret in ['PRIVATE_',base[1:],alt[1:],'docsreviewer','impactowner','approver','docs/design/','not-disclosed'])
             data=json.loads(raw)
             return {n['kind']:n for n in data.get('documents',[])}
+    def navigation_sample(count):
+        with urlopen(url+'/public/dogfooding',context=tls,timeout=10) as res:
+            (temp/f'books-{count}.html').write_bytes(res.read())
     def current():
         return call(owner,path)['revision']
     def preview(kind,code=200):
@@ -69,6 +72,7 @@ def exercise(temp):
     call(po,path,expect=403)
     call(None,path,expect=401)
     assert len(call(owner,path)['items'])==4 and not read()
+    navigation_sample(0)
     preview('charter',409)
     preview('misc',404)
     amend('## Test principles\n\n- [ ] Respect contributors')
@@ -80,6 +84,7 @@ def exercise(temp):
     accept('charter',first['token'],409)
     release('charter')
     assert read()['charter']['revision']==2
+    navigation_sample(1)
     amend('## Principles v3')
     assert read()['charter']['revision']==2 and not read('other')
     print('PASS D1 all off, manager only, project isolation, stale and cross-project previews denied')
@@ -126,13 +131,14 @@ def exercise(temp):
     docs=read()
     assert len(docs)==4 and len(docs['requirements']['chapters'])==2 and len(docs['detailed']['chapters'])==3
     assert tree['commit'] not in str(docs) and 'PRIVATE_' not in str(docs)
+    navigation_sample(4)
     hide('basic')
     assert len(read())==3 and 'basic' not in read()
     compose('restart','web')
     compose('up','--wait','--no-deps','--no-build','web')
     assert len(read())==3
     print('PASS D3 approved Git chapters without paths, individual withdrawal, restart and stable revision')
-    sp.run(['node','ops/guest_documents_ux.cjs'],cwd=root,env=env,input=json.dumps(dict(url=url,project=base,owner=owner)).encode(),timeout=90,check=True)
+    sp.run(['node','ops/guest_documents_ux.cjs'],cwd=root,env=env,input=json.dumps(dict(url=url,project=base,owner=owner,samples=str(temp))).encode(),timeout=90,check=True)
     assert read()['charter']['revision']==3 and 'basic' not in read()
     allow(base)
     assert read()['charter']['revision']==3

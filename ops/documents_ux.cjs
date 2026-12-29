@@ -60,7 +60,7 @@ const root='https://127.0.0.1:'+port,base=root+'/projects/'+project
     assert(await docView(author).locator('p').nth(1).evaluate(p=>p.matches(':focus')))
     const nav=author.locator('#railNav a')
     assert.deepEqual((await nav.evaluateAll(list=>list.map(a=>a.dataset.page))).slice(1,6),
-      ['specDoc','basicDoc','detailDoc','charter','decisions'])
+      ['charter','specDoc','basicDoc','detailDoc','decisions'])
     await author.click('#railNav a[data-page=basicDoc]')
     await author.waitForSelector('#basicDoc .docBody iframe')
     await author.reload()
@@ -120,6 +120,7 @@ const root='https://127.0.0.1:'+port,base=root+'/projects/'+project
     const voter=await screen(both,'/judges/')
     await voter.locator('.documentTask a').click()
     await voter.waitForURL(base+'/requirements-spec')
+    assert(await voter.locator('#railNav .documentGroup').evaluate(group=>group.open))
     await voter.click('#railNav [data-page=detailDoc]')
     await voter.waitForSelector('#detailDoc .docVote')
     assert(await voter.getByRole('button',{name:'PM として承認'}).isDisabled())

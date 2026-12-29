@@ -1,5 +1,6 @@
 'use strict'
 const dgEnglish={
+  "ドキュメント": "Documents",
   "PMOへの自動移管は有効です。": "Automatic handoff to the PMO is on.",
   "PMOへの自動移管は無効です。": "Automatic handoff to the PMO is off.",
   "事前登録済みのPMO審査を自動開始します。": "Pre-registered PMO reviews start automatically.",

@@ -23,6 +23,7 @@ const railItems = [
 const workspacePaths={
   ...Object.fromEntries(railItems.map(([id,,path])=>[id,path])),
   dashboard:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
+  books:'M3 4h4v16H3zM7 4h4v16H7zM13 5l4-1 5 15-4 1zM3 8h8M3 16h8',
   keyboard:'M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8',
   edit:'M4 15l12-12 5 5L9 20l-6 1zM13 6l5 5',
   menu:'M3 5h18M3 12h18M3 19h18',
@@ -218,10 +219,14 @@ function showPage(id,mode='push',focus=false,invite=false){
   if((changed||focus) && target.tagName==='DETAILS')target.open=true
   if(id==='activity' && (changed||focus))el('recipes').open=true
   const menu=detail?'reportTop':id
-  for(const link of el('railNav').children){
-    link.removeAttribute('aria-current')
+  for(const link of el('railNav').querySelectorAll('a[data-page]')){
     link.href=projectPath(link.dataset.page)
-    if(link.dataset.page===menu)link.setAttribute('aria-current','page')
+    if(link.dataset.page!==menu)link.removeAttribute('aria-current')
+    else{
+      const group=link.closest('.documentGroup')
+      if(group && (changed||focus||!link.hasAttribute('aria-current')))group.open=true
+      link.setAttribute('aria-current','page')
+    }
   }
   const section={reportTop:dgText('詳細'),playback:dgText('再現と検証'),activity:dgText('再現手順'),comments:dgText('タイムライン')}
   const label=inviting?dgText('メンバーを招待'):id==='overview'?dgText('プロジェクトダッシュボード'):detail?section[id]+' | '+el('issueHeading').textContent:
@@ -299,6 +304,7 @@ function updateNavigation(){
   if(nav.dataset.items!==signature){
     nav.dataset.items=signature
     nav.replaceChildren()
+    let documents
     for(const [id,label] of visible){
       const link=document.createElement('a')
       link.dataset.page=id
@@ -313,7 +319,18 @@ function updateNavigation(){
         event.preventDefault()
         if(!busy)showPage(id,'push',true)
       }
-      nav.append(link)
+      if(id==='charter'||documentPages[id]){
+        if(!documents){
+          const group=node('details','','documentGroup')
+          const toggle=node('summary','')
+          toggle.append(workspaceIcon('books'),dgText('ドキュメント'))
+          documents=node('div','')
+          group.append(toggle,documents)
+          nav.append(group)
+        }
+        if(id==='charter')documents.prepend(link)
+        else documents.append(link)
+      }else nav.append(link)
     }
   }
   if(!visible.length){
