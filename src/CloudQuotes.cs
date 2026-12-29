@@ -20,7 +20,9 @@ record VmOffer(VmScope Scope,VmFit Fit,VmRate Rate,string TimingSource,int Secon
 record CloudInput(CloudDemand Demand,VmOffer[] Offers,TrialLedger? Ledger,DateTimeOffset FxAt,
     Dictionary<string,decimal>? YenPerUnit,string Tax,Guid? Previous);
 record VmRow(string Id,string? Excluded,decimal? BilledSeconds=null,decimal? TrialYen=null,
-    decimal? TotalYen=null,decimal? UpperYen=null);
+    decimal? TotalYen=null,decimal? UpperYen=null,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    decimal? RequiredYen=null);
 record CloudQuote(Guid Id,DateTimeOffset At,CloudInput Input,VmRow[] Rows,string? Selected,
     bool Incomplete,bool SimulationOnly,
     [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
@@ -102,6 +104,8 @@ static class CloudPricing
         var trial=Cost(o.Seconds,1);
         var total=Cost(o.Seconds,d.Count);
         var upper=Cost(o.UpperSeconds,d.Count);
+        // Each attempt has its own whole-yen hold. Rounding their sum would understate the monthly budget.
+        var required=decimal.Ceiling(Cost(o.UpperSeconds,1))*d.Count;
         var ledger=input.Ledger;
         var month=Store.TrialMonth(now);
         string? reason=null;
@@ -110,9 +114,9 @@ static class CloudPricing
         else if(!ledger.Idle || !ledger.CleanupConfirmed) reason="busy";
         // All serial runs draw from one ledger. Midnight already belongs to the next budget.
         else if(Store.TrialMonth(now.AddSeconds(o.UpperSeconds*d.Count))!=month) reason="monthBoundary";
-        else if(upper>500*d.Count) reason="trialCap";
-        else if(ledger.Settled+ledger.Pending+ledger.Reserved+upper>3000) reason="monthlyCap";
-        return new(s.Id,reason,Bill(o.Seconds),trial,total,upper);
+        else if(required>500*d.Count) reason="trialCap";
+        else if(ledger.Settled+ledger.Pending+ledger.Reserved+required>3000) reason="monthlyCap";
+        return new(s.Id,reason,Bill(o.Seconds),trial,total,upper,required);
     }
 }
 

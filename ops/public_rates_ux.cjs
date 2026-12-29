@@ -96,6 +96,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
     await p.locator('#quoteOutput .quoteBest h4').filter({hasText:'us-west1'}).waitFor()
     const text=await p.innerText('#quoteOutput')
     assert(text.includes('設定した優先順') && text.includes('上限総額 44.88 円'),text)
+    assert((await p.innerText('#quoteOutput .quoteBest')).includes('必要な予算 46 円（1回ごとに円単位で切り上げ）'),text)
     for(const width of [375,1360]){
       await p.setViewportSize({width,height:950})
       await p.emulateMedia({reducedMotion:width===375?'reduce':'no-preference'})
