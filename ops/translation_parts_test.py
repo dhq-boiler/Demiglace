@@ -10,6 +10,8 @@ def main():
     def model(args,**options):
         prompt=options["input"].decode()
         assert 'synthetic-request' not in prompt and '## 要件' in prompt
+        assert 'requirement IDs' in prompt and 'issue for 課題' in prompt
+        assert json.loads(prompt.splitlines()[-1])==dict(target='en',original=task['originals'])
         assert '--sandbox' in args and 'read-only' in args and 'web_search="disabled"' in args
         schema=json.loads(Path(args[args.index("--output-schema")+1]).read_text("utf8"))
         assert schema['properties']['translation']['maxItems']==len(task['originals'])

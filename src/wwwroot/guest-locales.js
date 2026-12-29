@@ -56,8 +56,8 @@ const guestLocales=(()=>{
   function label(row){
     return row.revision?kinds[row.key.slice(4)]+' · v'+row.revision:'#'+row.key.slice(6)+' '+row.title
   }
-  function act(action,keys,message){
-    if(confirm(message))load({action,keys,agent:model.agent,confirmed:true,revision:model.revision,version:model.version})
+  function act(action,keys,message,translationOnlyKeys){
+    if(confirm(message))load({action,keys,translationOnlyKeys,agent:model.agent,confirmed:true,revision:model.revision,version:model.version})
   }
   function compare(row,data){
     const back=button(t('一覧に戻る','Back to list'),()=>load())
@@ -102,13 +102,40 @@ const guestLocales=(()=>{
       t('依頼中と確認待ちの処理が終わると、次の一括依頼ができます。','Complete or cancel this batch before starting another.'):
       t('課題は外部AI送信を許可した公開件名・本文だけ、文書は選択した公開版だけを送ります。訳文は確認後に個別に公開できます。',
         'Only permitted public titles, descriptions and selected published document versions are sent. Review each draft before publishing.')))
+    if(tasks.length&&model.until){
+      const until=new Date(model.until).toLocaleString(document.documentElement.lang)
+      body.append(node('p',t('依頼・確認の期限　','Request and review deadline · ')+until))
+    }
     const actions=node('div','','line')
     const picks=new Map()
-    const selectedKeys=()=>[...picks].filter(([,box])=>box.checked).map(([key])=>key)
+    const selectedKeys=()=>[...picks].filter(([,box])=>box.checked&&!box.disabled).map(([key])=>key)
+    const limited=model.items.filter(row=>row.canConsent)
+    if(!blocked&&limited.length){
+      const scope=node('label','','localeScope')
+      const allow=node('input')
+      allow.id='localeConsent'
+      allow.type='checkbox'
+      allow.onchange=()=>{
+        for(const row of limited){
+          const box=picks.get(row.key)
+          box.disabled=!allow.checked
+          if(!allow.checked)box.checked=false
+        }
+        scope.classList.toggle('active',allow.checked)
+        count()
+      }
+      scope.append(allow,node('span',t('今回の翻訳に限り、AI送信がオフの公開課題も選択できるようにする',
+        'Include public issues with AI sharing off for this translation request only')))
+      body.append(scope,node('p',t('選択した課題の公開件名と公開本文だけを翻訳担当AIに送信します。他のAIへの送信設定は変わりません。',
+        'Only the selected public titles and public descriptions go to the translator. Sharing with other agents stays unchanged.')))
+    }
     const send=button('',()=>{
       const keys=selectedKeys()
+      const consent=limited.filter(row=>keys.includes(row.key)).map(row=>row.key)
+      const reminder=consent.length?t('\nうち課題 '+consent.length+' 件は今回の翻訳だけに送信を許可します。他のAIへの許可は変更しません。',
+        '\n'+consent.length+' issues will be shared for this translation only. Other AI permissions stay unchanged.'):''
       act('request',keys,t(agent+' に選択した公開原文 '+keys.length+' 件を外部送信して翻訳を依頼しますか？',
-        'Send '+keys.length+' selected public originals to '+agent+' for translation?'))
+        'Send '+keys.length+' selected public originals to '+agent+' for translation?')+reminder,consent)
     },'primary')
     function count(){
       const n=selectedKeys().length
@@ -116,7 +143,10 @@ const guestLocales=(()=>{
       send.textContent=t(n+'件を翻訳依頼','Request translation ('+n+')')
     }
     if(!blocked)actions.append(button(t('未翻訳を選択','Select untranslated'),()=>{
-      for(const row of model.items)if(picks.has(row.key))picks.get(row.key).checked=!row.published
+      for(const row of model.items){
+        const box=picks.get(row.key)
+        if(box)box.checked=!box.disabled&&!row.published
+      }
       count()
     }),button(t('選択解除','Clear selection'),()=>{for(const b of picks.values())b.checked=false;count()}),send)
     if(tasks.length)actions.append(button(t('残りの依頼を取り消す','Cancel remaining requests'),()=>
@@ -127,15 +157,17 @@ const guestLocales=(()=>{
       const item=node('div','','localeItem')
       item.dataset.key=row.key
       const info=node('label')
-      if(row.allowed&&!blocked){
+      if((row.allowed||row.canConsent)&&!blocked){
         const input=node('input')
         input.type='checkbox'
+        input.disabled=!row.allowed
         input.onchange=count
         info.append(input)
         picks.set(row.key,input)
       }
       info.append(node('span',label(row)))
-      const state=status[row.status]||(!row.allowed?t('送信対象外','Excluded'):row.published?t('公開中','Published'):t('未翻訳','Untranslated'))
+      const state=status[row.status]||(row.published?t('公開中','Published'):row.canConsent?t('翻訳限定','Translation only'):
+        row.allowed?t('未翻訳','Untranslated'):t('送信対象外','Excluded'))
       item.append(info,node('small',state),button(t('確認','View'),()=>load(null,row.key)))
       body.append(item)
     }
