@@ -17,7 +17,8 @@ record GuestRecord(int Number,GuestTicket? Ticket,bool History,Guid[] Comments,s
     GuestTagUpdate[]? LiveTagUpdates=null);
 record GuestBook(int Revision,Guid Owner,Guid Term,string Name,int Flow,int Last,Dictionary<Guid,Guid> Publishers,
     Dictionary<Guid,GuestRecord> Items,string? PublicPath=null,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GuestDocumentPin[]? Documents=null);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GuestDocumentPin[]? Documents=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] Dictionary<string,Dictionary<string,PublicCopy>>? Locales=null);
 record GuestPreview(Guid Id,DateTimeOffset Created,GuestPlan Plan,string Stamp);
 
 sealed partial class Store
@@ -37,7 +38,22 @@ sealed partial class Store
         return JsonSerializer.Deserialize<T>(data.GetBuffer().AsSpan(0,(int)data.Length))??throw new Denied(503);
     }
 
-    void WriteGuest<T>(string key,T value)
+    record GuestHeader(int Value,GuestBook? Access,string? Stamp);
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid,GuestHeader> legacyHeaders=new();
+
+    // The public marker covers only the anonymous payload. Internal activity must not change it.
+    static GuestHeader PublicHeader(GuestBook book,string? json)=>new(0,
+        book with { Items=[],Publishers=[],Documents=null,Locales=null },json==null?null:AccessApi.PublicStamp(json));
+
+    void SaveBook(Guid id,GuestBook book,string? json)
+    {
+        book=book with {Locales=CurrentCopies(book)};
+        ReconcileTranslations(id,book);
+        WriteGuest(GuestRoot(id),book,PublicHeader(book,json));
+        ChangeList(id);
+    }
+
+    void WriteGuest<T>(string key,T value,GuestHeader? header=null)
     {
         var data=JsonSerializer.SerializeToUtf8Bytes(value);
         int parts=(data.Length+GuestPartBytes-1)/GuestPartBytes;
@@ -46,7 +62,8 @@ sealed partial class Store
         for(int n=0;n<parts;n++)
             db.Put(Key($"{key}/part/{n}"),data.AsSpan(n*GuestPartBytes,Math.Min(GuestPartBytes,data.Length-n*GuestPartBytes)));
         for(int n=parts;n<old;n++)db.Delete(Key($"{key}/part/{n}"));
-        Save(key,new IssueCount(parts));
+        if(header==null)Save(key,new IssueCount(parts));
+        else Save(key,header with {Value=parts});
     }
 
     GuestBook? GuestAt(Guid p)=>IsGuestProject(p) ? ReadGuest<GuestBook>(GuestRoot(p)) : null;
@@ -175,9 +192,26 @@ sealed partial class Store
                     Events=r.LiveTagUpdates is {Length:>0} updates
                         ? r.Ticket.Events.Concat(updates.Select(u=>u.Event)).OrderBy(e=>e.Time).ToArray()
                         : r.Ticket.Events
-                }),PublishedDocuments(project,book)),JsonSerializerOptions.Web);
+                }),PublishedDocuments(project,book),VisibleTranslations(book)),JsonSerializerOptions.Web);
         if(json.Length>4_000_000)throw new Denied(413);
         return json;
+    }
+
+    public string PublicListStamp(Guid project)
+    {
+        var header=Load<GuestHeader>(GuestRoot(project))??throw new Denied(404);
+        if(header.Access==null)
+        {
+            // Pre-upgrade books have only a part count. Reads must not migrate production data.
+            if(!legacyHeaders.TryGetValue(project,out header))
+            {
+                PublicWorkspace(project);
+                header=legacyHeaders[project];
+            }
+        }
+        var p=Load<Project>("project/"+project)??throw new Denied(404);
+        if(header.Stamp==null || !GuestLive(p,header.Access))throw new Denied(404);
+        return header.Stamp;
     }
 
     public string PublicWorkspace(Guid project)
@@ -185,7 +219,10 @@ sealed partial class Store
         var p=Load<Project>("project/"+project)??throw new Denied(404);
         var book=GuestAt(project);
         if(!GuestLive(p,book))throw new Denied(404);
-        return GuestJson(project,Flow(project),book!);
+        var json=GuestJson(project,Flow(project),book!);
+        if(Load<GuestHeader>(GuestRoot(project))?.Access==null)
+            legacyHeaders[project]=PublicHeader(book!,json);
+        return json;
     }
 
     static GuestEvent? GuestTags(Project p,DateTimeOffset at,IssueTagDelta delta)
@@ -217,8 +254,7 @@ sealed partial class Store
         if(book?.Items.GetValueOrDefault(issue) is not {Ticket:not null} row || !GuestLive(p,book) ||
             GuestTags(p,at,delta) is not {} change)return;
         book.Items[issue]=row with {LiveTagUpdates=[.. (row.LiveTagUpdates??[]),new(position,change)]};
-        GuestJson(project,Flow(project),book);
-        WriteGuest(GuestRoot(project),book);
+        SaveBook(project,book,GuestJson(project,Flow(project),book));
     }
 
     GuestEvent[] GuestHistory(Project p,Issue item,int tagRevision,GuestTagUpdate[]? liveTags)
@@ -319,7 +355,7 @@ sealed partial class Store
         }
         if(choices.Count!=0)throw new Denied(409);
         var book=new GuestBook(checked(plan.Revision+1),actor.Id,TermFor(id,actor.Id,"access-owner"),
-            p.Name,flow.Revision,last,grants,records,GuestPaths[id],live?old!.Documents:null);
+            p.Name,flow.Revision,last,grants,records,GuestPaths[id],live?old!.Documents:null,live?old!.Locales:null);
         var json=GuestJson(id,flow,book);
         var stamp=Hash(JsonSerializer.SerializeToUtf8Bytes(new {book,counts,p.Revision,json}));
         return (book,json,stamp);
@@ -342,6 +378,7 @@ sealed partial class Store
         var current=GuestAt(id);
         if((current?.Revision??0)!=input.Revision)throw new Denied(409);
         GuestBook book;
+        string? json=null;
         if(stop)
         {
             if(current==null || current.Owner==Guid.Empty)throw new Denied(409);
@@ -357,8 +394,9 @@ sealed partial class Store
             var next=PrepareGuest(p,actor,preview.Plan);
             if(next.Stamp!=preview.Stamp)throw new Denied(409);
             book=next.Book;
+            json=next.Json;
         }
-        WriteGuest(GuestRoot(id),book);
+        SaveBook(id,book,json);
         Log(id,actor.Id,stop?"guest.stop":"guest.publish",id,$"v{book.Revision} visible={book.Items.Values.Count(x=>x.Ticket!=null)}");
         return new {book.Revision};
     }
@@ -414,8 +452,7 @@ sealed partial class Store
     void SaveGuestChange(Project p,GuestBook book,Guid? actor,Guid issue,string action)
     {
         var next=book with {Revision=checked(book.Revision+1)};
-        if(GuestLive(p,next))GuestJson(p.Id,Flow(p.Id),next);
-        WriteGuest(GuestRoot(p.Id),next);
+        SaveBook(p.Id,next,GuestLive(p,next)?GuestJson(p.Id,Flow(p.Id),next):null);
         Log(p.Id,actor,action,issue,$"v{next.Revision}");
     }
 

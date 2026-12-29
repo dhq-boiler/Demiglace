@@ -311,11 +311,40 @@ function card(x){
   }else item.append(summary)
   return item
 }
-function addCards(box,issues,label){
+function rememberBoard(){
+  const results=el('results'),focus=document.activeElement
+  const positions=new Map()
+  for(const card of results.querySelectorAll('.ticket')){
+    const {top,bottom}=card.getBoundingClientRect()
+    if(top<innerHeight&&bottom>0)positions.set(card.dataset.issue,top)
+  }
+  const counts=new Map([...results.querySelectorAll('.lane'),results].map(box=>
+    [box.dataset.lane||'',box.querySelectorAll(':scope > .ticket').length]))
+  return {counts,restore(){
+    if(!focus.isConnected){
+      const id=focus.closest('.ticket')?.dataset.issue
+      const state=focus.dataset.state
+      const lane=focus.closest('.lane')?.dataset.lane
+      const target=id?results.querySelector('[data-issue="'+id+'"] .issueLink'):
+        state!==undefined?el('statePicks').querySelector('[data-state="'+state+'"]'):
+        (lane?results.querySelector('[data-lane="'+lane+'"]'):results)?.querySelector(':scope > button')
+      ;(target||el('query')).focus({preventScroll:true})
+    }
+    for(const [id,top] of positions){
+      const card=results.querySelector('[data-issue="'+id+'"]')
+      if(card){
+        if(scrollY>0)window.scrollBy(0,card.getBoundingClientRect().top-top)
+        break
+      }
+    }
+  }}
+}
+function addCards(box,issues,label,prior){
   const more=button('',()=>append(true))
   let offset=0
   function append(focus){
-    const cards=issues.slice(offset,offset+40).map(card)
+    const size=focus?40:Math.max(40,prior?.counts.get(box.dataset.lane||'')||0)
+    const cards=issues.slice(offset,offset+size).map(card)
     offset+=cards.length
     more.remove()
     box.append(...cards)
@@ -344,16 +373,18 @@ function reviewTransferRoles(transfer,assignee){
   }
   return roles
 }
-function drawBoard(){
+function drawBoard(prior){
   const chosen=el('ownerFilter').value
   const owners={none:dgText('未割り当て')}
   for(const x of refs) if(x.assignee) owners[ownerValue(x.assignee,x.agentName)]=assignmentLabel(x)
+  if(prior&&chosen&&!Object.hasOwn(owners,chosen))owners[chosen]=el('ownerFilter').selectedOptions[0].text
   options('ownerFilter',owners)
   if(chosen && Object.hasOwn(owners,chosen)) el('ownerFilter').value=chosen
-  render()
+  render(prior)
+  prior?.restore()
 }
 const normalize=s=>s.normalize('NFKC').toLowerCase()
-function render(){
+function render(prior){
   const [q,state,owner,priority,type,tag]=filters.map(id=>el(id).value)
   const words=normalize(q.trim()).split(/\s+/)
   const shown=refs.filter(x=>{
@@ -373,16 +404,18 @@ function render(){
     box.append(node('p',refs.length?dgText('条件に一致する課題はありません。'):dgText('課題はまだありません。')))
     return
   }
-  if(!kanban){addCards(box,shown,dgText('一覧'));return}
+  if(!kanban){addCards(box,shown,dgText('一覧'),prior);return}
   for(const [key,label] of Object.entries(states)){
     const lane=node('section','','lane '+key)
     const issues=shown.filter(x=>x.state===key)
     lane.append(node('h3',label+'　'+issues.length))
-    addCards(lane,issues,label)
+    lane.dataset.lane=key
+    if(prior)lane.style.animation='none'
+    addCards(lane,issues,label,prior)
     box.append(lane)
   }
 }
-filters.forEach(id=>el(id).oninput=render)
+filters.forEach(id=>el(id).oninput=()=>render())
 el('resetFilters').onclick=()=>{filters.forEach(id=>el(id).value='');render()}
 function switchView(next){
   kanban=next

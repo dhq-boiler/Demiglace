@@ -80,6 +80,7 @@ sealed partial class Store
             var key=Client(id);
             if(key.AgentName==agent.Name)Invalidate(key,actor.Id);
         }
+        ChangeList(project);
         Save(AgentsKey(project),agents with {Revision=checked(agents.Revision+1),Policies=rules});
         RetireModerator(project,agent);
         Log(project,actor.Id,edit.Remove?"agent.retire":"agent.permissions",edit.Owner,
@@ -92,6 +93,7 @@ sealed partial class Store
         var agents=Agents(project);
         if(agents.Policies==null || !agents.Policies.Any(r=>r.Agent.Owner==owner))return;
         var rules=agents.Policies.Select(r=>r.Agent.Owner==owner?r with {Permissions=[]}:r).ToList();
+        ChangeList(project);
         Save(AgentsKey(project),agents with {Revision=checked(agents.Revision+1),Policies=rules});
         Log(project,actor,"agent.reset",owner,"");
     }
@@ -113,6 +115,7 @@ sealed partial class Store
             if(agents.Items.Contains(agent) || agents.Items.Count>=128) throw new Denied(409);
             agents.Items.Add(agent);
         }
+        ChangeList(project);
         Save(AgentsKey(project),agents with {Revision=checked(agents.Revision+1)});
         RetireModerator(project,agent);
         Log(project,actor.Id,edit.Remove?"agent.remove":"agent.register",project,agent.Name);

@@ -88,6 +88,7 @@ async function openReader(id,n=0){
   try{
     const data=await api('/'+selected+'/views/'+id+'?page='+n)
     if(generation!==readerGeneration)return
+    if(id==='issues')observeIssues(data.listStamp)
     renderView(id,data)
     el('viewBack').hidden=!n
     el('viewMore').hidden=!data.more

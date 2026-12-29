@@ -71,6 +71,8 @@ static partial class AccessApi
             Results.Ok(Db(c).AssignRoles(id,issue,Actor(c),input)));
         routes.MapGet("/{issue:guid}/governance", (HttpContext c,Guid id,Guid issue) =>
             Results.Ok(Db(c).AssignedRoles(id,issue,Actor(c))));
+        routes.MapGet("/updates", (HttpContext c,Guid id,Guid since,bool? summary) =>
+            Db(c).WaitForList(id,Actor(c).Id,since,summary==true));
         routes.MapGet("/", (HttpContext c, Guid id, int? page, int? pages) =>
             Results.Ok(Db(c).IssueList(id, Actor(c).Id, page ?? 0, pages ?? 1)));
         routes.MapPost("/{issue:guid}/review-handoff",(HttpContext c,Guid id,Guid issue,ReviewHandoffInput input)=>

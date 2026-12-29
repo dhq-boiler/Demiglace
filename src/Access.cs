@@ -39,8 +39,8 @@ sealed partial class Store
         db.Get(Key(key)) is byte[] data ? JsonSerializer.Deserialize<T>(data) : null;
     void Save<T>(string key, T value) => db.Put(Key(key), JsonSerializer.SerializeToUtf8Bytes(value));
     public void BeginAccess() => db.Begin();
-    public void AbortAccess() => db.Rollback();
-    public void FinishAccess() => db.Commit();
+    public void AbortAccess() { db.Rollback(); changedLists=null; }
+    public void FinishAccess() { db.Commit(); NotifyLists(); }
 
     static bool ValidName(string name) => Regex.IsMatch(name, @"\A[a-z][a-z0-9_-]{0,31}\z");
     public int AccountCommand(string command, string name)
@@ -71,6 +71,7 @@ sealed partial class Store
         if(old!=null && (old.Digest.Length==0)!=(account.Digest.Length==0))
             foreach(var project in Index(old.Id))
             {
+                ChangeList(project);
                 if(!IsGuestProject(project))continue;
                 ResetLimitedProjectRead(project,old.Id);
                 Save(DocumentTerm(project,old.Id,"access-owner"),new GuidRef(Guid.NewGuid()));
@@ -182,6 +183,7 @@ sealed partial class Store
         var revision = checked(p.Revision + 1);
         Save($"index/{target}", index);
         Save($"project/{p.Id}", p with { Revision = revision });
+        ChangeList(p.Id);
         Log(p.Id,actor,"member."+action,target,$"v{revision}");
         Save($"audit/{p.Id}/{revision}", new Audit(DateTimeOffset.UtcNow, actor, target, action, next,previous,actorName));
     }

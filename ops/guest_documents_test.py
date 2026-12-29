@@ -209,6 +209,8 @@ def exercise(temp):
     assert len(docs)==4 and len(docs['requirements']['chapters'])==2 and len(docs['detailed']['chapters'])==3
     assert tree['commit'] not in str(docs) and 'PRIVATE_' not in str(docs)
     navigation_sample(4)
+    from public_translation_test import exercise_locales
+    check_issues=exercise_locales(call,owner,po,base,alt,url,tls,env)
     hide('basic')
     assert len(read())==3 and 'basic' not in read()
     compose('restart','web')
@@ -237,6 +239,7 @@ def exercise(temp):
     for role in ('pm','po'):
         call(po,alt+'/documents/decisions','POST',dict(requestId=change['id'],role=role,action='approve'),409)
     assert not call(po,alt+'/documents')['change']['approvals']
+    check_issues()
     print('PASS P3 role removal revokes, one three-document proposal with neither vote nor approval before analysis')
 
 with tempfile.TemporaryDirectory() as temp:

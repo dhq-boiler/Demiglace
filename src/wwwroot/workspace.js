@@ -163,6 +163,7 @@ function showPage(id,mode='push',focus=false,invite=false){
   if(changed&&page==='pulls')prDesk.leave()
   const prRoute=id==='pulls'&&mode==='replace'&&route().project===selected?route().number:null
   page=id
+  if(changed)observeIssues()
   describeDuty(id)
   if(documentPages[id]&&(changed||focus||!el(id).childElementCount))openDocuments(id)
   if(id==='charter'&&(changed||focus||!charterLoaded))loadCharterPage()

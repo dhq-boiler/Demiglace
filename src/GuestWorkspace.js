@@ -72,6 +72,8 @@
   }
   let returnTo = '#/issues'
   let returnIssue
+  let originalOnly = false
+  let listStamp = root.dataset.listStamp
   let data, source, request
   let status = 'loading'
   let states = new Map()
@@ -412,6 +414,7 @@
   }
 
   function localize() {
+    if (source) data = readData(source)
     if (live) {
       const directory = node('a', text('← 公開プロジェクト一覧', '← Public projects'))
       directory.href = '/'
@@ -443,6 +446,11 @@
   }
 
   function drawData() {
+    const hasCopies = !!data?.translations?.[root.lang]
+    el('readingLanguage').hidden = !hasCopies
+    el('readingLabel').textContent = originalOnly ? text('原文を表示中','Showing originals') :
+      text('確認済みの訳文を表示中。未翻訳の箇所は原文です。','Reviewed translations · untranslated content appears in the original language.')
+    el('showOriginal').textContent = originalOnly ? text('訳文を表示','Show translations') : text('原文を表示','Show originals')
     drawBooks()
     window.guestPosting(live && data?.posting === true ? data.name : null)
     el('heading').textContent = data?.name || 'Demiglace'
@@ -508,6 +516,20 @@
         value.documents.some(d => !Object.hasOwn(bookLabels,d.kind) || !Number.isInteger(d.revision) || d.revision < 1 ||
           !Array.isArray(d.chapters) || !d.chapters.every(string)))) throw new Error('Invalid document')
     items.sort((a, b) => b.number - a.number)
+    const translated = !originalOnly && value.translations?.[root.lang]
+    if (translated) {
+      for (const row of items) {
+        const parts = translated['issue-' + row.number]
+        if (Array.isArray(parts) && parts.every(string) && parts.length === (row.body?.trim() ? 2 : 1)) {
+          row.title = parts[0]
+          if (parts.length === 2) row.body = parts[1]
+        }
+      }
+      for (const doc of value.documents ?? []) {
+        const parts = translated['doc-' + doc.kind]
+        if (Array.isArray(parts) && parts.every(string) && parts.length === doc.chapters.length) doc.chapters = parts
+      }
+    }
     return value
   }
 
@@ -519,6 +541,8 @@
     const focusedLink = focused.closest('a')?.getAttribute('href')
     const focusSection = focused.closest('section[id]')
     const flowScroll = el('flowRegion').scrollLeft
+    const positions = [...el('results').querySelectorAll('a.issueLink')].map(a =>
+      [a.getAttribute('href'), a.getBoundingClientRect()]).filter(([,r]) => r.top < innerHeight && r.bottom > 0)
     data = next
     source = raw
     status = nextStatus
@@ -534,6 +558,13 @@
     drawStatus()
     route()
     el('flowRegion').scrollLeft = flowScroll
+    if (scrollY > 0) for (const [href, rect] of positions) {
+      const row = el('results').querySelector('a[href="' + href + '"]')
+      if (row) {
+        window.scrollBy(0, row.getBoundingClientRect().top - rect.top)
+        break
+      }
+    }
     if (focused === document.body || (focused.isConnected && (!focusSection || !focusSection.closest('[hidden]')))) return
     const pickIndex = focusedPick === 0 ? 0 : [...states.keys()].indexOf(focusedState) + 1
     const replacement = focusedPick >= 0 ? el('statePicks').children[pickIndex] :
@@ -542,16 +573,22 @@
     destination?.focus({ preventScroll: true })
   }
 
-  async function refresh() {
+  async function refresh(check = false) {
     if (document.hidden || request) return
     const active = new AbortController()
     request = active
     const timeout = setTimeout(() => active.abort(), 10000)
     try {
-      const response = await fetch(location.pathname, {
+      const options = {
         credentials: 'omit', cache: 'no-store', mode: 'same-origin', redirect: 'error',
         referrerPolicy: 'no-referrer', signal: active.signal
-      })
+      }
+      let response
+      if (check === true && data && listStamp) {
+        response = await fetch(location.pathname, { ...options, method: 'HEAD' })
+        if (request !== active || (response.ok && response.headers.get('X-Demiglace-List') === listStamp)) return
+      }
+      if (!response || response.ok) response = await fetch(location.pathname, options)
       if (request !== active) return
       if (!response.ok) {
         replaceData(undefined, undefined, [401, 403, 404, 410].includes(response.status) ? 'unavailable' : 'failed')
@@ -562,6 +599,7 @@
       // Parsing the response as a document could load subresources from its markup.
       const payload = /<script id="guest-data" type="application\/json">([^<]*)<\/script>/.exec(html)
       if (!payload) throw new Error('Missing public workspace data')
+      listStamp = /data-list-stamp="([A-F0-9]{64})"/.exec(html)?.[1]
       if (payload[1] !== source) {
         guestDiagrams.receive(html)
         replaceData(readData(payload[1]), payload[1], 'ready')
@@ -621,6 +659,10 @@
   addEventListener('hashchange', () => route(true))
   addEventListener('dg-language', localize)
 
+  el('showOriginal').onclick = () => {
+    originalOnly = !originalOnly
+    if (source) replaceData(readData(source), source, status)
+  }
   window.refreshGuest = refresh
   const initial = el('guest-data')
   try {
@@ -644,6 +686,9 @@
       request = undefined
       replaceData(undefined, undefined, 'loading')
     })
-    setInterval(refresh, 60000)
+    const watching = () => ['#/issues', '#/board'].includes(routeHash()) && !!listStamp
+    setInterval(() => { if (watching()) refresh(true) }, 2000)
+    setInterval(() => { if (!watching()) refresh() }, 60000)
+    addEventListener('online', () => refresh(true))
   }
 })()
