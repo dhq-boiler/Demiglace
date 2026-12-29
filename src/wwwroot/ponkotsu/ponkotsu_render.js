@@ -44,6 +44,8 @@
     return typeof source === "string" && source.length <= 50000 && !/%%\s*\{|^\s*---/m.test(source);
   }
 
+  class DiagramError extends Error {}
+
   function diagramError(detail, source, japanese) {
     if (!["syntax", "unknown-type", "lexical"].includes(detail?.kind)) return;
     let message = japanese ? "Mermaid の構文に誤りがあります。" : "Invalid Mermaid syntax.";
@@ -58,7 +60,7 @@
                /^[A-Z][A-Z0-9_]*$/.test(detail.token)) {
       message = japanese ? `予期しないトークン（${detail.token}）です。` : `Unexpected token (${detail.token}).`;
     }
-    const failure = new Error(message);
+    const failure = new DiagramError(message);
     if (Number.isSafeInteger(detail.line) && detail.line >= 1 && detail.line <= source.split(/\r\n?|\n/).length) {
       failure.line = detail.line;
     }
@@ -99,21 +101,26 @@
     const image = element("img", "", "ponkotsu-diagram-image");
     image.alt = source;
     image.style.backgroundColor = theme.background;
-    return new Promise((resolve, reject) => {
-      function cleanup() {
-        image.onload = image.onerror = null;
-        signal?.removeEventListener("abort", abort);
-      }
-      function abort() {
-        cleanup();
-        image.removeAttribute("src");
-        reject(signal.reason);
-      }
-      image.onload = () => { cleanup(); resolve(image); };
-      image.onerror = () => { cleanup(); reject(new Error(japanese ? "図の画像を読み込めませんでした。" : "Diagram image unavailable")); };
-      signal?.addEventListener("abort", abort, { once: true });
-      image.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
-    });
+    // The Markdown frame only accepts blob images. Do not enable data: for user content.
+    const url = URL.createObjectURL(new Blob([svg], { type: "image/svg+xml" }));
+    let abort;
+    try {
+      await new Promise((resolve, reject) => {
+        abort = () => {
+          image.removeAttribute("src");
+          reject(signal.reason);
+        };
+        image.onload = resolve;
+        image.onerror = () => reject(new DiagramError(japanese ? "図の画像を読み込めませんでした。" : "Diagram image unavailable"));
+        signal?.addEventListener("abort", abort, { once: true });
+        image.src = url;
+      });
+      return image;
+    } finally {
+      image.onload = image.onerror = null;
+      signal?.removeEventListener("abort", abort);
+      URL.revokeObjectURL(url);
+    }
   }
 
   async function diagramImage(source, host, { signal, lang } = {}) {
@@ -131,18 +138,36 @@
     const state = diagrams.get(fig);
     const revision = ++state.revision;
     const theme = design(fig, saved);
+    const japanese = ja(fig);
+    // Mermaid measures text inside a nested frame. A hidden tab has no layout and can
+    // yield a tiny SVG or a spurious syntax error. Other diagrams must not wait for it.
+    function deferIfHidden() {
+      if (revision !== state.revision || !fig.isConnected) return true;
+      if (fig.getClientRects().length) return false;
+      const observer = new ResizeObserver(() => {
+        if (revision === state.revision && fig.isConnected && !fig.getClientRects().length) return;
+        observer.disconnect();
+        if (revision === state.revision && fig.isConnected) updateDiagram(fig);
+      });
+      observer.observe(fig);
+      return true;
+    }
     queue = queue.then(async () => {
-      if (!fig.parentNode || revision !== state.revision || !fig.isConnected) return;
-      const image = await loadDiagramImage(state.source, theme);
-      if (revision !== state.revision) return;
+      if (deferIfHidden()) return;
+      const image = await loadDiagramImage(state.source, theme, undefined, japanese);
+      if (deferIfHidden()) return;
       fig.style.backgroundColor = theme.background;
       state.content.replaceChildren(image);
       state.zoom.hidden = false;
-    }).catch(() => {
-      if (revision !== state.revision) return;
+    }).catch(failure => {
+      if (deferIfHidden()) return;
       state.content.replaceChildren(state.pre);
       state.zoom.hidden = true;
-      error(state.pre, ja(fig) ? "図を描画できません。Mermaid の記法を確認してください。" : "Diagram unavailable. Check the Mermaid syntax.");
+      const line = failure?.line;
+      const location = Number.isInteger(line) ? (japanese ? line + " 行目" : "Line " + line) + " · " : "";
+      const message = failure instanceof DiagramError ? failure.message :
+        (japanese ? "図を描画できませんでした。" : "Diagram unavailable.");
+      error(state.pre, location + message);
     });
     return queue;
   }

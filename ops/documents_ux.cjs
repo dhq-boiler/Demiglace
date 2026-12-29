@@ -84,6 +84,7 @@ const root='https://127.0.0.1:'+port,base=root+'/projects/'+project
     console.log('PASS #157 G1/G2/G5 full-length Markdown and raw text, empty and single history, compact English and keyboard navigation')
   }
   try{
+    await require('./mermaid_ux.cjs')(await screen(member,'/basic-design'))
     await longDocument()
     const admin=await screen(owner,'/members')
     await admin.click('#showAgents')

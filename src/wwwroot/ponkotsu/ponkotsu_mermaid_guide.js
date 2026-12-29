@@ -357,11 +357,12 @@
       viewport.tabIndex = 0;
       viewport.setAttribute("role", "region");
       viewport.setAttribute("aria-label", t("拡大図", "Diagram viewport"));
-      const image = thumbnail.cloneNode(false);
-      image.alt = title;
+      // Cloning would fetch an object URL that was revoked after the thumbnail loaded.
+      const previousAlt = thumbnail.alt;
+      thumbnail.alt = title;
       viewport.style.backgroundColor = thumbnail.style.backgroundColor;
       viewport.style.setProperty("--ratio", thumbnail.naturalWidth / thumbnail.naturalHeight || 1);
-      viewport.append(image);
+      viewport.append(thumbnail);
       viewer.append(bar, viewport);
       let step = 0;
       function resize(next) {
@@ -380,6 +381,8 @@
         if (closeViewer !== dismissViewer) return;
         closeViewer = null;
         if (viewer.open && typeof viewer.close === "function") viewer.close();
+        thumbnail.alt = previousAlt;
+        sample.append(thumbnail);
         viewer.remove();
         dialog.inert = false;
         if (!closed && sample.isConnected) sample.focus({ preventScroll: true });
