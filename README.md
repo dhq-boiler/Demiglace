@@ -1,5 +1,7 @@
 # Demiglace ｜ 開発・独立検証・改善の記録
 
+Demiglace は、ソフトウェア開発やバグ修正の課題と、変更の経緯、検証結果を一緒に管理する Web アプリケーションです。[MIT ライセンス](LICENSE) で公開しています。
+
 [自己開発の課題一覧](https://demiglace.dhq-boiler.dev/members.html#issues) ｜ [自己開発手順](docs/self-development.md) ｜ [専門用語の表記](docs/terminology.md) ｜ [要件 v0.3](docs/requirements.md) ｜ [旧作業IDの対応表](docs/self-migration.md)
 
 [ローカル評価版の配布判定と制約](docs/release-decision.md) ｜ [ZIP版の導入・端末登録・復旧](docs/local-release.md)。以下はソース版の手順。
@@ -439,10 +441,18 @@ python ops/verify.py
 tar -xzf vendor/silverhamu.tar.gz clients
 ```
 
-[Demiglace.slnx](Demiglace.slnx) を開くと、ASP.NET Core 10 の本体と SilverHamu.Client を一緒にビルドできる。コマンドラインでは `dotnet build Demiglace.slnx` を実行する。Web とデータベースの起動には冒頭の Docker Compose 手順を使う。
+[Demiglace.slnx](Demiglace.slnx) を開くと、ASP.NET Core 11 の本体と SilverHamu.Client を一緒にビルドできる。コマンドラインでは `dotnet build Demiglace.slnx` を実行する。Web とデータベースの起動には冒頭の Docker Compose 手順を使う。
 
 [要件](docs/requirements.md) ・ [設計](docs/design/README.md) ・ [WBS](docs/tasks.wbs.yaml)
 
 [課題の統合試験](ops/issue_test.py) では件名だけの登録、4種別、同時採番、担当・関連の越境防止、循環、更新競合、コメント、機密添付、強制停止後の保持を検査する。
 
 [一覧・通知の統合試験](ops/board_test.py) で遷移、権限、古い更新番号、理由必須、差し戻し・再開、既読と新着の競合、DB 強制停止後の状態と通知を検査する。
+
+## ライセンス
+
+Demiglace 本体には [MIT ライセンス](LICENSE) を適用します。同梱するソフトウェアとフォントには、それぞれのライセンスが適用されます。
+
+- [SilverHamu](vendor/SilverHamu.LICENSE)
+- [ponkotsu-md-editor](src/wwwroot/ponkotsu/LICENSE.txt) と [KaTeX・Mermaid などのライセンス](src/wwwroot/ponkotsu/licenses/)
+- [ロゴ用フォントと各書体のライセンス](src/wwwroot/wordmarks/)
