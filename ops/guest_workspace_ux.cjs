@@ -15,8 +15,8 @@ const flow = {
     { id: 'open', label: '未対応', terminal: false },
     { id: 'working', label: '対応中', terminal: false },
     { id: 'review', label: '確認待ち', terminal: false },
-    { id: 'done', label: '完了', terminal: true },
-    { id: 'custom', label: '公開用の追加状態', terminal: false }
+    { id: 'done', label: '完了', terminal: false },
+    { id: 'custom', label: '公開用の追加状態', terminal: true }
   ],
   edges: [
     { from: 'open', to: 'working' }, { from: 'working', to: 'review' },
@@ -33,7 +33,7 @@ const events = [
 
 function fixture(count) {
   const items = Array.from({ length: count }, (_, i) => ({
-    number: i + 1, type: i % 2 ? 'feature' : 'bug', state: i % 2 ? 'open' : 'working',
+    number: i + 1, type: i % 2 ? 'feature' : 'bug', state: ({ 3: 'done', 5: 'review', 7: 'custom' })[i] ?? (i % 2 ? 'open' : 'working'),
     title: i === 0 ? '入力位置がずれる ' + 'longword'.repeat(15) : '公開課題 ' + (i + 1),
     body: i === 0 ? '公開本文\n' + literal : null, events: i === 0 ? events : []
   }))
@@ -134,7 +134,7 @@ async function ui(browser, html, width) {
   await page.click('#overviewLinks a[href="#/flow"]')
   await visible(page, '#graph svg')
   assert.equal(await page.locator('#graph .guestState').count(), 5)
-  assert.equal(await page.locator('#graph .endNode').innerText(), '終了\n完了')
+  assert.equal(await page.locator('#graph .endNode').innerText(), '終了\n公開用の追加状態')
   assert.equal(await page.locator('#charterEdges li').count(), 6)
   await page.locator('#graph .guestState').nth(1).focus()
   await page.keyboard.press('Enter')
@@ -157,6 +157,11 @@ async function ui(browser, html, width) {
   assert.equal(await page.locator('#results .ticket').count(), 40)
   await page.click('#results .guestMore')
   assert.equal(await page.locator('#results .ticket').count(), 41)
+  const colors = await page.locator('#results .ticket').evaluateAll(cards => Object.fromEntries(
+    cards.map(card => [card.dataset.state, getComputedStyle(card.querySelector('.metadata strong')).backgroundColor])))
+  assert.equal(new Set(['open','working','review','done'].map(id => colors[id])).size, 4)
+  assert.ok(colors.done && colors.review && colors.working && colors.open)
+  assert.equal(colors[''], colors.open)
   assert.equal(await page.evaluate(() => document.activeElement.hash), '#/issues/1')
   await page.keyboard.press('/')
   assert.equal(await page.evaluate(() => document.activeElement.id), 'query')

@@ -91,7 +91,7 @@
   }
 
   function tone(state) {
-    return states.get(state)?.terminal ? 'done' : ['working', 'review'].includes(state) ? state : ''
+    return ['open', 'working', 'review', 'done'].includes(state) ? state : ''
   }
 
   function metadata(issue) {
