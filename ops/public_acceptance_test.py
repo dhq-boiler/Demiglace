@@ -68,7 +68,8 @@ def tags(legacy=False):
 
 
 def posting():
-    run('public_posting_test.py', require=['G1 discoverable passkey', 'G2 confirmation, public projection',
+    run('public_posting_test.py', require=['G1 discoverable passkey', 'G1 session expiry', 'G2 confirmation, public projection',
+        'G3 timed ban expires', 'G4 keyboard cancellation',
         'member UI and public issue', 'G3 mTLS boundary', 'G4 agent scope', 'G5 manager-only hiding'])
 
 
@@ -183,7 +184,7 @@ OBSERVATIONS = {
         '限定した公開履歴とメンバー履歴を照合。非公開の変更、別案件の情報、内部識別子を除外。',
         'Chromeで会員と公開の日本語・明色1280px、英語・暗色360px、動き低減と再承認を確認。'],
     146: [
-        '仮想認証器でパスキー登録、本人確認、ログアウトと再ログイン、再使用拒否とセッション境界を確認。',
+        '仮想認証器でパスキー登録、本人確認必須、8時間のCookie期限、ログアウトと再ログイン、使用済みチャレンジの401を確認。',
         '公開先と本文を確認して起票し、公開詳細に移動。実際の表示と送信内容を照合。',
         '証明書なしの内部API、別案件・Private化後の起票を拒否。メンバー権限を付与しない。',
         '同じ依頼の再送、重複、連投制限、投稿前の取消と入力エラーからの回復を確認。',
@@ -193,7 +194,7 @@ OBSERVATIONS = {
         '2案件で同一外部投稿者へのBAN効果を分離し、管理権限と会員の操作を維持。',
         '期限付き・無期限の停止対象は既存ログインと再ログインからの起票を拒否。',
         '理由の検査、人とAIの処理範囲、権限変更と実行履歴、委任失効を照合。',
-        '期限満了・解除後の投稿と、管理者のみの個別非公開、既存投稿の保存とPrivate化を確認。'],
+        '期限到達後の自動解除、手動解除後の投稿制限解除、管理者のみの個別非公開、既存投稿の保存とPrivate化を確認。'],
     148: [
         '隔離した0d12c13版で合成投稿だけを時系列で全件取得。案件・投稿者を分離し、過去の有用な投稿を残し最初の違反候補を確認。',
         '合成判定でスパム・宣伝・嫌がらせ・連投の明確な根拠がある投稿だけ論理削除。時刻による一括削除なし。',
