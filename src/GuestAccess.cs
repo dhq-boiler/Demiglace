@@ -11,7 +11,7 @@ record GuestConfirm(int Revision,Guid Preview=default);
 
 record GuestEvent(DateTimeOffset Time,string Kind,string? Before=null,string? After=null,string? Text=null);
 record GuestTicket(int Number,string Type,string State,string Title,string? Body,GuestEvent[] Events);
-record GuestRecord(int Number,GuestTicket? Ticket,bool History,Guid[] Comments,string? Ai);
+record GuestRecord(int Number,GuestTicket? Ticket,bool History,Guid[] Comments,string? Ai,bool? ResumeBody=null);
 record GuestBook(int Revision,Guid Owner,Guid Term,string Name,int Flow,int Last,Dictionary<Guid,Guid> Publishers,
     Dictionary<Guid,GuestRecord> Items);
 record GuestPreview(Guid Id,DateTimeOffset Created,GuestPlan Plan,string Stamp);
@@ -118,16 +118,21 @@ sealed partial class Store
         return new {revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
             canManage=IsGuestOwner(p,actor),canStop=p.Members[actor].Allows("manage")||IsGuestOwner(p,actor),
             canPost=live&&GuestWriter(p,actor,book),
+            restricted=book?.Items.Where(x=>x.Value.Ticket==null && x.Value.ResumeBody==null).Select(x=>x.Key).ToArray()??[],
             published=live?book!.Items.Where(x=>x.Value.Ticket!=null).Select(x=>new {
                 id=x.Key,number=x.Value.Number,body=x.Value.Ticket!.Body!=null,comments=x.Value.Comments
             }).ToArray():[]};
     }
 
-    public object GuestSettings(Guid id,Human actor)
+    public object GuestSettings(Guid id,Human actor,bool candidates=false)
     {
         if(id!=DogfoodingProject)throw new Denied(404);
         var p=Require(id,actor.Id,"read");
-        if(!IsGuestOwner(p,actor.Id))return GuestAccess(p,actor.Id)!;
+        if(!IsGuestOwner(p,actor.Id))
+        {
+            if(candidates)throw new Denied(403);
+            return GuestAccess(p,actor.Id)!;
+        }
         var book=GuestAt(id);
         bool live=GuestLive(p,book);
         var flow=Flow(id);
@@ -138,7 +143,8 @@ sealed partial class Store
             return new {x.Id,x.Number,x.Title,x.Type,state=flow.Node(x.State).Label,x.Revision,
                 listed=row?.Ticket!=null,body=row?.Ticket?.Body!=null,comments=row?.Comments??[],
                 history=row?.History??false,ai=row?.Ai!=null && row.Ai==GuestInput(GetIssue(id,x.Id)),
-                publicNumber=row?.Ticket?.Number};
+                publicNumber=row?.Ticket?.Number,
+                defaults=candidates?GuestDefaults(id,GetIssue(id,x.Id),book?.Items.GetValueOrDefault(x.Id),live):null};
         }).ToArray();
         return new {revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
             canManage=true,canPost=live&&GuestWriter(p,actor.Id,book),members,states=flow.Nodes.Select(x=>x.Label).ToArray(),
@@ -232,7 +238,7 @@ sealed partial class Store
             counts.Add(count);
             if(!pick.Listed && !pick.Ai)
             {
-                if(number>0)records[key]=new(number,null,false,[],null);
+                records[key]=new(number,null,false,[],null);
                 continue;
             }
             var item=GetIssue(id,key);
@@ -254,7 +260,7 @@ sealed partial class Store
                 {
                     var entry=Load<Entry>($"{path}/{i}")??throw new Denied(409);
                     if(!selected.Remove(entry.Id))continue;
-                    if(entry.Kind!=null || entry.Unavailable!=null || entry.RunId!=null)throw new Denied(400);
+                    if(!GuestCommentEligible(entry))throw new Denied(400);
                     CheckGuestText(entry.Text);
                     events.Add(new(entry.At,"comment",Text:entry.Text));
                 }
@@ -293,7 +299,9 @@ sealed partial class Store
         {
             if(current==null || current.Owner==Guid.Empty)throw new Denied(409);
             book=new(checked(current.Revision+1),Guid.Empty,Guid.Empty,"",0,current.Last,[],
-                current.Items.Where(x=>x.Value.Number>0).ToDictionary(x=>x.Key,x=>new GuestRecord(x.Value.Number,null,false,[],null)));
+                current.Items.ToDictionary(x=>x.Key,x=>x.Value with {
+                    Ticket=null,Ai=null,ResumeBody=x.Value.Ticket==null?null:x.Value.Ticket.Body!=null
+                }));
         }
         else
         {
@@ -311,10 +319,10 @@ sealed partial class Store
     void GuestChange(Project p,Human actor,Issue? prior,Issue next,IssueEdit edit)
     {
         var scope=edit.Audience;
-        if(scope is not (null or "public" or "project"))throw new Denied(400);
+        if(scope is not (null or "public" or "project" or "inherit"))throw new Denied(400);
         if(p.Id!=DogfoodingProject)
         {
-            if(scope=="public")throw new Denied(403);
+            if(scope is "public" or "inherit")throw new Denied(403);
             return;
         }
         var book=GuestAt(p.Id);
@@ -322,6 +330,8 @@ sealed partial class Store
         bool live=GuestLive(p,book);
         var ticket=live?record?.Ticket:null;
         if(edit.GuestRevision!=null && edit.GuestRevision!=(book?.Revision??0))throw new Denied(409);
+        if(scope=="inherit" && (live || edit.GuestRevision==null ||
+           record is {Ticket:null,ResumeBody:null}))throw new Denied(409);
         if((ticket!=null || scope=="public") && next.Fields.Parent is Guid parent &&
            book?.Items.GetValueOrDefault(parent)?.Ticket==null)throw new Denied(422);
         if(scope=="public")
@@ -336,13 +346,21 @@ sealed partial class Store
             int number=ticket?.Number??checked(book.Last+1);
             var published=new GuestTicket(number,f.Type,next.State,f.Title,f.Body??"",
                 ticket?.Events??[new(next.Created,"created")]);
-            book.Items[next.Id]=new(number,published,record?.History??false,record?.Comments??[],record?.Ai);
+            book.Items[next.Id]=new(number,published,record?.History??true,record?.Comments??[],record?.Ai);
             book=book with {Last=Math.Max(book.Last,number)};
             SaveGuestChange(p,book,actor.Id,next.Id,"guest.issue");
         }
         else if(ticket!=null && prior!=null && (prior.Fields.Title!=next.Fields.Title ||
             prior.Fields.Type!=next.Fields.Type || ticket.Body!=null && prior.Fields.Body!=next.Fields.Body))
             throw new Denied(409);
+        else if(ticket==null && scope!="inherit" && (prior==null || prior.Fields.Title!=next.Fields.Title ||
+            prior.Fields.Body!=next.Fields.Body || prior.Fields.Type!=next.Fields.Type) &&
+            record is not {Ticket:null,ResumeBody:null})
+        {
+            book??=PrivateBook();
+            book.Items[next.Id]=new(record?.Number??0,null,false,[],null);
+            SaveGuestChange(p,book,actor.Id,next.Id,"guest.internal");
+        }
     }
 
     void SaveGuestChange(Project p,GuestBook book,Guid? actor,Guid issue,string action)
@@ -382,6 +400,7 @@ sealed partial class Store
         var path=$"entries/{p.Id}/{item.Id}";
         var saved=Load<Entry>($"{path}/{Count(path)}")??throw new Denied(409);
         if(saved.Kind!=null || saved.Id!=entry)throw new Denied(409);
+        Save($"{path}/{Count(path)}",saved with {ProjectOnly=false});
         var ev=new GuestEvent(saved.At,"comment",Text:saved.Text);
         book.Items[item.Id]=row with {Comments=[..row.Comments,entry],Ticket=ticket with {Events=[..ticket.Events,ev]}};
         SaveGuestChange(p,book,actor.Id,item.Id,"guest.comment");

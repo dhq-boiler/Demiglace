@@ -534,6 +534,11 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 .commentView iframe{display:block;width:100%;border:none;height:9rem;background:white}
 .commentView{min-width:0;overflow-wrap:anywhere;white-space:pre-wrap}
 
+.projectIdentity{flex-wrap:wrap}
+.visibilityBadge{display:inline-flex;align-items:center;gap:.35rem;padding:.18rem .65rem;border:1px solid var(--line);border-radius:2rem;font-size:.85rem;line-height:1.5;font-weight:600;vertical-align:middle;background:var(--dark-raised,#f1f4f3);color:inherit}
+.visibilityBadge[data-visibility="public"]{background:var(--dark-raised,#e0f5e8);border-color:var(--dark-accent,#518263)}
+.visibilityBadge[hidden]{display:none}
+button.visibilityBadge::after{content:"▾"}
 .projectIdentity,.logoLayout{display:flex;align-items:center;gap:.75rem;min-width:0}
 .projectLogo{width:2.25rem;height:2.25rem;flex:none;border-radius:.4rem}
 #projectLogo{width:2.8rem;height:2.8rem}

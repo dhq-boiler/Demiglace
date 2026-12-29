@@ -113,7 +113,8 @@ sealed partial class Store
         {
             var p = Load<Project>($"project/{id}");
             if (p != null && p.Members.TryGetValue(user, out var g) && g.Current)
-                yield return new { id, p.Name, p.Revision, hasLogo=!g.Pending && p.HasLogo, grant = g };
+                yield return new { id, p.Name, p.Revision, hasLogo=!g.Pending && p.HasLogo, grant = g,
+                    visibility=!g.Pending && id==DogfoodingProject && GuestLive(p,GuestAt(id))?"public":"private" };
         }
     }
 

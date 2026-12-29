@@ -88,6 +88,23 @@ with tempfile.TemporaryDirectory() as temp:
             dict(id=x['id'],revision=x['revision'],listed=True,body=x['id']==item['id'],history=False,
                  comments=[selected] if x['id']==item['id'] else [],ai=x['id']==item['id'])
             for x in api('/guest',user=po)['items']])
+        def project_visibility():
+            directory=json.loads(read('/api/projects',headers={'Authorization':'Bearer '+owner})[1])
+            visibility={x['id']:x['visibility'] for x in directory['projects']}
+            assert visibility[other]=='private'
+            return visibility[project]
+        def candidates():
+            return {x['id']:x['defaults'] for x in api('/guest/candidates',user=po)['items']}
+        assert project_visibility()=='private'
+        api('/guest/candidates',status=403,user=writer)
+        defaults=candidates()
+        assert len(defaults)==43 and all(x['listed'] and x['body'] and x['history'] for x in defaults.values())
+        assert selected in defaults[item['id']]['comments']
+        read(route,status=404)
+        def check_visibility(cycle):
+            sp.run(['node',root/'ops/dogfooding_ux.cjs'],input=json.dumps(dict(port=port,key=po,project=project,cycle=cycle)).encode(),
+                   env=env,cwd=temp if '--scope' in sys.argv else root,check=True,timeout=95)
+        check_visibility('first')
         def preview():
             return api('/guest/preview','POST',changes,user=po)
         def publish(proof,status=200):
@@ -106,6 +123,7 @@ with tempfile.TemporaryDirectory() as temp:
         publish(first,409)
         proof=preview()
         assert publish(proof)['revision']==1
+        assert project_visibility()=='public'
         publish(proof,409)
         headers,html=read(route)
         assert 'no-store' in headers['Cache-Control'] and 'nonce-' in headers['Content-Security-Policy']
@@ -206,12 +224,43 @@ with tempfile.TemporaryDirectory() as temp:
         api(anchored,status=404,user=writer)
         assert len(api(groups+suffix+'/audit',user=po)['items'])==5
         print('PASS read loss and account suspension revoke group access across restorations')
+        child=api('/issues','POST',dict(fields=dict(title='Child issue',parent=new['id']),
+                  audience='public',guestRevision=api('/guest')['revision']),user=po)
+        assert visible()[0]['title']=='Child issue'
+        blocked=api(path+'/comments','POST',dict(text='INTERNAL_ONLY',audience='project'))['id']
+        defaults=candidates()
+        assert not defaults[private['id']]['listed'] and blocked not in defaults[item['id']]['eligible']
+        assert defaults[child['id']]['parent']==new['id']
+        forged=api('/guest',user=po)
+        forged_plan=dict(revision=forged['revision'],publishers=forged['publishers'],items=[
+            {k:x[k] for k in ('id','revision','listed','body','history','comments','ai')} for x in forged['items']])
+        next(x for x in forged_plan['items'] if x['id']==item['id'])['comments'].append(blocked)
+        api('/guest/preview','POST',forged_plan,400,po)
+        revision=api('/guest')['revision']
+        restrict='/guest/restrict/'+new['id']
+        api(restrict,'POST',dict(revision=revision),403,writer)
+        api(restrict,'POST',dict(revision=0),409,po)
+        assert api(restrict,'POST',dict(revision=revision),user=po)['hidden']==2
+        assert all(x['title'] not in ('Child issue','New public ticket') for x in visible())
+        assert project_visibility()=='public' and 'INTERNAL_ONLY' not in read(route)[1]
+        api('/issues/'+child['id']+'/comments','POST',dict(public,guestRevision=api('/guest')['revision'],parentRevision=1),403,po)
+        print('PASS project visibility, inherited defaults, PO restriction and descendant removal')
         revision=api('/guest')['revision']
         api('/guest/stop','POST',dict(revision=revision),403,writer)
         api('/guest/stop','POST',dict(revision=revision))
         read(route,status=404)
         assert not any(x['listed'] or x['ai'] for x in api('/guest',user=po)['items'])
-        print('PASS immediate withdrawal and cleared selections')
+        assert project_visibility()=='private'
+        defaults=candidates()
+        assert defaults[item['id']]['listed'] and defaults[item['id']]['body']
+        assert not any(defaults[x['id']]['listed'] for x in [new,private,child])
+        assert blocked not in defaults[item['id']]['eligible']
+        assert not defaults[changes['items'][0]['id']]['body']
+        later=api('/issues','POST',dict(fields=dict(title='Ordinary private project issue'),audience='inherit',
+                  guestRevision=api('/guest')['revision']),user=po)
+        assert candidates()[later['id']]['listed']
+        read(route,status=404)
+        print('PASS immediate withdrawal, retained exclusions and private inheritance')
         for i in range(13):
             api('/issues','POST',dict(fields=dict(title='Large '+str(i),body='本文'*3900)))
         settings=api('/guest',user=po)
@@ -232,5 +281,6 @@ with tempfile.TemporaryDirectory() as temp:
         read(route,status=404)
         assert not any(x['listed'] for x in api('/guest',user=po)['items'])
         print('PASS large publication, stable links, explicit historic transitions and revoked owner term')
+        check_visibility('reopen')
     finally:
         compose('down','-v','--rmi','local')

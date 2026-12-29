@@ -289,6 +289,7 @@ function card(x){
   typeLabel.dataset.type=x.type
   typeLabel.prepend(workspaceIcon(x.type))
   meta.append(typeLabel,node('span',priorities[x.priority],x.priority))
+  postScope.issueLevel(meta,x.id)
   if(issueFlow.nodes.some(n=>n.id===x.state&&n.approver===flowViewer&&flowViewer))meta.append(node('strong',dgText('あなたの承認待ち'),'myApproval'))
   if(!kanban) meta.append(node('strong',statusLabel(x)))
   else if(x.resolution&&x.resolution!=='closed') meta.append(node('strong',resolutionLabel(x)))

@@ -27,7 +27,8 @@ record IssueRef(Guid Id, int Number, string Title, int Revision, string State, s
 record IssueCount(int Value);
 record NoteInput(string Text,bool Markdown=false,IssueImage[]? Images=null,string? Audience=null,int? GuestRevision=null,int? ParentRevision=null);
 record FileInput(string Name, string Kind, byte[] Data, string? Category=null);
-record Entry(Guid Id, Guid Author, string Name, DateTimeOffset At, string Text, string? Kind, DateTimeOffset? Expires=null, DateTimeOffset? ProtectUntil=null, string? Unavailable=null, Guid? RunId=null,bool Markdown=false);
+record Entry(Guid Id, Guid Author, string Name, DateTimeOffset At, string Text, string? Kind, DateTimeOffset? Expires=null, DateTimeOffset? ProtectUntil=null, string? Unavailable=null, Guid? RunId=null,bool Markdown=false,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool ProjectOnly=false);
 
 sealed partial class Store
 {
@@ -250,7 +251,7 @@ sealed partial class Store
         var key = $"entries/{project}/{issue}";
         if(project==DogfoodingProject && kind==null)CheckPostText(text);
         int n = checked(Count(key)+1);
-        Save($"{key}/{n}", new Entry(id, actor.Id, actor.Name, DateTimeOffset.UtcNow, markdown?text:text.Trim(), kind, RunId:runId,Markdown:markdown));
+        Save($"{key}/{n}", new Entry(id, actor.Id, actor.Name, DateTimeOffset.UtcNow, markdown?text:text.Trim(), kind, RunId:runId,Markdown:markdown,ProjectOnly:project==DogfoodingProject && kind==null));
         Save(key, new IssueCount(n));
         var target=kind==null?IndexNode(project,RefOf("minutes",id),n.ToString()):
             IndexNode(project,RefOf("evidence",id),Meta(project,id).Digest,file:id);

@@ -54,138 +54,193 @@ window.guestAdmin = (() => {
     content.replaceChildren()
     const close = button(t('閉じる', 'Close'), reset)
     actions.replaceChildren(close)
-    if (s.configuration?.mode === 'live' && (s.configuration.canManage || s.configuration.canStop)) {
-      actions.append(button(t('公開を停止…', 'Stop public access…'), () => confirmStop(s), 'danger'))
-    }
     const view = s.view = {}
     render(view)
     heading.focus()
     dialog.scrollTop = 0
   }
 
-  async function open() {
-    if (!selected || !token || dialog.open) return
-    const s = session = { project: selected, token, query: '' }
-    s.path = '/' + encodeURIComponent(s.project)
+  const projectTitle = t('プロジェクトの公開範囲', 'Project visibility')
+  const only = t('プロジェクト内に限定', 'Restrict to project')
+
+  function start() {
+    if (!selected || !token || dialog.open || !discardDraft()) return
+    const s = session = { project: selected, token, query: '', path: '/' + encodeURIComponent(selected) }
     dialog.showModal()
-    await load(s)
+    return s
   }
 
-  async function load(s) {
+  function open(issue) {
+    const s = start()
+    if (s) return load(s, issue)
+  }
+
+  function restrict(issue, revision) {
+    const s = start()
+    if (!s) return
+    screen(s, only, () => {
+      const name = node('h3', issueName({ number: issue.number, title: issue.fields.title }))
+      name.translate = false
+      content.append(name, node('p', t(
+        'この課題と子課題をすべてプロジェクト内に限定します。公開ページから直ちに外し、関連する外部AI送信許可も取り消します。再公開にはプレビューと承認が必要です。',
+        'This issue and all its descendants will be removed from public view immediately. Their external AI permissions will be revoked. Publishing them again requires a preview and approval.')))
+      actions.append(button(only, () => commit(s, '/restrict/' + issue.id, { revision }), 'danger'))
+    })
+  }
+
+  async function load(s, issue) {
     s.configuration = null
     s.items = s.publishers = null
-    screen(s, t('一般公開設定', 'Public access settings'), () => {})
-    status.textContent = t('公開設定を読み込み中…', 'Loading public access settings…')
+    screen(s, projectTitle, () => {})
+    status.textContent = t('公開範囲を確認中…', 'Checking project visibility…')
     try {
-      const configuration = await api(s.path + '/guest')
+      const config = await api(s.path + '/guest')
       if (!isCurrent(s)) return
-      s.configuration = configuration
-      if (!configuration.canManage) {
-        screen(s, t('一般公開設定', 'Public access settings'), () => {
-          content.append(node('p', t('公開設定を変更できるのはプロダクトオーナーです。', 'The product owner manages public access.')))
-        })
-        return
-      }
-      const live = configuration.mode === 'live'
-      s.publishers = new Set(live ? configuration.publishers : [])
-      s.items = configuration.items.map(item => {
-        const listed = live && item.listed
-        return {
-          ...item,
-          listed,
-          body: listed && item.body,
-          history: listed && item.history,
-          comments: new Set(listed ? item.comments : []),
-          ai: live && item.ai
-        }
-      })
-      edit(s)
+      s.configuration = config
+      if (issue && config.canManage && config.mode === 'live') return candidates(s, issue)
+      s.issue = issue
+      visibility(s)
     } catch {
-      if (!isCurrent(s)) return
-      status.textContent = ''
-      error.textContent = t('公開設定を取得できません。権限と接続を確認してください。', 'Could not load public access settings. Check your access and connection.')
-      actions.append(button(t('再読み込み', 'Reload settings'), () => load(s)))
+      if (isCurrent(s)) stale(s, t('公開範囲を取得できません。権限と接続を確認してください。', 'Could not load visibility. Check your permissions and connection.'))
     }
   }
 
-  function setListed(item, listed) {
-    item.listed = listed
-    if (!listed) {
-      item.body = item.history = false
-      item.comments.clear()
+  function visibility(s) {
+    screen(s, projectTitle, () => {
+      const config = s.configuration
+      const live = config.mode === 'live'
+      const name = node('h3', el('heading').textContent)
+      name.translate = false
+      content.append(name)
+      function option(label, description, active, action) {
+        const choice = button('', action, 'visibilityChoice')
+        choice.disabled = !action
+        choice.setAttribute('aria-pressed', String(active))
+        choice.append(node('strong', label), node('span', description))
+        if (active) choice.append(node('small', t('現在の設定', 'Current')))
+        content.append(choice)
+      }
+      option('Private', t('プロジェクトのメンバーだけが閲覧できます。', 'Only project members can read issues.'),
+        !live, live && (config.canManage || config.canStop) ? () => confirmStop(s) : null)
+      option('Public', t('誰でもログインなしで閲覧できます。課題ごとにプロジェクト内に限定できます。', 'Anyone can read issues without signing in. Individual issues can be restricted to the project.'),
+        live, config.canManage ? () => candidates(s, s.issue) : null)
+      if (live) {
+        const link = node('a', t('公開プロジェクトを開く ↗', 'Open public project ↗'))
+        link.href = '/public/dogfooding'
+        link.target = '_blank'
+        link.rel = 'noopener noreferrer'
+        content.append(link)
+      }
+      if (config.canManage) content.append(node('p', live
+        ? t('Public を選ぶと課題のセキュリティレベルを変更できます。', 'Select Public to change issue security levels.')
+        : t('Public を選んだ後、公開内容をプレビューして承認するまで Private のままです。', 'After selecting Public, the project stays Private until you preview and approve it.')))
+    })
+  }
+
+  async function candidates(s, issue) {
+    screen(s, projectTitle, () => {})
+    status.textContent = t('公開候補を確認中…', 'Checking eligible issues…')
+    try {
+      const config = await api(s.path + '/guest/candidates')
+      if (!isCurrent(s)) return
+      if (s.configuration.revision !== config.revision || s.configuration.mode !== config.mode) {
+        stale(s, t('公開範囲が変わりました。', 'Visibility has changed.'))
+        return
+      }
+      s.configuration = config
+      s.publishers = new Set(config.mode === 'live' ? config.publishers : config.members.map(m => m.id))
+      s.items = config.items.map(item => ({
+        ...item, listed: item.defaults.listed, body: item.defaults.body, history: item.defaults.history,
+        comments: new Set(item.defaults.comments)
+      }))
+      s.byId = new Map(s.items.map(item => [item.id, item]))
+      if (issue && s.byId.has(issue)) s.query = '#' + s.byId.get(issue).number
+      edit(s, issue)
+    } catch {
+      if (isCurrent(s)) stale(s, t('公開候補を取得できません。', 'Could not load eligible issues.'))
     }
+  }
+
+  function parentHidden(s, item) {
+    let parent = item.defaults.parent
+    const seen = new Set()
+    while (parent) {
+      const row = s.byId.get(parent)
+      if (!row?.listed || seen.has(parent)) return true
+      seen.add(parent)
+      parent = row.defaults.parent
+    }
+    return false
+  }
+
+  function visible(s, item) {
+    return item.listed && !parentHidden(s, item)
   }
 
   function edit(s, returnTo) {
     let focusTarget
-    screen(s, t('一般公開設定', 'Public access settings'), () => {
-      const mode = {
-        index: t('公開前です。選択した内容は承認後に公開されます。', 'Nothing is public yet. Selected content becomes public after approval.'),
-        live: t('現在は一般公開中です。', 'Public access is active.'),
-        stopped: t('現在は一般公開を停止しています。', 'Public access is stopped.')
-      }
-      content.append(node('p', mode[s.configuration.mode]))
+    screen(s, t('Public にする課題の確認', 'Review public issues'), () => {
+      actions.firstElementChild.textContent = t('公開範囲に戻る', 'Back to visibility')
+      actions.firstElementChild.onclick = () => visibility(s)
+      content.append(node('p', t(
+        '隠したい課題だけ「プロジェクト内に限定」を選んでください。子課題も一緒に隠れます。本文やコメントは「詳細」で個別に除外できます。',
+        'Restrict only the issues you want to hide. Their children will also be hidden. Use details to exclude individual descriptions or comments.')))
       const search = document.createElement('input')
       search.type = 'search'
       search.value = s.query
-      const searchLabel = node('label', t('件名で課題を検索', 'Search by issue title'))
+      const searchLabel = node('label', t('課題番号・件名で検索', 'Search by number or title'))
       searchLabel.append(search)
       const list = node('ul', '', 'guestAdminItems')
       const counts = node('p', '', 'guestAdminCounts')
       counts.setAttribute('role', 'status')
-      const bulk = button(t('検索結果を一括で概要のみにする', 'Select summaries only for these results'), () => {
-        for (const item of matching()) {
-          setListed(item, false)
-          setListed(item, true)
-        }
+      const exceptions = check(t('除外がある課題だけ表示', 'Show only issues with exclusions'), !!s.exceptions, value => {
+        s.exceptions = value
         showItems()
       })
-      const matching = () => {
+      function showItems(focusId) {
         const query = s.query.trim().toLocaleLowerCase(document.documentElement.lang)
-        return s.items.filter(item => item.title.toLocaleLowerCase(document.documentElement.lang).includes(query))
-      }
-      function showCounts(matches) {
-        const listed = s.items.filter(item => item.listed).length
-        counts.textContent = t(`検索結果 ${matches}件 ／ 掲載対象 ${listed}件`, `${matches} matching · ${listed} selected for publication`)
-      }
-      function showItems() {
-        const matches = matching()
-        bulk.disabled = matches.length === 0
-        showCounts(matches.length)
+        const listed = s.items.filter(item => visible(s, item)).length
+        counts.textContent = t('公開 ' + listed + '件 ／ プロジェクト内 ' + (s.items.length - listed) + '件',
+          listed + ' public · ' + (s.items.length - listed) + ' project only')
         list.replaceChildren()
-        for (const item of matches) {
-          const row = node('li', '', 'guestAdminItem')
+        for (const item of s.items) {
           const name = issueName(item)
+          if (/^#\d+$/.test(query) ? query !== '#' + item.number : !name.toLocaleLowerCase(document.documentElement.lang).includes(query)) continue
+          const policy = item.defaults
+          if (s.exceptions && visible(s, item) && !policy.excluded && item.body && item.history && item.comments.size === policy.eligible.length) continue
+          const row = node('li', '', 'guestAdminItem')
           const title = node('strong', name)
           title.translate = false
-          const listing = check(t('件名と状態を掲載', 'List title and status'), item.listed, value => {
-            setListed(item, value)
-            summary.textContent = issueSummary(item)
-            showCounts(matches.length)
+          const inherited = parentHidden(s, item)
+          const hide = check(only, !item.listed || inherited, value => {
+            item.listed = !value
+            showItems(item.id)
           })
-          listing.input.setAttribute('aria-label', name + ' — ' + listing.label.textContent)
-          const summary = node('span', issueSummary(item), 'guestAdminMeta')
-          const detail = button(t('詳細を選ぶ', 'Choose details'), () => details(s, item))
+          hide.input.disabled = inherited || !policy.titleSafe
+          hide.input.setAttribute('aria-label', name + ' — ' + only)
+          const detail = button(t('詳細', 'Choose details'), () => details(s, item))
           detail.setAttribute('aria-label', name + ' — ' + detail.textContent)
           if (item.id === returnTo) focusTarget = detail
           const controls = node('div', '', 'guestAdminRow')
-          controls.append(listing.label, detail)
-          row.append(title, node('span', (issueTypes[item.type] || item.type) + ' · ' + dgState(item.state), 'guestAdminMeta'), controls, summary)
+          controls.append(hide.label, detail)
+          const summary = inherited ? t('親課題に従い非公開', 'Hidden by parent') : !policy.titleSafe
+            ? t('件名に公開できない記述あり', 'Title not suitable for publication')
+            : item.listed ? issueSummary(item) : t('プロジェクト内', 'Project only')
+          row.append(title, controls, node('span', summary, 'guestAdminMeta'))
           list.append(row)
+          if (item.id === focusId) hide.input.focus({ preventScroll: true })
         }
+        if (!list.childElementCount) list.append(node('li', t('該当する課題はありません。', 'No matching issues.')))
+        if (focusId && !list.contains(document.activeElement)) search.focus()
       }
       search.oninput = () => {
         s.query = search.value
         showItems()
       }
       showItems()
-      content.append(searchLabel, bulk, counts, list)
-
-      const publishers = node('fieldset', '', 'guestAdminPublishers')
-      publishers.append(node('legend', t('一般公開で投稿できる人', 'Who can post publicly')))
-      if (!s.configuration.members.length) {
-        publishers.append(node('p', t('選択できるメンバーがいません。', 'No members are available to select.')))
-      }
+      content.append(searchLabel, exceptions.label, counts, list)
+      const publishers = node('details', '', 'guestAdminPublishers')
+      publishers.append(node('summary', t('公開投稿者の設定', 'Public posting permissions')))
       for (const member of s.configuration.members) {
         const choice = check(member.name, s.publishers.has(member.id), value => {
           if (value) s.publishers.add(member.id)
@@ -205,7 +260,8 @@ window.guestAdmin = (() => {
 
   function issueSummary(item) {
     const parts = []
-    if (item.body) parts.push(t('本文あり', 'Body'))
+    parts.push(item.body ? t('本文あり', 'Body') : t('本文を除外', 'Body excluded'))
+    if (item.defaults.excluded) parts.push(t('自動除外 ' + item.defaults.excluded + '件', item.defaults.excluded + ' automatically excluded'))
     if (item.history) parts.push(t('状態変更履歴あり', 'Status history'))
     if (item.comments.size) parts.push(t(`コメント ${item.comments.size}件`, `${item.comments.size} comments`))
     if (item.ai) parts.push(t('外部AIへの送信を許可', 'External AI sending allowed'))
@@ -241,22 +297,22 @@ window.guestAdmin = (() => {
   }
 
   function showDetails(s, item, result) {
-    const entries = result.entries.filter(entry => entry.kind == null)
+    const eligible = new Set(item.defaults.eligible)
+    const entries = result.entries.filter(entry => eligible.has(entry.id))
     const permitted = new Set(entries.map(entry => entry.id))
     if ([...item.comments].some(id => !permitted.has(id))) {
       stale(s, t('掲載対象のコメントが変わりました。最新の公開設定から確認し直してください。', 'The available comments changed. Reload the settings and review again.'))
       return
     }
     const choices = node('fieldset', '', 'guestAdminDetails')
-    choices.append(node('legend', t('追加で掲載する内容', 'Additional public content')))
-    const shown = check(t('件名と状態を掲載', 'List title and status'), item.listed, value => {
-      setListed(item, value)
-      choices.disabled = !value
-      if (!value) for (const input of choices.querySelectorAll('input')) input.checked = false
-    })
-    choices.disabled = !item.listed
+    choices.append(node('legend', t('公開する内容', 'Public content')))
+    choices.disabled = !visible(s, item)
     const body = check(t('本文を掲載', 'Publish the body'), item.body, value => { item.body = value })
+    body.input.disabled = !item.defaults.bodySafe
     const history = check(t('既存の状態変更履歴を掲載', 'Publish existing status changes'), item.history, value => { item.history = value })
+    if (!item.defaults.bodySafe || item.defaults.excluded) content.append(node('p',
+      t('内部投稿や、URL・添付参照・連絡先などを含む内容は公開候補から除外しています。',
+        'Internal notes and content with URLs, attachment references or contact details are excluded.')))
     const bodyText = node('pre', result.item.fields.body || t('本文はありません。', 'No body text.'), 'guestAdminText')
     bodyText.translate = false
     choices.append(body.label, bodyText, history.label, node('h4', t('掲載するコメント', 'Comments to publish')))
@@ -286,7 +342,7 @@ window.guestAdmin = (() => {
       field.translate = false
       inputs.append(node('strong', caption), field)
     }
-    content.append(shown.label, choices, inputs, ai.label,
+    content.append(choices, inputs, ai.label,
       node('small', t('公開とは別の許可です。種別・件名・本文・期待結果・実際の結果・再現手順が対象です。内容の変更や公開停止で失効します。',
         'Separate permission for type, title, description, expected and actual results, and steps. Changes to these fields or stopping publication revoke it.')))
   }
@@ -295,10 +351,12 @@ window.guestAdmin = (() => {
     return {
       revision: s.configuration.revision,
       publishers: [...s.publishers],
-      items: s.items.map(({ id, revision, listed, body, history, comments, ai }) => ({
-        id, revision, listed, body: listed && body, history: listed && history,
-        comments: listed ? [...comments] : [], ai
-      }))
+      items: s.items.map(item => {
+        const { id, revision, body, history, comments, ai } = item
+        const listed = visible(s, item)
+        return { id, revision, listed, body: listed && body, history: listed && history,
+          comments: listed ? [...comments] : [], ai }
+      })
     }
   }
 
@@ -341,8 +399,8 @@ window.guestAdmin = (() => {
     const publishers = s.configuration.members.filter(member => request.publishers.includes(member.id)).map(member => member.name)
     const ai = s.items.filter(item => item.ai).map(issueName)
     const none = t('なし', 'None')
-    const counts = node('p', t(`一般公開 ${listed}件 ／ 非掲載 ${request.items.length - listed}件`,
-      `${listed} public · ${request.items.length - listed} unlisted`))
+    const counts = node('p', t(`一般公開 ${listed}件 ／ プロジェクト内 ${request.items.length - listed}件`,
+      `${listed} public · ${request.items.length - listed} project only`))
     const frame = document.createElement('iframe')
     frame.className = 'guestAdminPreview'
     frame.title = t('一般の人に表示される内容', 'What the public will see')
@@ -359,22 +417,25 @@ window.guestAdmin = (() => {
     publish.disabled = true
     const workflow = node('p', t('課題の掲載中に公開する状態名', 'Statuses shown while issues are public') + ' — ' + s.configuration.states.join(' · '))
     workflow.translate = false
+    if (s.configuration.mode !== 'live') content.append(node('p', t(
+      '旧版では投稿先を記録していないため、過去の作業メモも公開候補に含まれることがあります。プレビューで内容を確認してください。',
+      'Older posts may lack audience information. Check the preview for internal notes before publishing.')))
     content.append(counts, workflow,
       node('p', t('一般公開で投稿できる人', 'Public posting allowed for') + ' — ' + (publishers.join(' · ') || none)),
       node('p', t('外部AIへの送信を許可する課題', 'External AI sending allowed for') + ' — ' + (ai.join(' · ') || none)),
-      node('p', t('公開後は、公開権限者が明示的に一般公開した投稿と、掲載課題の今後の状態変更が自動で公開されます。',
-        'After approval, posts explicitly submitted as public by authorized members and future status changes on listed issues will appear automatically.')),
+      node('p', t('公開投稿者の通常の課題やコメントは公開が初期値です。公開課題の状態変更も自動で反映されます。',
+        'New issues and comments by public authors default to Public. Status changes on public issues appear automatically.')),
       frame, control.label)
     actions.append(publish)
   }
 
   function confirmStop(s) {
-    screen(s, t('一般公開を停止', 'Stop public access'), () => {
-      content.append(node('p', t('公開を停止すると一般の人は課題を閲覧できなくなり、外部AIへの送信許可も失効します。再開には再確認が必要です。',
-        'Stopping hides all issues from visitors and revokes external AI permissions. Reopening requires a fresh review.')))
-      actions.firstElementChild.textContent = s.items ? t('設定に戻る', 'Back to settings') : t('閉じる', 'Close')
-      actions.firstElementChild.onclick = s.items ? () => edit(s) : reset
-      actions.lastElementChild.replaceWith(button(t('公開を停止する', 'Stop public access'), () =>
+    screen(s, t('Private に変更', 'Make private'), () => {
+      content.append(node('p', t('一般の人は閲覧できなくなり、外部AIへの送信許可も失効します。課題の除外設定は保持されます。',
+        'Public access ends and external AI permissions are revoked. Issue exclusions are kept.')))
+      actions.firstElementChild.textContent = t('戻る', 'Back')
+      actions.firstElementChild.onclick = () => visibility(s)
+      actions.append(button(t('Private に変更する', 'Make private'), () =>
         commit(s, '/stop', { revision: s.configuration.revision }), 'danger'))
     })
   }
@@ -412,5 +473,5 @@ window.guestAdmin = (() => {
     }
   }
 
-  return { open, reset }
+  return { open, reset, restrict }
 })()

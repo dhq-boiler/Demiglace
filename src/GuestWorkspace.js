@@ -396,6 +396,7 @@
 
   function drawData() {
     el('heading').textContent = data?.name || 'Demiglace'
+    el('publicBadge').hidden = !data
     const overview = el('overviewLinks')
     overview.replaceChildren()
     const recent = el('recent')

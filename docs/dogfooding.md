@@ -2,17 +2,17 @@
 
 [Explore Demiglace dogfooding](https://demiglace.dhq-boiler.dev/public/dogfooding)
 
-**Release note.** The link above still points to the live service. Until the service is upgraded, the earlier index shows every issue title and status. After the upgrade, only PO-approved content appears at this address.
+The project is **Private** until its product owner (PO) approves the public preview. While it is Private, the link returns 404.
 
 Visitors can open a dashboard, list, board, workflow diagram, issue or timeline without signing in. The public page never sends project credentials to refresh its data. It checks the same page every minute while visible and when the tab becomes visible. On failure it clears the old data. Stopping access cannot recall copies someone already saved.
 
 Choose a status on the workflow diagram to open the matching issues. Search by title, description or `#` followed by the public number. The member view provides **Copy public link**. Public numbers are stable and independent of internal issue numbers. A link ending in `#/issues/28/timeline` opens the timeline for public issue 28, in chronological order.
 
-## Choose what to share
+## Choose project visibility
 
-1. A current product owner with project read access opens **Issues → Public access**. The first review starts with nothing selected. Choose individual summaries or select summaries for the current search results. A summary includes the title, issue type and status. If an issue has a parent, include the parent or omit the child. To hide a parent, clear its children in the same review.
-2. Use **Choose details** to inspect the current description, previous status changes and individual comments. Select only material suitable for anyone to copy. Review the project name and workflow too. The public page omits workflow labels and connections until there is at least one listed issue.
-3. Designate members who can post publicly. Review external AI permissions separately. Neither project write access nor a public issue grants permission to send that issue to an agent.
+1. As the current PO with read access, select the **Private** badge next to the project name, then **Public**. The project remains Private during review.
+2. The first review includes all eligible issues, current descriptions, status changes and comments. Check **Restrict to project** for exceptions. Hiding an issue hides all its descendants. Use **Choose details** to omit a description, previous status changes or individual comments. Internal notes, restricted discussions and attachments stay out. Older records without an audience can appear in the first preview. Check their wording carefully.
+3. Check **Public posting permissions**. The first review proposes current writers. Remove anyone who should post only internally. External AI permission is separate and initially off for every issue.
 4. Open **Preview public content**. Review the exact visitor view, public authors and AI permissions. Acknowledge the review and approve within 15 minutes. If the underlying issues, comment counts, membership, workflow or settings have changed, refresh and review again.
 
 The public view uses plain text. It excludes attachments, embedded images, private notes, earlier descriptions, edit diffs, status reasons, member identities, internal IDs and audit records. The app checks for common secret patterns in posts. Public text also rejects recognizable URLs, image references, email addresses and UUIDs. Automated checks cannot identify all sensitive information. Review the actual wording, including names in free text.
@@ -21,11 +21,11 @@ The public view uses plain text. It excludes attachments, embedded images, priva
 
 | Audience | What happens |
 | --- | --- |
-| Project only | Default for new issues and comments, including older clients. Internal notes on a public issue stay inside the project. |
-| Public | Designated writers choose this before typing. Published descriptions can be updated directly. New public issues, explicit public comments and future status changes on listed issues appear without another PO review. |
+| Project only | Select this to hide a new issue or add an internal note. It is the default for clients that omit the audience, comments on hidden issues and users without public posting permission. |
+| Public | The default for new issues and comments on public issues by approved writers in a Public project. Check the destination before posting. Published descriptions, comments and status updates appear immediately. |
 | Restricted group | Use **Restricted groups** for a separate issue or **Restricted comments** on an existing issue. Only active members who belonged to this group when the post was made can see it. Replies also respect the original audience. |
 
-Changing a summary-only issue to include its description, or sharing an existing internal comment, requires another PO review. An editor that omits the audience cannot overwrite public text. Use an internal note for private follow-up. Group posts are text-only and have their own storage, access checks and history. They never enter normal issue lists, notifications, exports, AI tasks or the public preview. They do not run the regular issue workflow. A PO cannot add themselves to a group. Leaving, losing project read access or disabling an account ends that membership period. Rejoining does not restore older posts.
+A new issue in a Private project can inherit the project setting or be restricted to the project. Only inherited issues are proposed for publication. Internal notes cannot be promoted to public comments. An editor that omits the audience cannot overwrite public text. Group posts are text-only and have their own storage, access checks and history. They never enter normal issue lists, notifications, exports, AI tasks or the public preview. A PO cannot add themselves to a group. Leaving, losing project read access or disabling an account ends that membership period. Rejoining does not restore older posts.
 
 ### External AI
 
@@ -35,7 +35,9 @@ In this release the grants are stored in the approved workspace configuration. S
 
 ## Stop or change publication
 
-The PO or a project manager with read access can stop publication in **Public access**. New anonymous requests then return 404. The next review starts with empty selections. Removing and reinstating the approving PO or revising the workflow requires fresh approval. Changing the project name leaves the approved public name in place until the next review.
+To hide an issue immediately, open it as PO, select **Restrict to project** and confirm. This hides its descendants too and revokes their AI permissions. To review an exception, open **Public** next to the project name and select **Public** again. Lowering a restriction requires another preview and approval.
+
+To close the project, the PO or a project manager with read access selects **Public → Private → Make private**. New anonymous requests return 404. Issue exclusions persist. Reopening, reinstating the approving PO or revising the workflow requires fresh approval. Renaming the project leaves the approved public name in place until the next review.
 
 ## Hosting and upgrades
 

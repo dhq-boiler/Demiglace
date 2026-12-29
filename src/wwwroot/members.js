@@ -406,6 +406,7 @@ async function refreshProject(id,duty,strict=false){
         const again=selected===p.id
         if(await refresh(p.id)&&again)showPage('','replace',true)
       })))
+      entry.firstElementChild.append(' ',postScope.badgeFor(p.visibility))
       entry.dataset.project=p.id
       entry.firstElementChild.dataset.profile=profileName(p.grant.roles)
       if(p.hasLogo)loadLogo(p.id,entry)
@@ -424,6 +425,7 @@ async function refreshProject(id,duty,strict=false){
   if(!selected) return
   el('renameProject').hidden=!dutyRoles.includes('manage')
   el('heading').textContent = p.name
+  postScope.project(p.visibility)
   el('admin').hidden = true
   el('panel').hidden = false
   initClients(dutyRoles)

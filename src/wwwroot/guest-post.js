@@ -2,19 +2,37 @@
 const postScope=(()=>{
   const t=(ja,en)=>document.documentElement.lang==='en'?en:ja
   const internal=t('プロジェクト内','Project only'),external=t('一般公開','Public')
-  let access,report,draft
-  const listing=()=>access?.published.find(x=>x.id===current?.id)
+  let access,report,draft,publicIssues,restrictedIssues
+  function badgeFor(visibility,element=node('span','','visibilityBadge')){
+    element.dataset.visibility=visibility
+    element.textContent=visibility==='public'?'Public':'Private'
+    return element
+  }
+  function project(visibility,data){
+    const canSet=data?.canManage||data?.canStop&&visibility==='public'
+    el('projectVisibility').hidden=!!canSet
+    el('guestSettings').hidden=!canSet
+    const label=badgeFor(visibility,el(canSet?'guestSettings':'projectVisibility'))
+    if(canSet)label.title=t('プロジェクトの公開範囲を変更','Change project visibility')
+  }
+  function issueLevel(meta,id){
+    if(!access)return
+    if(access.mode==='live'?!publicIssues.has(id):restrictedIssues.has(id))
+      meta.append(node('span',internal,'scopeBadge'))
+  }
+  const listing=()=>publicIssues?.get(current?.id)
   function reset(){
-    access=report=draft=null
+    access=report=draft=publicIssues=restrictedIssues=null
     guestAdmin.reset()
     limitedDesk.reset()
-    for(const id of ['limitedIssues','limitedNotes','guestSettings','guestLink','reportScope','commentScope'])el(id).hidden=true
+    for(const id of ['limitedIssues','limitedNotes','projectVisibility','guestSettings','guestLink','reportScope','commentScope'])el(id).hidden=true
     for(const id of ['guestLink','reportScope','commentScope'])el(id).replaceChildren()
   }
   function init(data){
     access=data
-    el('guestSettings').hidden=!data?.canManage&&!data?.canStop
-    el('guestSettings').textContent=data?.canManage?t('公開設定','Public access'):t('公開停止','Stop public access')
+    publicIssues=new Map(data?.published.map(row=>[row.id,row]))
+    restrictedIssues=new Set(data?.restricted)
+    project(data?.mode==='live'?'public':'private',data)
     el('limitedIssues').hidden=!data
     el('limitedIssues').textContent=t('限定共有','Restricted groups')
     el('limitedNotes').textContent=t('限定コメント','Restricted comments')
@@ -37,48 +55,69 @@ const postScope=(()=>{
     if(!access)return
     const hint=node('span'),warning=node('span')
     warning.setAttribute('role','status')
-    const action=comment?t('投稿先','Post to'):t('課題の公開範囲','Issue visibility')
+    const action=comment?t('投稿先','Post to'):t('課題のセキュリティレベル','Issue security level')
+    const inherited=t('プロジェクトに従う','Inherit project visibility')
     const draw=()=>{
       box.classList.toggle('publicPost',scope.public)
       const verb=scope.public?(comment?t('一般公開で投稿','Post publicly'):current?t('一般公開で更新','Update publicly'):t('一般公開で登録','Create publicly')):
-        comment?t('内部メモを追加','Post internal note'):current?label:t('内部課題を作成','Create internal issue')
+        comment?t('内部メモを追加','Post internal note'):current?label:scope.inherit?t('課題を作成','Create issue'):t('内部課題を作成','Create internal issue')
       for(const id of buttons)el(id).textContent=verb
-      hint.textContent=scope.public?(comment?t('投稿すると誰でもすぐに読めます。画像・URLは掲載できません。','Anyone can read this immediately. No images or URLs.'):
+      hint.textContent=scope.inherit?t('現在は Private です。Public に切り替える際の確認対象になります。','Private now. Included in the review when switching to Public.'):scope.public?(comment?t('投稿すると誰でもすぐに読めます。画像・URLは掲載できません。','Anyone can read this immediately. No images or URLs.'):
         t('件名・種別・本文・状態がすぐに公開されます。画像・URLは掲載できません。','Title, type, description and status appear publicly immediately. No images or URLs.')):
         comment?t('課題を閲覧できるメンバーに共有します。','Visible to project readers.'):
         scope.row?t('件名・種別・状態は公開中。本文はプロジェクト内のみです。','Title, type and status are public. Description is internal.'):
         t('件名や状態もプロジェクト内に限定されます。','Only project readers can see this issue, including title and status.')
     }
-    if(writable&&access.canPost&&(comment?scope.row:!current)){
+    if(writable&&(comment?access.canPost&&scope.row:!current&&(access.canPost||access.mode!=='live'))){
       const select=node('select')
       select.id=comment?'commentAudience':'issueAudience'
       const control=node('label',action)
-      select.append(new Option(internal,'project'),new Option(external,'public'))
+      select.append(access.mode==='live'?new Option(external,'public'):new Option(inherited,'inherit'),new Option(internal,'project'))
+      select.value=scope.inherit?'inherit':scope.public?'public':'project'
       select.onchange=()=>{
         const hasDraft=comment?el('note').value:fields.namedItem('title').value||fields.namedItem('body').value
-        if(hasDraft){
-          select.value=scope.public?'public':'project'
-          warning.textContent=t('原稿を別の投稿先に移せません。入力を空にしてから切り替えてください。','Clear the draft before changing its audience.')
+        if(hasDraft&&select.value!=='project'){
+          select.value=scope.inherit?'inherit':scope.public?'public':'project'
+          warning.textContent=t('公開範囲を広げるには、先に原稿を空にしてください。','Clear the draft before widening its audience.')
           return
         }
         warning.textContent=''
+        scope.inherit=select.value==='inherit'
         scope.public=select.value==='public'
         images(comment,true)
         draw()
       }
       control.append(select)
       box.append(control)
-    }else box.append(node('strong',scope.public?external:internal))
+    }else box.append(node('strong',scope.inherit?inherited:scope.public?external:internal))
     box.append(hint,warning)
     draw()
   }
   function bind(){
     const row=listing()
-    report={row,revision:access?.revision,public:!!row?.body,locked:!!row&&!access.canPost}
+    const restricted=restrictedIssues?.has(current?.id)
+    report={row,revision:access?.revision,public:current?!!row?.body:!!access?.canPost,
+      inherit:!!access&&access.mode!=='live'&&!restricted,locked:!!row&&!access.canPost}
     fields.namedItem('title').readOnly=!!row&&(!row.body||report.locked)
     const links=el('guestLink')
     links.replaceChildren()
-    links.hidden=!row
+    const manage=access?.canManage&&current
+    links.hidden=!row&&!manage
+    if(manage){
+      const hidden=restricted||access.mode==='live'&&!row
+      links.append(node('strong',t('セキュリティレベル','Security level')),
+        node('span',hidden?internal:t('プロジェクトに従う','Inherit project visibility'),'scopeBadge'))
+      if(!hidden){
+        const limit=button(t('プロジェクト内に限定','Restrict to project'),()=>guestAdmin.restrict(current,access.revision))
+        limit.type='button'
+        limit.id='restrictIssue'
+        links.append(limit)
+      }else{
+        const review=button(t('公開範囲を確認','Review visibility'),()=>guestAdmin.open(current.id))
+        review.type='button'
+        links.append(review)
+      }
+    }
     el('limitedNotes').hidden=!access||!current
     if(row){
       const link=node('a',t('公開課題 #','Public issue #')+row.number+' ↗')
@@ -100,12 +139,13 @@ const postScope=(()=>{
     }
   }
   function note(){
-    draft={row:listing(),revision:access?.revision,parentRevision:current.revision,public:false}
+    draft={row:listing(),revision:access?.revision,parentRevision:current.revision,public:!!listing()&&!!access.canPost}
     choose(true,draft)
   }
   function payload(comment){
     if(!access)return {}
     const scope=comment?draft:report
+    if(scope.inherit)return {audience:'inherit',guestRevision:scope.revision}
     if(!scope.public||scope.locked)return {audience:'project'}
     return {audience:'public',guestRevision:scope.revision,...(comment?{parentRevision:scope.parentRevision}:{})}
   }
@@ -114,5 +154,5 @@ const postScope=(()=>{
   }
   const reason=value=>value==='外部AIへの送信は未承認'?
     t('外部AIへの送信には公開設定でPOの許可が必要です。','The product owner must allow external AI processing in Public access.'):value
-  return {init,reset,bind,note,badge,payload,images,isPublic,reason,lockBody:()=>report?.locked&&report.public}
+  return {init,reset,bind,note,badge,badgeFor,project,issueLevel,payload,images,isPublic,reason,lockBody:()=>report?.locked&&report.public}
 })()

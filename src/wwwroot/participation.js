@@ -171,7 +171,7 @@ async function showPublication(){
   const card=accessPanel('publicStatus',data.live?dgText('公開中'):dgText('非公開'))
   root.replaceChildren(card)
   if(data.workspace){
-    if(data.canRead)card.append(button(document.documentElement.lang==='en'?'Public access':'公開設定',()=>guestAdmin.open()))
+    if(data.canRead)card.append(button(document.documentElement.lang==='en'?'Project visibility':'プロジェクトの公開範囲',()=>guestAdmin.open()))
     return
   }
   card.append(node('p',data.changed?dgText('最終更新　')+localDate(data.changed)+dgText(' ／ 第')+data.revision+dgText('版'):dgText('公開されたことはありません。')))

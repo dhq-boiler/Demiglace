@@ -13,6 +13,9 @@ static partial class AccessApi
     {
         var settings=group.MapGroup("/{id:guid}/guest");
         settings.MapGet("/",(HttpContext c,Guid id)=>Results.Ok(Db(c).GuestSettings(id,Actor(c))));
+        settings.MapGet("/candidates",(HttpContext c,Guid id)=>Results.Ok(Db(c).GuestSettings(id,Actor(c),true)));
+        settings.MapPost("/restrict/{issue:guid}",(HttpContext c,Guid id,Guid issue,GuestConfirm input)=>
+            Results.Ok(Db(c).RestrictGuestIssue(id,Actor(c),issue,input)));
         settings.MapPost("/preview",(HttpContext c,Guid id,GuestPlan input)=>{
             var preview=Db(c).PreviewGuest(id,Actor(c),input);
             return Results.Ok(new {preview.Id,html=GuestHtml(preview.Json,Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)))});
