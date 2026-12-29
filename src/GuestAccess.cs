@@ -47,7 +47,7 @@ sealed partial class Store
 
     void SaveBook(Guid id,GuestBook book,string? json)
     {
-        book=book with {Locales=CurrentCopies(book)};
+        book=book with {Locales=CurrentCopies(book,Flow(id))};
         ReconcileTranslations(id,book);
         WriteGuest(GuestRoot(id),book,PublicHeader(book,json));
         ChangeList(id);
@@ -192,7 +192,7 @@ sealed partial class Store
                     Events=r.LiveTagUpdates is {Length:>0} updates
                         ? r.Ticket.Events.Concat(updates.Select(u=>u.Event)).OrderBy(e=>e.Time).ToArray()
                         : r.Ticket.Events
-                }),PublishedDocuments(project,book),VisibleTranslations(book)),JsonSerializerOptions.Web);
+                }),PublishedDocuments(project,book),VisibleTranslations(book,flow)),JsonSerializerOptions.Web);
         if(json.Length>4_000_000)throw new Denied(413);
         return json;
     }

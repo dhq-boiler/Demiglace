@@ -25,5 +25,9 @@
 @media(prefers-reduced-motion:no-preference){.localeScope,.localeReview,.localeItem{transition:background-color .15s ease-out,border-color .15s ease-out}}
 .localePair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin:1rem 0}
 .localePair pre{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.7;font:inherit}
+.localeDraft{display:grid;gap:.75rem;padding-block:.6rem}
+.localeDraft label{display:grid;gap:.4rem;min-width:0}
+.localeDraft textarea{width:100%;min-width:0;resize:vertical;line-height:1.6;overflow-wrap:anywhere}
+.localeDraft button{justify-self:start}
 @media(max-width:640px){.localePair{grid-template-columns:1fr}.localeItem{grid-template-columns:minmax(0,1fr) auto}.localeItem label{grid-column:1/-1}}
 @media(prefers-reduced-motion:no-preference){.localeDesk[open],.localePair{animation:reveal .15s ease-out}}

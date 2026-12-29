@@ -59,7 +59,8 @@ def exercise(temp):
     l='guest/locales/en'
     state=project(l)
     docs=['doc-'+k for k in kinds]
-    issues=[r['key'] for r in state['items'] if r['canConsent']]
+    issues=[r['key'] for r in state['items'] if r['canConsent'] and r['key'].startswith('issue-')]
+    assert [r['key'] for r in state['items'] if r['canConsent'] and r['key'] not in issues]==['project-name']
     assert len(issues)==138
     def anon():
         with urlopen(url+'/public/dogfooding',context=tls,timeout=15) as r:

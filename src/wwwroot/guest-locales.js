@@ -80,7 +80,23 @@ const guestLocales=(()=>{
     }
   }
   function label(row){
+    if(row.key==='project-name')return t('プロジェクト名','Project name')+' · '+row.title
+    if(row.key.startsWith('state-'))return t('状態名','Status')+' · '+row.title
+    if(row.commentAt){
+      const time=new Date(row.commentAt).toLocaleString(document.documentElement.lang)
+      return '#'+row.key.split('-')[1]+t(' コメント',' Comment')+' · '+time+' · '+row.title
+    }
     return row.revision?kinds[row.key.slice(4)]+' · v'+row.revision:'#'+row.key.slice(6)+' '+row.title
+  }
+  function breakdown(selected){
+    const count=prefix=>selected.filter(row=>row.key.startsWith(prefix)).length
+    const docs=count('doc-'),issues=count('issue-'),comments=count('comment-')
+    const names=count('state-')+count('project-')
+    const local=selected.filter(row=>row.local).length
+    return [t('文書 '+docs+'件・課題 '+issues+'件','Documents: '+docs+' · Issues: '+issues),
+      comments&&t('コメント '+comments+'件','Comments: '+comments),
+      names&&t('名称 '+names+'件','Names: '+names),
+      local&&t('うち外部送信なし '+local+'件','Includes '+local+' local drafts')].filter(Boolean).join(t('・',' · '))
   }
   function act(action,keys,message,translationOnlyKeys){
     if(confirm(message))load({action,keys,translationOnlyKeys,agent:model.agent,confirmed:true,revision:model.revision,version:model.version})
@@ -97,15 +113,65 @@ const guestLocales=(()=>{
         pair.append(div)
       }
       column(t('公開中の原文','Public original'),source)
-      if(translated)column(data.answer?t('AIの訳文案','AI draft'):t('公開中の訳文','Published translation'),translated[i])
+      const caption=row.local?t('訳文案（外部送信なし）','Local draft'):t('AIの訳文案','AI draft')
+      if(translated)column(data.answer?caption:t('公開中の訳文','Published translation'),translated[i])
       body.append(pair)
     }
+    if(row.canDraft)draftEditor(row,data)
     if(data.answer)body.append(button(t('確認した訳文を公開','Publish reviewed translation'),()=>
       act('publish',[row.key],t('この訳文をログイン不要の公開ページに表示しますか？','Publish this translation for anyone to read?')),'primary'))
     if(row.published)body.append(button(t('訳文を非公開にする','Unpublish translation'),()=>
       act('hide',[row.key],t('この訳文を取り下げ、原文表示に戻しますか？','Remove this translation and display the original?'))))
     if(row.status!=='none')body.append(button(t('この依頼を取り消す','Cancel this request'),()=>
       act('cancel',[row.key],t('この依頼と未公開の訳文を破棄しますか？','Discard this request and its draft?'))))
+  }
+  function draftEditor(row,data){
+    const form=node('form','','localeDraft')
+    form.append(node('p',t('安全検査により、この原文は翻訳担当AIに送れません。訳文案をここで入力して、公開前の確認に回せます。',
+      'This source cannot be sent to the translator. Enter a draft here for review before publication.')))
+    const fields=data.parts.map((_,i)=>{
+      const label=node('label',t('訳文案 ','Draft ')+(i+1)+' / '+data.parts.length)
+      const field=node('textarea')
+      field.lang=language
+      field.spellcheck=false
+      field.required=true
+      field.rows=5
+      field.value=data.published?.[i]||''
+      label.append(field)
+      form.append(label)
+      return field
+    })
+    const submit=node('button',t('確認待ちとして保存','Save for review'),'primary')
+    submit.type='submit'
+    form.append(submit)
+    body.append(form)
+    form.onsubmit=async event=>{
+      event.preventDefault()
+      if(submit.disabled)return
+      const texts=fields.map(field=>field.value)
+      const empty=fields.find(field=>!field.value.trim())
+      if(empty){empty.focus();return}
+      const version=++generation
+      submit.disabled=true
+      notice.textContent=t('保存中…','Saving…')
+      try{
+        const next=await api('/'+project+'/guest/locales/'+language,'POST',{action:'draft',keys:[row.key],
+          revision:model.revision,version:model.version,confirmed:true,drafts:{[row.key]:texts}})
+        if(version!==generation||!dialog.open||selected!==project)return
+        clearBody()
+        model=next
+        list()
+        notice.textContent=t('訳文案を確認待ちにしました。','Draft saved for review.')
+        review.querySelector('input')?.focus()
+      }catch(error){
+        if(version!==generation||!dialog.open||selected!==project)return
+        submit.disabled=false
+        notice.textContent=error.status===422?t('訳文案が安全検査に通りませんでした。内容を確認してください。',
+          'The draft did not pass safety checks. Review the text and try again.'):
+          t('保存できません。入力内容を控えてから一覧に戻り、権限と最新の公開版を確認してください。',
+            'Could not save. Copy your text, return to the list and check permissions and the latest source.')
+      }
+    }
   }
   function reviewControls(rows,picks,languageName){
     const all=node('input')
@@ -116,11 +182,6 @@ const guestLocales=(()=>{
     const summary=node('span')
     summary.setAttribute('role','status')
     const chosen=()=>rows.filter(row=>picks.get(row.key).checked)
-    function breakdown(selected){
-      const docs=selected.filter(row=>row.revision!=null).length
-      const issues=selected.length-docs
-      return t('文書 '+docs+'件・課題 '+issues+'件','Documents: '+docs+' · Issues: '+issues)
-    }
     const publish=button('',()=>{
       const selected=chosen()
       if(!selected.length)return
@@ -171,8 +232,8 @@ const guestLocales=(()=>{
       t('確認待ちの訳文を選んで承認すると、ログイン不要の公開ページにすぐに表示されます。個別の「確認」で原文と訳文を比較できます。',
         'Approved translations are immediately visible to everyone. Choose View to compare a draft with its original.'):tasks.length?
       t('依頼中と確認待ちの処理が終わると、次の一括依頼ができます。','Complete or cancel this batch before starting another.'):
-      t('課題は送信を許可した公開件名・本文だけ、文書は選択した公開版だけを送ります。訳文は個別またはまとめて承認・公開できます。',
-        'Only permitted public titles, descriptions and selected published document versions are sent. Approve and publish drafts individually or together.')))
+      t('選択した公開原文だけを送ります。外部送信できない原文は、PO兼管理者が「確認」から訳文案を入力できます。',
+        'Only selected public text is sent. A project owner with management access can open View to enter a local draft for excluded sources.')))
     if(tasks.length&&model.until){
       const until=new Date(model.until).toLocaleString(document.documentElement.lang)
       body.append(node('p',t('依頼・確認の期限　','Request and review deadline · ')+until))
@@ -195,23 +256,24 @@ const guestLocales=(()=>{
         scope.classList.toggle('active',allow.checked)
         count()
       }
-      scope.append(allow,node('span',t('今回の翻訳に限り、AI送信がオフの公開課題も選択できるようにする',
-        'Include public issues with AI sharing off for this translation request only')))
-      body.append(scope,node('p',t('選択した課題の公開件名と公開本文だけを翻訳担当AIに送信します。他のAIへの送信設定は変わりません。',
-        'Only the selected public titles and public descriptions go to the translator. Sharing with other agents stays unchanged.')))
+      scope.append(allow,node('span',t('今回の翻訳に限り、公開課題・コメント・プロジェクト名・状態名の送信を個別に許可する',
+        'Allow selected public issues, comments, project and status names for this translation request only')))
+      body.append(scope,node('p',t('課題の件名と本文、各コメント、名称は別々に選べます。他のAIへの送信設定は変わりません。',
+        'Select titles and descriptions separately from individual comments and names. Sharing with other agents stays unchanged.')))
     }
     const send=button('',()=>{
       const keys=selectedKeys()
       const consent=limited.filter(row=>keys.includes(row.key)).map(row=>row.key)
-      const reminder=consent.length?t('\nうち課題 '+consent.length+' 件は今回の翻訳だけに送信を許可します。他のAIへの許可は変更しません。',
-        '\n'+consent.length+' issues will be shared for this translation only. Other AI permissions stay unchanged.'):''
+      const reminder=consent.length?t('\nうち '+consent.length+' 件は今回の翻訳だけに送信を許可します。他のAIへの許可は変更しません。',
+        '\n'+consent.length+' items will be shared for this translation only. Other AI permissions stay unchanged.'):''
       act('request',keys,t(agent+' に選択した公開原文 '+keys.length+' 件を外部送信して翻訳を依頼しますか？',
-        'Send '+keys.length+' selected public originals to '+agent+' for translation?')+reminder,consent)
+        'Send '+keys.length+' selected public originals to '+agent+' for translation?')+'\n'+
+        breakdown(model.items.filter(row=>keys.includes(row.key)))+reminder,consent)
     },'primary')
     function count(){
       const n=selectedKeys().length
       send.disabled=!n||n>500
-      send.textContent=t(n+'件を翻訳依頼','Request translation ('+n+')')
+      send.textContent=n>500?t('500件以内で選択してください','Select up to 500 items'):t(n+'件を翻訳依頼','Request translation ('+n+')')
     }
     if(!blocked)actions.append(button(t('未翻訳を選択','Select untranslated'),()=>{
       for(const row of model.items){
@@ -238,9 +300,9 @@ const guestLocales=(()=>{
         picks.set(row.key,input)
       }
       info.append(node('span',label(row)))
-      const state=status[row.status]||(row.published?t('公開中','Published'):row.canConsent?t('翻訳限定','Translation only'):
+      const state=status[row.status]||(row.published?t('公開中','Published'):row.canDraft?t('外部送信なし','Local only'):row.canConsent?t('翻訳限定','Translation only'):
         row.allowed?t('未翻訳','Untranslated'):t('送信対象外','Excluded'))
-      item.append(info,node('small',state),button(t('確認','View'),()=>load(null,row.key,
+      item.append(info,node('small',state+(row.local?t(' · 外部送信なし',' · Local'):'')),button(t('確認','View'),()=>load(null,row.key,
         {key:row.key,top:body.scrollTop,keys:selectedKeys()})))
       body.append(item)
     }

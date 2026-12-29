@@ -2,14 +2,18 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 
 record PublicCopy(string Source,string[] Parts);
-record LocaleSource(string Key,string Stamp,string[] Parts,bool Allowed,int? Revision=null,bool NeedsConsent=false);
+record LocaleSource(string Key,string Stamp,string[] Parts,bool Allowed,int? Revision=null,bool NeedsConsent=false,
+    DateTimeOffset? CommentAt=null)
+{
+    public bool LocalOnly=>!Allowed&&!NeedsConsent;
+}
 record LocaleRow(Guid Id,string Key,string Stamp,string Status="queued",string[]? Answer=null,Guid? Client=null,
-    bool TranslationOnly=false);
-record LocaleQueue(Guid Version,Guid Author,IssueAgent Agent,int Directory,int Membership,int Control,
+    bool TranslationOnly=false,bool Local=false);
+record LocaleQueue(Guid Version,Guid Author,IssueAgent? Agent,int Directory,int Membership,int Control,
     DateTimeOffset Until,LocaleRow[] Rows);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record LocaleCommand(string Action,int Revision,Guid Version,bool Confirmed,string[] Keys,
-    IssueAgent? Agent=null,string[]? TranslationOnlyKeys=null);
+    IssueAgent? Agent=null,string[]? TranslationOnlyKeys=null,Dictionary<string,string[]>? Drafts=null);
 
 sealed partial class Store
 {
@@ -24,10 +28,53 @@ sealed partial class Store
     static string DocumentKey(string kind)=>"doc-"+kind;
     static string TicketStamp(GuestTicket row)=>Hash(JsonSerializer.SerializeToUtf8Bytes(new {row.Title,row.Body}));
 
-    static Dictionary<string,Dictionary<string,PublicCopy>>? CurrentCopies(GuestBook book)
+    const string ProjectNameKey="project-name";
+    static string NameStamp(GuestBook book)=>Hash(JsonSerializer.SerializeToUtf8Bytes(book.Name));
+
+    static IEnumerable<LocaleSource> WorkspaceSources(GuestBook book,IssueFlow flow)
+    {
+        if(book.Owner==Guid.Empty)yield break;
+        yield return new(ProjectNameKey,NameStamp(book),[book.Name],false,NeedsConsent:true);
+        var labels=new HashSet<string>(StringComparer.Ordinal);
+        foreach(var row in book.Items.Values.OrderByDescending(x=>x.Number))
+        {
+            if(row.Ticket is not {} item)continue;
+            string[] parts=string.IsNullOrWhiteSpace(item.Body)?[item.Title]:[item.Title,item.Body];
+            yield return new(TicketKey(item.Number),TicketStamp(item),parts,row.Ai!=null,NeedsConsent:row.Ai==null);
+            // An ordinal in the full timeline would shift when a PO withdraws an earlier comment.
+            var occurrences=new Dictionary<long,int>();
+            foreach(var e in item.Events.OrderBy(e=>e.Time))
+            {
+                if(e.Kind=="step")
+                {
+                    if(e.Before!=null)labels.Add(e.Before);
+                    if(e.After!=null)labels.Add(e.After);
+                }
+                if(e.Kind!="comment")continue;
+                long ms=e.Time.ToUnixTimeMilliseconds();
+                int n=occurrences.GetValueOrDefault(ms);
+                occurrences[ms]=n+1;
+                if(string.IsNullOrWhiteSpace(e.Text))continue;
+                var key=$"comment-{item.Number}-{ms}"+(n==0?"":$"-{n}");
+                var stamp=Hash(JsonSerializer.SerializeToUtf8Bytes(new {item.Number,e.Time,e.Text}));
+                yield return new(key,stamp,[e.Text],false,NeedsConsent:true,CommentAt:e.Time);
+            }
+        }
+        if(!book.Items.Values.Any(row=>row.Ticket!=null))yield break;
+        foreach(var node in flow.Nodes)labels.Add(node.Label);
+        foreach(var label in labels)
+        {
+            if(label is "未対応" or "対応中" or "確認待ち" or "レビュー待ち" or "完了")continue;
+            // Historical events carry public labels only. Keying by internal node ID would also expose private IDs.
+            var key="state-"+Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(label));
+            yield return new(key,Hash(JsonSerializer.SerializeToUtf8Bytes(new {book.Flow,label})),[label],false,NeedsConsent:true);
+        }
+    }
+
+    static Dictionary<string,Dictionary<string,PublicCopy>>? CurrentCopies(GuestBook book,IssueFlow flow)
     {
         if(book.Locales==null)return null;
-        var stamps=book.Items.Values.Where(x=>x.Ticket!=null).ToDictionary(x=>TicketKey(x.Number),x=>TicketStamp(x.Ticket!));
+        var stamps=WorkspaceSources(book,flow).ToDictionary(x=>x.Key,x=>x.Stamp);
         foreach(var pin in book.Documents??[])stamps[DocumentKey(pin.Kind)]=pin.Digest;
         var valid=new Dictionary<string,Dictionary<string,PublicCopy>>();
         foreach(var (lang,entries) in book.Locales)
@@ -38,31 +85,35 @@ sealed partial class Store
         return valid.Count==0?null:valid;
     }
 
-    static Dictionary<string,Dictionary<string,string[]>>? VisibleTranslations(GuestBook book)=>
-        CurrentCopies(book)?.ToDictionary(x=>x.Key,x=>x.Value.ToDictionary(y=>y.Key,y=>y.Value.Parts));
+    static Dictionary<string,Dictionary<string,string[]>>? VisibleTranslations(GuestBook book,IssueFlow flow)=>
+        CurrentCopies(book,flow)?.ToDictionary(x=>x.Key,x=>x.Value.ToDictionary(y=>y.Key,y=>y.Value.Parts));
 
-    Dictionary<string,LocaleSource> LocaleSources(Guid project,GuestBook book)
+    Dictionary<string,LocaleSource> LocaleSources(Guid project,GuestBook book,string? only=null)
     {
         var all=new Dictionary<string,LocaleSource>();
-        foreach(var doc in PublishedDocuments(project,book)??[])
+        if(only==null||only.StartsWith("doc-",StringComparison.Ordinal))
         {
-            var key=DocumentKey(doc.Kind);
-            all[key]=new(key,GuestDocumentDigest(doc),doc.Chapters,!UntrustedText.Unsafe(doc.Chapters),doc.Revision);
+            foreach(var doc in PublishedDocuments(project,book)??[])
+            {
+                var key=DocumentKey(doc.Kind);
+                if(only!=null&&key!=only)continue;
+                all[key]=new(key,GuestDocumentDigest(doc),doc.Chapters,!UntrustedText.Unsafe(doc.Chapters),doc.Revision);
+            }
+            if(only!=null)return all;
         }
-        foreach(var row in book.Items.Values.OrderByDescending(x=>x.Number))
+        foreach(var source in WorkspaceSources(book,Flow(project)))
         {
-            if(row.Ticket is not {} item)continue;
-            var key=TicketKey(item.Number);
-            string[] parts=string.IsNullOrWhiteSpace(item.Body)?[item.Title]:[item.Title,item.Body];
-            var safe=!UntrustedText.Unsafe(parts);
-            all[key]=new(key,TicketStamp(item),parts,row.Ai!=null && safe,NeedsConsent:row.Ai==null && safe);
+            if(only!=null&&source.Key!=only)continue;
+            all[source.Key]=UntrustedText.Unsafe(source.Parts)?source with {Allowed=false,NeedsConsent=false}:source;
+            if(only!=null)break;
         }
         return all;
     }
 
     // A one-request grant never goes into GuestRecord.Ai, which authorizes other agents and private fields.
     static bool MatchesTranslation(LocaleRow row,LocaleSource? source)=>
-        source!=null && row.Stamp==source.Stamp && (row.TranslationOnly?source.NeedsConsent:source.Allowed);
+        source!=null && row.Stamp==source.Stamp &&
+        (row.Local?source.LocalOnly:row.TranslationOnly?source.NeedsConsent:source.Allowed);
 
     void ReconcileTranslations(Guid project,GuestBook book)
     {
@@ -80,10 +131,10 @@ sealed partial class Store
 
     bool ActiveTranslation(Project p,LocaleQueue batch)=>
         batch.Until>DateTimeOffset.UtcNow && batch.Membership==p.Revision &&
-        batch.Directory==Agents(p.Id).Revision && batch.Agent==Translator(p) &&
         DocumentReviewer(p,batch.Author,"manage") && DocumentReviewer(p,batch.Author,"read") &&
-        (!batch.Rows.Any(r=>r.TranslationOnly)||IsGuestOwner(p,batch.Author)) &&
-        DocumentReviewer(p,batch.Agent.Owner,"read") &&
+        (!batch.Rows.Any(r=>r.TranslationOnly||r.Local)||IsGuestOwner(p,batch.Author)) &&
+        (batch.Agent==null?batch.Rows.All(r=>r.Local):(batch.Directory==Agents(p.Id).Revision &&
+            batch.Agent==Translator(p) && DocumentReviewer(p,batch.Agent.Owner,"read"))) &&
         !Control(p.Id).Stopped && Control(p.Id).Revision==batch.Control;
 
     public object LocaleSettings(Guid id,Human actor,string language,string? key=null,LocaleCommand? input=null)
@@ -92,14 +143,14 @@ sealed partial class Store
         var p=DocumentPublisher(id,actor);
         var canConsent=IsGuestOwner(p,actor.Id);
         var book=ActiveGuestBook(id)??throw new Denied(409);
-        var sources=LocaleSources(id,book);
+        var sources=LocaleSources(id,book,key);
         var agent=Translator(p);
         var control=Control(id);
         var batch=ReadGuest<LocaleQueue>(path);
         var version=batch?.Version??Guid.Empty;
         var rows=batch?.Rows.ToDictionary(r=>r.Key)??[];
         var active=batch!=null&&ActiveTranslation(p,batch);
-        var copies=CurrentCopies(book)??[];
+        var copies=CurrentCopies(book,Flow(id))??[];
         var published=copies.GetValueOrDefault(language)??[];
         if(input==null)
         {
@@ -109,14 +160,18 @@ sealed partial class Store
                 return new {version,book.Revision,source.Parts,answer=active?rows.GetValueOrDefault(key)?.Answer:null,
                     published=published.GetValueOrDefault(key)?.Parts};
             }
+            var canDraft=canConsent&&!control.Stopped&&(rows.Count==0||active&&batch!.Author==actor.Id&&rows.Count<500);
             return new {version,book.Revision,agent,control.Stopped,languages=PublicLanguages,until=batch?.Until,
-                items=sources.Values.Select(s=>new {s.Key,s.Revision,title=s.Revision==null?s.Parts[0]:null,
+                items=sources.Values.Select(s=>new {s.Key,s.Revision,s.CommentAt,
+                    title=s.Revision!=null?null:s.CommentAt!=null?Excerpt(s.Parts[0]):s.Parts[0],
+                    local=rows.GetValueOrDefault(s.Key)?.Local==true,canDraft=canDraft&&s.LocalOnly&&!rows.ContainsKey(s.Key),
                     s.Allowed,canConsent=canConsent&&s.NeedsConsent,published=published.ContainsKey(s.Key),
                     status=rows.TryGetValue(s.Key,out var r)?active?r.Status:"stale":"none"})};
         }
         if(!input.Confirmed||input.Keys is not {Length:>0} keys||keys.Length>500||
             keys.Any(k=>k==null||!sources.ContainsKey(k))||keys.Distinct().Count()!=keys.Length)throw new Denied(400);
         if(input.Revision!=book.Revision || input.Version!=version)throw new Denied(409);
+        if(input.Action!="draft"&&input.Drafts!=null)throw new Denied(400);
         var limited=input.TranslationOnlyKeys??[];
         if(limited.Length>0)
         {
@@ -126,6 +181,20 @@ sealed partial class Store
         }
         switch(input.Action)
         {
+            case "draft":
+                if(!canConsent)throw new Denied(403);
+                if(input.Drafts is not {} drafts||drafts.Count!=keys.Length||
+                    keys.Any(k=>!drafts.ContainsKey(k)||!sources[k].LocalOnly))throw new Denied(400);
+                if(control.Stopped||rows.Count+keys.Length>500||keys.Any(rows.ContainsKey)||
+                    rows.Count>0&&(!active||batch!.Author!=actor.Id))throw new Denied(409);
+                // Appending a local draft must never renew the existing runner's deadline or grants.
+                var prior=rows.Count==0?new LocaleQueue(Guid.Empty,actor.Id,null,0,p.Revision,control.Revision,
+                    DateTimeOffset.UtcNow.AddHours(24),[]):batch!;
+                var local=keys.Select(k=>new LocaleRow(Guid.NewGuid(),k,sources[k].Stamp,"review",
+                    CheckedTranslation(sources[k],drafts[k]),Local:true)).ToArray();
+                batch=prior with {Version=Guid.NewGuid(),Rows=[..prior.Rows,..local]};
+                WriteGuest(path,batch);
+                break;
             case "request":
                 if(agent==null||input.Agent!=agent||control.Stopped||rows.Count!=0||
                     !DocumentReviewer(p,agent.Owner,"read")||keys.Any(k=>!sources[k].Allowed&&!limited.Contains(k)))throw new Denied(409);
@@ -160,9 +229,29 @@ sealed partial class Store
         }
         if(input.Action is "publish" or "hide")
             SaveGuestChange(p,book with {Locales=copies},actor.Id,id,"guest.locale."+input.Action);
-        var targets=input.Action=="publish"?string.Join(',',keys):keys[0];
+        var targets=input.Action is "publish" or "draft"?string.Join(',',keys):keys[0];
         Log(id,actor.Id,"locale."+input.Action,id,$"{language} {keys.Length} {targets} {batch?.Version}");
         return LocaleSettings(id,actor,language);
+    }
+
+    static string Excerpt(string value)
+    {
+        if(value.Length<=72)return value;
+        int end=char.IsHighSurrogate(value[71])?71:72;
+        return value[..end]+"…";
+    }
+
+    static string[] CheckedTranslation(LocaleSource source,string[]? values)
+    {
+        if(values==null||values.Length!=source.Parts.Length)throw new Denied(400);
+        foreach(var text in values)
+        {
+            if(string.IsNullOrWhiteSpace(text))throw new Denied(400);
+            UntrustedText.RequireSafe(text);
+            if(source.Revision==null||source.Key=="doc-charter")CheckGuestText(text);
+            else CheckDevelopmentText(text);
+        }
+        return values;
     }
 
     object WorkOnTranslation(ClientKey client,string language,Guid? request,JsonElement body)
@@ -175,9 +264,9 @@ sealed partial class Store
         var batch=ReadGuest<LocaleQueue>(path);
         if(batch==null || batch.Rows.Length==0)return request==null?new {available=false}:throw new Denied(409);
         if(!ActiveTranslation(p,batch))throw new Denied(409);
-        var row=batch.Rows.FirstOrDefault(r=>request==null?r.Status=="queued":r.Id==request);
+        var row=batch.Rows.FirstOrDefault(r=>!r.Local&&(request==null?r.Status=="queued":r.Id==request));
         if(row==null)return request==null?new {available=false}:throw new Denied(409);
-        var source=LocaleSources(id,book).GetValueOrDefault(row.Key);
+        var source=LocaleSources(id,book,row.Key).GetValueOrDefault(row.Key);
         if(source==null||!MatchesTranslation(row,source))throw new Denied(409);
         void Update(LocaleRow next)
         {
@@ -199,18 +288,9 @@ sealed partial class Store
         }
         else
         {
-            if(parts.ValueKind!=JsonValueKind.Array||parts.GetArrayLength()!=source.Parts.Length)throw new Denied(400);
-            var values=new List<string>();
-            foreach(var part in parts.EnumerateArray())
-            {
-                if(part.ValueKind!=JsonValueKind.String||part.GetString() is not {} text||
-                    string.IsNullOrWhiteSpace(text))throw new Denied(400);
-                UntrustedText.RequireSafe(text);
-                if(source.Revision==null||row.Key=="doc-charter")CheckGuestText(text);
-                else CheckDevelopmentText(text);
-                values.Add(text);
-            }
-            Update(row with {Status="review",Answer=values.ToArray()});
+            if(parts.ValueKind!=JsonValueKind.Array||parts.EnumerateArray().Any(x=>x.ValueKind!=JsonValueKind.String))
+                throw new Denied(400);
+            Update(row with {Status="review",Answer=CheckedTranslation(source,parts.Deserialize<string[]>())});
         }
         return new {accepted=true};
     }
