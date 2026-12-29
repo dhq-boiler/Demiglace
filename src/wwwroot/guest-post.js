@@ -26,6 +26,8 @@ const postScope=(()=>{
     guestAdmin.reset()
     moderation.reset()
     guestBooks.reset()
+    guestLocales.reset()
+    el('guestLocales').hidden=true
     el('documentVisibility').hidden=true
     el('openModeration').hidden=true
     limitedDesk.reset()
@@ -34,6 +36,7 @@ const postScope=(()=>{
   }
   function init(data){
     access=data
+    el('guestLocales').hidden=!data?.canManageDocuments||data.mode!=='live'
     el('documentVisibility').hidden=!data?.canManageDocuments
     el('documentVisibility').textContent=t('文書の公開設定','Document visibility')
     el('openModeration').hidden=!data?.canModerate

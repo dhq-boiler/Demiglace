@@ -9,7 +9,8 @@ record GuestDocumentPreview(Guid Token,int Revision,int Membership,DateTimeOffse
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record GuestDocumentEdit(int Revision,Guid? Preview=null);
 record GuestPayload(string Name,bool Posting,object Flow,IEnumerable<GuestTicket> Items,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GuestDocument[]? Documents);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GuestDocument[]? Documents,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] Dictionary<string,Dictionary<string,string[]>>? Translations);
 
 sealed partial class Store
 {

@@ -126,6 +126,8 @@ sealed class IntegrationApi(SemaphoreSlim slots)
         api.MapPost("/assignment/report",(HttpContext c,JsonElement body)=>Rest(c,"report_assignment",body));
         api.MapPost("/handoff/options",(HttpContext c,JsonElement body)=>Rest(c,"get_handoffs",body));
         api.MapPost("/handoff/change",(HttpContext c,JsonElement body)=>Rest(c,"handoff_issue",body));
+        api.MapPost("/translation/public/claim",(HttpContext c,JsonElement body)=>Rest(c,"claim_public_translation",body));
+        api.MapPost("/translation/public/answer",(HttpContext c,JsonElement body)=>Rest(c,"answer_public_translation",body));
         api.MapPost("/translation/get",(HttpContext c,JsonElement body)=>Rest(c,"get_translation",body));
         api.MapPost("/translation/answer",(HttpContext c,JsonElement body)=>Rest(c,"answer_translation",body));
         api.MapPost("/inspection/get",(HttpContext c,JsonElement body)=>Rest(c,"get_inspection",body));

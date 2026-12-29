@@ -17,7 +17,8 @@ record GuestRecord(int Number,GuestTicket? Ticket,bool History,Guid[] Comments,s
     GuestTagUpdate[]? LiveTagUpdates=null);
 record GuestBook(int Revision,Guid Owner,Guid Term,string Name,int Flow,int Last,Dictionary<Guid,Guid> Publishers,
     Dictionary<Guid,GuestRecord> Items,string? PublicPath=null,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GuestDocumentPin[]? Documents=null);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GuestDocumentPin[]? Documents=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] Dictionary<string,Dictionary<string,PublicCopy>>? Locales=null);
 record GuestPreview(Guid Id,DateTimeOffset Created,GuestPlan Plan,string Stamp);
 
 sealed partial class Store
@@ -42,10 +43,12 @@ sealed partial class Store
 
     // The public marker covers only the anonymous payload. Internal activity must not change it.
     static GuestHeader PublicHeader(GuestBook book,string? json)=>new(0,
-        book with { Items=[],Publishers=[],Documents=null },json==null?null:AccessApi.PublicStamp(json));
+        book with { Items=[],Publishers=[],Documents=null,Locales=null },json==null?null:AccessApi.PublicStamp(json));
 
     void SaveBook(Guid id,GuestBook book,string? json)
     {
+        book=book with {Locales=CurrentCopies(book)};
+        ReconcileTranslations(id,book);
         WriteGuest(GuestRoot(id),book,PublicHeader(book,json));
         ChangeList(id);
     }
@@ -189,7 +192,7 @@ sealed partial class Store
                     Events=r.LiveTagUpdates is {Length:>0} updates
                         ? r.Ticket.Events.Concat(updates.Select(u=>u.Event)).OrderBy(e=>e.Time).ToArray()
                         : r.Ticket.Events
-                }),PublishedDocuments(project,book)),JsonSerializerOptions.Web);
+                }),PublishedDocuments(project,book),VisibleTranslations(book)),JsonSerializerOptions.Web);
         if(json.Length>4_000_000)throw new Denied(413);
         return json;
     }
@@ -352,7 +355,7 @@ sealed partial class Store
         }
         if(choices.Count!=0)throw new Denied(409);
         var book=new GuestBook(checked(plan.Revision+1),actor.Id,TermFor(id,actor.Id,"access-owner"),
-            p.Name,flow.Revision,last,grants,records,GuestPaths[id],live?old!.Documents:null);
+            p.Name,flow.Revision,last,grants,records,GuestPaths[id],live?old!.Documents:null,live?old!.Locales:null);
         var json=GuestJson(id,flow,book);
         var stamp=Hash(JsonSerializer.SerializeToUtf8Bytes(new {book,counts,p.Revision,json}));
         return (book,json,stamp);

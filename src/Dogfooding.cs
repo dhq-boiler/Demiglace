@@ -6,6 +6,10 @@ static partial class AccessApi
     {
         var settings=group.MapGroup("/{id:guid}/guest");
         MapGuestDocuments(settings);
+        settings.MapGet("/locales/{language}",(HttpContext c,Guid id,string language,string? key)=>
+            Results.Ok(Db(c).LocaleSettings(id,Actor(c),language,key)));
+        settings.MapPost("/locales/{language}",(HttpContext c,Guid id,string language,LocaleCommand command)=>
+            Results.Ok(Db(c).LocaleSettings(id,Actor(c),language,input:command)));
         settings.MapGet("/",(HttpContext c,Guid id)=>Results.Ok(Db(c).GuestSettings(id,Actor(c))));
         settings.MapGet("/candidates",(HttpContext c,Guid id)=>Results.Ok(Db(c).GuestSettings(id,Actor(c),true)));
         settings.MapPost("/restrict/{issue:guid}",(HttpContext c,Guid id,Guid issue,GuestConfirm input)=>

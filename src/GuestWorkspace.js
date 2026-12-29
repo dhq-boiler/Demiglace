@@ -72,6 +72,7 @@
   }
   let returnTo = '#/issues'
   let returnIssue
+  let originalOnly = false
   let listStamp = root.dataset.listStamp
   let data, source, request
   let status = 'loading'
@@ -413,6 +414,7 @@
   }
 
   function localize() {
+    if (source) data = readData(source)
     if (live) {
       const directory = node('a', text('← 公開プロジェクト一覧', '← Public projects'))
       directory.href = '/'
@@ -444,6 +446,11 @@
   }
 
   function drawData() {
+    const hasCopies = !!data?.translations?.[root.lang]
+    el('readingLanguage').hidden = !hasCopies
+    el('readingLabel').textContent = originalOnly ? text('原文を表示中','Showing originals') :
+      text('確認済みの訳文を表示中。未翻訳の箇所は原文です。','Reviewed translations · untranslated content appears in the original language.')
+    el('showOriginal').textContent = originalOnly ? text('訳文を表示','Show translations') : text('原文を表示','Show originals')
     drawBooks()
     window.guestPosting(live && data?.posting === true ? data.name : null)
     el('heading').textContent = data?.name || 'Demiglace'
@@ -509,6 +516,20 @@
         value.documents.some(d => !Object.hasOwn(bookLabels,d.kind) || !Number.isInteger(d.revision) || d.revision < 1 ||
           !Array.isArray(d.chapters) || !d.chapters.every(string)))) throw new Error('Invalid document')
     items.sort((a, b) => b.number - a.number)
+    const translated = !originalOnly && value.translations?.[root.lang]
+    if (translated) {
+      for (const row of items) {
+        const parts = translated['issue-' + row.number]
+        if (Array.isArray(parts) && parts.every(string) && parts.length === (row.body?.trim() ? 2 : 1)) {
+          row.title = parts[0]
+          if (parts.length === 2) row.body = parts[1]
+        }
+      }
+      for (const doc of value.documents ?? []) {
+        const parts = translated['doc-' + doc.kind]
+        if (Array.isArray(parts) && parts.every(string) && parts.length === doc.chapters.length) doc.chapters = parts
+      }
+    }
     return value
   }
 
@@ -638,6 +659,10 @@
   addEventListener('hashchange', () => route(true))
   addEventListener('dg-language', localize)
 
+  el('showOriginal').onclick = () => {
+    originalOnly = !originalOnly
+    if (source) replaceData(readData(source), source, status)
+  }
   window.refreshGuest = refresh
   const initial = el('guest-data')
   try {
