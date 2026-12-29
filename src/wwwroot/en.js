@@ -455,7 +455,7 @@ const dgEnglish={
   "許可する操作": "Allowed actions",
   "影響分析はプロジェクトに1つの専用AIだけに許可できます。依頼中の3文書と案の取得、分析結果の提出に限ります。": "Only one dedicated AI per project can perform impact analysis. It can fetch the three requested documents and drafts and submit its findings.",
   "統治上の担当（課題ごとに別途割り当て）": "Governance roles (assigned separately per issue)",
-  "未選択なら担当名のみ。登録後の変更・解除でこのAI専用のキーは失効します。責任者の所属や権限が変わると、AIの許可をリセットします。": "Leave roles unselected to register the assignee name only. Editing or removing this agent revokes its dedicated keys. Changes to the owner's membership or permissions reset the AI's permissions.",
+  "未選択なら担当名のみ。登録後の変更・解除でこのAI専用のキーは失効します。責任者の所属や権限が変わると、AIの許可をリセットします。閲覧できる現職POにPMだけを追加する場合は、AIの許可と公開設定を維持します。連携キーは失効します。": "Leave roles unselected to register the assignee name only. Editing or removing this agent revokes its dedicated keys. Membership or role changes reset agent permissions. Adding only PM to an active PO with read access preserves agent permissions and publication settings. Integration keys are revoked.",
   "登録する": "Register",
   "編集をやめる": "Cancel editing",
   "← メンバー一覧に戻る": "← Back to members",

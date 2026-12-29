@@ -68,6 +68,10 @@ To close the project, the PO or a project manager with read access selects **Pub
 - The page embeds its own assets. The serialized public data is limited to 4,000,000 characters. Reduce the selection if it exceeds the limit. The publication and the ordinary issue update commit together.
 - The globe changes the interface language between Japanese and English. The sun and moon change the theme. No issue content is sent for translation by the page. Explicit preferences apply to this browser and origin.
 
+## Add the PM role to an existing PO
+
+A project manager with member management permission can add the PM role to an active PO who has read access. Leave the account, display name, expiration, sensitive file permissions and all other roles unchanged. This keeps the PO's existing publication, posting permissions and agent grants in place. Existing integration keys for that member are still revoked. A participant holding both roles must review each document proposal separately as PM and PO. Adding PM does not cast either vote.
+
 ## Share a reviewed document revision
 
 Open **Document visibility** from the issue list as a project manager with read access. The project must be configured as a public workspace and made Public by the PO. All four document types start private. Each type has its own setting.

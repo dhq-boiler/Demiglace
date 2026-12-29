@@ -88,6 +88,48 @@ def exercise(temp):
     amend('## Principles v3')
     assert read()['charter']['revision']==2 and not read('other')
     print('PASS D1 all off, manager only, project isolation, stale and cross-project previews denied')
+    # Adding only PM preserves the PO's existing publication and agent grants, never a key or a vote.
+    def add_reader(p):
+        directory=call(owner,p+'/issue-agents')
+        subject=next(x['id'] for x in directory['owners'] if x['account']=='docsreviewer')
+        call(owner,p+'/issue-agents','PUT',dict(owner=subject,name='reader-bot',permissions=['read'],revision=directory['revision']))
+        return subject
+    def set_roles(p,roles,user=owner,expect=204,**fields):
+        rev=call(owner,p+'/members')['revision']
+        update=dict(revision=rev,roles=roles,sensitive=[],**fields)
+        call(user,p+'/members/docsreviewer','PUT',update,expect)
+        return update
+    subject=add_reader(base)
+    add_reader(alt)
+    original=call(owner,base+'/issue-agents')
+    snapshot=call(owner,path)
+    call(po,base+'/clients','POST',dict(name='reader-bot',agentName='reader-bot',minutes=15,scopes=['read']))
+    assert len(call(po,base+'/clients'))==1
+    roles=['pm','read','po']
+    set_roles(base,roles,po,403)
+    data=set_roles(base,roles)
+    call(owner,base+'/members/docsreviewer','PUT',data,409)
+    assert call(owner,path)==snapshot and read()['charter']['revision']==2
+    assert call(po,base+'/clients')==[] and call(owner,base+'/issue-agents')==original
+    assert call(po,base+'/documents')['roles']==['pm','po']
+    audit=call(owner,base+'/audit/'+str(data['revision']+1))
+    assert audit['target']==subject and audit['action']=='change' and set(audit['grant']['roles'])==set(roles)
+    assert call(po,alt+'/documents')['roles']==['po']
+    print('PASS P1 adding PM preserves PO publication and agent permissions, independent roles, audit, old keys revoked')
+    set_roles(alt,roles+['write'])
+    assert not call(owner,alt+'/guest/documents')['live']
+    assert not call(owner,alt+'/issue-agents')['items'][0]['permissions']
+    assert call(owner,path)==snapshot
+    set_roles(alt,['po','read'])
+    allow(alt)
+    set_roles(alt,roles,displayName='Edited name')
+    assert not call(owner,alt+'/guest/documents')['live']
+    set_roles(alt,['po','read'])
+    allow(alt)
+    set_roles(alt,roles,until='2099-01-01T00:00:00Z')
+    assert not call(owner,alt+'/guest/documents')['live']
+    allow(alt)
+    print('PASS P2 additional role, display name or expiration changes invalidate the previous publication')
     roster=call(owner,base+'/issue-agents')
     aid=next(x['id'] for x in roster['owners'] if x['account']=='impactowner')
     call(owner,base+'/issue-agents','PUT',dict(owner=aid,name='impact-bot',permissions=['impact'],revision=roster['revision']))
@@ -148,6 +190,19 @@ def exercise(temp):
     allow(base)
     assert not read() and not read('other')
     print('PASS D4 issue publication review retains active pins, Private stop clears pins before reopening')
+    set_roles(base,['po','read'])
+    assert not call(owner,path)['live']
+    assert not next(r for r in call(owner,base+'/issue-agents')['items'] if r['name']=='reader-bot')['permissions']
+    proposals=[dict(kind=k,body='### 要求 R-001\n合成の変更案 '+k) for k in KINDS]
+    request=dict(latest=0,origin='requirements',reason='合成の3文書発議',changes=proposals)
+    change=call(po,alt+'/documents','POST',request)['change']
+    assert change['status']=='pending' and not change['approvals'] and change['analysis'] is None
+    assert change['changes']==proposals and all(v['revision']==0 for v in call(po,alt+'/documents')['current'])
+    call(po,alt+'/documents','POST',request,409)
+    for role in ('pm','po'):
+        call(po,alt+'/documents/decisions','POST',dict(requestId=change['id'],role=role,action='approve'),409)
+    assert not call(po,alt+'/documents')['change']['approvals']
+    print('PASS P3 role removal revokes, one three-document proposal with neither vote nor approval before analysis')
 
 with tempfile.TemporaryDirectory() as temp:
     try:

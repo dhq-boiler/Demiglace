@@ -141,6 +141,14 @@ sealed partial class Store
         p.Members.Any(m => m.Key != except && m.Value.Allows("manage") && m.Value.Until is null &&
             Load<Human>("user/" + m.Value.Name)?.Digest.Length > 0);
 
+    // PM adds a separate document vote. It does not replace the PO or expand agent scopes.
+    static bool AddsOnlyPmToOwner(Grant? before,Grant? after) =>
+        before!=null && after!=null && before.Allows("po") && before.Allows("read") &&
+        !before.Allows("pm") && after.Allows("pm") && before.Name==after.Name &&
+        before.DisplayName==after.DisplayName && before.Until==after.Until &&
+        before.Sensitive.ToHashSet().SetEquals(after.Sensitive) &&
+        before.Roles.Append("pm").ToHashSet().SetEquals(after.Roles);
+
     void Record(Project p, Guid actor, Guid target, string action, Grant? next)
     {
         var actorName=p.Members.GetValueOrDefault(actor)?.Name??next?.Name;
@@ -164,11 +172,12 @@ sealed partial class Store
         if(p.Revision>0 && action!="display-name")
         {
             if(action=="invite")SupersedeParticipation(p.Id,target);
-            if(previous?.Allows("po")==true || next?.Allows("po")==true)
+            var keepOwner=action=="change" && AddsOnlyPmToOwner(previous,next);
+            if(!keepOwner && (previous?.Allows("po")==true || next?.Allows("po")==true))
                 Save(DocumentTerm(p.Id,target,"access-owner"),new GuidRef(Guid.NewGuid()));
             if(Load<GuidRef>(JoinStamp(p.Id,target))!=null)Save(JoinStamp(p.Id,target),new GuidRef(Guid.Empty));
             InvalidateClients(p.Id,target,actor);
-            ResetAgentPermissions(p.Id,target,actor);
+            if(!keepOwner)ResetAgentPermissions(p.Id,target,actor);
         }
         var revision = checked(p.Revision + 1);
         Save($"index/{target}", index);
