@@ -30,7 +30,7 @@
     link.href=project.path
     const top=node('span')
     top.append(icon('M3 19V5a2 2 0 0 1 2-2h5l3 3h6a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18'),node('span','Public','dirTag'))
-    const title=node('strong',project.name)
+    const title=node('strong',project.names?.[root.lang]||project.name)
     title.dir='auto'
     title.translate=false
     const footer=node('span')
@@ -97,10 +97,10 @@
       }
     }
   }
+  addEventListener('dg-language',draw)
   if(landing){
     refresh.hidden=false
     refresh.onclick=load
-    addEventListener('dg-language',draw)
   }else{
     new MutationObserver(()=>login.hidden?clear():load()).observe(login,{attributes:true,attributeFilter:['hidden']})
   }

@@ -112,7 +112,7 @@
   }
 
   function stateLabel(name) {
-    return text(name, stateTranslations.get(name) ?? name)
+    return data?.statusNames?.get(name) ?? text(name, stateTranslations.get(name) ?? name)
   }
 
   function typeLabel(kind) {
@@ -517,13 +517,39 @@
           !Array.isArray(d.chapters) || !d.chapters.every(string)))) throw new Error('Invalid document')
     items.sort((a, b) => b.number - a.number)
     const translated = !originalOnly && value.translations?.[root.lang]
+    value.statusNames = new Map()
     if (translated) {
+      function single(key) {
+        const parts = translated[key]
+        return Array.isArray(parts) && parts.length === 1 && string(parts[0]) ? parts[0] : null
+      }
+      value.name = single('project-name') || name
+      const labels = new Set(flow.nodes.map(n => n.label))
       for (const row of items) {
         const parts = translated['issue-' + row.number]
         if (Array.isArray(parts) && parts.every(string) && parts.length === (row.body?.trim() ? 2 : 1)) {
           row.title = parts[0]
           if (parts.length === 2) row.body = parts[1]
         }
+        const occurrences = new Map()
+        for (const event of row.events) {
+          if (event.kind === 'step') {
+            labels.add(event.before)
+            labels.add(event.after)
+          }
+          if (event.kind !== 'comment') continue
+          const ms = Date.parse(event.time)
+          const n = occurrences.get(ms) || 0
+          occurrences.set(ms, n + 1)
+          const key = 'comment-' + row.number + '-' + ms + (n ? '-' + n : '')
+          event.text = single(key) || event.text
+        }
+      }
+      const encoder = new TextEncoder()
+      for (const label of labels) {
+        const bytes = Array.from(encoder.encode(label), b => b.toString(16).padStart(2, '0'))
+        const title = single('state-' + bytes.join('').toUpperCase())
+        if (title) value.statusNames.set(label, title)
       }
       for (const doc of value.documents ?? []) {
         const parts = translated['doc-' + doc.kind]

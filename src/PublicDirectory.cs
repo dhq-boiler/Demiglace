@@ -1,6 +1,8 @@
 using System.Text.RegularExpressions;
+using System.Text.Json.Serialization;
 
-record PublicCard(string Path,string Name,int Issues);
+record PublicCard(string Path,string Name,int Issues,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] Dictionary<string,string>? Names=null);
 
 sealed partial class Store
 {
@@ -34,7 +36,11 @@ sealed partial class Store
         {
             if(ActiveGuestBook(id) is not {} book)continue;
             CheckGuestText(book.Name);
-            cards.Add(new(path,book.Name,book.Items.Values.Count(row=>row.Ticket!=null)));
+            var names=new Dictionary<string,string>();
+            foreach(var lang in PublicLanguages)
+                if(book.Locales?.GetValueOrDefault(lang)?.GetValueOrDefault(ProjectNameKey) is {Parts:[var title]} copy&&
+                    copy.Source==NameStamp(book))names[lang]=title;
+            cards.Add(new(path,book.Name,book.Items.Values.Count(row=>row.Ticket!=null),names.Count==0?null:names));
         }
         return cards.OrderBy(c=>c.Name,StringComparer.OrdinalIgnoreCase).ToArray();
     }

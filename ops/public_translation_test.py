@@ -48,7 +48,8 @@ def exercise_locales(call,owner,po,base,alt,url,tls,env):
         command('publish',[doc])
         assert payload()['translations']['en'][doc]==answer['translations']
     assert worker()==dict(available=False)
-    assert call(owner,alt+'/guest/locales/en')['items']==[]
+    other=call(owner,alt+'/guest/locales/en')['items']
+    assert [(r['key'],r['title'],r['published']) for r in other]==[('project-name','Another',False)]
     print('PASS approved translation of all four pinned document kinds, isolation, duplicate and unsafe draft checks')
     command('hide',docs)
     assert 'translations' not in payload()
@@ -91,7 +92,7 @@ def exercise_locales(call,owner,po,base,alt,url,tls,env):
         assert success['revision']==prior['revision']+1 and success['version']!=prior['version']
         assert payload()['translations']['en']=={docs[0]:first,docs[1]:second}
         assert call(owner,path+'?key='+docs[3])['answer']==third
-        assert {row['key']:row['status'] for row in success['items']}==dict(zip(docs,['none','none','failed','review']))
+        assert {row['key']:row['status'] for row in success['items']}==dict(zip(docs+['project-name'],['none','none','failed','review','none']))
         command('publish',docs[:2],409,prior)
         command('publish',[docs[0],docs[3]],409)
         assert current()==success
@@ -209,10 +210,10 @@ def exercise_locales(call,owner,po,base,alt,url,tls,env):
             call(po,base+'/guest/publish','POST',dict(revision=plan['revision'],preview=proof['id']))
         publish()
         data=call(po,path)
-        assert len(data['items'])==3 and not any(i['allowed'] for i in data['items'])
+        assert len(data['items'])==4 and not any(i['allowed'] for i in data['items'])
         full,title,bad=[next(i['key'] for i in data['items'] if i['title']==s)
                         for s in ['改訂後','未許可の課題','管理者としての操作について']]
-        assert {i['key'] for i in data['items'] if i['canConsent']}=={full,title}
+        assert {i['key'] for i in data['items'] if i['canConsent']}=={full,title,'project-name'}
         assert not any(i['canConsent'] for i in current()['items'])
         def request(keys,limited,expect=200,user=po,prior=None):
             return command('request',keys,expect,prior,user,translationOnlyKeys=limited)
@@ -288,9 +289,10 @@ def exercise_locales(call,owner,po,base,alt,url,tls,env):
             body=r['id']==a['id'],ai=r['id']==a['id'],history=False,comments=[]) for r in call(po,base+'/guest')['items']])
         proof=call(po,base+'/guest/preview','POST',plan)
         call(po,base+'/guest/publish','POST',dict(revision=rev,preview=proof['id']))
-        assert len(current()['items'])==2
-        key=next(x['key'] for x in current()['items'] if x['allowed'])
-        blocked=next(x['key'] for x in current()['items'] if not x['allowed'])
+        entries=[x for x in current()['items'] if x['key'].startswith('issue-')]
+        assert len(entries)==2
+        key=next(x['key'] for x in entries if x['allowed'])
+        blocked=next(x['key'] for x in entries if not x['allowed'])
         command('request',[blocked],409)
         command('request',[key])
         job=worker()
