@@ -1018,6 +1018,8 @@ const dgEnglish={
   " ・ ディスク ": " · Disk ",
   " / 回）": " per trial)",
   "上限時間での総額 ": "Total at maximum duration ",
+  "必要な予算 ": "Required budget ",
+  "（1回ごとに円単位で切り上げ）": " (rounded up to the nearest yen per attempt)",
   "模擬単価": "Simulated rate",
   "税込": "Tax included",
   "税別": "Before tax",

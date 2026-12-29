@@ -167,6 +167,13 @@ def exercise(compose, base, source):
                    videoStorage=0,other=3.98,usedYen=2000)
         fractional=api(estimates,"POST",dict(fixed,minutes=1,count=3,yenPerUsd=1,other=0,usedYen=0))
         assert all(row["totalYen"]==.16 and row["upperYen"]==.16 for row in fractional["rows"])
+        assert all(row["requiredYen"]==3 for row in fractional["rows"])
+        constrained=dict(fixed,minutes=1,count=3,yenPerUsd=1,other=0,usedYen=2997)
+        assert api(estimates,"POST",constrained)["selected"]
+        over=api(estimates,"POST",dict(constrained,usedYen=2997.00000001))
+        assert not over.get("selected") and all(row["excluded"]=="monthlyCap" for row in over["rows"])
+        assert api(project+"/cloud/quotes/"+over["id"])==over
+        print("PASS 0.16 yen quote needs three one-yen holds at monthly cap",flush=True)
         limit=api(estimates,"POST",fixed)
         assert len(limit["rows"])==12 and limit["selected"]
         assert all(r["trialYen"]==500 and r["totalYen"]==1000 for r in limit["rows"])

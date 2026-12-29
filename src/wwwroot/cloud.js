@@ -339,6 +339,8 @@ function renderQuote(q,saved={}){
       card.append(node('p',dgText('上限 ')+r.upperSeconds/60+dgText('分 × ')+demand.count+dgText('回 ＝ ')+r.upperSeconds*demand.count/60+dgText('分（')+(previous?dgText('残り ')+timeLeft:dgText('制限 ')+basis.assumptions.deadlineMinutes+dgText('分'))+'）'))
     if(basis && r.upperYen!=null && r.seconds!==r.upperSeconds)
       card.append(node('p',dgText('上限 ')+r.upperSeconds/60+dgText(' 分 / 回　総額 ')+money(r.upperYen)))
+    if(r.requiredYen!=null && (chosen || r.excluded==='monthlyCap' || r.excluded==='trialCap'))
+      card.append(node('p',dgText('必要な予算 ')+money(r.requiredYen)+dgText('（1回ごとに円単位で切り上げ）')))
     const detail=node('details','')
     const rate=r.rate, meter=basis?.meters[r.id]
     detail.append(node('summary',dgText('算定根拠')),node('p',r.scope.sku+' ・ '+r.scope.image+' ・ '+(r.scope.purchase==='onDemand'?dgText('通常料金'):r.scope.purchase)),
