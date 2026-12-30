@@ -1,6 +1,6 @@
 # 保存操作の再調査・修正確認・再発検知
 
-2026-12-27、Windows 10.0.26100、Visual Studio 2026 Community の専用 Exp 環境、.NET 10、Python 3.11.9、Docker Compose 5.6.1 で実施。対象は [3種類の固定ソースと SHA-256](../README.md#同じ保存操作で修正と再発を検証する)。各版で新規起動し、空のタイトルで SaveFixture を1回押した。実行手順は [受け入れ試験](../README.md#保存サンプルの受け入れ試験) を参照。
+2026-12-27、Windows 10.0.26100、Visual Studio 2026 Community の専用 Exp 環境、.NET 10、Python 3.11.9、Docker Compose 5.6.1 で実施。対象は [3種類の固定ソースと SHA-256](operations.md#verifying-the-fix-and-a-recurrence-with-the-same-save-operation)。各版で新規起動し、空のタイトルで SaveFixture を1回押した。実行手順は [受け入れ試験](operations.md#save-sample-acceptance-test) を参照。
 
 ## 判定
 

@@ -32,5 +32,5 @@
 |F05〜08、F14〜15、A02・06・13・14|[AI調査、比較、録画、再実行](acceptance-flow.md)。自動再生の保証範囲は固定保存サンプル。|
 |A03〜05|[Kudaki](acceptance-a03.md) のフォーカス単発失敗、[Kata](acceptance-a04.md) のPro操作未検証、[STREAM DIRECTOR](acceptance-a05.md) の実機依存に留意。|
 |A12|[操作性](acceptance-quality.md)。読み上げはアクセシビリティツリーで確認、実音声は未確認。|
-|F16、A15|[監査](../README.md#システム監査) とWBSの監査試験記録。外部への記録保全は運用で行う。|
+|F16、A15|[監査](operations.md#system-audit) とWBSの監査試験記録。外部への記録保全は運用で行う。|
 |導入効果|[不具合13件](acceptance-value.md)。合成負例の誤合格0/26。人手比較の再開後に短縮率を評価し、公開可否を再判定する。|

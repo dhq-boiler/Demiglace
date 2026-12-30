@@ -81,7 +81,7 @@ artifacts\capture-env\Scripts\python.exe -X utf8 ops/flow_test.py
 
 ## 同一課題での実機受入
 
-2026-12-27、[実行手順](../../README.md#自己開発の議決から障害による改版までを試す) と [試験コード](../../ops/governed_flow.py)。Windows の専用 VS 2026 Community Exp 環境と一時 Docker 環境で実施。本人限定の共有環境は引き続き記録専用とした。
+2026-12-27、[実行手順](../operations.md#testing-from-a-self-development-decision-through-a-revision-after-an-incident) と [試験コード](../../ops/governed_flow.py)。Windows の専用 VS 2026 Community Exp 環境と一時 Docker 環境で実施。本人限定の共有環境は引き続き記録専用とした。
 
 ### 誰が何を確認したか
 

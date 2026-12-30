@@ -43,7 +43,7 @@
 | GitHub | `dggh4e91ab0a9a1f4b72a20120db70670db1`、合格 |
 | 実機回帰 | 第1試行 `725f325b-bc9c-4a36-b56f-bdd8f2f18744`、再起動後5本の MP4 を照合。部分録画 4 本。視聴による追加実行0件 |
 
-[保存サンプルの実機試験](../ops/flow_test.py) は VS とローカル Ollama を使用する。実行条件は [README](../README.md#保存サンプルの受け入れ試験) を参照。GitHub 試験には OpenSSL も必要。リポジトリ直下でランナーの Python 環境を使い、次を順に実行する。
+[保存サンプルの実機試験](../ops/flow_test.py) は VS とローカル Ollama を使用する。実行条件は [README](operations.md#save-sample-acceptance-test) を参照。GitHub 試験には OpenSSL も必要。リポジトリ直下でランナーの Python 環境を使い、次を順に実行する。
 
 ```powershell
 python -X utf8 -m unittest discover -s runner
