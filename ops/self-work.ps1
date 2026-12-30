@@ -9,8 +9,12 @@ param(
     [int[]]$DependsOn=@(),
     [ValidateRange(0,100000)][Nullable[decimal]]$RemainingHours,
     [ValidateRange(0,100000)][Nullable[decimal]]$EstimateHours,
-    [string[]]$Tags=@()
+    [string[]]$Tags=@(),
+    [ValidateNotNullOrWhiteSpace()][ValidateLength(1,500)][string]$VulnerabilityReason
 )
+if ($Action -ne 'New' -and $PSBoundParameters.ContainsKey('VulnerabilityReason')) {
+    throw '公開制限の理由は脆弱性修正の起票時にだけ指定してください。'
+}
 . "$PSScriptRoot/self-api.ps1"
 $all = @(Get-SelfIssues)
 if ($Action -eq 'Triage') {
@@ -67,8 +71,42 @@ if ($Action -eq 'New') {
         if (!$byNumber.ContainsKey($n)) {throw "先行課題が不明 #$n"}
         $byNumber[$n].id
     })
-    $item = Invoke-SelfProject issues @{fields=@{type='task';title=$Title.Trim();body=$Text.Trim();milestone=$Milestone.Trim();dependencies=$links;estimateHours=$EstimateHours;remainingHours=$RemainingHours;tags=$ids}}
-    $item | Select-Object number,state,id
+    $public=!$PSBoundParameters.ContainsKey('VulnerabilityReason')
+    $guest=Invoke-SelfProject 'guest'
+    if ($dgProject -cne '54b779ea-27e8-411b-bd8a-d13e743e1b62' -or $guest.path -cne '/public/dogfooding' -or
+        !$guest.canManage -or $null -eq $guest.revision) { throw '自己開発の公開設定を確認できないため起票を中止' }
+    if ($public -and ($guest.mode -cne 'live' -or !$guest.canPost)) {
+        throw '一般公開で起票できません。プロジェクトの公開設定と投稿権限を確認してください。'
+    }
+    $audience=if ($public) {'public'} else {'project'}
+    $fields=@{type='task';title=$Title.Trim();body=$Text.Trim();milestone=$Milestone.Trim();dependencies=$links
+        estimateHours=$EstimateHours;remainingHours=$RemainingHours;tags=$ids}
+    # A stale audience or a rejected post must not silently create an internal ticket.
+    $item=Invoke-SelfProject issues @{fields=$fields;audience=$audience;guestRevision=$guest.revision}
+    try {
+        $now=Invoke-SelfProject 'guest'
+        $match=@($now.items | Where-Object id -eq $item.id)
+        if ($match.Count -ne 1 -or $match[0].number -ne $item.number -or $match[0].listed -ne $public -or
+            $match[0].body -ne $public -or ($public -and ($now.mode -cne 'live' -or !$match[0].publicNumber))) {
+            throw '公開範囲が一致しません。'
+        }
+        $url=$null
+        if (!$public) {
+            # Initial triage can read the title and body. The reason belongs in a project-only note.
+            $route="issues/$($item.id)"
+            $note='【脆弱性修正の公開制限理由】'+$VulnerabilityReason.Trim()
+            $saved=Invoke-SelfProject "$route/comments" @{text=$note;audience='project'}
+            $check=Invoke-SelfProject $route
+            if (!$saved.id -or !($check.entries | Where-Object { $_.id -eq $saved.id -and $_.text -ceq $note -and $_.projectOnly })) {
+                throw '内部コメントを確認できません。'
+            }
+        } else {
+            $url=([uri]$dgRoot).GetLeftPart([System.UriPartial]::Authority)+$guest.path+'#/issues/'+$match[0].publicNumber
+        }
+    } catch {
+        throw "起票済み #$($item.number)。再起票せず、公開範囲と、脆弱性修正の場合は内部コメントの理由を確認してください。"
+    }
+    [pscustomobject]@{number=$item.number;state=$item.state;id=$item.id;audience=$audience;publicUrl=$url}
     return
 }
 if ($Action -eq 'List') {

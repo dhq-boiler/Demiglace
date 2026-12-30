@@ -7,6 +7,8 @@ $fixture = Join-Path $folder.FullName 'self-api.ps1'
 try {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'self-work.ps1') -Destination $runner
     @'
+$dgProject='54b779ea-27e8-411b-bd8a-d13e743e1b62'
+$dgRoot='https://example.invalid/api/projects'
 function Get-SelfIssues {
     foreach ($n in 1..5) {
         $row=[ordered]@{number=$n;id="i$n";state='open';type='task';title="Ticket $n";revision=1;tags=@()}
@@ -22,7 +24,11 @@ function Invoke-SelfProject($Route,$Data=$null,$Method='Post') {
         if ($mode -ne 'off') { $catalog.canTriage=$mode -eq 'allowed' }
         return [pscustomobject]$catalog
     }
-    if ($Route -eq 'issues' -and $Data.fields.tags.Count -eq 0) { return [pscustomobject]@{number=6;state='open';id='i6'} }
+    if ($Route -eq 'guest') {
+        return [pscustomobject]@{path='/public/dogfooding';mode='live';canPost=$true;canManage=$true;revision=7
+            items=@([pscustomobject]@{id='i6';number=6;listed=$true;body=$true;publicNumber=3})}
+    }
+    if ($Route -eq 'issues' -and $Data.audience -ceq 'public' -and $Data.guestRevision -eq 7 -and $Data.fields.tags.Count -eq 0) { return [pscustomobject]@{number=6;state='open';id='i6'} }
     if ($Route -eq 'issues/i1/tags' -and $Method -eq 'Put' -and $mode -eq 'allowed' -and
         $Data.tagRevision -eq 0 -and $Data.revision -eq 1 -and $Data.tags[0] -eq 't1') {
         $script:savedTag=$true
