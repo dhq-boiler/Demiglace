@@ -2,6 +2,21 @@ using System.Security.Cryptography;
 
 static partial class AccessApi
 {
+    // Encoding the entire HTML string at once reserves up to six times its size in the JSON writer.
+    static IResult GuestPreviewResponse(string key,Guid token,string html)=>Results.Stream(async stream=>{
+        var prefix=System.Text.Encoding.UTF8.GetBytes($"{{\"{key}\":\"{token}\",\"html\":\"");
+        await stream.WriteAsync(prefix);
+        for(int start=0;start<html.Length;)
+        {
+            int length=Math.Min(8192,html.Length-start);
+            if(start+length<html.Length && char.IsHighSurrogate(html[start+length-1]))length--;
+            var chunk=System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(html.Substring(start,length));
+            await stream.WriteAsync(chunk.AsMemory(1,chunk.Length-2));
+            start+=length;
+        }
+        await stream.WriteAsync("\"}"u8.ToArray());
+    },"application/json; charset=utf-8");
+
     static void MapGuestAdmin(RouteGroupBuilder group)
     {
         var settings=group.MapGroup("/{id:guid}/guest");
@@ -16,7 +31,7 @@ static partial class AccessApi
             Results.Ok(Db(c).RestrictGuestIssue(id,Actor(c),issue,input)));
         settings.MapPost("/preview",(HttpContext c,Guid id,GuestPlan input)=>{
             var preview=Db(c).PreviewGuest(id,Actor(c),input);
-            return Results.Ok(new {preview.Id,html=GuestHtml(preview.Json,Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)))});
+            return GuestPreviewResponse("id",preview.Id,GuestHtml(preview.Json,Convert.ToBase64String(RandomNumberGenerator.GetBytes(24))));
         });
         settings.MapPost("/publish",(HttpContext c,Guid id,GuestConfirm input)=>
             Results.Ok(Db(c).ConfirmGuest(id,Actor(c),input,false)));

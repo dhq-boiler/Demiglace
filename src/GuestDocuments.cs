@@ -187,7 +187,7 @@ static partial class AccessApi
             var (token,json)=Db(c).PreviewGuestDocument(id,Actor(c),kind,input);
             var html=GuestHtml(json,Convert.ToBase64String(RandomNumberGenerator.GetBytes(24)))
                 .Replace("<body>",$"<body data-document=\"{kind}\">",StringComparison.Ordinal);
-            return Results.Ok(new {token,html});
+            return GuestPreviewResponse("token",token,html);
         });
         group.MapPost("/{kind}/publish",(HttpContext c,Guid id,string kind,GuestDocumentEdit input)=>
             Results.Ok(Db(c).ChangeGuestDocument(id,Actor(c),kind,input,true)));

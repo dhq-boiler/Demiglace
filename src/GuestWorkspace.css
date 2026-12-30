@@ -19,8 +19,13 @@
 .guestEmpty { margin: .8rem 1rem; color: var(--muted); }
 .guestMore { justify-self: start; margin: .65rem; }
 
-#workspace .filters { grid-template-columns: minmax(11rem, 2fr) minmax(7rem, 1fr) auto; }
-#workspace .filters label:first-child { grid-column: auto; }
+#issuesTitle { grid-column: 1 / -1; margin: 0; }
+.ticket .issueLink { display: inline-block; font-weight: 700; overflow-wrap: anywhere; padding: .3rem 0; text-underline-offset: .25rem; }
+.ticket :is(small,dd) { overflow-wrap:anywhere; }
+@media (prefers-reduced-motion:no-preference) {
+  #viewChoices a { transition: transform .12s ease-out, background-color .12s ease-out; }
+  #viewChoices a:active { transform: scale(.97); }
+}
 #viewChoices { display: flex; }
 #viewChoices a {
   display: inline-flex;
@@ -41,8 +46,6 @@
   color: white;
   border-color: var(--teal);
 }
-.records .ticket { grid-template-columns: minmax(8rem, 1fr) minmax(0, 3fr); }
-.records .ticket .issueLink { font-weight: 650; }
 .ticketType { display: inline-flex; align-items: center; }
 #meta .metadata { margin-bottom: .5rem; }
 #issueHeading { margin: .45rem 0 .75rem; font-size: clamp(1.15rem, 1rem + .45vw, 1.45rem); line-height: 1.5; }
@@ -156,9 +159,6 @@ html:not([data-keyboard]) #issueHeading:focus-visible { outline: none; }
 }
 
 @media (max-width: 600px) {
-  #workspace .filters { grid-template-columns: minmax(0, 1fr) auto; }
-  #workspace .filters label:first-child { grid-column: 1 / -1; }
-  .records .ticket { grid-template-columns: minmax(0, 1fr); }
   #reportTop #issueNav a { gap: .22rem; padding-inline: .45rem; }
   #reportTop #issueNav a:first-child { margin-inline-end: 0; }
   #entries { padding-inline-start: 1.35rem; }
