@@ -11,6 +11,7 @@ static partial class AccessApi
         group.MapPut("/{id:guid}/issue-flow",(HttpContext c,Guid id,IssueFlow input)=>
             Results.Ok(Db(c).SaveFlow(id,Actor(c).Id,input)));
         var routes = group.MapGroup("/{id:guid}/issues");
+        MapAutomaticTriage(group, routes);
         group.MapGet("/{id:guid}/tags/triage",(HttpContext c,Guid id)=>
             Results.Ok(Db(c).TagTriage(id,Actor(c))));
         group.MapPut("/{id:guid}/tags/triage",(HttpContext c,Guid id,TagTriageEdit input)=>

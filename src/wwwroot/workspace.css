@@ -331,6 +331,11 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 #tagTriageForm .triageChoice:focus-within{outline:2px solid currentColor;outline-offset:2px}
 .triageKind{font-size:.78rem;font-weight:700;min-width:2em;flex:none}
 .triageHint{flex:1 0 100%;font-size:.93rem}
+#autoTriage{min-width:0;border:1px solid #879f98;border-radius:.55rem;padding:.8rem;overflow-wrap:anywhere}
+#autoTriageState{border-radius:1rem;padding:.15rem .6rem;background:#279b8019;border:1px solid #26947d;font-size:.88rem}
+#stopAutoTriage{margin-top:.5rem}
+#initialTagStatus{font-weight:600}
+@media(prefers-reduced-motion:no-preference){#autoTriage:not([hidden]),#initialTagStatus{animation:reveal .16s ease-out}}
 @media(prefers-reduced-motion:no-preference){#triageFields:not([hidden]),#tagTriageForm:not([hidden]){animation:reveal .16s ease-out}#tagTriageForm .triageChoice{transition:background-color .15s ease-out,border-color .15s ease-out}}
 #tagList>p{padding:1rem;border:1px dashed #99ada7;border-radius:.7rem}
 @media(prefers-reduced-motion:no-preference){

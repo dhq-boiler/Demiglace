@@ -202,10 +202,16 @@
 <legend>トリアージ担当者（複数選択可）</legend>
 <div id="triageChoices"></div>
 <p>編集できるメンバーと、そのメンバーが責任者の閲覧可能な管理対象AIから選びます。AIの指定だけでは責任者本人に権限は付きません。</p>
-<p>AIを指定したら「連携キー」で課題ごとに専用キーを発行してください。ここでAIが自動起動することはありません。</p>
+<p>自動起動を使わない場合は「連携キー」で課題ごとに専用キーを発行できます。</p>
 <label>初回タグを必須にする遷移先（任意）<select id="triageState"></select></label>
 </fieldset>
 <div class="line"><button class="primary" id="triageSave">トリアージ設定を保存</button><button type="button" id="triageReload">設定を読み直す</button></div>
+<section id="autoTriage" aria-labelledby="autoTriageTitle" hidden>
+<div class="line"><strong id="autoTriageTitle">初回タグの自動分類</strong><span id="autoTriageState" role="status"></span></div>
+<p id="autoTriageSummary"></p>
+<p id="autoTriageScope"></p>
+<button type="button" id="stopAutoTriage" hidden>自動分類を解除</button>
+</section>
 </form>
 </details>
 <form id="tagForm">

@@ -44,13 +44,15 @@ sealed partial class Store
             if (edit.Enabled != current.Enabled || edit.State != current.State || !current.Targets.ToHashSet().SetEquals(edit.Targets))
                 current = SaveTriage(project, actor.Id, current, edit.Enabled, edit.Targets, edit.State);
         }
-        return new { current, projectRevision = p.Revision, directory = agents.Revision, candidates, flowRevision = flow.Revision, states };
+        return new { current, projectRevision = p.Revision, directory = agents.Revision, candidates, flowRevision = flow.Revision,
+            states, automatic = AutomaticTagStatus(p, actor.Id) };
     }
 
     TagTriagePolicy SaveTriage(Guid project, Guid? actor, TagTriagePolicy prior, bool enabled, string[] targets, string? state)
     {
         var next = new TagTriagePolicy(checked(prior.Revision + 1), enabled, targets, state);
         EndTriageKeys(project, actor, prior);
+        RetireAutomaticTriage(project, actor);
         Save(TagTriageKey(project), next);
         ChangeList(project);
         Log(project, actor, "tags.triage", project, $"v{next.Revision} enabled={enabled} state={state} targets={string.Join(',', targets)}");

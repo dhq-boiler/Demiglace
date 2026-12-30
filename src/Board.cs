@@ -53,6 +53,7 @@ sealed partial class Store
         Save($"versions/{project}/{item.Id}/{item.Revision}",
             new TimelineVersion(item,actor?.Id??Guid.Empty,at,action,reason,step,definition.Revision,delta));
         if (delta != null) PublishTagChange(project, item.Id, new(item.Revision, null), at, delta);
+        if (old == null && delta == null) QueueInitialTags(p, item, actor == null);
         if (action == "edit" && (old?.Fields.Assignee != item.Fields.Assignee ||
             old?.Fields.AgentName != item.Fields.AgentName)) action = "assigned";
         if(old?.ReviewTransfer!=item.ReviewTransfer)

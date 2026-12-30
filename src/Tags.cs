@@ -3,7 +3,8 @@ using System.Text.Json.Serialization;
 record ProjectTag(Guid Id, string Label, string Color);
 record TagCatalog(int Revision, ProjectTag[] Items,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanTriage = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TriageState = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TriageState = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool AutomaticTriage = false);
 record TagEdit(int Revision, Guid? Id = null, string? Label = null, string? Color = null, bool Remove = false);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record IssueTagEdit([property: JsonRequired] int Revision, [property: JsonRequired] int TagRevision,
@@ -39,7 +40,8 @@ sealed partial class Store
     {
         var catalog = TagsFor(project.Id);
         var rule = TagTriageFor(project.Id);
-        return rule.Enabled ? catalog with { TriageState = rule.State, CanTriage = project.Members[actor].Allows("write") &&
+        return rule.Enabled ? catalog with { TriageState = rule.State, AutomaticTriage = AcceptingTriage(project),
+            CanTriage = project.Members[actor].Allows("write") &&
             rule.Targets.Contains(AssigneeKey(actor, null)) } : catalog;
     }
 

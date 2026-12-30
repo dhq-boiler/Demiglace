@@ -63,9 +63,14 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
    await p.click('#tagReturn')
    await p.waitForSelector('#results .tagChip:has-text("確認対象")')
    await p.selectOption('#tagFilter',{label:'確認対象'})
-   assert.equal(await p.locator('#results .ticket').count(),1)
-   assert.equal(await p.locator('#results .tagDot').last().evaluate(x=>getComputedStyle(x).backgroundColor),'rgb(204, 85, 0)')
-   assert.deepEqual(await p.locator('#results .ticket .tagChip').allTextContents(),['UI','確認対象'])
+   // A live list refresh can detach a locator between resolution and style inspection.
+   const filtered=await p.evaluate(()=>{
+     const rows=document.querySelectorAll('#results .ticket')
+     const tags=Array.from(document.querySelectorAll('#results .ticket .tagChip'))
+     return {count:rows.length,labels:tags.map(x=>x.textContent),
+       color:getComputedStyle(tags.at(-1).querySelector('.tagDot')).backgroundColor}
+   })
+   assert.deepEqual(filtered,{count:1,labels:['UI','確認対象'],color:'rgb(204, 85, 0)'})
    console.log('PASS tag colors and labels: renamed 検証 to 確認対象 and changed #ff6600 to #cc5500 on the issue list')
    if(process.env.DG_PROJECT_REVIEW==='100')console.log('PASS #100 tag editor: 画面で2件を登録し、1件解除・再付与後も課題第1版。タグ更新1回→2回')
    console.log('PASS multiple tags: saved two, removed one, saved again and reattached it, UI and 確認対象 both visible')
