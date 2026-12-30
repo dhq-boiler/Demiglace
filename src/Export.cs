@@ -5,7 +5,8 @@ using System.Text.Json.Serialization;
 record IssueDetail(Issue Item, List<Entry> Entries, string? AssigneeName, GitHubData GitHub, int TagRevision,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     LinkedMinutes? Minutes = null,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool NeedsInitialTags = false);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool NeedsInitialTags = false,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InitialTagStatus? InitialTriage = null);
 
 static partial class AccessApi
 {

@@ -2,7 +2,7 @@
 let dirty = false
 let issueAgents=[],assignmentGuide
 let current, refs=[], candidates=[], writable=false
-let needsInitialTags=false, issueTagRevision=0, loadedReport=''
+let needsInitialTags=false, initialTagJob=null, issueTagRevision=0, loadedReport=''
 const reportValues=()=>JSON.stringify([...new FormData(el('report'))])
 const fields = el('report').elements
 const issueRoot = () => '/'+selected+'/issues'
@@ -345,6 +345,7 @@ async function openReport(id,keepActivity=false,scroll=true){
   window.resetWorkThreads?.(detail?.minutes)
   issueTagRevision=detail?.tagRevision||0
   needsInitialTags=!!detail?.needsInitialTags
+  initialTagJob=detail?.initialTriage
   resetIssueTools(!!current)
   resetDelegation(!!current)
   resetWork(!!current && boardRoles.includes('manage'))

@@ -2,6 +2,8 @@
 ;(() => {
   const copy = {
     open: ['公開課題を起票', 'New public issue'],
+    triage: ['安全検査に通った件名・本文・種別とタグ候補は、初回のタグ付けのために Codex へ1回送信します。',
+      'After safety checks, the title, description, type and tag options are sent to Codex once for initial tagging.'],
     close: ['閉じる', 'Close'],
     destination: ['公開先', 'Publish to'],
     rules: ['投稿内容は全世界に即時公開されます。個人情報や機密情報を含めないでください。URLや画像は投稿できません。',
@@ -135,6 +137,7 @@
     header.classList.add('guestPostingHeader')
     const [destination, project] = namedLine('destination')
     const rules = node('p', 'Rules', 'rules')
+    const triage = node('p', 'Triage', 'triage')
     const activity = node('p', 'Status')
     activity.setAttribute('role', 'status')
     const alert = node('p', 'Error')
@@ -163,7 +166,7 @@
     const publish = button('Publish', 'publish', true)
     confirmation.append(confirmHeading, node('p', '', 'reviewText'), actions(edit, publish))
     form.append(title.parentElement, body.parentElement, review, confirmation)
-    panel.append(header, destination, rules, activity, alert, retry, auth, account, form)
+    panel.append(header, destination, rules, triage, activity, alert, retry, auth, account, form)
     host.append(open, panel)
     document.getElementById('guestStatus').after(host)
     const localized = [...host.querySelectorAll('*')].filter(element => labels.has(element))
@@ -179,6 +182,7 @@
       auth.hidden = !session || session.signedIn || session.blocked
       account.hidden = !session?.signedIn
       form.hidden = !session?.signedIn || session.blocked
+      triage.hidden = form.hidden || !session?.automaticTriage
       retry.hidden = !!session || (pending === 'checking' && document.activeElement !== retry)
       review.hidden = reviewing
       confirmation.hidden = !reviewing
@@ -348,7 +352,8 @@
         const draft = readDraft()
         if (attempt?.title !== draft.title || attempt?.body !== draft.body)
           attempt = { ...draft, requestId: crypto.randomUUID() }
-        const result = await request(scope, 'create', { ...attempt, revision: session.revision, name: session.name })
+        const result = await request(scope, 'create', { ...attempt, revision: session.revision, name: session.name,
+          ...(session.automaticTriage ? { triageNotice: true } : {}) })
         if (!Number.isSafeInteger(result.number) || result.number < 1) throw new Error('Invalid public issue number')
         number = result.number
       })

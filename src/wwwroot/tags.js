@@ -1,5 +1,5 @@
 'use strict'
-let tagMap=new Map(), tagRevision=0, editingTag=null, canTriage, triageState
+let tagMap=new Map(), tagRevision=0, editingTag=null, canTriage, triageState, autoTriage=false
 
 function resetTagForm(tag){
   editingTag=tag?.id||null
@@ -16,6 +16,8 @@ function resetTags(){
   tagMap.clear()
   triageSettings.reset()
   canTriage=triageState=undefined
+  autoTriage=false
+  initialTagJob=null
   tagRevision=0
   resetTagForm()
   el('tagManager').hidden=true
@@ -31,11 +33,53 @@ function tagBadges(ids){
 function checkedTags(){
   return Array.from(el('tagChoices').querySelectorAll('input:checked'),x=>x.value)
 }
+function triageDisclosure(){
+  return dgText('安全検査を通った新規課題の件名・本文・種別とタグ候補だけを、初回の分類用に一度だけCodexに送信します。')
+}
+function drawTagJob(box){
+  if(!current){
+    if(autoTriage)box.append(node('span',triageDisclosure(),'triageHint'))
+    return
+  }
+  const job=initialTagJob
+  if(!job)return
+  const states={
+    queued:'自動分類の開始待ち',claimed:'トリアージAIが確認中',applied:'トリアージAIが初回タグを設定済み',
+    unsafe:'安全検査で保留。AIに送信していません。',changed:'課題またはタグ候補の変更により自動分類を中止しました。',
+    hidden:'公開状態または投稿制限により自動分類を中止しました。',full:'待機件数が上限に達しています。',
+    stopped:'自動化の停止により分類を中止しました。',revoked:'自動分類の登録が失効しました。',
+    expired:'自動分類の期限が切れました。',uncertain:'AIが分類を保留しました。担当者の確認が必要です。',
+    failed:'自動分類に失敗しました。再送せず、担当者の確認を待ちます。',
+    interrupted:'自動分類が中断しました。再送せず、担当者の確認を待ちます。'
+  }
+  const message=node('span',dgText(states[job.state]||'分類状況を取得できません。'),'triageHint')
+  message.id='initialTagStatus'
+  message.setAttribute('role','status')
+  box.append(message)
+  if(!job.canRetry||!needsInitialTags)return
+  const item=current,root=issueRoot(),session=token
+  const retry=button(dgText('未送信の課題を分類待ちに戻す'),()=>run(async()=>{
+    if(current!==item||session!==token||root!==issueRoot()||initialTagJob!==job)return
+    if(!confirm(dgText('保存済みの内容で分類を依頼しますか？')+'\n'+triageDisclosure()))return
+    const result=await api(root+'/'+item.id+'/triage/requeue','POST',{
+      revision:item.revision,request:job.request,registration:job.registration
+    })
+    if(current!==item||session!==token||root!==issueRoot()||initialTagJob!==job)return
+    initialTagJob=result
+    const chosen=checkedTags()
+    chooseTags(chosen)
+    moveFocus(el('initialTagStatus'))
+  }))
+  retry.type='button'
+  retry.id='retryInitialTags'
+  box.append(retry)
+}
 function chooseTags(ids){
   const box=el('tagChoices')
   box.replaceChildren()
   const first=canTriage!=null&&(!current||needsInitialTags)
   const locked=first&&(!current||!canTriage)
+  drawTagJob(box)
   if(writable&&first)box.append(node('span',!current?dgText('起票後にトリアージ担当者が最初のタグを付けます。'):
     locked?dgText('初回のタグは指定されたトリアージ担当者だけが付けられます。'):
     dgText('初回のタグをまとめて選んで保存してください。'),'triageHint'))
@@ -65,6 +109,7 @@ function displayTags(catalog){
   tagRevision=catalog.revision
   canTriage=catalog.canTriage
   triageState=catalog.triageState
+  autoTriage=!!catalog.automaticTriage
   triageSettings.badge()
   tagMap=new Map(catalog.items.map(t=>[t.id,t]))
   options('tagFilter',{none:dgText('タグなし'),...Object.fromEntries(catalog.items.map(t=>[t.id,t.label]))})
@@ -131,7 +176,34 @@ const triageSettings=(()=>{
       (stored.state||'')!==states.value||stored.targets.length!==picked().length||
       picked().some(key=>!stored.targets.includes(key))))
     el('triageBadge').textContent=pending?dgText('変更未保存'):on?dgText('有効'):dgText('無効')
+    return pending
   }
+  function automatic(setting){
+    el('autoTriage').hidden=!setting
+    el('stopAutoTriage').hidden=!setting?.registered
+    el('autoTriageState').textContent=el('autoTriageSummary').textContent=el('autoTriageScope').textContent=''
+    if(!setting)return
+    el('autoTriageState').textContent=!setting.registered?dgText('未登録'):
+      !setting.enabled?dgText('登録失効'):setting.stopped?dgText('停止中'):
+      setting.online?dgText('稼働中'):dgText('接続待ち')
+    el('autoTriageSummary').textContent=setting.registered?
+      setting.agent+' · '+dgText('分類待ち')+' '+setting.pending:
+      dgText('自動起動には、管理権限を持つPOが担当AIの専用プロセスを登録する必要があります。')
+    el('autoTriageScope').textContent=triageDisclosure()
+  }
+  el('stopAutoTriage').onclick=()=>run(async()=>{
+    if(!snapshot?.automatic?.registered||!confirm(dgText('自動分類を解除しますか？待機中の依頼を破棄し、処理中の結果も反映しません。')))return
+    const context=snapshot, project=selected, turn=version
+    const result=await api('/'+project+'/tags/triage/automatic','POST',{
+      action:'disable',revision:context.automatic.revision,policy:context.current.revision
+    })
+    if(project!==selected||turn!==version||snapshot!==context)return
+    context.automatic=result
+    automatic(result)
+    status.textContent=dgText('初回タグの自動分類を解除しました。')
+    moveFocus(el('triageReload'))
+    await reloadTags()
+  })
   function reset(){
     version++
     snapshot=null
@@ -142,6 +214,7 @@ const triageSettings=(()=>{
     states.replaceChildren()
     enabled.checked=false
     el('triageBadge').textContent=''
+    automatic(null)
   }
   function changed(){
     badge()
@@ -152,6 +225,7 @@ const triageSettings=(()=>{
   }
   function show(data){
     snapshot=data
+    automatic(data.automatic)
     enabled.checked=data.current.enabled
     choices.replaceChildren()
     for(const candidate of data.candidates){
@@ -192,6 +266,7 @@ const triageSettings=(()=>{
   form('tagTriageForm',async()=>{
     const project=selected, turn=version
     if(!snapshot||!project||el('triageSave').disabled)return
+    if(snapshot.automatic?.registered&&badge()&&!confirm(dgText('この変更で自動分類の登録も解除されます。設定を保存しますか？')))return
     const {current,projectRevision,directory,flowRevision}=snapshot
     const data=await api('/'+project+'/tags/triage','PUT',{
       revision:current.revision,projectRevision,directory,flowRevision,enabled:enabled.checked,

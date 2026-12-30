@@ -95,7 +95,8 @@ sealed partial class Store
         return new IssueDetail(item, entries, item.Fields.Assignee is Guid a
             ? p.Members.GetValueOrDefault(a)?.Caption() : null, GitData(project,issue), summary.TagRevision,
             withMinutes ? ReadLinkedMinutes(project,issue) : null,
-            TagTriageFor(project).Enabled && NeedsFirstTag(project,item,summary));
+            TagTriageFor(project).Enabled && NeedsFirstTag(project,item,summary),
+            withMinutes ? InitialStatus(p, item, actor) : null);
     }
 
     void CheckLinks(Guid project, Guid issue, IssueFields fields, bool parent)

@@ -30,7 +30,8 @@ static partial class AccessApi
                         using var db = new Store();
                         db.BeginAccess();
                         c.Items[typeof(Store)] = db;
-                        if(c.GetEndpoint()?.Metadata.GetMetadata<ReviewRunnerEndpoint>()!=null) AuthenticateRunner(c);
+                        if(c.GetEndpoint()?.Metadata.GetMetadata<TriageRunnerEndpoint>()!=null) db.AuthenticateTriageRunner(c);
+                        else if(c.GetEndpoint()?.Metadata.GetMetadata<ReviewRunnerEndpoint>()!=null) AuthenticateRunner(c);
                         else if(!dispatch && c.GetEndpoint()?.Metadata.GetMetadata<PrEndpoint>()==null &&
                             c.GetEndpoint()?.Metadata.GetMetadata<DeviceEndpoint>()==null &&
                             c.GetEndpoint()?.Metadata.GetMetadata<RecoveryEndpoint>()==null) c.Items[typeof(Human)] = BrowserSession.Authenticate(c,db);
