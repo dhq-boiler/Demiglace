@@ -92,7 +92,7 @@
 <div id="overviewLinks" class="overviewLinks"></div></section>
 <section id="viewReader" hidden aria-labelledby="viewHeading">
 <div class="line"><h2 id="viewHeading" tabindex="-1"></h2><button type="button" id="readerTitles" hidden></button><button id="viewRefresh">再読み込み</button></div>
-<p id="viewHint"></p><div id="viewContent" aria-live="polite"></div>
+<p id="viewHint"></p><div id="readerNotices" hidden></div><div id="viewContent" aria-live="polite"></div>
 <div class="line"><button id="viewBack">前の40件</button><span id="viewPage"></span><button id="viewMore">次の40件</button></div>
 </section>
 <section id="specDoc" class="projectDocument offPage" aria-label="要件定義書"></section>
@@ -249,6 +249,7 @@
 <details id="inbox">
 <summary id="bell" aria-live="polite">通知</summary>
 <div class="line"><button id="readAll">すべて既読にする</button><button id="latest">最新の通知</button></div>
+<div id="documentNotices" hidden></div>
 <button id="older" hidden>以前の20件</button><small>通知は古い順</small><div id="notices"></div>
 </details>
 </div>
@@ -963,6 +964,7 @@
 <script src="/code-explanations.js"></script>
 <script src="/git-documents.js"></script>
 <script src="/documents.js"></script>
+<script src="/document-notifications.js"></script>
 <script src="/decision-records.js"></script>
 <script src="/duties.js"></script>
 <script src="/screen-views.js"></script>

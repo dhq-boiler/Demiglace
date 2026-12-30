@@ -1,6 +1,6 @@
 record Transition(int Revision, string Action, string? Reason = null,int? FlowRevision=null);
 record Notice(Guid Issue, int Number, int Revision, string Action, string By, DateTimeOffset At,int? Version=null,Guid? Run=null);
-record Receipt(int Through);
+record Receipt(int Through,string? DocumentStamp=null);
 
 sealed partial class Store
 {

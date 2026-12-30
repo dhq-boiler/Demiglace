@@ -57,8 +57,8 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   }
   const board=['issues','inbox','clients','decisions']
   const development=[...board,'pulls']
-  const screens={read:board,write:development,run:development,approve:development,environment:['devices','protection'],
-    manage:['admin','tagManager',...board,'cloud','trialBudget'],legislate:['chamber','decisions'],audit:['journal',...board,'protection','admin','cloud','trialBudget']}
+  const screens={read:board,write:development,run:development,approve:development,environment:['devices','protection','inbox','decisions'],
+    manage:['admin','tagManager',...board,'cloud','trialBudget'],legislate:['chamber','decisions','inbox'],audit:['journal',...board,'protection','admin','cloud','trialBudget']}
   let revision=1
   for(const [role,pages] of Object.entries(screens)){
     const key=person('worker_'+role)

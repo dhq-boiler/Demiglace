@@ -91,6 +91,7 @@ static partial class AccessApi
             Results.Ok(Db(c).Inbox(id, Actor(c).Id, before)));
         group.MapPost("/{id:guid}/notifications/read", (HttpContext c, Guid id, Receipt input) =>
         {
+            if(input.DocumentStamp!=null)Db(c).ReadDocumentNotifications(id,Actor(c).Id,input.DocumentStamp);
             Db(c).ReadThrough(id, Actor(c).Id, input.Through);
             return Results.NoContent();
         });

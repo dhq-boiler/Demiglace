@@ -24,6 +24,8 @@ sealed partial class Store
 
     void UpdateDocumentTerms(Guid p,Guid person,Grant? before,Grant? after)
     {
+        if(before is {Pending:false} && (!before.Current || after is null or {Pending:true} || after.Allows("audit")))
+            ClearDocumentNotifications(p,person);
         // Reassigning a role must not revive approvals made during the previous term.
         foreach(var role in DocumentRoles.Append("write"))
             if((before?.Allows(role)==true)!=(after?.Allows(role)==true))
@@ -68,7 +70,7 @@ sealed partial class Store
         return new {pending=true,c.Number,c.Origin,c.Changed,
             git=c.Git==null?null:GitComparison(ReadGit(project),c.Git),
             analyzed=c.Analysis!=null,uncertain=c.Analysis?.Items.Any(x=>x.Impact=="uncertain")==true,
-            waiting=DocumentRoles.Where(r=>!c.Approvals.Any(a=>a.Role==r && LiveApproval(p,a))).ToArray()};
+            waiting=WaitingFor(p,c)};
     }
 
     public object Documents(Guid project,Human actor,int? number=null)
@@ -97,7 +99,8 @@ sealed partial class Store
 
     public object ProposeDocuments(Guid project,Human actor,DocumentProposal input)
     {
-        var grant=Find(project,actor.Id).Members[actor.Id];
+        var p=Find(project,actor.Id);
+        var grant=p.Members[actor.Id];
         if(grant.Allows("audit"))throw new Denied(403);
         var head=DocumentIndex(project);
         if(input.Latest!=head.Latest || head.Git!=null)throw new Denied(409);
@@ -114,7 +117,7 @@ sealed partial class Store
         {
             if(input.Replace!=prior.Id || prior.Git!=null)throw new Denied(409);
             if(prior.Author!=actor.Id)throw new Denied(403);
-            Save($"{DocumentsKey(project)}/{prior.Number}",prior with {Status="superseded",ClosedBy=actor.Name,ClosedAt=now});
+            SaveDocumentDecision(p,prior with {Status="superseded",ClosedBy=actor.Name,ClosedAt=now});
             Log(project,actor.Id,"document.replace",prior.Id,$"proposal={prior.Number}");
         }
         else if(input.Replace!=null)throw new Denied(409);
@@ -180,7 +183,7 @@ sealed partial class Store
                     change=PublishDocuments(project,head,change,now,match);
             }
         }
-        Save($"{DocumentsKey(project)}/{change.Number}",change);
+        SaveDocumentDecision(p,change);
         Log(project,actor.Id,"document."+input.Action,change.Id,$"proposal={change.Number} {role} {change.Status}");
         return Documents(project,actor);
     }
@@ -259,6 +262,12 @@ static partial class AccessApi
         routes.MapPost("/git",(HttpContext c,Guid id,GitDocumentInput input)=>
             Results.Ok(Db(c).GitDocuments(id,Actor(c),input,false)));
         routes.MapGet("/pending",(HttpContext c,Guid id)=>Results.Ok(Db(c).PendingDocumentTask(id,Actor(c))));
+        routes.MapGet("/notifications",(HttpContext c,Guid id)=>Results.Ok(Db(c).DocumentNotifications(id,Actor(c).Id)));
+        routes.MapPost("/notifications/read",(HttpContext c,Guid id,DocumentRead input)=>
+        {
+            Db(c).ReadDocumentNotifications(id,Actor(c).Id,input.Stamp);
+            return Results.NoContent();
+        });
         routes.MapGet("/",(HttpContext c,Guid id,int? number)=>Results.Ok(Db(c).Documents(id,Actor(c),number)));
         routes.MapPost("/",(HttpContext c,Guid id,DocumentProposal input)=>Results.Ok(Db(c).ProposeDocuments(id,Actor(c),input)));
         routes.MapPost("/decisions",(HttpContext c,Guid id,DocumentDecision input)=>Results.Ok(Db(c).DecideDocuments(id,Actor(c),input)));

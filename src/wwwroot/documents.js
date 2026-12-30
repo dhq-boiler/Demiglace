@@ -37,37 +37,6 @@ docDialog.oncancel=e=>{e.preventDefault();leaveDocumentDialog()}
 el('docForm').oninput=e=>{if(!e.target.closest('.docTrace'))documentDirty=true}
 window.addEventListener('beforeunload',e=>{if(documentDirty||documentBusy){e.preventDefault();e.returnValue=''}})
 
-let taskLoad=0
-function resetDocumentTask(){
-  taskLoad++
-  document.querySelector('.documentTask')?.remove()
-}
-async function showDocumentTask(){
-  resetDocumentTask()
-  if(page!=='decisions'||choiceDetail)return
-  const generation=taskLoad
-  const task=node('div','','documentTask line')
-  const info=el(usesReader('decisions')?'viewHint':'decisionError')
-  info.after(task)
-  try{
-    const data=await api(docPath()+'/pending')
-    if(generation!==taskLoad||!task.isConnected)return
-    if(!data.pending){
-      if(documentOnly())task.textContent=dgText('審議中の文書はありません。')
-      return
-    }
-    const state=data.git&&!data.git.valid?dgText('Git の照合待ち'):!data.analyzed?dgText('影響分析待ち'):
-      data.uncertain?dgText('要確認・承認保留'):!data.waiting.length?(data.git?.integrated?dgText('現行版への反映待ち'):dgText('Git 統合の確認待ち')):
-      data.waiting.join('・').toUpperCase()+dgText(' 承認待ち')
-    const id=Object.keys(documentPages).find(k=>documentPages[k]===data.origin)
-    const link=node('a',dgText('変更案を確認'))
-    link.href=projectPath(id)+'#history'
-    task.append(node('strong',dgText('文書の発議 ')+data.number+'　'+state),
-      node('span',data.changed.map(k=>documentTitles[k]).join(' ・ ')),link)
-  }catch{
-    if(generation===taskLoad)task.textContent=dgText('文書の発議を取得できません。各文書で確認してください。')
-  }
-}
 function documentOnly(){
   return !dutyRoles.some(r=>['read','write','run','approve','audit','manage','legislate'].includes(r))
 }
@@ -89,13 +58,16 @@ function documentButton(label,fn,cls=''){
   return b
 }
 function isDocumentHistory(id){
-  return documentPages[id]&&route().id===id&&location.hash==='#history'
+  return documentPages[id]&&route().id===id&&/^#history(?:\/[1-9]\d{0,9})?$/.test(location.hash)
 }
-function setDocumentHistory(show){
-  history.replaceState(null,'',projectPath(page)+(show?'#history':''))
+function linkedProposal(id){
+  return isDocumentHistory(id)&&Number(location.hash.split('/')[1])||null
+}
+function setDocumentHistory(show,number){
+  history.replaceState(null,'',projectPath(page)+(show?'#history'+(number?'/'+number:''):''))
 }
 function openProposal(number){
-  setDocumentHistory(true)
+  setDocumentHistory(true,number)
   return openDocuments(page,number,true)
 }
 async function openDocuments(id,number,focusTab=false){
@@ -107,7 +79,10 @@ async function openDocuments(id,number,focusTab=false){
   const title=node('h2',documentTitles[documentPages[id]])
   title.tabIndex=-1
   const header=node('div','','line')
-  const refresh=documentButton(dgText('最新の状態に更新'),()=>openDocuments(id,null,true))
+  const refresh=documentButton(dgText('最新の状態に更新'),()=>{
+    if(isDocumentHistory(id))setDocumentHistory(true)
+    return openDocuments(id,null,true)
+  })
   header.append(title,refresh)
   const status=node('p',dgText('文書を読み込み中…'),'docMessage')
   status.setAttribute('role','status')
@@ -353,8 +328,9 @@ function documentForm(title,hint,submit,request,onSuccess){
       if(generation!==documentLoad||project!==selected||page!==id)return
       closeDocumentDialog()
       if(onSuccess)return onSuccess(data)
-      setDocumentHistory(true)
+      setDocumentHistory(true,data.change.number)
       renderDocuments(data,dgText('発議 ')+data.change.number+dgText(' を記録しました。')+documentState(data.change))
+      documentAlerts.refresh()
       moveFocus(el(page).querySelector('.docMessage'))
     }catch(error){
       if(generation===documentLoad)el('docError').textContent=error.constructor===Error?error.message:

@@ -183,7 +183,7 @@ const root='https://127.0.0.1:'+port,base=root+'/projects/'+project
     assert.match(await author.innerText('.docBody + details pre'),/20件/)
     const voter=await screen(both,'/judges/')
     await voter.locator('.documentTask a').click()
-    await voter.waitForURL(base+'/requirements-spec#history')
+    await voter.waitForURL(url=>url.href.startsWith(base+'/requirements-spec#history/'))
     await voter.getByRole('button',{name:'PM として承認',exact:true}).waitFor()
     await voter.reload()
     await voter.getByRole('button',{name:'PM として承認',exact:true}).waitFor()
