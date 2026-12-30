@@ -381,7 +381,23 @@ def public_cards():
     observe(5, '日本語・明色1360pxと英語・暗色360pxで一覧とカンバン、キーボード、動き低減、横幅を確認。公開設定・権限の回帰と192MiB環境で3.3MB超のプレビュー・公開・再読込が合格。')
 
 
-BUILT_INS = {169:public_cards, **dict.fromkeys(range(161, 169), translation_acceptance),
+def document_outline():
+    from public_acceptance_test import public_docs
+    public_docs(extra=[
+        f'G1/G2/G5 outline structure, duplicate target, scrolling, last, first, keyboard and width {view} {lang}'
+        for view in ('member', 'guest') for lang in ('ja', 'en')
+    ] + [f'{check} {lang}' for lang in ('ja', 'en') for check in (
+        'G3 visible outline target after Mermaid', 'G4 outline removed after public withdrawal and content switch')])
+    run('git_documents_test.py', require=[f'G{i} ' for i in range(1, 6)])
+    run('issue_agents_test.py', '--charter', '--scope', require=['charter screen', 'charter permissions', 'charter rules'])
+    observe(1, '合成した憲章の見出し10件と目次が一致。メンバーと公開で飛び級・同名・長い見出しを含む43件を照合。コード内の見出しは除外し、見出し0件では目次なし。')
+    observe(2, '同名の2番目を選び見出しのフォーカスと現在地を照合。本文をスクロールすると目次の位置は固定され、該当行が目次内に表示。末尾を選択後、先頭に戻り現在地も復帰。')
+    observe(3, 'Git章切替で旧章の項目が消え、新章の見出しを表示。版・章付き段落リンクで本文に移動し目次は1つ。Mermaid描画後も日英で移動先の見出しが画面内かつ固定要素の下に表示。')
+    observe(4, '履歴タブで目次を非表示。公開文書の切替、英訳1件→原文43件→英訳1件の往復を照合。公開停止の404応答で本文と目次が消え、Private化後も公開版の復活なし。')
+    observe(5, '日本語・明色1360pxと英語・暗色320pxで右配置と上部開閉、Enter・Space・Escape、動き低減と横幅を確認。759/760/761pxの境界、公開権限・承認・撤回・再起動の回帰も合格。')
+
+
+BUILT_INS = {170:document_outline, 169:public_cards, **dict.fromkeys(range(161, 169), translation_acceptance),
      **dict.fromkeys(range(145, 161), public_acceptance),124:tab_projects,125:assignments,126:participation,127:publication,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
      134:handoff,135:handoff,136:reload_focus,137:pull_requests,138:issue_transitions,
      139:public_release,140:public_release,141:public_release,142:review_handoff,143:review_catalog,

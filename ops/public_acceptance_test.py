@@ -110,12 +110,12 @@ def fields():
          'read loss and account suspension', 'initial Private', 'immediate withdrawal', 'browser Public approval'])
 
 
-def public_docs():
+def public_docs(extra=()):
     run('guest_documents_test.py', require=['D1 all off', 'D2 proposals excluded', 'D3 approved Git chapters',
         'D4 issue publication', 'D5 narrow admin', 'P1 adding PM', 'P2 additional role', 'P3 role removal',
         '#159 G1 exact previews', '#159 G2 real values', '#159 G3 explain 422', '#160 G1 authenticated sandbox']+
         ['G1-G5 navigation, permissions, 0/1/4 public documents, key presses, reload and layout '+mode
-         for mode in ['ja 1360', 'en 320']])
+         for mode in ['ja 1360', 'en 320']] + list(extra))
 
 
 def guides():

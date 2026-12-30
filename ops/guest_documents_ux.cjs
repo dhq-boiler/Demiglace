@@ -71,12 +71,18 @@ async function follow(page,host,lang,member){
     host.locator('.guestMarkdown :is(h3,h4,h5,h6)')
   await links.nth(5).press('Enter')
   assert(await headings.nth(5).evaluate(h=>h.matches(':focus')),'G2 second identical heading')
+  assert.equal(await links.nth(5).getAttribute('aria-current'),'location')
   if(small)assert(await links.first().isHidden())
   const top=async n=>(await headings.nth(n).boundingBox()).y
   const rail=await page.locator('#rail').boundingBox()
   const bar=await nav.boundingBox()
   if(small)assert(bar.y>=rail.y+rail.height-1 && await top(5)>=bar.y+bar.height-1)
   else assert(bar.x>=(await headings.nth(5).boundingBox()).x+(await headings.nth(5).boundingBox()).width-1)
+  if(!member){
+    const y=await top(5)
+    assert(y>=(small?bar.y+bar.height:0) && y<page.viewportSize().height,'G3 target below sticky controls')
+    console.log('PASS G3 visible outline target after Mermaid',lang)
+  }
   const delta=await top(33)-await top(5)
   await page.evaluate(y=>scrollBy({top:y,behavior:'instant'}),delta)
   await links.nth(33).and(active).waitFor({state:'attached'})
@@ -173,21 +179,29 @@ async function navigation(browser,workspace,failures){
     const sample=html.replace(/(<script id="guest-data" type="application\/json">)([^<]+)/,(_,start,raw)=>{
       const data=JSON.parse(raw)
       for(const d of data.documents)d.chapters=[d.kind==='basic'?'Plain text':article]
+      data.documents.find(d=>d.kind==='charter').chapters[0]=
+        article.replace('## Setup','```mermaid\nflowchart LR\n  A --> B\n```\n\n## Setup')
       data.translations={en:{'doc-detailed':['# English copy']}}
       return start+JSON.stringify(data).replaceAll('<','\\u003c')
     })
     await tab.unroute(workspace)
     await tab.route(workspace,r=>r.fulfill({body:sample,contentType:'text/html'}))
     await tab.reload()
+    await tab.locator('#guestDocText .guestDiagram img').waitFor()
     await follow(tab,tab.locator('#guestDocReader'),lang,false)
     await tab.goto(workspace+'#/documents/basic')
     await tab.getByText('Plain text',{exact:true}).waitFor()
     assert.equal(await tab.locator('.docOutline').count(),0,'G1/G4 empty outline after navigation')
     await tab.goto(workspace+'#/documents/detailed')
+    await tab.locator('.outlineLink').first().waitFor({state:'attached'})
     if(lang==='en'){
       await tab.locator('.outlineLink').filter({hasText:'English copy'}).waitFor({state:'attached'})
+      assert.equal(await tab.locator('.outlineLink').count(),1)
       await tab.locator('#showOriginal').click()
       assert.equal(await tab.locator('.outlineLink').first().textContent(),'Overview')
+      assert.equal(await tab.locator('.outlineLink').count(),43)
+      await tab.locator('#showOriginal').click()
+      assert.deepEqual(await tab.locator('.outlineLink').allTextContents(),['English copy'])
     }
     await tab.route(workspace,r=>r.fulfill({status:404}))
     await tab.evaluate(()=>window.refreshGuest())
