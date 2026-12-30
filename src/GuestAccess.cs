@@ -5,7 +5,10 @@ using System.Text.RegularExpressions;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record GuestChoice(Guid Id,int Revision,bool Listed,bool Body,bool History,Guid[] Comments,bool Ai);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-record GuestPlan(int Revision,Guid[] Publishers,GuestChoice[] Items,Dictionary<Guid,string>? Aliases=null,bool UpdateName=false);
+record GuestAiTarget(Guid Id,int Revision);
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+record GuestPlan(int Revision,Guid[] Publishers,GuestChoice[] Items,Dictionary<Guid,string>? Aliases=null,bool UpdateName=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GuestAiTarget? GrantAi=null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record GuestConfirm(int Revision,Guid Preview=default);
 
@@ -15,8 +18,10 @@ record GuestTicket(int Number,string Type,string State,string Title,string? Body
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GuestCard? Card=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string[]? AutomaticLanguages=null);
 record GuestTagUpdate(TagHistoryPosition Position,GuestEvent Event);
+record GuestAiAuthority(Guid Owner,Guid Term);
 record GuestRecord(int Number,GuestTicket? Ticket,bool History,Guid[] Comments,string? Ai,bool? ResumeBody=null,
-    GuestTagUpdate[]? LiveTagUpdates=null);
+    GuestTagUpdate[]? LiveTagUpdates=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GuestAiAuthority? AiAuthority=null);
 record GuestBook(int Revision,Guid Owner,Guid Term,string Name,int Flow,int Last,Dictionary<Guid,Guid> Publishers,
     Dictionary<Guid,GuestRecord> Items,string? PublicPath=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GuestDocumentPin[]? Documents=null,
@@ -71,7 +76,15 @@ sealed partial class Store
         else Save(key,header with {Value=parts});
     }
 
-    GuestBook? GuestAt(Guid p)=>IsGuestProject(p) ? ReadGuest<GuestBook>(GuestRoot(p)) : null;
+    GuestBook? GuestAt(Guid p)
+    {
+        if(!IsGuestProject(p) || ReadGuest<GuestBook>(GuestRoot(p)) is not {} book)return null;
+        // A second PO can approve just one issue without taking ownership of the public workspace.
+        foreach(var grants in book.Items.Where(r=>r.Value.AiAuthority!=null).GroupBy(r=>r.Value.AiAuthority!))
+            if(TermFor(p,grants.Key.Owner,"access-owner")!=grants.Key.Term)
+                foreach(var (id,row) in grants)book.Items[id]=row with {Ai=null,AiAuthority=null};
+        return book;
+    }
     bool IsGuestOwner(Project p,Guid actor)=>DocumentReviewer(p,actor,"po") && p.Members[actor].Allows("read");
     bool GuestLive(Project p,GuestBook? book)=>book!=null && book.Owner!=Guid.Empty &&
         IsGuestProject(p.Id) && (book.PublicPath??"/public/dogfooding")==GuestPaths[p.Id] &&
@@ -189,12 +202,26 @@ sealed partial class Store
         bool populated=book.Items.Values.Any(row=>row.Ticket!=null);
         var names=flow.Nodes.Select((node,index)=>(node.Id,Key:node.Id is "open" or "working" or "review" or "done"
             ?node.Id:$"state{index}")).ToDictionary(x=>x.Id,x=>x.Key);
+        var active=ActiveReviews(project);
+        var nodes=flow.Nodes.ToList();
+        var edges=flow.Edges.ToList();
+        if(HasReviewStages(project))
+        {
+            int at=nodes.FindIndex(n=>n.Id=="review")+1;
+            edges.RemoveAll(e=>e.From=="review" && e.To is "done" or "working");
+            foreach(var stage in new[]{AiStage,HumanStage})
+            {
+                names[stage]=stage;
+                nodes.Insert(at++,new(stage,StageLabel(stage)));
+                edges.AddRange([new("review",stage),new(stage,"done"),new(stage,"working"),new(stage,"review")]);
+            }
+        }
         var cards=GuestCards(project,book);
         var copies=CurrentCopies(book,flow);
         var json=JsonSerializer.Serialize(new GuestPayload(
             book.Name,!string.IsNullOrEmpty(AccessApi.PostingOrigin),new {
-                nodes=flow.Nodes.Where(_=>populated).Select(n=>new {id=names[n.Id],n.Label,n.Terminal}),
-                edges=flow.Edges.Where(_=>populated).Select(e=>new {from=names[e.From],to=names[e.To]})
+                nodes=nodes.Where(_=>populated).Select(n=>new {id=names[n.Id],n.Label,n.Terminal}),
+                edges=edges.Where(_=>populated).Select(e=>new {from=names[e.From],to=names[e.To]})
             },
             book.Items.Where(x=>x.Value.Ticket!=null).OrderByDescending(x=>x.Value.Number)
                 .Select(x=>WithCard(x.Value,x.Key)),PublishedDocuments(project,book),VisibleTranslations(copies)),JsonSerializerOptions.Web);
@@ -205,7 +232,7 @@ sealed partial class Store
                     Card=cards.GetValueOrDefault(id),
                     AutomaticLanguages=copies?.Where(x=>x.Value.GetValueOrDefault(TicketKey(r.Number))?.Automatic==true)
                         .Select(x=>x.Key).ToArray() is {Length:>0} languages?languages:null,
-                    State=names[r.Ticket!.State],
+                    State=names[active.GetValueOrDefault(id)?.Stage.State??r.Ticket!.State],
                     Events=r.LiveTagUpdates is {Length:>0} updates
                         ? r.Ticket.Events.Concat(updates.Select(u=>u.Event)).OrderBy(e=>e.Time).ToArray()
                         : r.Ticket.Events
@@ -273,6 +300,8 @@ sealed partial class Store
     {
         var project=p.Id;
         var events=new List<GuestEvent>{new(item.Created,"created")};
+        foreach(var mark in StageHistory(project,item.Id))
+            events.Add(new(mark.At,"step",mark.From,mark.To));
         var alreadyPublished=liveTags?.Select(e=>e.Position).ToHashSet();
         string? prior=null;
         var flow=DefaultFlow();
@@ -283,7 +312,7 @@ sealed partial class Store
                 if(flow.Revision!=v.FlowRevision)
                     flow=v.FlowRevision==0?DefaultFlow():Load<IssueFlow>($"{FlowPath(project)}/{v.FlowRevision}")??throw new Denied(409);
                 string Label(string state)=>flow.Nodes.FirstOrDefault(x=>x.Id==state)?.Label??throw new Denied(409);
-                var before=Label(prior);
+                var before=v.ReviewFrom is {} stage?StageLabel(stage):Label(prior);
                 var after=Label(v.item.State);
                 CheckGuestText(before);
                 CheckGuestText(after);
@@ -297,12 +326,33 @@ sealed partial class Store
         return events.ToArray();
     }
 
+    // Rebuilding a publication just to grant AI access could also republish historical events.
+    (GuestBook Book,string Json,string Stamp) PrepareGuestGrant(Project p,Human actor,GuestBook? book,GuestPlan plan,GuestAiTarget target)
+    {
+        if(plan.Items is not {Length:0} || plan.Publishers is not {Length:0} || plan.UpdateName || plan.Aliases!=null)
+            throw new Denied(400);
+        if(book==null || !GuestLive(p,book))throw new Denied(409);
+        var issue=GetIssue(p.Id,target.Id);
+        var previous=book.Items.GetValueOrDefault(target.Id)??new GuestRecord(0,null,false,[],null);
+        var allowed=GuestInput(issue);
+        if(issue.Revision!=target.Revision || previous.Ai==allowed)throw new Denied(409);
+        foreach(var field in Translatable(issue.Fields).Values)CheckPostText(field);
+        var term=TermFor(p.Id,actor.Id,"access-owner");
+        book.Items[target.Id]=previous with {Ai=allowed,AiAuthority=actor.Id==book.Owner?null:new(actor.Id,term)};
+        var next=book with {Revision=checked(book.Revision+1)};
+        var json=GuestJson(p.Id,Flow(p.Id),next);
+        var stamp=Hash(JsonSerializer.SerializeToUtf8Bytes(new {target,allowed,p.Revision,
+            term,payload=AccessApi.PublicStamp(json)}));
+        return (next,json,stamp);
+    }
+
     (GuestBook Book,string Json,string Stamp) PrepareGuest(Project p,Human actor,GuestPlan plan)
     {
         var id=p.Id;
         if(!IsGuestProject(id) || !IsGuestOwner(p,actor.Id))throw new Denied(403);
         var old=GuestAt(id);
         if(plan.Revision!=(old?.Revision??0))throw new Denied(409);
+        if(plan.GrantAi is {} target)return PrepareGuestGrant(p,actor,old,plan,target);
         if(plan.Items==null || plan.Publishers==null || plan.Publishers.Distinct().Count()!=plan.Publishers.Length ||
            plan.Items.Any(x=>x==null || x.Comments==null || x.Comments.Distinct().Count()!=x.Comments.Length ||
                !x.Listed && (x.Body || x.History || x.Comments.Length!=0)) ||
@@ -391,13 +441,14 @@ sealed partial class Store
         var current=GuestAt(id);
         if((current?.Revision??0)!=input.Revision)throw new Denied(409);
         GuestBook book;
+        GuestAiTarget? granted=null;
         string? json=null;
         if(stop)
         {
             if(current==null || current.Owner==Guid.Empty)throw new Denied(409);
             book=new(checked(current.Revision+1),Guid.Empty,Guid.Empty,"",0,current.Last,[],
                 current.Items.ToDictionary(x=>x.Key,x=>x.Value with {
-                    Ticket=null,Ai=null,ResumeBody=x.Value.Ticket==null?null:x.Value.Ticket.Body!=null
+                    Ticket=null,Ai=null,AiAuthority=null,ResumeBody=x.Value.Ticket==null?null:x.Value.Ticket.Body!=null
                 }));
         }
         else
@@ -407,10 +458,20 @@ sealed partial class Store
             var next=PrepareGuest(p,actor,preview.Plan);
             if(next.Stamp!=preview.Stamp)throw new Denied(409);
             book=next.Book;
+            granted=preview.Plan.GrantAi;
             json=next.Json;
         }
-        SaveBook(id,book,json);
-        Log(id,actor.Id,stop?"guest.stop":"guest.publish",id,$"v{book.Revision} visible={book.Items.Values.Count(x=>x.Ticket!=null)}");
+        if(granted!=null)
+        {
+            WriteGuest(GuestRoot(id),book,PublicHeader(book,json));
+            ChangeList(id);
+            Log(id,actor.Id,"guest.ai.allow",granted.Id,$"v{book.Revision} issue v{granted.Revision}");
+        }
+        else
+        {
+            SaveBook(id,book,json);
+            Log(id,actor.Id,stop?"guest.stop":"guest.publish",id,$"v{book.Revision} visible={book.Items.Values.Count(x=>x.Ticket!=null)}");
+        }
         return new {book.Revision};
     }
 
@@ -445,7 +506,7 @@ sealed partial class Store
             var published=new GuestTicket(number,f.Type,next.State,f.Title,f.Body??"",
                 ticket?.Events??[new(next.Created,"created")]);
             book.Items[next.Id]=new(number,published,record?.History??true,record?.Comments??[],record?.Ai,
-                LiveTagUpdates:record?.LiveTagUpdates);
+                LiveTagUpdates:record?.LiveTagUpdates,AiAuthority:record?.AiAuthority);
             book=book with {Last=Math.Max(book.Last,number)};
             SaveGuestChange(p,book,actor.Id,next.Id,"guest.issue");
         }
@@ -469,16 +530,17 @@ sealed partial class Store
         Log(p.Id,actor,action,issue,$"v{next.Revision}");
     }
 
-    void GuestTransition(Project p,Guid? actor,Issue? prior,Issue next,DateTimeOffset at,IssueFlow flow)
+    void GuestTransition(Project p,Guid? actor,Issue? prior,Issue next,DateTimeOffset at,IssueFlow flow,ReviewStage? finished)
     {
         if(!IsGuestProject(p.Id) || prior==null)return;
         var book=GuestAt(p.Id);
         if(book?.Items.GetValueOrDefault(next.Id) is not {} row)return;
         bool revoked=row.Ai!=null && row.Ai!=GuestInput(next);
-        if(revoked)row=row with {Ai=null};
+        if(revoked)row=row with {Ai=null,AiAuthority=null};
         if(prior.State!=next.State && row.Ticket is {} ticket && GuestLive(p,book))
         {
-            var step=new GuestEvent(at,"step",flow.Node(prior.State).Label,flow.Node(next.State).Label);
+            var before=finished==null?flow.Node(prior.State).Label:StageLabel(finished.State);
+            var step=new GuestEvent(at,"step",before,flow.Node(next.State).Label);
             row=row with {Ticket=ticket with {State=next.State,Events=[..ticket.Events,step]}};
         }
         else if(!revoked)return;

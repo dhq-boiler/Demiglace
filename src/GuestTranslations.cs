@@ -68,7 +68,7 @@ sealed partial class Store
         foreach(var node in flow.Nodes)labels.Add(node.Label);
         foreach(var label in labels)
         {
-            if(label is "未対応" or "対応中" or "確認待ち" or "レビュー待ち" or "完了")continue;
+            if(label is "未対応" or "対応中" or "確認待ち" or "レビュー待ち" or "レビュー中（AI）" or "レビュー中（人間）" or "完了")continue;
             // Historical events carry public labels only. Keying by internal node ID would also expose private IDs.
             var key="state-"+Convert.ToHexString(System.Text.Encoding.UTF8.GetBytes(label));
             yield return new(key,Hash(JsonSerializer.SerializeToUtf8Bytes(new {book.Flow,label})),[label],false,NeedsConsent:true);

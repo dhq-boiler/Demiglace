@@ -131,6 +131,7 @@ sealed partial class Store
             {
                 var lease=new ReviewLease(Guid.NewGuid(),now.AddMinutes(20),multiple,combination?.Id,single);
                 Save($"{key}/{request.Sequence}",request with { Lease=lease });
+                StartAiReview(p,item,request);
                 Log(project,actor,"recheck.claim",issue,$"{job.Request} {lease.Client}");
                 return new {available=true,project,issue,requestId=job.Request,request.Sequence,item.Number,item.Revision,request.Criteria,lease.Until,request.Entries,single,multiple,combination,
                     acceptanceArtifact=request.Acceptance?.Artifact};
@@ -156,7 +157,9 @@ sealed partial class Store
             }
             var receipt=RecordOpinion(project,item,request,actor,"demiglace-justice",claimed.Client,
                 "gpt-6.2-sol",cmd.Outcome,cmd.Artifact,cmd.Report,cmd.Findings,proof,multiple?cmd.Combined:null);
-            if(request.Acceptance!=null)EvaluateAcceptance(p,item,RequestAt(key,request.Sequence),cmd.Evidence);
+            var answered=RequestAt(key,request.Sequence);
+            if(request.Acceptance!=null)EvaluateAcceptance(p,item,answered,cmd.Evidence);
+            else FinishAiReview(p,item,answered);
             Save(root+"/cursor",new IssueCount(cursor+1));
             return receipt;
         }

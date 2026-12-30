@@ -75,6 +75,13 @@ window.guestAdmin = (() => {
     if (s) return load(s, issue)
   }
 
+  function openAi(issue) {
+    const s = start()
+    if (!s) return
+    s.aiIssue = issue
+    return load(s)
+  }
+
   function restrict(issue, revision) {
     const s = start()
     if (!s) return
@@ -97,6 +104,13 @@ window.guestAdmin = (() => {
       const config = await api(s.path + '/guest')
       if (!isCurrent(s)) return
       s.configuration = config
+      if (s.aiIssue) {
+        const target = config.items?.find(row => row.id === s.aiIssue)
+        if (!config.canManage || config.mode !== 'live' || !target)
+          return stale(s, t('公開範囲、権限または課題が変わりました。', 'Visibility, permissions or the issue have changed.'))
+        s.target = target
+        return details(s, target)
+      }
       if (issue && config.canManage && config.mode === 'live') return candidates(s, issue)
       s.issue = issue
       visibility(s)
@@ -317,10 +331,13 @@ window.guestAdmin = (() => {
 
   async function details(s, item) {
     let view
-    screen(s, t('課題の公開内容', 'Issue publication details'), current => {
+    screen(s, s.aiIssue ? t('公開設定 ／ 外部AIへの送信', 'Public access / External AI') :
+      t('課題の公開内容', 'Issue publication details'), current => {
       view = current
-      actions.firstElementChild.textContent = t('一覧に戻る', 'Back to issue list')
-      actions.firstElementChild.onclick = () => edit(s, item.id)
+      if (!s.aiIssue) {
+        actions.firstElementChild.textContent = t('一覧に戻る', 'Back to issue list')
+        actions.firstElementChild.onclick = () => edit(s, item.id)
+      }
       const name = node('h3', issueName(item))
       name.translate = false
       content.append(name)
@@ -334,7 +351,22 @@ window.guestAdmin = (() => {
         stale(s, t('課題の版が変わりました。最新の公開設定から確認し直してください。', 'The issue revision changed. Reload the settings and review again.'))
         return
       }
-      showDetails(s, item, result)
+      if (s.aiIssue) {
+        const next = button(t('変更をプレビュー', 'Preview change'), () => preview(s), 'primary')
+        next.disabled = true
+        const initial = item.ai
+        if (initial) {
+          status.textContent = t('この課題の送信はすでに許可されています。課題を再読み込みしてください。',
+            'Sending is already allowed for this issue. Reload the issue.')
+          return
+        }
+        content.append(node('p', t('送信する項目を確認し、許可にチェックを入れてプレビューへ進んでください。承認するまで設定は変わりません。',
+          'Review the fields, allow sending and preview the change. Nothing changes until you approve.')))
+        const { input, inputs } = aiPermission(item, result)
+        s.aiInputs = inputs
+        input.addEventListener('change', () => { next.disabled = item.ai === initial })
+        actions.append(next)
+      } else showDetails(s, item, result)
     } catch {
       if (!isCurrent(s) || s.view !== view) return
       status.textContent = ''
@@ -376,6 +408,11 @@ window.guestAdmin = (() => {
       choice.input.setAttribute('aria-describedby', text.id)
       choices.append(choice.label, text)
     }
+    content.append(choices)
+    aiPermission(item, result)
+  }
+
+  function aiPermission(item, result) {
     const ai = check(t('この課題の外部AIへの送信を許可', 'Allow sending this issue to external AI'), item.ai, value => { item.ai = value })
     const inputs = node('details')
     inputs.append(node('summary', t('外部AIに渡せる課題の項目を確認', 'Review the fields available to external AI')))
@@ -389,12 +426,15 @@ window.guestAdmin = (() => {
       field.translate = false
       inputs.append(node('strong', caption), field)
     }
-    content.append(choices, inputs, ai.label,
+    content.append(inputs, ai.label,
       node('small', t('公開とは別の許可です。種別・件名・本文・期待結果・実際の結果・再現手順が対象です。内容の変更や公開停止で失効します。',
         'Separate permission for type, title, description, expected and actual results, and steps. Changes to these fields or stopping publication revoke it.')))
+    return { input: ai.input, inputs }
   }
 
   function payload(s) {
+    if (s.aiIssue) return { revision: s.configuration.revision, publishers: [], items: [],
+      grantAi: { id: s.target.id, revision: s.target.revision } }
     return {
       revision: s.configuration.revision,
       publishers: [...s.publishers],
@@ -420,10 +460,11 @@ window.guestAdmin = (() => {
     }
     const request = payload(s)
     let view
-    screen(s, t('公開プレビュー', 'Public preview'), current => {
+    screen(s, s.aiIssue ? t('外部AIへの送信許可のプレビュー', 'Preview external AI permission') :
+      t('公開プレビュー', 'Public preview'), current => {
       view = current
       actions.firstElementChild.textContent = t('設定に戻る', 'Back to settings')
-      actions.firstElementChild.onclick = () => edit(s)
+      actions.firstElementChild.onclick = () => s.aiIssue ? load(s) : edit(s)
     })
     status.textContent = t('公開プレビューを作成中…', 'Preparing the public preview…')
     try {
@@ -436,6 +477,11 @@ window.guestAdmin = (() => {
       review(s, request, result)
     } catch (failure) {
       if (!isCurrent(s) || s.view !== view) return
+      if (s.aiIssue && failure.status === 422) {
+        stale(s, t('送信対象に機密情報の可能性があるため許可できません。課題の内容を確認してください。',
+          'This issue may contain sensitive information. Check the fields before allowing external AI access.'))
+        return
+      }
       if (failure.status === 409 || failure.status === 403) {
         stale(s, t('公開設定、課題の版または権限が変わりました。最新の設定から確認し直してください。',
           'The settings, issue revisions or permissions changed. Reload settings and review again.'))
@@ -454,7 +500,7 @@ window.guestAdmin = (() => {
   function review(s, request, result) {
     const listed = request.items.filter(item => item.listed).length
     const publishers = s.configuration.members.filter(member => request.publishers.includes(member.id)).map(member => member.name)
-    const ai = s.items.filter(item => item.ai).map(issueName)
+    const ai = s.items?.filter(item => item.ai).map(issueName)
     const none = t('なし', 'None')
     const counts = node('p', t(`一般公開 ${listed}件 ／ プロジェクト内 ${request.items.length - listed}件`,
       `${listed} public · ${request.items.length - listed} project only`))
@@ -466,6 +512,24 @@ window.guestAdmin = (() => {
     frame.srcdoc = '<!doctype html><meta http-equiv="Content-Security-Policy" content="' +
       "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:; form-action 'none'; base-uri 'none'" +
       '">' + result.html.replace(/^\s*<!doctype html>/i, '')
+    if (request.grantAi) {
+      const name = node('h3', issueName(s.target))
+      name.translate = false
+      const scope = node('p', t('この課題だけ、外部AIへの送信を許可します。公開範囲は変わりません。要件適合チェックは課題に戻ってから依頼してください。',
+        'Allow external AI processing for this issue only. Visibility stays the same. Return to the issue to request a requirements check.'))
+      const publicView = node('details')
+      publicView.append(node('summary', t('現在の公開画面を確認', 'View current public page')), frame)
+      const control = check(t('送信対象の課題と項目を確認しました。', 'I reviewed the issue and the fields to share.'),
+        false, value => { allow.disabled = !value })
+      const allow = button(t('送信許可を承認', 'Approve external AI access'), () => {
+        if (control.input.checked) commit(s, '/publish', { revision: request.revision, preview: result.id })
+      }, 'primary')
+      allow.disabled = true
+      s.aiInputs.open = true
+      content.append(name, scope, s.aiInputs, publicView, control.label)
+      actions.append(allow)
+      return
+    }
     const control = check(t('公開プレビュー、投稿権限、外部AIへの送信許可を確認しました。',
       'I reviewed the public preview, posting permissions, and external AI permissions.'), false, value => { publish.disabled = !value })
     const publish = button(t('承認して一般公開', 'Approve and publish'), () => {
@@ -535,5 +599,5 @@ window.guestAdmin = (() => {
     }
   }
 
-  return { open, reset, restrict }
+  return { open, openAi, reset, restrict }
 })()

@@ -53,7 +53,7 @@ sealed partial class Store
             var root=ReviewRoot(project,item.Id);
             var n=Count(root);
             var key=AcceptanceKey(project,item.Id,target.Revision);
-            if(item.State is not ("review" or "working") || item.Resolution!=null || item.Number!=target.Number ||
+            if(ActiveReview(project,item)!=null || item.State is not ("review" or "working") || item.Resolution!=null || item.Number!=target.Number ||
                target.Revision!=(item.State=="working"?checked(item.Revision+1):item.Revision) ||
                Count($"entries/{project}/{item.Id}")!=target.Entries || n!=target.Sequence ||
                !OrdinaryIssue(p,item,judge) || flow.Nodes.Any(x=>x.Approver!=null) ||
@@ -184,11 +184,17 @@ sealed partial class Store
             Save(waitKey,waiting);
             Log(p.Id,null,"pmo.wait",item.Id,$"request={request.Id} dependency={dependency}");
         }
-        if(revision is not int next)return false;
+        if(revision is not int next)
+        {
+            FinishAiReview(p,item,request with {Result=result});
+            return false;
+        }
+        var stage=ActiveReview(p.Id,item);
+        if(stage!=null && stage.Stage.Id!=request.Id)throw new Denied(409);
         var reason=$"PMO 受入れ完了 ／ 課題 第{item.Revision}版 ／ 要件適合チェック 第{request.Sequence}回 全{answer.Findings!.Length}項目充足 ／ 憲法 第{plan.Charter}版";
         Log(p.Id,null,"pmo.accept",item.Id,$"v{next} request={request.Id} charter={plan.Charter} flow={plan.Flow} artifact={answer.Artifact} report={answer.Digest}");
         PersistIssue(p,null,item,item with {Revision=next,State="done",Resolution="accepted",Reason=reason,
-            Fields=item.Fields with {RemainingHours=0}},"complete",reason);
+            Fields=item.Fields with {RemainingHours=0}},"complete",reason,reviewId:stage?.Stage.Id);
         return true;
     }
 }

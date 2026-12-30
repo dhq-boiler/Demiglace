@@ -171,8 +171,29 @@ const postScope=(()=>{
   }
   const reason=value=>value==='外部AIへの送信は未承認'?
     t('外部AIへの送信には公開設定でPOの許可が必要です。','The product owner must allow external AI processing in Public access.'):value
+  function reviewPermission(hint,fromTimeline=false){
+    if(!current||!access?.canManage||!dutyRoles.includes('po')){
+      hint.textContent=t('外部AIへの送信は未許可です。プロダクトオーナー（PO）にこの課題の送信許可を依頼してください。',
+        'Ask the product owner (PO) to allow sending this issue to external AI.')
+      return
+    }
+    const issue=current,projectId=selected
+    if(access.mode!=='live')hint.textContent=t('Private の間は外部AIへの送信を許可できません。',
+      'External AI permissions are unavailable while the project is private.')
+    const open=button(access.mode==='live'?t('外部AIの送信設定を開く','Open external AI settings'):
+      t('プロジェクトの公開設定を開く','Open project visibility settings'),()=>{
+        if(current!==issue||projectId!==selected)return
+        if(fromTimeline){timelinePopup(false);timelinePlus.focus()}
+        if(access.mode==='live')guestAdmin.openAi(issue.id)
+        else guestAdmin.open()
+      })
+    open.type='button'
+    open.classList.add('reviewPermission')
+    open.setAttribute('aria-haspopup','dialog')
+    hint.after(open)
+  }
   function documentRevision(before,next) {
     if(access?.revision===before) access.revision=next
   }
-  return {documentRevision,init,reset,bind,note,badge,badgeFor,project,issueLevel,payload,images,isPublic,reason,lockBody:()=>report?.locked&&report.public}
+  return {reviewPermission,documentRevision,init,reset,bind,note,badge,badgeFor,project,issueLevel,payload,images,isPublic,reason,lockBody:()=>report?.locked&&report.public}
 })()

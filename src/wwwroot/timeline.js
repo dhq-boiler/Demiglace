@@ -27,9 +27,11 @@ function syncTimelineActions(data){
   el('timelineActions').hidden=!writable||!data||!el('addNote').hidden||!el('addFile').hidden
   el('newReview').disabled=!data?.canRequest
   el('editTicket').disabled=!!data?.governed||approvalLocked(current?.state)
-  el('timelineReviewHint').textContent=!data||data.canRequest?'':data.transferBlocked?postScope.reason('外部AIへの送信は未承認'):data.stopped?dgText('緊急停止中のため依頼できません。'):
+  el('timelinePopup').querySelector('.reviewPermission')?.remove()
+  el('timelineReviewHint').textContent=!data||data.canRequest?'':current?.reviewStage?.reviewer?dgText('人間がレビュー中です。'):data.transferBlocked?postScope.reason('外部AIへの送信は未承認'):data.stopped?dgText('緊急停止中のため依頼できません。'):
     data.governed?dgText('分掌済みのため担当者のみ操作できます。'):
     data.pending?dgText('依頼済みです。'):dgText('確認待ちになると依頼できます。')
+  if(data?.transferBlocked&&!data.canRequest&&!current?.reviewStage?.reviewer)postScope.reviewPermission(el('timelineReviewHint'),true)
 }
 timelinePlus.onclick=()=>timelinePopup(el('timelinePopup').hidden)
 document.addEventListener('click',e=>{
@@ -71,7 +73,13 @@ async function timelineReview(action,expected){
     throw Error(dgText('履歴が変わりました。課題を開き直してください。'))
   if(dirty||el('note').value||el('file').value)throw Error(dgText('編集中の内容を保存してから操作してください。'))
   const {revision,entries,sequence}=data
-  await api(issueRoot()+'/'+current.id+'/rechecks','POST',{action,revision,entries,sequence})
+  const id=current.id
+  const result=await api(issueRoot()+'/'+id+'/rechecks','POST',{action,revision,entries,sequence})
+  if(current?.id!==id)return
+  if(result.revision!==revision){
+    await loadRefs()
+    if(current?.id===id)await openReport(id,true,false)
+  }
   await loadTimeline()
   await refreshRechecks()
   moveFocus(el('entries').lastElementChild)

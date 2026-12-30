@@ -1,13 +1,14 @@
 using System.Security.Cryptography;
 using System.Text;
 
-record ReviewCommand(int Revision, int Sequence, string Action, int Entries);
+record ReviewCommand(int Revision, int Sequence, string Action, int Entries,Guid? ReviewId=null);
 record ReviewVersion(Issue item, Guid Id);
 record ReviewResponse(Guid Reviewer, string Account, Guid Client, string Model, string Outcome,
     string Artifact, string Report, string Digest, DateTimeOffset At, ReviewFinding[]? Findings=null,PullPin? Pull=null,CombinedReport? Combination=null);
 record ReviewRequest(Guid Id, int Sequence, int Revision, int Entries, Guid Requester, string Name,
     DateTimeOffset Requested, Guid? CancelledBy=null, ReviewResponse? Response=null,ReviewLease? Lease=null,ReviewCriterion[]? Criteria=null,DateTimeOffset? CancelledAt=null,int ControlRevision=0,
-    AcceptancePlan? Acceptance=null,AcceptanceResult? Result=null);
+    AcceptancePlan? Acceptance=null,AcceptanceResult? Result=null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? ReturnedRevision=null);
 
 sealed partial class Store
 {
@@ -16,6 +17,7 @@ sealed partial class Store
         Load<ReviewRequest>($"{root}/{n}") ?? throw new Denied(404);
 
     string ReviewState(Guid project,Issue item,int entries,ReviewRequest r) =>
+        r.ReturnedRevision==item.Revision && item.State=="working" ? "returned" :
         r.CancelledBy!=null ? "cancelled" :
         r.Result?.CompletedRevision==item.Revision && item.State=="done" && item.Resolution=="accepted" ? "accepted" :
         item.Revision!=r.Revision || item.State!="review" || entries!=r.Entries ? "outdated" :
@@ -27,7 +29,8 @@ sealed partial class Store
 
     public object ReviewHistory(Guid project,Guid issue,Human user,int? sequence=null)
     {
-        var grant=Require(project,user.Id,"read").Members[user.Id];
+        var p=Require(project,user.Id,"read");
+        var grant=p.Members[user.Id];
         var item=GetIssue(project,issue);
         var root=ReviewRoot(project,issue);
         int total=Count(root), entries=Count($"entries/{project}/{issue}");
@@ -37,11 +40,17 @@ sealed partial class Store
         var governed=Governance(project,issue)!=null;
         bool transferBlocked=!IssueTransferAllowed(project,item);
         var waitingFor=n==total?AcceptanceDependency(project,item,request):null;
-        return new {total,entries,request,waitingFor,legacyChecks=LegacyObservations(project,item,request),state=request==null?"none":ReviewState(project,item,entries,request),
+        var state=request==null?"none":ReviewState(project,item,entries,request);
+        var held=ActiveReview(project,item);
+        var stage=held?.Stage;
+        var canTake=n==total && item.State=="review" && item.Resolution==null && stage==null && waitingFor==null &&
+            state is not ("pending" or "running") && HasReviewStages(project) && HumanReviewer(p,item,user.Id);
+        return new {total,entries,request,waitingFor,legacyChecks=LegacyObservations(project,item,request),state,
+            reviewStage=stage,canTake,canRelease=held!=null && CurrentReviewer(p,item,held,user.Id),
             stopped=Control(project).Stopped,automatic=AutomaticReview(project,out _),
             online=Load<RunnerHeartbeat>(RunnerRoot(project)+"/pulse")?.At>DateTimeOffset.UtcNow.AddSeconds(-100),
             revision=item.Revision,governed,eligible=item.State=="review" && !governed,
-            transferBlocked,canRequest=!transferBlocked && grant.Allows("write") && !Control(project).Stopped,canCancel=request?.Requester==user.Id || grant.Allows("manage")};
+            transferBlocked,canRequest=stage?.Reviewer==null && !transferBlocked && grant.Allows("write") && !Control(project).Stopped,canCancel=request?.Requester==user.Id || grant.Allows("manage")};
     }
 
     public object ChangeReview(Guid project,Guid issue,Human user,ReviewCommand input)
@@ -54,13 +63,27 @@ sealed partial class Store
             n!=input.Sequence || entries!=input.Entries) throw new Denied(409);
         var prior=n==0?null:RequestAt(root,n);
         bool pending=prior!=null && ReviewState(project,item,entries,prior) is "pending" or "running";
+        var held=ActiveReview(project,item);
+        if(input.Action=="take")
+        {
+            if(pending || held!=null)throw new Denied(409);
+            TakeHumanReview(p,item,user,n,prior);
+            return ReviewHistory(project,issue,user);
+        }
+        if(input.Action=="release")
+        {
+            if(held==null || held.Stage.Id!=input.ReviewId)throw new Denied(409);
+            if(!CurrentReviewer(p,item,held,user.Id))throw new Denied(403);
+            ReleaseReview(p,item,held,"引受者がレビューを解除しました。");
+            return ReviewHistory(project,issue,user);
+        }
         ReviewRequest next;
         if(input.Action=="request")
         {
             RequireTransfer(project,item);
             Require(project,user.Id,"write");
             var control=Control(project);
-            if(pending || control.Stopped) throw new Denied(409);
+            if(pending || held!=null || control.Stopped) throw new Denied(409);
             n=checked(n+1);
             next=new(Guid.NewGuid(),n,item.Revision,entries,user.Id,user.Name,DateTimeOffset.UtcNow,Criteria:ReviewPlan(project,item),ControlRevision:control.Revision);
             Save(root,new IssueCount(n));
@@ -77,6 +100,7 @@ sealed partial class Store
         }
         else throw new Denied(400);
         Save($"{root}/{n}",next);
+        if(input.Action=="cancel")FinishAiReview(p,item,next,"依頼の取消によりAIレビューを中断しました。");
         Log(project,user.Id,"recheck."+input.Action,issue,$"{next.Id} v{item.Revision} entries={entries}");
         return ReviewHistory(project,issue,user);
     }

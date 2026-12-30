@@ -257,6 +257,11 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 .reviewChecks ul {list-style:none;padding:0;margin:0}
 .reviewChecks li {display:grid;grid-template-columns:5em minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid #d7e7e4;align-items:start}
 .reviewChecks .checkStatus {text-align:center;font-size:.88rem;font-weight:700;border-radius:6px;padding:3px;background:#edf1f6;color:#41546d}
+.reviewChecks:lang(en) li {grid-template-columns:7rem minmax(0,1fr)}
+@media(max-width:550px){
+  .reviewChecks:lang(en) li {grid-template-columns:minmax(0,1fr);gap:4px}
+  .reviewChecks:lang(en) .checkStatus {justify-self:start;padding-inline:.6rem}
+}
 .reviewChecks .pass {background:#dcf6eb;color:#126047}
 .reviewChecks .fail {background:#ffe9e7;color:#982c26}
 .reviewChecks summary {cursor:pointer;padding:3px 0}
@@ -468,6 +473,19 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 #flowCompletionRoutes label{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.4fr);align-items:center;gap:.65rem;padding:.35rem .65rem;border:1px solid var(--line);border-radius:.65rem}
 #flowCompletionRoutes label.active{border-color:var(--teal);background:color-mix(in srgb,var(--teal) 6%,transparent)}
 #flowCompletionRoutes label span{overflow-wrap:anywhere}
+#reviewOptions{margin-block:.75rem;padding:.85rem 1rem;border:1px solid var(--line);border-radius:.75rem}
+#reviewOptions label{display:flex;gap:.65rem;align-items:center;cursor:pointer}
+#reviewOptions input{flex:none;width:1.2rem;height:1.2rem;accent-color:var(--accent,#147566)}
+#reviewOptionsHelp{margin:.35rem 0 0;font-size:.9rem}
+#reviewPaths{display:grid;gap:.65rem;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:.8rem}
+@media(max-width:700px){#reviewPaths{grid-template-columns:1fr}}
+#reviewPaths div{display:grid;align-content:start;gap:.35rem;border-inline-start:3px solid var(--accent,#147566);padding-inline-start:.7rem;overflow-wrap:anywhere}
+#reviewPaths small{grid-column:1/-1}
+#rechecks .reviewPermission{margin:.25rem 0 .5rem}
+#timelinePopup .reviewPermission{text-decoration:underline;text-underline-offset:.2em}
+@media(prefers-reduced-motion:no-preference){
+  #reviewPaths:not([hidden]),#rechecks .takeReview,#rechecks .releaseReview{animation:reveal .16s ease-out}
+}
 #flowCompletionWarning{font-weight:600;border-inline-start:.25rem solid currentColor;padding:.25rem .55rem}
 .flowCanvas path.autoEdge:not(.traceEdge){stroke:var(--teal);stroke-width:4}
 @media(max-width:34rem){
