@@ -25,6 +25,7 @@
 <link rel="stylesheet" href="/pulls.css">
 <link rel="stylesheet" href="/dark.css">
 <link rel="stylesheet" href="/preferences.css">
+<link rel="stylesheet" href="/settings.css">
 <link rel="icon" type="image/png" sizes="128x128" href="/demiglace-128.png">
 <div id="sessionRestore">
 <p id="sessionPending" role="status" translate="no"><span lang="ja">読み込み中…</span><span lang="en">Loading…</span></p>
@@ -78,17 +79,64 @@
 <button id="reloadApplications" type="button">申請状況を更新</button>
 <div id="applicationsView"></div></details>
 <div id="unassigned" hidden><h3>未参加のプロジェクト</h3><p>名前のみ確認できます。参加申請または管理者からの招待で参加できます。</p><div id="otherProjects"></div></div></details>
+<section id="personalSettings" class="settingsPage offPage" aria-labelledby="personalTitle">
+<h2 id="personalTitle" tabindex="-1"></h2>
+<p id="personalScope"></p>
+<h3 id="personalDisplay"></h3>
+<div class="preferenceCard">
+<div class="preferenceRow">
+<div><label for="preferenceLanguage"><strong id="personalLanguage"></strong></label><small id="personalReload"></small></div>
+<select id="preferenceLanguage" aria-describedby="personalReload">
+<option value="ja" lang="ja" translate="no">日本語</option>
+<option value="en" lang="en" translate="no">English</option>
+</select>
+</div>
+<fieldset><legend id="personalTheme"></legend><div id="preferenceThemes"></div></fieldset>
+</div>
+<h3 id="personalKeyboard"></h3>
+<div class="preferenceCard preferenceRow">
+<div><strong id="personalSubmit"></strong><small id="personalSubmitHint"></small></div>
+<button type="button" id="openShortcuts" aria-haspopup="dialog" aria-describedby="personalSubmit personalSubmitHint">実行キー<span id="currentShortcut"></span></button>
+</div>
+<p id="personalFeedback" role="status"></p>
+</section>
 <section id="panel" hidden>
 <div class="projectTitle"><div><div class="eyebrow" id="projectRole"></div><div class="projectIdentity"><canvas id="projectLogo" class="projectLogo" width="96" height="96" hidden aria-hidden="true"></canvas><h1 id="heading" tabindex="-1"></h1>
 <span class="visibilityBadge" id="projectVisibility" hidden></span>
-<button class="visibilityBadge" type="button" id="guestSettings" aria-haspopup="dialog" hidden></button><button type="button" id="documentVisibility" aria-haspopup="dialog" hidden></button><button type="button" id="guestLocales" aria-haspopup="dialog" hidden></button><button type="button" id="openModeration" aria-haspopup="dialog" hidden></button></div><a id="projectOverview">ダッシュボード</a></div>
+</div><a id="projectOverview">ダッシュボード</a><a id="settingReturn" hidden></a></div>
 <div class="dutyChoice"><label id="dutyPicker" hidden>担当を切り替える<select id="duty"></select></label>
-<button type="button" id="openShortcuts" aria-haspopup="dialog">実行キー<span id="currentShortcut"></span></button>
 <details id="myRoles"><summary>自分の権限</summary><p id="mine"></p>
 <p>担当を選ぶと、その役割で使う画面と操作に絞り込みます。アカウントの権限は変わりません。複数の役割が必要な操作は「すべての担当」で行えます。</p>
 <div id="grantedViews"></div></details></div></div>
 <div class="dutyBar" role="status" aria-atomic="true"><strong id="dutyName"></strong><span id="dutyAction"></span></div>
-<section id="overview"><h2>プロジェクトダッシュボード</h2><button type="button" id="renameProject" hidden aria-haspopup="dialog">プロジェクト設定</button>
+<section id="projectSettings" class="settingsPage offPage" aria-labelledby="settingsTitle">
+<div class="settingTop">
+<h2 id="settingsTitle" tabindex="-1"></h2>
+<div class="settingFind" role="search">
+<input type="search" id="settingSearch" maxlength="100" autocomplete="off" aria-controls="settingGroups poAccess">
+<button type="button" id="clearSettingSearch" hidden></button>
+<span id="settingMatches" role="status"></span>
+</div>
+</div>
+<p><span id="settingScope"></span> <a id="showPersonal"></a></p>
+<div id="settingControls" hidden>
+<button type="button" id="renameProject" hidden aria-haspopup="dialog"></button>
+<button type="button" id="guestSettings" class="visibilityBadge" aria-haspopup="dialog" hidden></button>
+<button type="button" id="documentVisibility" aria-haspopup="dialog" hidden></button>
+<button type="button" id="guestLocales" aria-haspopup="dialog" hidden></button>
+<button type="button" id="openModeration" aria-haspopup="dialog" hidden></button>
+</div>
+<div id="settingGroups"></div>
+<p id="settingEmpty" hidden></p>
+<section id="poAccess" class="charterPart" hidden>
+<h3>参加と公開の管理</h3><p>プロダクトオーナー専用　参加権限と公開ページは別々に管理します。</p>
+<details class="accessDesk" id="joinDesk"><summary>参加申請の受付と審査</summary>
+<button type="button" id="reloadIntake">受付状況を更新</button><div id="intakeView"></div></details>
+<details class="accessDesk" id="publishDesk"><summary>公開ページの管理</summary>
+<button type="button" id="reloadPublic">公開状況を更新</button><div id="publishView"></div></details>
+</section>
+</section>
+<section id="overview"><h2>プロジェクトダッシュボード</h2>
 <button type="button" id="openProjectTimeline" aria-haspopup="dialog">プロジェクトのタイムライン</button>
 <div id="overviewLinks" class="overviewLinks"></div></section>
 <section id="viewReader" hidden aria-labelledby="viewHeading">
@@ -110,13 +158,6 @@
 <div id="charterViewport" class="flowViewport" role="region" aria-label="通常課題の状態と遷移" aria-describedby="flowScrollHint" tabindex="0"><div id="charterGraph" class="flowCanvas"></div></div>
 <div class="line flowLegend"><span>実線　通常・承認・終了</span><span>破線　差し戻し・再開</span></div>
 <details id="charterTransitions"><summary>遷移の一覧と条件</summary><div id="charterEdges"></div></details>
-</section>
-<section id="poAccess" class="charterPart" hidden>
-<h3>参加と公開の管理</h3><p>プロダクトオーナー専用　参加権限と公開ページは別々に管理します。</p>
-<details class="accessDesk" id="joinDesk"><summary>参加申請の受付と審査</summary>
-<button type="button" id="reloadIntake">受付状況を更新</button><div id="intakeView"></div></details>
-<details class="accessDesk" id="publishDesk"><summary>公開ページの管理</summary>
-<button type="button" id="reloadPublic">公開状況を更新</button><div id="publishView"></div></details>
 </section>
 <section id="handoffCharter" class="charterPart" aria-label="担当者ワークフロー" hidden></section>
 <section id="charterRules" class="charterPart" aria-labelledby="charterRulesHeading" hidden>
@@ -982,6 +1023,7 @@
 <script src="/shortcuts.js"></script>
 <script src="/participation.js"></script>
 <script src="/pulls.js"></script>
+<script src="/settings.js"></script>
 <script src="/workspace.js"></script>
 <script src="/public-directory.js"></script>
 </html>

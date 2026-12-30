@@ -44,6 +44,12 @@ For a new installation, the command above creates a system administrator. When u
 
 The creator receives all six operational roles defined in the [permissions matrix](docs/design/README.md#権限表). Invite the system auditor separately. Reading confidential logs, recordings, or files requires separate explicit permission. Personal keys are for human users only and remain valid until revoked. This local HTTPS setup only supports access from the host device. The status page is available before login.
 
+### Project settings and preferences
+
+After signing in, open **Project settings** from the sidebar or the project dashboard. Search by the task you want to perform, such as “triage”, “translations” or “GitHub”. The page shows the controls available to your current role. Use **Members** for invitations, **AI agents** for agent permissions and **Integration keys** for issuing or revoking keys. A product owner can change public access under **Project visibility** on a project configured for public access. Existing links to individual settings pages still work.
+
+Open **Preferences** even if you have no project selected. You can change the language, follow the system theme or choose light or dark, and select a form submission shortcut. These choices are shared by accounts using the same browser profile on this site. Switching languages reloads the page, so save any unsent changes first.
+
 ## Creating and Updating Issues
 
 From a saved issue, you can download [the issue and its procedure as JSON, and the report as Markdown](docs/recovery.md#課題を共有する場合).

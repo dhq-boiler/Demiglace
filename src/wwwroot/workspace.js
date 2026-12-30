@@ -19,12 +19,19 @@ const railItems = [
   ['cloud',dgText('クラウド見積'),'M6 18a4 4 0 010-8 6 6 0 0112-1 4.5 4.5 0 010 9zM9 9l3 3 3-3M12 12v4M9 14h6'],
   ['trialBudget',dgText('試験予算'),'M3 5h18v15H3zM3 9h18M7 15h4'],
   ['protection',dgText('証跡の保護'),'M5 10h14v11H5zM8 10V7a4 4 0 018 0v3M12 14v3'],
-  ['admin',dgText('メンバー'),'M12 8a4 4 0 11-8 0 4 4 0 018 0M2 21v-2a6 5 0 0112 0v2M16 5q6 3 0 6M17 15q5 1 5 6']
+  ['admin',dgText('メンバー'),'M12 8a4 4 0 11-8 0 4 4 0 018 0M2 21v-2a6 5 0 0112 0v2M16 5q6 3 0 6M17 15q5 1 5 6'],
+  ['projectSettings',settingsDesk.labels.projectSettings,'M2 7h7M15 7h7M2 17h12M20 17h2M15 7a3 3 0 1 1-6 0 3 3 0 1 1 6 0M20 17a3 3 0 1 1-6 0 3 3 0 1 1 6 0'],
+  ['personalSettings',settingsDesk.labels.personalSettings,'M14 8a4 4 0 1 1-8 0 4 4 0 1 1 8 0M2 21v-1a6 6 0 0 1 6-6h2M13 17h3M20 17h2M20 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0']
 ]
 const workspacePaths={
   ...Object.fromEntries(railItems.map(([id,,path])=>[id,path])),
   dashboard:'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   books:'M3 4h4v16H3zM7 4h4v16H7zM13 5l4-1 5 15-4 1zM3 8h8M3 16h8',
+  languages:'M12 2a10 10 0 1 0 0 20 10 10 0 1 0 0-20M12 2a4 10 0 0 0 0 20 4 10 0 0 0 0-20M3 9h18M3 15h18',
+  agent:'M12 3v4M9 3h3M3 8h18v12H3zM1 13v3M23 13v3M8 12v2M16 12v2M10 17h4',
+  light:'M12 8a4 4 0 1 1 0 8 4 4 0 1 1 0-8M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+  dark:'M20.6 14A9 9 0 0 1 10 3.4 9 9 0 1 0 20.6 14Z',
+  system:'M3 4h18v13H3zM12 17v4M8 21h8',
   keyboard:'M2 5h20v14H2zM6 9h.1M10 9h.1M14 9h.1M18 9h.1M6 12h.1M10 12h.1M14 12h.1M18 12h.1M8 15h8',
   edit:'M4 15l12-12 5 5L9 20l-6 1zM13 6l5 5',
   menu:'M3 5h18M3 12h18M3 19h18',
@@ -55,7 +62,7 @@ function workspaceIcon(key){
   return svg
 }
 const actionIcons={
-  openShortcuts:'keyboard',renameProject:'edit',openProjectTimeline:'timeline',
+  openProjectTimeline:'timeline',
   menuToggle:'menu',projectOverview:'dashboard',openCharter:'timeline',manageTags:'tagManager',
   configureFlow:'flow',reloadCharter:'refresh',listView:'list',boardView:'board',newReview:'check',
   quickSave:'save',saveIssue:'save',refresh:'refresh',decisionRefresh:'refresh',loadIssues:'refresh',
@@ -96,11 +103,12 @@ function allowedPages(){
   const access=dutyAccess(dutyRoles)
   return railItems.filter(([id])=>access[id] && !el('home').hidden && (usesReader(id)||!el(id).closest('[hidden]')))
 }
-const routes={records:'decision-records',pulls:'pulls',specDoc:'requirements-spec',basicDoc:'basic-design',detailDoc:'detailed-design',issues:'issues',charter:'charter',decisions:'judges',chamber:'requirements',journal:'audit',tagManager:'tags',
+const routes={projectSettings:'settings',records:'decision-records',pulls:'pulls',specDoc:'requirements-spec',basicDoc:'basic-design',detailDoc:'detailed-design',issues:'issues',charter:'charter',decisions:'judges',chamber:'requirements',journal:'audit',tagManager:'tags',
   inbox:'notifications',clients:'clients',devices:'devices',cloud:'cloud',trialBudget:'budget',protection:'protection',admin:'members'}
 const issueSections={reportTop:'',playback:'/playback',activity:'/recipes',comments:'/timeline'}
 let choiceDetail=null
 function projectPath(id,number){
+  if(id==='personalSettings')return '/projects/preferences'
   if(!selected||id==='projectHub')return '/projects'
   const base='/projects/'+selected
   if(id==='overview')return base
@@ -116,6 +124,7 @@ function route(){
   if(issuePages.includes(legacy)||railItems.some(([id])=>id===legacy))
     return {project,id:legacy,key}
   if(root!=='projects')return {}
+  if(project==='preferences')return {id:'personalSettings'}
   if(!project)return {id:'projectHub'}
   if(!part)return {project,id:'overview'}
   if(part==='issues'&&number){
@@ -134,11 +143,12 @@ function navigateTo(id,href){
   }
 }
 el('projectOverview').onclick=navigateTo('overview')
+settingsDesk.initialize()
 function drawOverview(){
   const links=el('overviewLinks')
   links.replaceChildren()
   for(const [key,label] of allowedPages()){
-    if(['projectHub','reportTop'].includes(key))continue
+    if(['projectHub','personalSettings','reportTop'].includes(key)||settingsDesk.nested.has(key))continue
     const link=node('a','')
     link.href=projectPath(key)
     link.onclick=navigateTo(key)
@@ -174,6 +184,9 @@ function showPage(id,mode='push',focus=false,invite=false){
   el('decisions').classList.toggle('pendingOnly',!!choiceDetail?.pending)
   el('projectOverview').href=projectPath('overview')
   const changed=page!==id
+  el('settingReturn').hidden=!settingsDesk.nested.has(id)
+  el('settingReturn').href=projectPath('projectSettings')
+  if(id==='projectSettings'&&(changed||focus||!el('settingGroups').childElementCount))settingsDesk.project(allowed,changed)
   if(changed && id==='tagManager')resetTagReturn()
   if(changed && ['clients','devices','inbox'].includes(page))el(page).open=false
   if(changed && page==='playback')el('playback').querySelectorAll('video').forEach(v=>v.pause())
@@ -214,6 +227,8 @@ function showPage(id,mode='push',focus=false,invite=false){
     if(readerView!==id)openReader(id)
   }else if(readerView)resetReader()
   hide(el('projectHub'),id!=='projectHub')
+  hide(el('personalSettings'),id!=='personalSettings')
+  hide(el('panel'),id==='personalSettings')
   hide(el('issues').firstElementChild,!list)
   for(const key of ['workspace','gitImport','pullQueue'])hide(el(key),!list)
   hide(el('issueTools'),!list && id!=='inbox')
@@ -241,7 +256,7 @@ function showPage(id,mode='push',focus=false,invite=false){
   const target=el(inspect?'viewReader':id)
   if((changed||focus) && target.tagName==='DETAILS')target.open=true
   if(id==='activity' && (changed||focus))el('recipes').open=true
-  const menu=detail?'reportTop':id
+  const menu=detail?'reportTop':settingsDesk.nested.has(id)?'projectSettings':id
   for(const link of el('railNav').querySelectorAll('a[data-page]')){
     link.href=projectPath(link.dataset.page)
     if(link.dataset.page!==menu)link.removeAttribute('aria-current')
@@ -255,11 +270,12 @@ function showPage(id,mode='push',focus=false,invite=false){
   else{
     const label=inviting?dgText('メンバーを招待'):id==='overview'?dgText('プロジェクトダッシュボード'):
       id==='issues'?issueDesk(dutyRoles).title:railItems.find(([key])=>key===id)[1]
-    document.title=(selected&&id!=='projectHub'?el('heading').textContent+' ｜ ':'')+label+' | Demiglace'
+    document.title=(selected&&!['projectHub','personalSettings'].includes(id)?el('heading').textContent+' ｜ ':'')+label+' | Demiglace'
   }
   const fragment=mode==='replace'&&(documentPages[id]||id==='charter')&&route().project===selected&&
     (passageTarget(id)||isDocumentHistory(id))?location.hash:''
-  const path=projectPath(id,id==='records'?recordId:id==='pulls'?prRoute:choiceDetail?.sequence)+(inviting?'/invite':'')+fragment
+  const language=new URLSearchParams(location.search).get('lang')===document.documentElement.lang?'?lang='+document.documentElement.lang:''
+  const path=projectPath(id,id==='records'?recordId:id==='pulls'?prRoute:choiceDetail?.sequence)+(inviting?'/invite':'')+language+fragment
   if(!deferredRoute&&location.pathname+location.search+location.hash!==path)history[mode+'State'](null,'',path)
   closeMenu()
   if(changed||focus)window.scrollTo(0,0)
@@ -333,6 +349,7 @@ function updateNavigation(){
     nav.replaceChildren()
     let documents
     for(const [id,label] of visible){
+      if(settingsDesk.nested.has(id))continue
       const link=document.createElement('a')
       link.dataset.page=id
       link.href=projectPath(id)

@@ -18,7 +18,6 @@ function renderPrinciples(host,text,title,revision){
 }
 function resetCharterPage(){
   principlesReader?.clearMarkdown()
-  resetOwnerAccess()
   charterGeneration++
   charterLoaded=false
   el('charterRules').hidden=el('charterFlow').hidden=el('configureFlow').hidden=true
@@ -70,7 +69,6 @@ async function loadCharterPage(){
   resetCharterPage()
   const generation=charterGeneration,project=selected
   charterLoaded=true
-  el('poAccess').hidden=!dutyRoles.includes('po')
   el('charterStatus').textContent=dgText('現行のルールを確認中…')
   const requests=[api('/'+project+'/constitution')]
   if(canViewFlow(dutyRoles))requests.push(api('/'+project+'/issue-flow'),api('/'+project+'/assignee-flow'))

@@ -15,11 +15,17 @@ const {port,key,project,save}=JSON.parse(require('node:fs').readFileSync(0,'utf8
  const input=p.frameLocator('#mdHost iframe').locator('#editor_content')
  const ready=()=>p.waitForSelector('#home:not([inert]) #report')
  async function choose(mode){
+   const before=p.url()
+   if(await p.isVisible('#menuToggle'))await p.click('#menuToggle')
+   await p.click('#railNav [data-page=personalSettings]')
    await p.click('#openShortcuts')
    await p.check('#shortcutOptions [value='+mode+']')
    assert(await p.locator('#shortcutDialog').evaluate(el=>el.scrollWidth<=el.clientWidth))
    if(save)await p.screenshot({path:'artifacts/87-'+mode+'.png'})
    await p.click('#applyShortcuts')
+   await p.goBack()
+   await p.waitForURL(before)
+   await p.waitForSelector('#home:not([inert]) #panel:not(.offPage)')
  }
  async function saved(total){
    await p.waitForSelector('#message:text("保存しました")')

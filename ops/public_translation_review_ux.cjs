@@ -12,7 +12,7 @@ async function exercise(browser,lang,width){
   page.on('pageerror',e=>errors.push(e.message))
   page.setDefaultTimeout(9000)
   await page.addInitScript(l=>localStorage.setItem('demiglace.language',l),lang)
-  await page.goto(url+'/projects'+project+'/issues')
+  await page.goto(url+'/projects'+project+'/settings')
   await page.fill('#key',owner)
   await page.press('#key','Enter')
   await page.click('#guestLocales')

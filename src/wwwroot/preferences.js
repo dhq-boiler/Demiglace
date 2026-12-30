@@ -13,13 +13,22 @@ const dgPreferences=(()=>{
   const language=new URLSearchParams(location.search).get('lang')||read('language')
   root.lang=['ja','en'].includes(language)?language:defaultLanguage
   let themeButton,languageButton,dirty=false
+  const schemeMode=value=>['light','dark'].includes(value)?value:'system'
+  let themeMode=schemeMode(read('theme'))
   function theme(value){
-    root.dataset.theme=['light','dark'].includes(value)?value:scheme.matches?'dark':'light'
+    themeMode=schemeMode(value)
+    root.dataset.theme=themeMode==='system'?(scheme.matches?'dark':'light'):themeMode
     for(const frame of document.querySelectorAll('iframe[data-markdown]')){
       const html=frame.contentDocument?.documentElement
       if(html)html.dataset.theme=root.dataset.theme
     }
     labels()
+    window.dispatchEvent(new Event('dg-theme'))
+  }
+  function changeTheme(value){
+    theme(value)
+    if(themeMode!=='system')return write('theme',themeMode)
+    try{localStorage.removeItem('demiglace.theme');return true}catch{return false}
   }
   function labels(){
     if(!themeButton)return
@@ -39,39 +48,37 @@ const dgPreferences=(()=>{
     themeButton=bar.querySelector('.themeSwitch')
     languageButton=bar.querySelector('.localeSwitch')
     labels()
-    themeButton.onclick=()=>{
-      const next=root.dataset.theme==='dark'?'light':'dark'
-      theme(next)
-      write('theme',next)
-    }
-    languageButton.onclick=()=>{
-      const lang=root.lang==='en'?'ja':'en'
-      if(!publicView&&(dirty||document.querySelector('dialog[open]'))&&
-        !confirm(lang==='en'?'言語を切り替えると再読み込みされ、未保存の入力は失われます。続けますか？':
-          'Switching languages reloads the page and discards unsaved changes. Continue?'))return
-      const saved=write('language',lang)
-      if(publicView){
-        root.lang=lang
-        labels()
-        window.dispatchEvent(new Event('dg-language'))
-      }else{
-        const url=new URL(location.href)
-        if(saved)url.searchParams.delete('lang')
-        else url.searchParams.set('lang',lang)
-        if(url.href===location.href)location.reload()
-        else location.replace(url)
-      }
-    }
+    themeButton.onclick=()=>changeTheme(root.dataset.theme==='dark'?'light':'dark')
+    languageButton.onclick=()=>changeLanguage(root.lang==='en'?'ja':'en')
     if(!publicView)document.addEventListener('input',e=>{
-      if(e.target.matches('textarea,input:not([type=search]),[contenteditable]'))dirty=true
+      if(e.target.matches('textarea,input:not([type=search]),[contenteditable]')&&!e.target.closest('#personalSettings,#shortcutDialog'))dirty=true
     },true)
     document.addEventListener('submit',e=>{
       if(e.target.id==='login')dirty=false
     },true)
   }
-  theme(read('theme'))
-  scheme.addEventListener('change',()=>{if(!read('theme'))theme()})
+  function changeLanguage(lang){
+    if(!['ja','en'].includes(lang)||lang===root.lang)return false
+    if(!publicView&&(dirty||document.querySelector('dialog[open]'))&&
+      !confirm(lang==='en'?'言語を切り替えると再読み込みされ、未保存の入力は失われます。続けますか？':
+        'Switching languages reloads the page and discards unsaved changes. Continue?'))return false
+    const saved=write('language',lang)
+    if(publicView){
+      root.lang=lang
+      labels()
+      window.dispatchEvent(new Event('dg-language'))
+    }else{
+      const url=new URL(location.href)
+      if(saved)url.searchParams.delete('lang')
+      else url.searchParams.set('lang',lang)
+      if(url.href===location.href)location.reload()
+      else location.replace(url)
+    }
+    return true
+  }
+  theme(themeMode)
+  scheme.addEventListener('change',()=>{if(themeMode==='system')theme()})
   window.addEventListener('storage',event=>{if(event.key==='demiglace.theme'||event.key===null)theme(read('theme'))})
   document.addEventListener('DOMContentLoaded',setup)
-  return {markDirty:()=>{dirty=true},locale:root.lang==='en'?'en-US':'ja-JP'}
+  return {changeLanguage,changeTheme,themeMode:()=>themeMode,markDirty:()=>{dirty=true},locale:root.lang==='en'?'en-US':'ja-JP'}
 })()
