@@ -35,10 +35,12 @@ static partial class AccessApi
             {
                 "styles" => string.Join('\n', GuestResource(resources, "members.css"), css,
                     GuestResource(resources, "dark.css"), GuestResource(resources, "preferences.css"),
-                    GuestResource(resources, "GuestWorkspace.css"), GuestResource(resources, "GuestPosting.css")),
+                    GuestResource(resources, "GuestWorkspace.css"), GuestResource(resources, "GuestPosting.css"),
+                    GuestResource(resources, "document-outline.css")),
                 "preferences" => GuestResource(resources, "preferences.js"),
                 "script" => string.Join('\n', GuestResource(resources, "marked.umd.js"),
-                    GuestResource(resources, "GuestDiagrams.js"), GuestResource(resources, "GuestMarkdown.js"), GuestResource(resources, "GuestPosting.js"), GuestResource(resources, "timeline-tags.js"), GuestResource(resources, "GuestWorkspace.js")),
+                    GuestResource(resources, "GuestDiagrams.js"), GuestResource(resources, "GuestMarkdown.js"), GuestResource(resources, "GuestPosting.js"), GuestResource(resources, "timeline-tags.js"),
+                    GuestResource(resources, "document-outline.js"), GuestResource(resources, "GuestWorkspace.js")),
                 "logo" => GuestDataUrl(resources, "demiglace-128.png", "image/png"),
                 _ => throw new InvalidOperationException()
             });

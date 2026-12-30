@@ -46,7 +46,7 @@ function render(fixtures) {
     const project = path.join(repo, 'src', 'Demiglace.csproj')
     const metadata = JSON.parse(execFileSync('dotnet', ['msbuild', project, '-nologo',
       '-getProperty:TargetFramework', '-getItem:EmbeddedResource'], { encoding: 'utf8' }))
-    const names = new Set(['marked.umd.js', 'GuestMarkdown.js', 'GuestDiagrams.js', 'GuestDiagramFrame.js', 'ponkotsu_mermaid.min.js', 'ponkotsu_diagram_frame.js', 'GuestPosting.js', 'GuestPosting.css', 'timeline-tags.js', 'GuestWorkspace.html', 'GuestWorkspace.js', 'GuestWorkspace.css',
+    const names = new Set(['marked.umd.js', 'GuestMarkdown.js', 'GuestDiagrams.js', 'GuestDiagramFrame.js', 'ponkotsu_mermaid.min.js', 'ponkotsu_diagram_frame.js', 'GuestPosting.js', 'GuestPosting.css', 'timeline-tags.js', 'document-outline.css', 'document-outline.js', 'GuestWorkspace.html', 'GuestWorkspace.js', 'GuestWorkspace.css',
       'members.css', 'workspace.css', 'dark.css', 'preferences.js', 'preferences.css',
       'demiglace-128.png', 'parisienne.ttf'])
     const xml = value => value.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll('<', '&lt;')

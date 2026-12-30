@@ -1,0 +1,120 @@
+.withOutline {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(13rem, 25%, 18rem);
+  column-gap: clamp(.9rem, 2vw, 2rem);
+  align-items: start;
+}
+.withOutline > :not(.docOutline) { min-width: 0; grid-area: 1 / 1; }
+.docOutline {
+  grid-area: 1 / 2;
+  position: sticky;
+  top: var(--outline-top, .5rem);
+  z-index: 2;
+  margin-top: .8rem;
+  min-width: 0;
+  white-space: normal;
+  background: var(--dark-surface, white);
+  color: var(--ink);
+  font-size: .9rem;
+  line-height: 1.5;
+  text-align: start;
+}
+.outlineCaption, .docOutline .outlineToggle {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  padding: .5rem .6rem;
+}
+.outlineCaption::before, .outlineToggle::before {
+  content: "";
+  flex: none;
+  width: 1rem;
+  height: 2px;
+  background: var(--teal);
+  box-shadow: 0 -.31rem var(--teal), 0 .31rem var(--teal);
+}
+.docOutline ul { list-style: none; margin: 0; padding: 0; }
+.docOutline .outlineTree {
+  overflow: auto;
+  overscroll-behavior: contain;
+  max-height: calc(100dvh - var(--outline-top, .5rem) - 4rem);
+  padding: .25rem;
+  scrollbar-width: thin;
+}
+.docOutline .outlineBranch {
+  border-inline-start: 1px solid var(--line);
+  margin-inline-start: .9rem;
+}
+.outlineRow { display: flex; align-items: flex-start; border-radius: .45rem; }
+.outlineRow:has([aria-current]) {
+  background: color-mix(in srgb, var(--teal) 10%, transparent);
+  box-shadow: inset 3px 0 var(--teal);
+}
+.withOutline .docOutline button { background: transparent; }
+.docOutline button {
+  color: var(--muted);
+  border: none;
+  min-width: 0;
+  min-height: 2.15rem;
+  line-height: 1.45;
+  white-space: normal;
+  text-align: start;
+  padding: .42rem .4rem;
+  overflow-wrap: anywhere;
+}
+.docOutline .outlineLink { flex: 1; }
+.outlineRow > .outlineLink:only-child { padding-inline-start: 2.2rem; }
+.outlineTree > li > .outlineRow .outlineLink { color: var(--ink); font-weight: 600; }
+.docOutline .outlineRow .outlineLink[aria-current],
+.outlineItem:has(> .outlineBranch[hidden] [aria-current]) > .outlineRow .outlineLink { color: var(--teal); font-weight: 700; }
+.withOutline .docOutline button:hover { color: var(--teal); background: color-mix(in srgb, var(--teal) 7%, transparent); }
+.docOutline button:focus-visible { outline: 2px solid var(--teal); outline-offset: -2px; }
+.docOutline .outlineFold { display: grid; place-items: center; flex: 0 0 1.8rem; padding: 0; }
+.outlineFold::after, .outlineToggle::after {
+  content: "";
+  flex: none;
+  height: .42rem;
+  width: .42rem;
+  border: solid currentColor;
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+.outlineFold[aria-expanded=true]::after, .outlineToggle[aria-expanded=false]::after { transform: rotate(45deg); }
+.outlineToggle[aria-expanded=true]::after { transform: rotate(225deg); }
+.withOutline.outlineCompact { grid-template-columns: minmax(0, 1fr); }
+.outlineCompact > :not(.docOutline) { grid-area: 2 / 1; }
+.outlineCompact > .docOutline {
+  grid-area: 1 / 1;
+  margin-block: .5rem;
+  box-shadow: 0 3px 10px #102e3012;
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+}
+.docOutline .outlineToggle { width: 100%; color: var(--teal); min-height: 2.75rem; padding-inline: .8rem; }
+.outlineToggle strong { flex: none; }
+.outlineHere {
+  flex: 1;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  white-space: nowrap;
+  color: var(--ink);
+}
+.outlineCompact .outlineTree {
+  position: absolute;
+  inset: 100% -1px auto;
+  max-height: min(60dvh, calc(100dvh - var(--outline-top, .5rem) - 3.5rem));
+  border: 1px solid var(--line);
+  background: inherit;
+  border-radius: 0 0 .65rem .65rem;
+  box-shadow: 0 .65rem 1.1rem #102e3026;
+}
+.outlineCompact .outlineRow button { min-height: 2.5rem; }
+.outlineCompact .outlineFold { flex-basis: 2.4rem; }
+@media (prefers-reduced-motion: no-preference) {
+  .outlineFold::after, .outlineToggle::after { transition: transform .16s ease-out; }
+  .outlineRow { transition: background-color .16s ease-out; }
+  .outlineBranch, .outlineCompact .outlineTree { animation: reveal .16s ease-out; }
+}
+@media (forced-colors: active) {
+  .outlineLink[aria-current] { text-decoration: underline; }
+}

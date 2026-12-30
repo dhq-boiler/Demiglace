@@ -54,7 +54,12 @@ function guestMarkdown(source) {
       switch (token.type) {
         case 'space': case 'checkbox': break
         case 'paragraph': render(add(parent, 'p'), token.tokens); break
-        case 'heading': render(add(parent, 'h' + Math.min(6, token.depth + 2)), token.tokens); break
+        case 'heading': {
+          const heading = add(parent, 'h' + Math.min(6, token.depth + 2))
+          heading.dataset.outlineLevel = token.depth
+          render(heading, token.tokens)
+          break
+        }
         case 'list': list(parent, token); break
         case 'table': table(parent, token); break
         case 'code': {
