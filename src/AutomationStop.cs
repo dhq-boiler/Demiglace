@@ -44,6 +44,7 @@ sealed partial class Store
             foreach(var pointer in ActiveOrders().Where(x=>x.Project==project))
                 Reconcile(p,OrderAt(project,pointer.Id));
             SweepQueue(onlyProject:project);
+            StopFollowups(project,actor.Id);
             var root=RunnerRoot(project);
             Save(root+"/cursor",new IssueCount(Count(root)));
         }

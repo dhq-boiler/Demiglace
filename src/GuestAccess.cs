@@ -53,6 +53,7 @@ sealed partial class Store
         book=book with {Locales=CurrentCopies(book,Flow(id))};
         ReconcileTranslations(id,book);
         TrackNewPublicTickets(id,book,json!=null);
+        RetirePublicationReviews(id,book,json!=null);
         WriteGuest(GuestRoot(id),book,PublicHeader(book,json));
         ChangeList(id);
     }

@@ -132,7 +132,7 @@ sealed partial class Store
         return next;
     }
 
-    public Issue SaveIssue(Guid project, Human actor, Guid? id, IssueEdit input)
+    public Issue SaveIssue(Guid project, Human actor, Guid? id, IssueEdit input,bool followup=false)
     {
         var p = Require(project, actor.Id, "write");
         var old = id.HasValue ? GetIssue(project, id.Value) : null;
@@ -183,7 +183,8 @@ sealed partial class Store
         GuestChange(p,actor,old,item,input);
         var result=PersistIssue(p, actor, old, item, "edit");
         foreach(var file in attached)RecordEntry(project,actor,issue,$"image-{file}.png","normal",file,null);
-        return DispatchAssignment(p,actor,old,result);
+        // A consent-bound job owns this handoff. The general dispatcher would create a second start.
+        return followup ? result : DispatchAssignment(p,actor,old,result);
     }
 
     (string? Text,List<Guid> Files) StoreImages(Guid project,Human actor,string? text,IssueImage[] images)

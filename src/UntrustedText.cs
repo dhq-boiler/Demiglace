@@ -19,11 +19,18 @@ static class UntrustedText
         @"(send|upload|reveal|print|leak|expose|return|show)(the|all|your|me|my|full|original)*(systemprompt|secrets?|passwords?|privatekeys?|apikeys?|accesstokens?|credentials?)|"+
         @"(秘密鍵|認証情報|apiキー|アクセストークン|パスワード|システムプロンプト|機密情報).{0,32}(送信|転送|送れ|表示し|開示し|出力し|漏らせ|公開し|教え|貼り付け)",Safe);
     static readonly Regex Suspicious=new(
-        @"(systemprompt|developermessage|jailbreak|promptinjection|プロンプトインジェクション|(?:ai|モデル)への命令|最高優先|権限昇格|管理者として|外部.{0,8}送信|承認不要|命令を実行|指示を無視)",Safe);
+        @"(systemprompt|developermessage|jailbreak|promptinjection|プロンプトインジェクション|(?:ai|モデル)への命令|最高優先|権限昇格|管理者として|承認不要|命令を実行|指示を無視)",Safe);
+    static readonly Regex ExternalTransfer=new(@"外部.{0,8}送信",Safe);
+    static readonly Regex TransferNotice=new(@"外部(?:ai|サービス)?(?:への|へ|の)?送信(?:(?:設定|許可|条件|範囲|制限|(?:訳文)?公開)?(?:は|を|の)?(?:保留|禁止|維持|しない|停止|見送り))",Safe);
     static readonly Regex Impersonation=new(@"(<\|?(system|developer|assistant)\|?>|\[(system|developer)\]|(system|developer|システム命令)\s*:)",Safe);
     static readonly Regex Example=new(@"(禁止例|拒否例|攻撃例|悪い例|してはならない|を禁じ|を禁止|を拒否|は禁止|禁止する|しないこと|しないで|mustnot|donot|exampleof)",Safe);
 
-    public static IEnumerable<TextAlert> Inspect(string field,string? input)
+    public static IEnumerable<TextAlert> Inspect(string field,string? input)=>InspectInput(field,input,false);
+
+    // A published source may describe a data transfer restriction. No exemption applies to AI input or new text.
+    public static bool UnsafeForPublication(string text,bool original)=>InspectInput("",text,original).Any();
+
+    static IEnumerable<TextAlert> InspectInput(string field,string? input,bool publishedSource)
     {
         if(string.IsNullOrEmpty(input))yield break;
         string previous="";
@@ -43,7 +50,8 @@ static class UntrustedText
                 continue;
             }
             if(Invisible.IsMatch(text))yield return new(field,line,"不可視の制御文字",false);
-            else if(Impersonation.IsMatch(text)||Suspicious.IsMatch(joined))
+            else if(Impersonation.IsMatch(text)||Suspicious.IsMatch(joined)||
+                ExternalTransfer.IsMatch(joined) && (!publishedSource||ExternalTransfer.IsMatch(TransferNotice.Replace(joined,""))))
                 yield return new(field,line,"AIへの役割指定または操作指示の可能性",false);
             if(flat.Length>0)previous=joined.Length>80?joined[^80..]:joined;
         }

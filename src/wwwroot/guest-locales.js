@@ -48,7 +48,8 @@ const guestLocales=(()=>{
         if(!valid())return
         command=null
       }
-      const data=await api(url+(key?'?key='+encodeURIComponent(key):''),command?'POST':'GET',command??undefined)
+      const decision=command?.autoReview
+      const data=await api(url+(decision?'/auto-review':key?'?key='+encodeURIComponent(key):''),command?'POST':'GET',decision??command??undefined)
       if(!valid())return
       notice.textContent=''
       if(key){
@@ -59,20 +60,28 @@ const guestLocales=(()=>{
           restore=null
           notice.textContent=t('一覧が変わったため選択を解除しました。','The list changed. Your selection was cleared.')
         }
+        const priorCheck=model?.reviewPolicy?.history.at(-1)?.at
         model=data
         list(restore?.keys)
+        if(decision){
+          const last=data.reviewPolicy.history.at(-1)
+          const checked=model.reviewPolicy.enabled&&last&&last.at!==priorCheck
+          notice.textContent=decision.action==='disable'?t('自動承認を解除しました。公開済みの訳文は維持されます。','Automatic approval disabled. Published translations are unchanged.'):
+            checked?t('自動判定で'+last.published+'件を公開し、'+last.held+'件を保留しました。',last.published+' published · '+last.held+' held after automatic checks.'):
+            t('自動承認を有効にしました。','Automatic approval enabled.')
+        }
         if(disable)notice.textContent=t('自動英訳を解除しました。公開済みの訳文は維持されます。','Automatic translation disabled. Published translations are unchanged.')
         if(command?.action==='publish')notice.textContent=t('訳文を'+command.keys.length+'件公開しました。',
           'Translations published: '+command.keys.length)
       }
       const previous=!key&&restore?.key&&body.querySelector('[data-key="'+CSS.escape(restore.key)+'"] button')
       body.scrollTop=previous?restore.top:0
-      const target=previous||review.querySelector('input')||body.querySelector('button:enabled')
-      target?.focus({preventScroll:true})
+      const target=previous||(decision&&el('localeReviewToggle'))||review.querySelector('input')||body.querySelector('button:enabled')
+      target?.focus({preventScroll:!decision})
     }catch(error){
       if(!valid())return
       const capacity=error.status===413&&command?.action==='publish'
-      const conflict=error.status===409&&command?.action==='publish'
+      const conflict=error.status===409
       notice.textContent=capacity?
         t('公開データの容量上限を超えます。訳文案は確認待ちのままです。公開範囲を見直してから、もう一度確認してください。',
           'The public data size limit would be exceeded. The draft is still in review. Check what is public before trying again.'):
@@ -106,11 +115,16 @@ const guestLocales=(()=>{
       local&&t('うち手入力 '+local+'件','Includes '+local+' manual drafts')].filter(Boolean).join(t('・',' · '))
   }
   function act(action,keys,message,translationOnlyKeys){
-    if(confirm(message))load({action,keys,translationOnlyKeys,agent:model.agent,confirmed:true,revision:model.revision,version:model.version})
+    if(action==='request'&&model.reviewPolicy?.enabled)
+      message+=t('\n検査に合格した訳文は自動承認され、一般公開されます。','\nPassing translations will be automatically approved and made public.')
+    if(confirm(message))load({action,keys,translationOnlyKeys,agent:model.agent,confirmed:true,revision:model.revision,
+      version:model.version,reviewRevision:model.reviewPolicy?.revision})
   }
   function compare(row,data,restore){
     const back=button(t('一覧に戻る','Back to list'),()=>load(null,null,restore))
     body.append(back,node('h3',label(row)))
+    if(row.reviewProblem)body.append(node('p',t('自動承認の保留理由　','Automatic approval held · ')+reasonFor(row.reviewProblem),'localeHold'))
+    if(row.autoReviewed)body.append(node('p',t('現在の公開訳は自動承認されたものです。','The published translation was automatically approved.')))
     const translated=data.answer||data.published
     for(const [i,source] of data.parts.entries()){
       const pair=node('div','','localePair')
@@ -134,7 +148,9 @@ const guestLocales=(()=>{
   }
   function draftEditor(row,data){
     const form=node('form','','localeDraft')
-    form.append(node('p',t('安全検査により、この原文は翻訳担当AIに送れません。訳文案をここで入力して、公開前の確認に回せます。',
+    const automatic=model.reviewPolicy?.enabled
+    form.append(node('p',automatic?t('この原文はAIには送りません。手入力の訳文は検査に合格すると直ちに一般公開されます。',
+      'This source stays local. Your manual draft will go public immediately if it passes the checks.'):t('安全検査により、この原文は翻訳担当AIに送れません。訳文案をここで入力して、公開前の確認に回せます。',
       'This source cannot be sent to the translator. Enter a draft here for review before publication.')))
     const fields=data.parts.map((_,i)=>{
       const label=node('label',t('訳文案 ','Draft ')+(i+1)+' / '+data.parts.length)
@@ -148,7 +164,7 @@ const guestLocales=(()=>{
       form.append(label)
       return field
     })
-    const submit=node('button',t('確認待ちとして保存','Save for review'),'primary')
+    const submit=node('button',automatic?t('検査して合格時に公開','Check and publish if passed'):t('確認待ちとして保存','Save for review'),'primary')
     submit.type='submit'
     form.append(submit)
     body.append(form)
@@ -158,18 +174,24 @@ const guestLocales=(()=>{
       const texts=fields.map(field=>field.value)
       const empty=fields.find(field=>!field.value.trim())
       if(empty){empty.focus();return}
+      if(automatic&&!confirm(t('検査に合格したら、この訳文をログイン不要の公開ページに表示しますか？',
+        'Publish this translation for everyone if the checks pass?')))return
       const version=++generation
       submit.disabled=true
       notice.textContent=t('保存中…','Saving…')
       try{
         const next=await api('/'+project+'/guest/locales/'+language,'POST',{action:'draft',keys:[row.key],
-          revision:model.revision,version:model.version,confirmed:true,drafts:{[row.key]:texts}})
+          revision:model.revision,version:model.version,reviewRevision:model.reviewPolicy?.revision,confirmed:true,drafts:{[row.key]:texts}})
         if(version!==generation||!dialog.open||selected!==project)return
         clearBody()
         model=next
         list()
-        notice.textContent=t('訳文案を確認待ちにしました。','Draft saved for review.')
-        review.querySelector('input')?.focus()
+        const saved=next.items.find(item=>item.key===row.key)
+        notice.textContent=automatic&&saved?.status==='none'&&saved.autoReviewed?t('訳文が検査に合格し、一般公開されました。','Translation passed the checks and is now public.'):
+          automatic&&saved?.reviewProblem?t('確認待ちにしました。保留理由　','Held for review · ')+reasonFor(saved.reviewProblem):
+          t('訳文案を確認待ちにしました。','Draft saved for review.')
+        const target=review.querySelector('input')||el('localeReviewToggle')
+        target?.focus()
       }catch(error){
         if(version!==generation||!dialog.open||selected!==project)return
         submit.disabled=false
@@ -217,6 +239,75 @@ const guestLocales=(()=>{
     review.hidden=false
     update()
   }
+  function reasonFor(problem){
+    const reasons={
+      source:t('原文の安全検査','Source safety check'),answer:t('訳文の安全検査','Translation safety check'),
+      structure:t('数字・書式・英語表記の不一致','Numbers, formatting or English text'),
+      changed:t('原文・期限・権限の変更','Source, expiry or permission change'),
+      withdrawn:t('訳文の取り下げ','Translation withdrawn'),capacity:t('公開容量の上限','Publication size limit')
+    }
+    return reasons[problem]||t('要確認','Check required')
+  }
+  function reviewPanel(){
+    const policy=model.reviewPolicy
+    if(!policy)return
+    const panel=node('section','','localePolicy')
+    panel.setAttribute('aria-labelledby','localeReviewName')
+    const head=node('div','','line')
+    const name=node('strong',t('確認待ちの自動承認','Automatic approval of drafts'))
+    name.id='localeReviewName'
+    const state=policy.enabled?t('有効','On'):policy.registered?t('停止中・再設定が必要','Paused · reconfigure'):t('無効','Off')
+    head.append(name,node('span',state,'localePolicyState'))
+    const counts=t('検査合格 '+policy.eligible+'件・保留 '+policy.held+'件',
+      policy.eligible+' passed · '+policy.held+' held')
+    const text=t('手入力とAIの訳案をサーバー内で検査します。有効にすると、今回と今後の合格分はすぐに一般公開されます。',
+      'Manual and AI drafts are checked locally. When enabled, passing drafts go public immediately, including those already waiting.')
+    const foot=node('div','','line')
+    const count=node('small',counts)
+    count.id='localeReviewCounts'
+    foot.append(count)
+    function change(action){
+      const replacing=model.items.filter(row=>row.status==='review'&&row.published&&!row.reviewProblem).length
+      const warning=replacing?t('公開中の訳文を最大'+replacing+'件差し替えます。','Up to '+replacing+' existing translations may be replaced.'):''
+      const verify=action==='disable'?t('今後の自動承認を停止しますか？ 公開済みの訳文は残ります。',
+        'Stop automatic approval? Existing translations will stay public.'):
+        [action==='enable'?text:t('確認待ちを再検査し、合格した訳文を一般公開します。','Check pending drafts again and publish those that pass.'),
+          counts,warning,t('訳の意味の正しさは判定できません。続けますか？','These checks cannot verify meaning. Continue?')].filter(Boolean).join('\n')
+      if(confirm(verify))load({autoReview:{action,revision:policy.revision,book:model.revision,version:model.version,confirmed:true}})
+    }
+    if(policy.enabled&&policy.canEnable&&policy.eligible+policy.held>0){
+      const apply=button(t('再検査して公開','Recheck and publish'),()=>change('apply'))
+      apply.id='localeRecheck'
+      foot.append(apply)
+    }
+    if(policy.registered||policy.canEnable){
+      const toggle=button(policy.registered?t('自動承認を解除','Disable automatic approval'):t('自動承認を有効にする','Enable automatic approval'),
+        ()=>change(policy.registered?'disable':'enable'))
+      toggle.id='localeReviewToggle'
+      toggle.disabled=!policy.registered&&(model.stopped||model.items.some(row=>row.status==='stale'))
+      toggle.setAttribute('aria-describedby',count.id)
+      foot.append(toggle)
+    }else foot.append(node('small',t('有効化にはPOと管理者の両方の権限が必要です。','Only an owner with management access can enable this.')))
+    panel.append(head,node('p',text),foot)
+    if(!policy.registered&&model.items.some(row=>row.status==='stale'))
+      panel.append(node('small',t('失効した依頼を取り消してから有効にしてください。','Cancel expired requests before enabling.')))
+    const details=node('details')
+    details.id='localeReviewHistory'
+    details.append(node('summary',t('検査内容と履歴','Checks and history')),node('p',t(
+      '原文と訳文の安全性、数字、リンク、チェック項目を確認します。意味の正しさは保証できません。保留理由や公開済みの訳文は一覧の「確認」から確認でき、個別に取り下げられます。',
+      'Checks cover source and draft safety, numbers, links and checklist items. They cannot verify meaning. Use View to see a held draft or unpublish a translation.')))
+    if(policy.history.length){
+      const history=node('ol')
+      for(const row of policy.history){
+        const time=new Date(row.at).toLocaleString(document.documentElement.lang)
+        history.append(node('li',time+' · '+t('公開 '+row.published+'件・保留 '+row.held+'件（検査対象のうち手入力 '+row.manual+'件）',
+          row.published+' published · '+row.held+' held · '+row.manual+' manual drafts checked')))
+      }
+      details.append(node('small',t('直近20回まで、古い順','Last 20 checks, oldest first')),history)
+    }else details.append(node('small',t('自動判定の履歴はありません。','No automatic checks yet.')))
+    panel.append(details)
+    body.append(panel)
+  }
   function automaticPanel(auto){
     const jobs=new Map()
     if(!auto?.registered)return jobs
@@ -262,7 +353,7 @@ const guestLocales=(()=>{
     panel.append(head,text,foot)
     if(auto.overflow)panel.append(node('strong',t('待ち行列の上限で対象外になった課題 '+auto.overflow+'件',
       'Issues skipped because the queue was full: '+auto.overflow)))
-    body.append(panel,node('h3',t('手動での翻訳依頼と確認','Manual requests and review')))
+    body.append(panel)
     return jobs
   }
   function list(restored=[]){
@@ -276,7 +367,9 @@ const guestLocales=(()=>{
     const agent=model.agent?.name||t('翻訳担当AIなし','No translator assigned')
     toolbar.append(select,node('strong',agent),button(t('更新','Refresh'),()=>load()))
     body.append(toolbar)
+    reviewPanel()
     const automatic=automaticPanel(model.automatic)
+    body.append(node('h3',t('翻訳依頼と確認','Requests and review')))
     if(!model.agent){
       body.append(node('p',t('メンバーのAIエージェントに翻訳専用の権限を設定してください。','Assign a dedicated translator under Members → AI agents.')),
         button(t('メンバーを開く','Open members'),()=>{reset();showPage('admin');el('showAgents').click()}))
@@ -357,10 +450,14 @@ const guestLocales=(()=>{
         picks.set(row.key,input)
       }
       info.append(node('span',label(row)))
-      const state=status[row.status]||(row.autoPublished?t('英訳を自動公開済み','Published · AI translation'):
+      const state=status[row.status]||(row.autoReviewed?t('自動承認・公開済み','Auto-approved · published'):row.autoPublished?t('英訳を自動公開済み','Published · AI translation'):
         row.published?t('公開中','Published'):row.canDraft?t('手入力のみ','Manual only'):row.canConsent?t('翻訳限定','Translation only'):
         row.allowed?t('未翻訳','Untranslated'):t('送信対象外','Excluded'))
       const detail=node('small',state+(row.local?t(' · 手入力',' · Manual'):''))
+      if(row.reviewProblem){
+        detail.className='localeAutoState'
+        detail.append(node('span',t('保留 · ','Held · ')+reasonFor(row.reviewProblem),'localeHold'))
+      }
       if(auto&&row.status==='none'&&auto.published===row.published&&(!auto.published||row.autoPublished)){
         detail.className='localeAutoState'
         detail.replaceChildren(node('strong',auto.label),node('span',auto.when))

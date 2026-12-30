@@ -32,6 +32,7 @@ static partial class AccessApi
                         c.Items[typeof(Store)] = db;
                         if(c.GetEndpoint()?.Metadata.GetMetadata<AutoTranslationEndpoint>()!=null) db.AuthenticateAutoTranslator(c);
                         else if(c.GetEndpoint()?.Metadata.GetMetadata<TriageRunnerEndpoint>()!=null) db.AuthenticateTriageRunner(c);
+                        else if(c.GetEndpoint()?.Metadata.GetMetadata<FollowupRunnerEndpoint>()!=null) db.AuthenticateFollowupRunner(c);
                         else if(c.GetEndpoint()?.Metadata.GetMetadata<ReviewRunnerEndpoint>()!=null) AuthenticateRunner(c);
                         else if(!dispatch && c.GetEndpoint()?.Metadata.GetMetadata<PrEndpoint>()==null &&
                             c.GetEndpoint()?.Metadata.GetMetadata<DeviceEndpoint>()==null &&
@@ -88,6 +89,7 @@ static partial class AccessApi
         MapModeration(group);
         MapGuestAdmin(group);
         MapLimited(group);
+        MapFollowups(group);
         MapDelegation(group);
         MapLegislation(group);
         MapDocuments(group);

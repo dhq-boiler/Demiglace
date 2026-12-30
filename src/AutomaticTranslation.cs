@@ -203,7 +203,7 @@ sealed partial class Store
         SaveSchedule(id,new(book.Last,jobs.ToArray(),overflow));
     }
 
-    void PreferManualTranslation(Guid id,string language,string[] keys,Guid actor)
+    void PreferManualTranslation(Guid id,string language,string[] keys,Guid? actor)
     {
         if(AutoTranslator(id).Language!=language)return;
         var queue=Schedule(id);
@@ -212,7 +212,7 @@ sealed partial class Store
         {
             var job=queue.Jobs[i];
             if(!job.Pending || !keys.Contains(TicketKey(job.Number)))continue;
-            queue.Jobs[i]=job with {State="manual",Updated=DateTimeOffset.UtcNow};
+            queue.Jobs[i]=job with {State=actor==null?"reviewed":"manual",Updated=DateTimeOffset.UtcNow};
             TranslationEvent(id,queue.Jobs[i],actor);
             changed=true;
         }
@@ -226,11 +226,20 @@ sealed partial class Store
         @"(?:</?[a-zA-Z]|!\[|\]\s*[(\[]|(?m:^\s*\[[^\]\n]+\]:)|(?:javascript|data|vbscript)\s*:|[a-z][a-z0-9-]*\.[a-z]{2,}/|@[a-z0-9_])",
         RegexOptions.IgnoreCase|RegexOptions.CultureInvariant|RegexOptions.NonBacktracking);
 
-    static bool SafeAutomaticAnswer(string[] source,string[]? answer)
+    static bool SafeAutomaticAnswer(string[] source,string[]? answer) =>
+        answer!=null && answer.Length==source.Length && !answer.Any(string.IsNullOrWhiteSpace) &&
+        !answer.Any(s=>s.Length>32000) && SafeAutomaticText(answer) && TranslationShape(source,answer,true);
+
+    static bool TranslationLineLiterals(string original,string result)
     {
-        if(answer==null || answer.Length!=source.Length || answer.Any(string.IsNullOrWhiteSpace) ||
-            answer[0].Length>640 || answer[0].IndexOfAny(['\r','\n'])>=0 ||
-            answer.Any(s=>s.Length>32000) || !SafeAutomaticText(answer))return false;
+        static IEnumerable<string> Literals(string s)=>TranslationLiterals.Matches(s).Select(x=>x.Value.Trim());
+        return Literals(original).SequenceEqual(Literals(result));
+    }
+
+    static bool TranslationShape(string[] source,string[] answer,bool singleLineTitle)
+    {
+        if(answer.Length==0 || answer.Length!=source.Length || answer.Any(string.IsNullOrWhiteSpace) ||
+            singleLineTitle && (answer[0].Length>640 || answer[0].IndexOfAny(['\r','\n'])>=0))return false;
         for(int i=0;i<source.Length;i++)
         {
             var result=answer[i].ReplaceLineEndings("\n");
@@ -240,8 +249,7 @@ sealed partial class Store
             if(prose.Any(c=>c is >= '\u3041' and <= '\u309f' or >= '\u30a1' and <= '\u30fa'
                 or >= '\u3400' and <= '\u9fff') ||
                 original.Any(char.IsLetter) && !result.Any(char.IsAsciiLetter))return false;
-            static IEnumerable<string> Literals(string s)=>TranslationLiterals.Matches(s).Select(x=>x.Value.Trim());
-            if(!Literals(original).SequenceEqual(Literals(result)))return false;
+            if(!TranslationLineLiterals(original,result))return false;
         }
         return true;
     }

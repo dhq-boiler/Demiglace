@@ -31,6 +31,7 @@ function resetDashboard(){
 }
 function clearDecisionData(){
   clearWaitingLink()
+  decisionFollowups.history([])
   el('decisionHistory').hidden=true
   el('wordmarkRequest').replaceChildren()
   el('wordmarkRequest').hidden=true
@@ -65,6 +66,7 @@ async function refreshDashboard(){
     if(choiceDetail?.pending&&!data.items.some(x=>x.number===choiceDetail.sequence))choiceDetail=null
     if(choiceDetail?.choice&&data.wordmark?.choice.id===choiceDetail.choice.id)choiceDetail=data.wordmark
     showWordmark(choiceDetail?.choice?choiceDetail:data.wordmark)
+    decisionFollowups.history(data.followups)
     el('coverageValue').textContent=data.percent==null?dgText('未測定'):data.percent+'%'
     el('coverageRatio').textContent=data.required?data.satisfied+' / '+data.required+dgText('件が合格'):dgText('承認済み要件なし')
     el('coverageBar').hidden=data.percent==null
@@ -254,7 +256,7 @@ el('decisionRefresh').onclick=()=>run(async()=>{
 const wordmarkPending=w=>!!w&&!w.stale&&!w.choice.option
 function showWordmark(w){
   const box=el('wordmarkRequest')
-  const draft=box.dataset.request===w?.choice.id?box.querySelector('input:checked')?.value:null
+  const draft=box.dataset.request===w?.choice.id?box.querySelector('input[type=radio]:checked')?.value:null
   const history=el('decisionHistory')
   const past=w&&!wordmarkPending(w)&&!choiceDetail
   history.hidden=!past
@@ -277,17 +279,19 @@ function showWordmark(w){
   box.append(heading,node('small',c.name+dgText(' 宛て ／ 課題 第')+c.revision+dgText('版 ／ ')+decisionDate(c.requested)))
   if(c.prompt&&!past)box.append(node('p',c.prompt.guidance))
   if(c.option){
+    if(w.followup?.state&&w===choiceDetail)box.append(decisionFollowups.render(w.followup))
     box.append(node('p',dgText('選定済み　')+options.find(([id])=>id===c.option)?.[1]+' ／ '+decisionDate(c.decided)))
     return
   }
   if(w.stale){box.append(node('p',dgText('課題の版が変わりました。最新の内容で選択を依頼してください。')));return}
   const group=node('fieldset')
   group.append(node('legend',c.prompt?dgText('候補を1つ選んでください。'):dgText('採用する書体を1つ選んでください。下段はメニューでの表示例です。')))
-  const grid=node('div','','markGrid')
+  const grid=node('div','','markGrid'),scope=node('div')
+  let permission=()=>undefined
   const save=button(dgText('選択を確定'),()=>run(async()=>{
     const option=grid.querySelector('input:checked')?.value
     if(!option||box.dataset.request!==c.id)return
-    await api('/'+selected+'/wordmark/choice','POST',{request:c.id,option})
+    await api('/'+selected+'/wordmark/choice','POST',{request:c.id,option,followup:permission()})
     await refreshDashboard()
     moveFocus(box.querySelector('h3')||el('decisionHeading'))
     return c.prompt?dgText('選択を記録しました。'):dgText('書体の選択を記録しました。')
@@ -302,7 +306,12 @@ function showWordmark(w){
     radio.value=id
     const caption=String.fromCharCode(65+index)+'　'+title
     radio.setAttribute('aria-label',caption)
-    const choose=()=>{save.disabled=false;save.textContent=caption+dgText(' に確定')}
+    const choose=()=>{
+      save.disabled=false
+      save.textContent=caption+dgText(' に確定')
+      scope.replaceChildren()
+      permission=decisionFollowups.permission(scope,w.followup,id)
+    }
     radio.onchange=choose
     if(draft===id){radio.checked=true;choose()}
     if(c.prompt){
@@ -323,5 +332,5 @@ function showWordmark(w){
     grid.append(card)
   }
   group.append(grid)
-  box.append(group,node('p',c.prompt?dgText('確定後は変更できません。システムへの反映は別途行います。'):dgText('確定後は変更できません。選定結果を記録し、ロゴの変更は別途行います。')),save)
+  box.append(group,node('p',c.prompt?dgText('確定後は変更できません。システムへの反映は別途行います。'):dgText('確定後は変更できません。選定結果を記録し、ロゴの変更は別途行います。')),scope,save)
 }

@@ -3,19 +3,21 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 record PublicCopy(string Source,string[] Parts,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool Automatic=false);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool Automatic=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool Reviewed=false);
 record LocaleSource(string Key,string Stamp,string[] Parts,bool Allowed,int? Revision=null,bool NeedsConsent=false,
     DateTimeOffset? CommentAt=null)
 {
     public bool LocalOnly=>!Allowed&&!NeedsConsent;
 }
 record LocaleRow(Guid Id,string Key,string Stamp,string Status="queued",string[]? Answer=null,Guid? Client=null,
-    bool TranslationOnly=false,bool Local=false);
+    bool TranslationOnly=false,bool Local=false,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string? AutoHold=null);
 record LocaleQueue(Guid Version,Guid Author,IssueAgent? Agent,int Directory,int Membership,int Control,
     DateTimeOffset Until,LocaleRow[] Rows);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record LocaleCommand(string Action,int Revision,Guid Version,bool Confirmed,string[] Keys,
-    IssueAgent? Agent=null,string[]? TranslationOnlyKeys=null,Dictionary<string,string[]>? Drafts=null);
+    IssueAgent? Agent=null,string[]? TranslationOnlyKeys=null,Dictionary<string,string[]>? Drafts=null,int? ReviewRevision=null);
 
 sealed partial class Store
 {
@@ -162,6 +164,7 @@ sealed partial class Store
         var active=batch!=null&&ActiveTranslation(p,batch);
         var copies=CurrentCopies(book,Flow(id))??[];
         var published=copies.GetValueOrDefault(language)??[];
+        var rule=ReviewRule(id,language);
         if(input==null)
         {
             if(key!=null)
@@ -170,20 +173,27 @@ sealed partial class Store
                 return new {version,book.Revision,source.Parts,answer=active?rows.GetValueOrDefault(key)?.Answer:null,
                     published=published.GetValueOrDefault(key)?.Parts};
             }
+            var checks=rows.Values.Where(r=>r.Status=="review").ToDictionary(r=>r.Key,r=>
+                active?ReviewProblem(r,sources.GetValueOrDefault(r.Key)):"changed");
             var canDraft=canConsent&&!control.Stopped&&(rows.Count==0||active&&batch!.Author==actor.Id&&rows.Count<500);
             return new {version,book.Revision,agent,control.Stopped,languages=PublicLanguages,until=batch?.Until,
                 automatic=AutoTranslationStatus(p,actor.Id,language,book),
+                reviewPolicy=ReviewOverview(p,actor.Id,language,book,rule,checks),
                 items=sources.Values.Select(s=>new {s.Key,s.Revision,s.CommentAt,
                     title=s.Revision!=null?null:s.CommentAt!=null?Excerpt(s.Parts[0]):s.Parts[0],
                     local=rows.GetValueOrDefault(s.Key)?.Local==true,canDraft=canDraft&&s.LocalOnly&&!rows.ContainsKey(s.Key),
                     s.Allowed,canConsent=canConsent&&s.NeedsConsent,published=published.ContainsKey(s.Key),
                     autoPublished=published.GetValueOrDefault(s.Key)?.Automatic==true,
+                    autoReviewed=published.GetValueOrDefault(s.Key)?.Reviewed==true,
+                    reviewProblem=checks.GetValueOrDefault(s.Key)??rows.GetValueOrDefault(s.Key)?.AutoHold,
                     status=rows.TryGetValue(s.Key,out var r)?active?r.Status:"stale":"none"})};
         }
         if(!input.Confirmed||input.Keys is not {Length:>0} keys||keys.Length>500||
             keys.Any(k=>k==null||!sources.ContainsKey(k))||keys.Distinct().Count()!=keys.Length)throw new Denied(400);
         if(input.Revision!=book.Revision || input.Version!=version)throw new Denied(409);
         if(input.Action!="draft"&&input.Drafts!=null)throw new Denied(400);
+        if(input.Action is "request" or "draft" && ReviewEnabled(p,book,rule) &&
+            input.ReviewRevision!=rule.Revision)throw new Denied(409);
         var limited=input.TranslationOnlyKeys??[];
         if(limited.Length>0)
         {
@@ -236,6 +246,9 @@ sealed partial class Store
                 break;
             case "hide":
                 foreach(var k in keys)if(!published.Remove(k))throw new Denied(409);
+                if(batch!=null && keys.Any(rows.ContainsKey))
+                    WriteGuest(path,batch with {Version=Guid.NewGuid(),Rows=batch.Rows.Select(r=>
+                        keys.Contains(r.Key)?r with {AutoHold="withdrawn"}:r).ToArray()});
                 break;
             default: throw new Denied(400);
         }
@@ -245,6 +258,7 @@ sealed partial class Store
             SaveGuestChange(p,book with {Locales=copies},actor.Id,id,"guest.locale."+input.Action);
         var targets=input.Action is "publish" or "draft"?string.Join(',',keys):keys[0];
         Log(id,actor.Id,"locale."+input.Action,id,$"{language} {keys.Length} {targets} {batch?.Version}");
+        if(input.Action=="draft")ReviewTranslations(p,book,language,batch!,keys.ToHashSet());
         return LocaleSettings(id,actor,language);
     }
 
@@ -283,8 +297,10 @@ sealed partial class Store
         if(source==null||!MatchesTranslation(row,source))throw new Denied(409);
         void Update(LocaleRow next)
         {
-            WriteGuest(path,batch with {Version=Guid.NewGuid(),Rows=batch.Rows.Select(x=>x.Id==row.Id?next:x).ToArray()});
+            var updated=batch with {Version=Guid.NewGuid(),Rows=batch.Rows.Select(x=>x.Id==row.Id?next:x).ToArray()};
+            WriteGuest(path,updated);
             Log(id,client.Owner,"locale."+next.Status,id,$"{language} {next.Key} {next.Id}");
+            if(next.Status=="review")ReviewTranslations(p,book,language,updated,[next.Key]);
         }
         if(request==null)
         {

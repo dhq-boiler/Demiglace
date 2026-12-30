@@ -1,0 +1,34 @@
+.followupConsent,#followupOrigin{
+  min-width:0;max-width:100%;overflow-wrap:anywhere;margin:.85rem 0;padding:1rem;
+  border:1px solid var(--line);border-inline-start:4px solid var(--teal);border-radius:.7rem;
+  background:color-mix(in srgb,var(--teal) 5%,var(--paper));color:var(--ink)
+}
+#docInputs .followupConsent label,.followupConsent label{display:flex;align-items:flex-start;gap:.65rem;cursor:pointer;line-height:1.55}
+.followupConsent .allowFollowup{width:1.2rem;height:1.2rem;flex:none;margin:.14rem 0;accent-color:var(--teal)}
+.followupConsent:has(:checked){border-color:var(--teal);background:color-mix(in srgb,var(--teal) 10%,var(--paper))}
+.followupConsent p,.followupMuted,.followupHint{font-size:.92rem;line-height:1.55;margin:.45rem 0 0;overflow-wrap:anywhere}
+.followupPreview{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:.3rem .9rem;padding:.7rem .9rem;margin:.7rem 0;background:var(--paper);border-radius:.4rem}
+.followupPreview dt,.followupPath{font-weight:650}
+.followupPreview dd{white-space:pre-wrap;overflow-wrap:anywhere;margin:0}
+#decisionFollowups{padding:.95rem 1.2rem;border-top:1px solid var(--line)}
+#decisionFollowups h3{font-size:1rem;margin:0 0 .4rem}
+#decisionFollowups details{padding:.4rem 0 0}
+#decisionFollowups summary{cursor:pointer}
+.followupRow{display:flex;flex-wrap:wrap;align-items:center;gap:.45rem .9rem;padding:.75rem 0;overflow-wrap:anywhere}
+.followupRow+.followupRow{border-top:1px solid var(--line)}
+.followupRow a,.followupRow button{min-height:2.5rem;display:inline-flex;align-items:center}
+.followupRow small,.followupAgent,.followupMuted{color:var(--muted)}
+.followupRow .followupHint{flex-basis:100%;margin:0}
+.followupRow .followupState{color:var(--teal)}
+.followupRow:is([data-state="held"],[data-state="cancelled"]) .followupState{color:var(--ink)}
+#followupOrigin .followupRow{padding-bottom:0}
+@media(max-width:36rem){
+  #decisionFollowups,.followupConsent,#followupOrigin{padding:.75rem}
+  .followupPreview{grid-template-columns:minmax(0,1fr)}
+  .followupPreview dd+dt{margin-top:.4rem}
+  .followupRow{gap:.35rem .7rem}
+}
+@media(prefers-reduced-motion:no-preference){
+  .followupConsent{transition:background-color .16s ease-out,border-color .16s ease-out;animation:revealFollowup .16s ease-out}
+  @keyframes revealFollowup{from{opacity:.5;transform:translateY(-.25rem)}}
+}

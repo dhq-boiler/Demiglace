@@ -232,6 +232,7 @@ function changeView(data){
     pending&&c.git&&data.git.match.integrated&&c.approvals.filter(a=>a.valid).length===2?dgText('現行版への反映待ち'):documentState(c)
   head.append(node('h3',dgText('発議 ')+c.number+'　'+documentTitles[c.origin]),node('strong',state,'docState'))
   panel.append(head,node('p',c.reason,'docReason'),node('small',c.authorName+dgText(' が発議　')+localDate(c.created)))
+  if(c.followup?.state)panel.append(decisionFollowups.render(c.followup,{cancel:true}))
   if(c.git)gitBooks.review(panel,data)
   attachExplanation(panel,before,c.changes,dgText('発議 ')+c.number+dgText(' の要求対応表'),c.number)
   if(c.closureReason)panel.append(node('p',c.closedBy+'（'+c.closedRole.toUpperCase()+dgText('）が却下　')+c.closureReason,'docAlert'))
@@ -366,14 +367,18 @@ function composeDocuments(data,replace,draftReason=''){
   reason.lastChild.focus()
 }
 function decideDocuments(c,action,role){
+  let permission=()=>undefined
   const reject=action==='reject'
   const reason=reject?documentArea(dgText('却下の理由'),'',500,3):null
-  const label=action==='withdraw'?dgText('取り下げる'):role.toUpperCase()+dgText(' として')+(reject?dgText('却下'):dgText('承認'))
-  const host=documentForm(dgText('発議 ')+c.number+dgText(' を')+label,
+  const english=document.documentElement.lang==='en'
+  const label=action==='withdraw'?dgText('取り下げる'):english?(reject?'Reject':'Approve')+' as '+role.toUpperCase():
+    role.toUpperCase()+dgText(' として')+(reject?dgText('却下'):dgText('承認'))
+  const host=documentForm(english?label+' · Proposal '+c.number:dgText('発議 ')+c.number+dgText(' を')+label,
     action==='approve'?(c.git?dgText('両役がこのコミットを承認し、統合先の全章が一致したときに改版します。'):
       dgText('両役の承認が揃うと、次の文書をまとめて改版します。')):dgText('現行版は変わりません。'),label,()=>
-      api(docPath()+'/decisions','POST',{action,role,requestId:c.id,reason:reason?.lastChild.value}))
+      api(docPath()+'/decisions','POST',{action,role,requestId:c.id,reason:reason?.lastChild.value,followup:permission()}))
   host.append(node('strong',c.changes.map(x=>documentTitles[x.kind]).join(' ・ ')),node('p',c.reason))
   if(c.git)host.append(gitBooks.pin(c.git))
+  if(action==='approve')permission=decisionFollowups.permission(host,c.followup,role)
   if(reason){host.append(reason);reason.lastChild.focus()}
 }

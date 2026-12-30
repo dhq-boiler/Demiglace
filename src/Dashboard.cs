@@ -126,7 +126,8 @@ sealed partial class Store
         if(summaryOnly)return new {required,satisfied,returns,interventions,
             pendingVotes=pending.Count(x=>x.Kind=="vote"),failed=coverage.Count(x=>x.Status=="不合格"),
             untested=coverage.Count(x=>x.Status=="未実施")};
-        return new {asOf=now,required,satisfied,wordmark=manager && read ? MyWordmark(project,actor) : null,
+        return new {asOf=now,required,satisfied,followups=manager && read && !summaryOnly?MyFollowups(project,actor.Id):null,
+            wordmark=manager && read ? MyWordmark(project,actor) : null,
             percent=required==0?(double?)null:Math.Round(100d*satisfied/required,1,MidpointRounding.AwayFromZero),
             untested=coverage.Count(x=>x.Status=="未実施"),inconclusive=coverage.Count(x=>x.Status=="判定不能"),
             failed=coverage.Count(x=>x.Status=="不合格"),reconsider=coverage.Count(x=>x.Status=="再審議"),

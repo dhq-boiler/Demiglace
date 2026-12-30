@@ -85,6 +85,7 @@ sealed partial class Store
         ChangeList(project);
         Save(AgentsKey(project),agents with {Revision=checked(agents.Revision+1),Policies=rules});
         RetireModerator(project,agent);
+        if(FollowupRegistration(project).Builder==agent)RetireFollowups(project,actor.Id);
         if(edit.Remove || !edit.Permissions.Contains("translate"))RetireAutoTranslator(project,actor.Id,agent.Owner,agent.Name);
         if(edit.Remove || !edit.Permissions.Contains("read"))RetireTagTriager(project,actor.Id,agent.Owner,agent.Name);
         Log(project,actor.Id,edit.Remove?"agent.retire":"agent.permissions",edit.Owner,
@@ -98,6 +99,7 @@ sealed partial class Store
         if(agents.Policies==null || !agents.Policies.Any(r=>r.Agent.Owner==owner))return;
         var rules=agents.Policies.Select(r=>r.Agent.Owner==owner?r with {Permissions=[]}:r).ToList();
         RetireAutoTranslator(project,actor,owner);
+        if(FollowupRegistration(project).Builder?.Owner==owner)RetireFollowups(project,actor);
         ChangeList(project);
         Save(AgentsKey(project),agents with {Revision=checked(agents.Revision+1),Policies=rules});
         Log(project,actor,"agent.reset",owner,"");
