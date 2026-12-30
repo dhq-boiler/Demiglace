@@ -4,7 +4,7 @@ function dgText(message){
   return document.documentElement.lang==='en'&&Object.hasOwn(dgEnglish,message)?dgEnglish[message]:message
 }
 function dgState(label){
-  return ['未対応','対応中','確認待ち','レビュー待ち','完了'].includes(label)?dgText(label):label
+  return ['未対応','対応中','確認待ち','レビュー待ち','レビュー中（AI）','レビュー中（人間）','完了'].includes(label)?dgText(label):label
 }
 function dgLocalizeShell(doc){
   if(document.documentElement.lang!=='en')return

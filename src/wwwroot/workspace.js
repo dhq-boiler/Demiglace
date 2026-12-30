@@ -405,7 +405,7 @@ function updateUnread(){
 function updateStatePicks(selectedState){
   const box=el('statePicks')
   const counts={'':refs.length}
-  for(const item of refs)counts[item.state]=(counts[item.state]||0)+1
+  for(const item of refs)counts[shownState(item)]=(counts[shownState(item)]||0)+1
   for(const [state,label] of Object.entries({'':dgText('すべて'),...states})){
     let pick=box.querySelector('[data-state="'+state+'"]')
     if(!pick){

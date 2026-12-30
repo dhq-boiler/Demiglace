@@ -145,7 +145,8 @@ async function loadRefs(live){
     if(!data.more) break
   }
   const restore=live&&rememberBoard()
-  if(!live||first.flow.revision!==issueFlow.revision)applyIssueFlow(first.flow,first.viewer)
+  if(!live||first.flow.revision!==issueFlow.revision||first.flow.reviewStages?.revision!==issueFlow.reviewStages?.revision)
+    applyIssueFlow(first.flow,first.viewer)
   postScope.init(first.guest)
   candidates=first.candidates
   issueAgents=first.agents||[]
@@ -182,7 +183,7 @@ function timelineRow(event,files){
     badge.title=dgText('自動遷移の設定 第{n}版').replace('{n}',event.aiCompletionRevision)
     header.append(badge)
   }
-  header.append(node('span',event.actor||dgText('旧メンバー')),when)
+  header.append(node('span',event.stateChanged&&event.actor==='司法AI'?dgText('司法AI'):event.actor||dgText('旧メンバー')),when)
   if(event.kind==='comment')postScope.badge(header,event.entry?.id)
   item.append(header)
   if(event.record){recordDesk.pointer(item,event.record);return item}
@@ -192,7 +193,10 @@ function timelineRow(event,files){
     item.append(host)
     commentViews.observe(host)
   }else if(event.kind==='tags'&&event.tagDelta)timelineTagDelta(item,event.tagDelta)
-  else item.append(node('p',event.text))
+  else if(event.stateChanged){
+    const [transition,...details]=event.text.split('\n')
+    item.append(node('p',[transition.split(' → ').map(dgState).join(' → '),...details.map(dgText)].join('\n')))
+  }else item.append(node('p',event.text))
   if(event.pullHistory){
     const h=event.pullHistory,details=node('details','','pullHistory')
     details.append(node('summary',dgText('操作元 #')+h.issueNumber+dgText(' 第')+h.issueRevision+dgText('版 ／ コミットを確認')))

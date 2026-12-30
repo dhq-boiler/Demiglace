@@ -27,7 +27,7 @@ sealed partial class Store
         if(before is {Pending:false} && (!before.Current || after is null or {Pending:true} || after.Allows("audit")))
             ClearDocumentNotifications(p,person);
         // Reassigning a role must not revive approvals made during the previous term.
-        foreach(var role in DocumentRoles.Append("write"))
+        foreach(var role in DocumentRoles.Append("write").Append("approve"))
             if((before?.Allows(role)==true)!=(after?.Allows(role)==true))
                 Save(DocumentTerm(p,person,role),new GuidRef(Guid.NewGuid()));
     }

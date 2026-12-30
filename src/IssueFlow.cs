@@ -5,8 +5,10 @@ record FlowNode(string Id,string Label,Guid? Approver=null,bool Terminal=false);
 record FlowEdge(string From,string To,string? Label=null,string? Role=null,bool RequireReason=false);
 record CompletionRoute(string From,string To);
 record AiCompletion(int Revision,CompletionRoute[] Routes);
+record ReviewSettings(int Revision,bool Enabled);
 record IssueFlow(int Revision,FlowNode[] Nodes,FlowEdge[] Edges,bool Explicit=false,
-    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] AiCompletion? AiCompletion=null)
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] AiCompletion? AiCompletion=null,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] ReviewSettings? ReviewStages=null)
 {
     public FlowNode Node(string id)=>Nodes.Single(n=>n.Id==id);
     public bool End(string id)=>id=="done" || Node(id).Terminal;
@@ -52,7 +54,7 @@ sealed partial class Store
         var p=Find(project,actor);
         if(!p.Members[actor].Allows("manage") && !p.Members[actor].Allows("read") &&
            !p.Members[actor].Allows("audit"))throw new Denied(403);
-        return Flow(project) with { AiCompletion=CompletionFor(project) };
+        return Flow(project) with { AiCompletion=CompletionFor(project),ReviewStages=StageSettings(project) };
     }
 
     // The diagram revision also pins the public workspace, handoffs and acceptance plans.
@@ -150,15 +152,17 @@ sealed partial class Store
                     throw new Denied(409);
             }
         }
+        var unchanged=input.Nodes.SequenceEqual(current.Nodes) && input.Edges.SequenceEqual(current.Edges);
+        var stages=SaveReviewSettings(project,actor,input,unchanged);
         var completion=SaveCompletion(project,actor,input,CompletionFor(project));
-        if(input.AiCompletion!=null && input.Nodes.SequenceEqual(current.Nodes) && input.Edges.SequenceEqual(current.Edges))
-            return current with {AiCompletion=completion};
-        var next=input with {Revision=checked(input.Revision+1),AiCompletion=null};
+        if((input.AiCompletion!=null || input.ReviewStages!=null || stages!=null) && unchanged)
+            return current with {AiCompletion=completion,ReviewStages=stages};
+        var next=input with {Revision=checked(input.Revision+1),AiCompletion=null,ReviewStages=null};
         Save(FlowPath(project),next);
         ChangeList(project);
         Save($"{FlowPath(project)}/{next.Revision}",next);
         Log(project,actor,"workflow.save",project,$"v{next.Revision} "+Hash(JsonSerializer.SerializeToUtf8Bytes(next,JsonSerializerOptions.Web)));
-        return next with {AiCompletion=completion};
+        return next with {AiCompletion=completion,ReviewStages=stages};
     }
 
     bool LockedForApproval(Guid project,Issue item)

@@ -45,6 +45,7 @@ sealed partial class Store
                 Reconcile(p,OrderAt(project,pointer.Id));
             SweepQueue(onlyProject:project);
             StopFollowups(project,actor.Id);
+            ReconcileReviews(p,stop:true);
             var root=RunnerRoot(project);
             Save(root+"/cursor",new IssueCount(Count(root)));
         }

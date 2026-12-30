@@ -45,6 +45,11 @@
   background: #152f2ba6;
 }
 
+.guestAdminActions button.primary:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
 .guestAdminHeading {
   margin: 0 0 .75rem;
 }

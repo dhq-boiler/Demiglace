@@ -16,15 +16,31 @@ const flowRole=(e,flow=issueFlow)=>e.role||((e.from==='review'||flowNode(flow,e.
 const flowReason=(e,flow=issueFlow)=>e.requireReason||['authorize','return','complete'].includes(flowAction(e,flow))
 const flowRoute=(state,action)=>issueFlow.edges.find(e=>e.from===state&&flowAction(e)===action)
 const flowCaption=(state,action)=>flowRoute(state,action)?.label||actions[action]
+const reviewStates={'review-ai':'レビュー中（AI）','review-human':'レビュー中（人間）'}
+const shownState=item=>item.reviewStage?.state||item.state
+function reviewDiagram(flow){
+  if(!flow.reviewStages?.enabled)return flow
+  const stages=Object.entries(reviewStates).map(([id,label])=>({id,label:dgText(label),stage:true}))
+  const nodes=flow.nodes.flatMap(n=>n.id==='review'?[n,...stages]:[n])
+  const edges=flow.edges.filter(e=>e.from!=='review'||!['done','working'].includes(e.to))
+  for(const {id} of stages){
+    const ai=id==='review-ai'
+    edges.push({from:'review',to:id,description:dgText(ai?'司法AIが検証を開始':'承認権限を持つ人が引き受け')},
+      {from:id,to:'done',description:dgText(ai?'全項目合格・完了条件を満たした場合のみPMOが完了':'引受者が確認して完了')},
+      {from:id,to:'working',description:dgText(ai?'不合格・証拠不足・中断で実装担当に差し戻し':'引受者が理由を記録して差し戻し')},
+      {from:id,to:'review',description:dgText(ai?'参考チェック合格・先行課題の解決待ち':'引受けの解除・権限失効')})
+  }
+  return {...flow,nodes,edges}
+}
 function approvalLocked(state){
-  return issueFlow?.nodes.some(n=>n.approver&&(state===n.id||state==='review'))
+  return (state==='review'&&!!current?.reviewStage)||issueFlow?.nodes.some(n=>n.approver&&(state===n.id||state==='review'))
 }
 function applyIssueFlow(data,viewer){
   const prior=el('statusFilter').value
   const initial=!flowViewer
   flowViewer=viewer
   issueFlow=data
-  states=Object.fromEntries(data.nodes.map(n=>[n.id,dgState(n.label)]))
+  states=Object.fromEntries(reviewDiagram(data).nodes.map(n=>[n.id,dgState(n.label)]))
   for(const key of Object.keys(actions))if(key.startsWith('go:'))delete actions[key]
   for(const n of data.nodes)actions['go:'+n.id]=dgState(n.label)+dgText('へ')
   options('statusFilter',states)
@@ -186,8 +202,30 @@ function markFlowChanged(changed){
   el('flowVersion').textContent=dgText('第')+revision+dgText('版')+(changed?dgText(' ・ 未保存'):'')
   el('saveFlow').disabled=!changed
 }
+function drawReviewPaths(){
+  const enabled=!!flowDraft.reviewStages?.enabled
+  el('reviewStages').checked=enabled
+  const paths=el('reviewPaths')
+  paths.hidden=!enabled
+  paths.replaceChildren()
+  if(!enabled)return
+  const label=id=>dgState(flowNode(flowDraft,id).label)
+  for(const [id,name] of Object.entries(reviewStates)){
+    const row=node('div')
+    row.append(node('strong',label('review')+' → '+dgText(name)+' → '+label('done')),
+      node('span',dgText(id==='review-ai'?'全項目合格・完了条件を満たした場合のみPMOが完了':'引受者が確認して完了')))
+    paths.append(row)
+  }
+  paths.append(node('small',dgText('不合格・証拠不足・中断で実装担当に差し戻し')+' → '+label('working')))
+}
+el('reviewStages').onchange=()=>{
+  flowDraft.reviewStages={revision:flowDraft.reviewStages?.revision||0,enabled:el('reviewStages').checked}
+  drawReviewPaths()
+  markFlowChanged(true)
+}
 function drawFlow(changed=false){
   markFlowChanged(changed)
+  drawReviewPaths()
   drawCompletion()
   editEdge(null)
   renderFlowDiagram(flowDraft,el('flowGraph'),el('edgeList'),flowPeople)
@@ -198,7 +236,7 @@ function renderFlowDiagram(flow,graph,list,people){
   const editable=!!people
   graph.replaceChildren()
   list.replaceChildren()
-  const label=id=>nodes.find(n=>n.id===id).label
+  const label=id=>dgState(nodes.find(n=>n.id===id).label)
   const pitch=nodes.length>5?140:editable?188:164
   const half=pitch/2-15
   const x=id=>nodes.findIndex(n=>n.id===id)*pitch+pitch/2
@@ -209,7 +247,7 @@ function renderFlowDiagram(flow,graph,list,people){
     for(const [key,v] of Object.entries(attrs))elem.setAttribute(key,v)
     return elem
   }
-  const links=edges.map(e=>({...e,original:e,fixed:['return','reopen'].includes(flowAction(e,flow)),span:(x(e.to)-x(e.from))/pitch}))
+  const links=edges.map(e=>({...e,original:e,fixed:e.description?['working','review'].includes(e.to):['return','reopen'].includes(flowAction(e,flow)),span:(x(e.to)-x(e.from))/pitch}))
   const extent=side=>Math.max(0,...links.filter(e=>e.span!==1).map(e=>side*e.span))
   const top=Math.max(62,26+extent(1)*17)
   const height=top+92+Math.max(62,26+extent(-1)*17)
@@ -247,7 +285,7 @@ function renderFlowDiagram(flow,graph,list,people){
     canvas.append(path)
     const line=node('div','','line')
     const description=label(from)+' → '+label(to)
-    const summary=[description,edge.label,roleNames[flowRole(edge,flow)],flowReason(edge,flow)?dgText('理由必須'):''].filter(Boolean).join(' ／ ')
+    const summary=edge.description?description+' ／ '+edge.description:[description,edge.label,roleNames[flowRole(edge,flow)],flowReason(edge,flow)?dgText('理由必須'):''].filter(Boolean).join(' ／ ')
     path.append(svg('title',{}))
     path.firstChild.textContent=summary
     const automatic=completionEnabled(flow,from,to)
@@ -279,7 +317,7 @@ function renderFlowDiagram(flow,graph,list,people){
     b.style.left=x(n.id)-half+'px'
     b.style.width=2*half+'px'
     b.append(node('small',n.approver?(editable?dgText('承認 ／ ')+(people.find(m=>m.id===n.approver)?.name||dgText('要再設定')):dgText('承認')):
-      n.terminal?dgText('終了'):baseLabels[n.id]?({open:dgText('開始'),working:dgText('作業'),review:dgText('確認'),done:dgText('終了')})[n.id]:dgText('追加状態')),node('strong',n.label))
+      n.stage?dgText('確認'):n.terminal?dgText('終了'):baseLabels[n.id]?({open:dgText('開始'),working:dgText('作業'),review:dgText('確認'),done:dgText('終了')})[n.id]:dgText('追加状態')),node('strong',dgState(n.label)))
     graph.append(b)
     b.style.top=top+'px'
     const highlight=active=>{
@@ -360,6 +398,10 @@ el('saveFlow').onclick=async()=>{
     await run(async()=>{
       if(settingsOnly){
         if(page==='charter')showCharterFlow(saved)
+        if(saved.reviewStages?.revision!==issueFlow?.reviewStages?.revision){
+          if(boardRoles.some(r=>['read','write','run','approve'].includes(r)))await loadRefs()
+          return dgText('レビューの設定を保存しました。')
+        }
         return dgText('自動遷移の設定を保存しました。')
       }
       if(page==='charter')await loadCharterPage()
@@ -368,6 +410,6 @@ el('saveFlow').onclick=async()=>{
     })
   }catch(error){
     el('saveFlow').disabled=false
-    flowStatus(error.message,true)
+    flowStatus(error.message+(flowDraft.reviewStages?' '+dgText('進行中のレビューがなく、レビュー待ちから対応中へ差し戻せることを確認してください。'):''),true)
   }finally{flowDialog.inert=false}
 }

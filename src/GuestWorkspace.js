@@ -38,7 +38,8 @@
   ])
   const stateTranslations = new Map([
     ['未対応', 'Open'], ['対応中', 'In progress'], ['確認待ち', 'In review'],
-    ['レビュー待ち', 'Awaiting review'], ['完了', 'Done']
+    ['レビュー待ち', 'Awaiting review'], ['レビュー中（AI）', 'AI review in progress'],
+    ['レビュー中（人間）', 'Human review in progress'], ['完了', 'Done']
   ])
   const eventKinds = new Map([
     ['created', ['課題を登録', 'Issue created']],
@@ -125,6 +126,7 @@
   }
 
   function tone(state) {
+    if (state === 'review-ai' || state === 'review-human') return 'review'
     return ['open', 'working', 'review', 'done'].includes(state) ? state : ''
   }
 

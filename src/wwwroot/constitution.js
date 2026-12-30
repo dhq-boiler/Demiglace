@@ -58,6 +58,7 @@ const flowViewportObserver=new ResizeObserver(()=>{
 flowViewportObserver.observe(el('charterViewport'))
 flowViewportObserver.observe(el('charterGraph'))
 function showCharterFlow(flow){
+  flow=reviewDiagram(flow)
   el('currentFlowVersion').textContent=flow.revision?dgText('第')+flow.revision+dgText('版'):dgText('標準')
   el('flowCaptionText').textContent=dgText('通常課題に適用　状態 ')+flow.nodes.length+dgText(' 件・遷移 ')+flow.edges.length+dgText(' 件')
   renderFlowDiagram(flow,el('charterGraph'),el('charterEdges'))

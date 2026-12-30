@@ -76,6 +76,7 @@ sealed partial class Store
                 RetireAutoTranslator(project,null,old.Id);
                 if(FollowupRegistration(project).Builder?.Owner==old.Id)RetireFollowups(project,null);
                 ClearDocumentNotifications(project,old.Id);
+                Save(DocumentTerm(project,old.Id,"approve"),new GuidRef(Guid.NewGuid()));
                 if(!IsGuestProject(project))continue;
                 ResetLimitedProjectRead(project,old.Id);
                 Save(DocumentTerm(project,old.Id,"access-owner"),new GuidRef(Guid.NewGuid()));

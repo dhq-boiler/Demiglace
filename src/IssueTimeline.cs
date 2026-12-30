@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 
 record TimelineVersion(Issue item,Guid Id,DateTimeOffset At,string action,string? reason,string? Step=null,int FlowRevision=0,
-    IssueTagDelta? TagDelta=null, int? AiCompletionRevision=null);
+    IssueTagDelta? TagDelta=null, int? AiCompletionRevision=null,string? ReviewFrom=null);
 record FieldChange(string Field,JsonElement? Before,JsonElement? After);
 record TimelineEvent(DateTimeOffset At,string Kind,string? Actor,string Text,
     Entry? Entry=null,int? Sequence=null,string? Destination=null,string? DecisionNumber=null,
@@ -44,6 +44,9 @@ sealed partial class Store
             rows.Add(new(m.At,"changeRequest",m.Actor,$"PR #{m.Number}　{label}",Sequence:m.Number,Destination:"pulls"));
         }
         string? Name(Guid id)=>p.Members.GetValueOrDefault(id)?.Caption();
+        foreach(var mark in StageHistory(project,issue))
+            rows.Add(new(mark.At,"step",mark.Actor is Guid reviewer?Name(reviewer):"司法AI",
+                $"{mark.From} → {mark.To}"+(mark.Reason==null?"":"\n"+mark.Reason),StateChanged:true));
         IssueFields? previous=null;
         string? previousState=null;
         IssueFlow? historyFlow=null;
@@ -70,7 +73,8 @@ sealed partial class Store
                 string Label(string id)=>historyFlow?.Nodes.FirstOrDefault(node=>node.Id==id)?.Label??id;
                 var route=historyFlow?.Edges.FirstOrDefault(e=>e.From==previousState && e.To==state &&
                     historyFlow.Action(e)==version.action);
-                text=$"{Label(previousState!)} → {Label(state)}\n{text}";
+                var from=version.ReviewFrom is {} stage?StageLabel(stage):Label(previousState!);
+                text=$"{from} → {Label(state)}\n{text}";
                 if(route?.Label is {} label)text+=" ／ "+label;
             }
             else if(version.Step!=null)text+=" ／ "+version.Step;
@@ -86,7 +90,8 @@ sealed partial class Store
                 text+=" ／ 実装責任者 "+(handoff.ImplementerAgent??handoff.ImplementerName)+$" ／ 担当ルール 第{handoff.WorkflowRevision}版";
             if(!string.IsNullOrWhiteSpace(version.reason)) text+=" ／ "+version.reason;
             var by=followup!=null && n<=(followup.StartedRevision??1) ? $"AI {followup.Guard.Route.Builder.Name}" :
-                version.Id==Guid.Empty && kind=="complete"?"PMO":Name(version.Id);
+                version.Id==Guid.Empty && kind=="complete"?"PMO":
+                version.Id==Guid.Empty && version.ReviewFrom==AiStage?"司法AI":Name(version.Id);
             rows.Add(new(version.At,kind,by,text,Changes:
                 previous!=null && (version.action=="edit" || previous.Assignee!=fields.Assignee ||
                     previous.AgentName!=fields.AgentName) ? ChangesBetween(previous,fields) : null,StateChanged:changed,AiCompletionRevision:version.AiCompletionRevision));
@@ -203,6 +208,6 @@ sealed partial class Store
         bool transferBlocked=!IssueTransferAllowed(project,detail.Item);
         return new {items=rows.OrderBy(x=>x.At).ToArray(),revision=detail.Item.Revision,entries,sequence=count,
             followup=FollowupIssueView(followup,actor),
-            governed,pending,stopped,transferBlocked,canRequest=!transferBlocked && !stopped && grant.Allows("write") && !governed && detail.Item.State=="review" && !pending};
+            governed,pending,stopped,transferBlocked,canRequest=!transferBlocked && !stopped && grant.Allows("write") && !governed && detail.Item.State=="review" && !pending && detail.Item.ReviewStage==null};
     }
 }

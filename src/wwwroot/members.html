@@ -849,6 +849,11 @@
 <div id="flowViewport" class="flowViewport" role="region" aria-label="状態と遷移の編集" tabindex="0"><div id="flowGraph" class="flowCanvas"></div></div>
 <div class="line flowLegend"><span>実線　通常・承認・終了</span><span>破線　差し戻し・再開</span></div>
 <p id="flowStatus" role="status"></p>
+<section id="reviewOptions" aria-labelledby="reviewOptionsLabel">
+<label><input type="checkbox" id="reviewStages" aria-describedby="reviewOptionsHelp"><strong id="reviewOptionsLabel">AIと人間のレビュー中の状態を分ける</strong></label>
+<p id="reviewOptionsHelp">司法AIが検証を開始したとき、または人がレビューを引き受けたときに状態を変更します。</p>
+<div id="reviewPaths" hidden></div>
+</section>
 <details id="flowCompletion">
 <summary>AI担当の作業完了時 <span id="flowCompletionCount"></span></summary>
 <p id="flowCompletionHelp">AI担当の課題で残工数0の進捗報告を受けたとき、指定した状態へ1回だけ進めます。起票や課題の編集では進みません。</p>

@@ -31,7 +31,11 @@ function node(tag,text,cls=''){
   n.textContent=text
   return n
 }
-function allowed(state,transfer){
+function allowed(state,transfer,stage){
+  if(state==='review'&&issueFlow.reviewStages?.enabled){
+    if(!stage?.reviewer||stage.reviewer!==flowViewer||!boardRoles.includes('approve'))return []
+    return ['complete','return']
+  }
   const gate=issueFlow.nodes.find(n=>n.id===state)?.approver
   if(gate&&gate!==flowViewer)return []
   const list=issueFlow.edges.filter(e=>e.from===state&&boardRoles.includes(flowRole(e)))
@@ -43,7 +47,7 @@ function allowed(state,transfer){
   return list
 }
 function moveButton(x,preferred){
-  const options=allowed(x.state,x.reviewTransfer)
+  const options=allowed(x.state,x.reviewTransfer,x.reviewStage)
   const caption=options.includes('authorize')?dgText('承認・差し戻し'):options.length===1?flowCaption(x.state,options[0]):x.state==='review'?dgText('完了・差し戻し'):dgText('状態変更')
   const b=button(caption,()=>{
     if(current?.id===x.id && dirty){
@@ -53,7 +57,7 @@ function moveButton(x,preferred){
     moving=x
     el('moveHeading').textContent='#'+x.number+'　'+(x.title??x.fields.title)
     el('reason').value=''
-    el('action').replaceChildren(...allowed(x.state,x.reviewTransfer).map(a=>new Option(flowCaption(x.state,a),a)))
+    el('action').replaceChildren(...allowed(x.state,x.reviewTransfer,x.reviewStage).map(a=>new Option(flowCaption(x.state,a),a)))
     if(preferred)el("action").value=preferred
     explain()
     el('move').showModal()
@@ -97,7 +101,7 @@ el('transition').onsubmit=event=>{
   if(reason===''){el('reason').focus();return}
   el('move').close()
   run(async()=>{
-    const next=await api(issueRoot()+'/'+x.id+'/transition','POST',{revision:x.revision,action,reason,flowRevision:issueFlow.revision})
+    const next=await api(issueRoot()+'/'+x.id+'/transition','POST',{revision:x.revision,action,reason,flowRevision:issueFlow.revision,reviewId:x.reviewStage?.id})
     await loadRefs()
     if(current?.id===x.id){
       await openReport(next.id,true,false)
@@ -107,8 +111,13 @@ el('transition').onsubmit=event=>{
   })
 }
 function resolutionLabel(x){return x.resolution==='accepted'?dgText('PMO受入れ'):x.resolution==='verified'?dgText('証跡比較で承認'):x.resolution==='complete'?dgText('手動確認'):actions[x.resolution]}
+function reviewReasonText(value){
+  const match=/^要件適合チェック 第(\d+)回 ／ (.+)$/.exec(value)
+  if(!match)return value
+  return dgText('要件適合チェック 第{n}回').replace('{n}',match[1])+' ／ '+match[2].split(' ').map(dgText).join(' ')
+}
 function statusLabel(x){
-  return states[x.state]+(x.resolution&&x.resolution!=='closed'?' ・ '+resolutionLabel(x):'')
+  return (states[shownState(x)]||dgText(reviewStates[shownState(x)]||x.state))+(x.resolution&&x.resolution!=='closed'?' ・ '+resolutionLabel(x):'')
 }
 let reviewTimer
 function reviewChecklist(request,legacy){
@@ -132,6 +141,7 @@ function reviewChecklist(request,legacy){
   const states={pass:dgText('✓ 充足'),fail:dgText('× 未達'),inconclusive:dgText('− 未確認')}
   let passed=0,failed=0
   for(const [i,criterion] of plan.entries()){
+    const label=criterion.key==='assessment'?dgText(criterion.label):criterion.label
     const row=findings[i]?.key===criterion.key?findings[i]:null
     const status=row?.status||'inconclusive'
     if(status==='pass')passed++
@@ -140,13 +150,13 @@ function reviewChecklist(request,legacy){
     item.append(node('span',states[status],'checkStatus '+status))
     if(row){
       const evidence=document.createElement('details')
-      evidence.append(node('summary',criterion.label),node('p',row.evidence))
+      evidence.append(node('summary',label),node('p',row.evidence))
       item.append(evidence)
-    }else item.append(node('span',criterion.label))
+    }else item.append(node('span',label))
     list.append(item)
   }
   section.append(node('strong',dgText('要件チェックリスト　')+passed+' / '+plan.length+dgText(' 充足')),
-    node('p',dgText('未達 ')+failed+dgText(' 件　未確認 ')+(plan.length-passed-failed)+dgText(' 件')+
+    node('p',dgText('未達 {0} 件　未確認 {1} 件').replace('{0}',failed).replace('{1}',plan.length-passed-failed)+
       (findings.length?dgText('　各項目を開くと根拠を確認できます。'):dgText('　全項目の充足が合格条件です。'))),list)
   return section
 }
@@ -162,9 +172,9 @@ async function refreshRechecks(sequence){
     const {request:r,state,total,eligible,entries,revision}=data
     box.hidden=false
     clearTimeout(reviewTimer)
-    const labels={none:dgText('未依頼'),pending:data.automatic?dgText('自動チェック待ち'):dgText('回答待ち'),running:dgText('独立したAIが検証中'),expired:dgText('時間切れ・再依頼可能'),answered:dgText('回答あり'),outdated:dgText('旧版・条件変更あり'),cancelled:dgText('取消済み'),accepted:dgText('PMO受入れ完了')}
+    const labels={returned:dgText('理由付きで差し戻しました'),none:dgText('未依頼'),pending:data.automatic?dgText('自動チェック待ち'):dgText('回答待ち'),running:dgText('独立したAIが検証中'),expired:dgText('時間切れ・再依頼可能'),answered:dgText('回答あり'),outdated:dgText('旧版・条件変更あり'),cancelled:dgText('取消済み'),accepted:dgText('PMO受入れ完了')}
     const controls=node('div','','line')
-    const status=data.waitingFor?dgText('先行課題 #')+data.waitingFor+dgText(' の解決待ち'):labels[state]
+    const status=data.reviewStage?.reviewer?dgText('レビュー担当　')+data.reviewStage.name:data.waitingFor?dgText('先行課題 #')+data.waitingFor+dgText(' の解決待ち'):labels[state]
     box.replaceChildren(node('strong',dgText('要件適合チェック　')+status),controls)
     const add=(text,fn,style='')=>{
       const b=button(text,()=>run(fn),style)
@@ -175,19 +185,33 @@ async function refreshRechecks(sequence){
       if(dirty||el('note').value||el('file').value)throw Error(dgText('先に編集中の課題やコメント、添付を保存してください。'))
       if(current.revision!==revision)throw Error(dgText('課題を開き直してください。'))
       if(action==='request'&&data.waitingFor&&!confirm(dgText('参考チェックを依頼すると、現在の回答によるPMOの自動完了は止まります。依頼しますか？')))return
-      const result=await api(path,'POST',{action,revision,entries,sequence:total})
-      render(result)
+      const id=current.id
+      const result=await api(path,'POST',{action,revision,entries,sequence:total,reviewId:data.reviewStage?.id})
+      if(current?.id!==id||path!==issueRoot()+'/'+id+'/rechecks')return
+      if(action==='take'||action==='release'||result.revision!==revision){
+        await loadRefs()
+        if(current?.id===id)await openReport(id,true,false)
+      }else render(result)
       moveFocus(box)
+      if(action==='take')return dgText('レビューを引き受けました。内容を確認し、完了または差し戻しを選んでください。')
+      if(action==='release')return dgText('レビューの引受けを解除しました。')
       return action==='request'?dgText('チェック依頼を登録しました。検証担当からの回答をお待ちください。'):dgText('依頼を取り消しました。')
     }
-    if((!eligible||!data.canRequest)&&state!=='accepted'){
+    if(data.canTake)add(dgText('レビューを引き受ける'),()=>change('take'),'primary takeReview')
+    if(data.canRelease)add(dgText('引受けを解除する'),()=>change('release'),'releaseReview')
+    if(data.reviewStage?.reviewer){
+      if(data.canRelease)box.append(node('p',dgText('課題の状態変更から、完了または差し戻しを選べます。')))
+      if(!total)return
+    }else if((!eligible||!data.canRequest)&&state!=='accepted'){
       const hint=data.transferBlocked?postScope.reason('外部AIへの送信は未承認'):data.stopped?dgText('緊急停止中のため要件適合チェックの受付を停止しています。'):
         data.governed?dgText('この課題は割り当て済みの司法担当が検証します。'):
         !data.canRequest?dgText('チェックの依頼には課題の編集権限が必要です。'):
         isEnd(issueFlow,current.state)?dgText('終了した課題です。チェックには確認待ちへの遷移が必要です。'):
         current.state==='open'?dgText('対応開始後、確認待ちにすると要件適合チェックを依頼できます。'):
         dgText('確認待ちにすると「要件適合チェックを依頼」が表示されます。')
-      box.append(node('p',hint))
+      const explanation=node('p',hint)
+      box.append(explanation)
+      if(data.transferBlocked)postScope.reviewPermission(explanation)
       if(!data.governed&&writable&&data.canRequest&&allowed(current.state).includes('review')){
         const prepare=moveButton(current,'review')
         prepare.textContent=states.review+dgText('に進む')
@@ -231,7 +255,8 @@ async function refreshRechecks(sequence){
               try{
                 const next=await api(path)
                 if(!controls.isConnected||busy)return
-                if(next.state==='accepted'&&current.revision!==next.revision&&!dirty&&!el('note').value&&!el('file').value){
+                if((['accepted','returned'].includes(next.state)&&current.revision!==next.revision||
+                  next.reviewStage?.id!==current.reviewStage?.id)&&!dirty&&!recipeDirty&&!el('note').value&&!el('file').value){
                   const id=current.id
                   await loadRefs()
                   if(current?.id===id&&controls.isConnected&&!dirty&&!el('note').value&&!el('file').value)await openReport(id,true,false)
@@ -267,7 +292,7 @@ async function refreshRechecks(sequence){
     }
     if(data.waitingFor)box.append(controls)
     else if(data.automatic&&!data.stopped)box.append(node('p',data.online?dgText('検証AI 接続中。依頼順にこのPCでテストとCodexの検証を実行し、結果を自動登録します。'):dgText('検証AIの接続待ち。実行PCのログオン後に自動で処理します。')))
-    if(!r?.acceptance)box.append(node('p',dgText('要件ごとに証拠を照合する参考チェックです。正式な合格判定や課題の完了は行いません。')))
+    if(!r?.acceptance&&!data.reviewStage?.reviewer)box.append(node('p',dgText('要件ごとに証拠を照合する参考チェックです。正式な合格判定や課題の完了は行いません。')))
   }
   render(await api(path+(sequence?'?sequence='+sequence:'')))
 }
@@ -276,11 +301,12 @@ function showWorkflow(x){
   box.replaceChildren()
   if(!x) return
   box.append(node('strong',statusLabel(x)))
-  if(approvalLocked(x.state))box.append(node('small',dgText('承認中は編集できません。変更する場合は差し戻してください。')))
-  if(allowed(x.state,x.reviewTransfer).length) box.append(moveButton(x))
+  if(x.reviewStage?.reviewer)box.append(node('small',dgText('レビュー担当　')+x.reviewStage.name))
+  if(approvalLocked(x.state)&&!x.reviewStage)box.append(node('small',dgText('承認中は編集できません。変更する場合は差し戻してください。')))
+  if(allowed(x.state,x.reviewTransfer,x.reviewStage).length) box.append(moveButton(x))
   if(x.reviewTransfer)box.append(reviewTransferRoles(x.reviewTransfer,{...x.fields,assigneeName:persistedAssignee}))
   showReviewHandoff(box,x,assignmentGuide)
-  if(x.reason) box.append(node('p',(x.resolution?dgText('終了理由・確認内容　'):dgText('変更理由　'))+x.reason))
+  if(x.reason) box.append(node('p',(x.resolution?dgText('終了理由・確認内容　'):dgText('変更理由　'))+reviewReasonText(x.reason)))
 }
 function detailButton(x){
   return button('#'+x.number+'　'+x.title,()=>run(async()=>{
@@ -397,10 +423,10 @@ function render(prior){
   const [q,state,owner,priority,type,tag]=filters.map(id=>el(id).value)
   const words=normalize(q.trim()).split(/\s+/)
   const shown=refs.filter(x=>{
-    if(state && state!==x.state || owner && owner!==(ownerValue(x.assignee,x.agentName)||'none') ||
+    if(state && state!==shownState(x) || owner && owner!==(ownerValue(x.assignee,x.agentName)||'none') ||
        priority && priority!==x.priority || type && type!==x.type) return false
     if(tag && (tag==='none'?x.tags?.length:!x.tags?.includes(tag)))return false
-    const text=normalize([states[x.state],...(x.tags||[]).map(id=>tagMap.get(id)?.label),x.title,issueLanguage.alternate(x),x.reporter,assignmentLabel(x),
+    const text=normalize([states[shownState(x)],x.reviewStage?.name,...(x.tags||[]).map(id=>tagMap.get(id)?.label),x.title,issueLanguage.alternate(x),x.reporter,assignmentLabel(x),
       x.reviewTransfer?implementerLabel(x.reviewTransfer):'',x.targetVersion,x.milestone].join(' '))
     return words.every(w=>/^#?\d+$/.test(w) && w.replace('#','')===String(x.number) || text.includes(w))
   })
@@ -416,9 +442,10 @@ function render(prior){
   if(!kanban){addCards(box,shown,dgText('一覧'),prior);return}
   for(const [key,label] of Object.entries(states)){
     const lane=node('section','','lane '+key)
-    const issues=shown.filter(x=>x.state===key)
+    const issues=shown.filter(x=>shownState(x)===key)
     lane.append(node('h3',label+'　'+issues.length))
     lane.dataset.lane=key
+    if(reviewStates[key])lane.classList.add('review')
     if(prior)lane.style.animation='none'
     addCards(lane,issues,label,prior)
     box.append(lane)
