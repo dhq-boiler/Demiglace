@@ -149,6 +149,7 @@ window.guestAdmin = (() => {
       }
       s.configuration = config
       s.publishers = new Set(config.mode === 'live' ? config.publishers : config.members.map(m => m.id))
+      s.updateName = false
       s.aliases = new Map(config.members.filter(m => m.alias).map(m => [m.id, m.alias]))
       s.items = config.items.map(item => ({
         ...item, listed: item.defaults.listed, body: item.defaults.body, history: item.defaults.history,
@@ -284,6 +285,16 @@ window.guestAdmin = (() => {
         })
         publishers.append(choice.label)
       }
+      const { publicName, currentName } = s.configuration
+      if (publicName && publicName !== currentName) {
+        const rename = check(t('公開プロジェクト名も変更する', 'Update the public project name too'),
+          s.updateName, value => { s.updateName = value })
+        const names = node('p', publicName + ' → ' + currentName)
+        names.translate = false
+        content.append(rename.label, names, node('small', t(
+          '変更すると今の公開名の訳文は表示されなくなります。チェックを外すと公開名と訳文を維持します。',
+          'Changing the public name removes its translations. Leave unchecked to keep the current public name and its translations.')))
+      }
       content.append(publishers, aliasSettings(s))
       actions.append(button(t('公開内容をプレビュー', 'Preview public content'), () => preview(s), 'primary'))
     })
@@ -388,6 +399,7 @@ window.guestAdmin = (() => {
       revision: s.configuration.revision,
       publishers: [...s.publishers],
       aliases: Object.fromEntries(s.aliases),
+      updateName: s.updateName,
       items: s.items.map(item => {
         const { id, revision, body, history, comments, ai } = item
         const listed = visible(s, item)
