@@ -37,18 +37,23 @@ def exercise(compose, override):
     tag=catalog["items"][0]["id"]
     internal=api("/tags","POST",dict(revision=1,label="Restricted",color="#ff7755"))["items"][-1]["id"]
     hidden=api("/issues","POST",dict(fields=dict(title="Invisible",tags=[internal])))
-    human=api("/issues","POST",dict(fields=dict(title="Keyboard navigation",assignee=person,type="bug",priority="urgent",tags=[tag])))
+    api("/issues","POST",dict(fields=dict(title="Waiting for assignment",type="task")))
+    api("/issues","POST",dict(fields=dict(title="Keyboard navigation",assignee=person,type="bug",priority="urgent",tags=[tag])))
     flow=api("/assignee-flow")
     builder="ai:"+uid+":demiglace-builder"
     edges=[dict(type="feature",state=state,**{"from":src,"to":dst}) for state,src,dst in [
         ("open","",builder),("working",builder,"ai:"+uid+":demiglace-pmo")]]
+    edges.extend([dict(type="feature",state=state,**{"from":src,"to":dst}) for state,src,dst in [
+        ("open","",person),("working",person,"ai:"+uid+":demiglace-pmo")]])
     policy=api("/assignee-flow","PUT",dict(revision=flow["current"]["revision"],flowRevision=flow["flowRevision"],
         directory=flow["directory"],reviewHandoff=True,startReview=False,edges=edges))["current"]
-    assigned=api("/issues","POST",dict(handoffRevision=policy["revision"],fields=dict(title="Review feature",
-        assignee=uid,agentName="demiglace-builder",type="feature",priority="high",body="- [ ] Check")))
-    for action in ("start","review"):
-        assigned=api("/issues/"+assigned["id"]+"/transition","POST",dict(revision=assigned["revision"],action=action,reason="Test"))
-    assert assigned["reviewTransfer"]["implementerAgent"]=="demiglace-builder"
+    for title,assignee,agent in [("Review feature",uid,"demiglace-builder"),("Manual review",person,None)]:
+        assigned=api("/issues","POST",dict(handoffRevision=policy["revision"],fields=dict(title=title,
+            assignee=assignee,agentName=agent,type="feature",priority="high",body="- [ ] Check")))
+        for action in ("start","review"):
+            assigned=api("/issues/"+assigned["id"]+"/transition","POST",dict(revision=assigned["revision"],action=action,reason="Test"))
+        assert assigned["reviewTransfer"]["implementerAgent"]==agent
+        assert assigned["reviewTransfer"]["implementer"]==assignee
     override.write_text(json.dumps(dict(services=dict(web=dict(mem_limit="192m",
         environment=dict(DG_PUBLIC_DOGFOODING_PROJECT=project[1:]))))))
     compose("up","--no-build","--no-deps","--wait","web")
@@ -82,8 +87,12 @@ def exercise(compose, override):
     api("/guest/preview","POST",plan({str(uuid4()):"Foreign"}),403,po)
     api("/guest/preview","POST",plan({person:"Sky"}),403,owner)
     anonymous=publish({})
-    assert len(anonymous)==2
-    ai,manual=[x["card"] for x in anonymous]
+    assert [x["number"] for x in anonymous]==[4,3,2,1]
+    assert [x["state"] for x in anonymous]==["review","review","open","open"]
+    transferred,ai,manual,unassigned=[x["card"] for x in anonymous]
+    assert unassigned["assigned"] is None and unassigned["implementation"] is None
+    assert transferred["implementation"]==dict(agent=None,alias=None)
+    assert transferred["assigned"]==ai["assigned"]
     assert ai["assigned"]==dict(agent="demiglace-pmo",alias=None)
     assert ai["implementation"]==dict(agent="demiglace-builder",alias=None)
     assert manual==dict(priority="urgent",tags=[dict(label="Frontend",color="#23a799")],
@@ -100,21 +109,26 @@ def exercise(compose, override):
     stale=api("/guest/preview","POST",original,user=po)
     api("/tags","POST",dict(revision=2,id=tag,label="Frontend",color="#332277"))
     api("/guest/publish","POST",dict(revision=original["revision"],preview=stale["id"]),409,po)
-    assert public()[1]["card"]["assigned"]["alias"] is None
+    assert public()[2]["card"]["assigned"]["alias"] is None
     print("PASS G2 PO-only, invalid names, unlisted issues and stale preview rejected")
     subprocess.run(["node","ops/guest_cards_ux.cjs"],check=True,timeout=90,
-        input=json.dumps(dict(url=url,project=project[1:],po=po)).encode())
+        input=json.dumps(dict(url=url,project=project[1:],po=po)).encode(),
+        env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())))
     rows=publish(aliases)
     assert api("/guest",user=po)["publicName"]=="Public card fixture"
-    assert rows[1]["card"]["assigned"]["alias"]=="Sky"
+    assert rows[2]["card"]["assigned"]["alias"]=="Sky"
+    assert rows[0]["card"]["implementation"]["alias"]=="Sky"
+    assert rows[0]["card"]["assigned"]["alias"]=="River"
     for key in ("assigned","implementation"):
-        assert rows[0]["card"][key]["alias"]=="River"
-    assert publish({})[1]["card"]["assigned"]["alias"] is None
+        assert rows[1]["card"][key]["alias"]=="River"
+    for row in publish({}):
+        for role in ("assigned","implementation"):
+            assert not (row["card"][role] or {}).get("alias")
     print("PASS G4 public names follow reviewed aliases, withdrawal takes effect immediately")
     for i in range(71):
         api("/issues","POST",dict(fields=dict(title="Pressure "+str(i),body="合成表示"*1980+"🧭")))
     large=publish({})
-    assert len(large)==73 and large[0]["body"].endswith("🧭")
+    assert len(large)==75 and large[0]["body"].endswith("🧭")
     assert sum(len(r["body"] or "") for r in large)>560000
     print("PASS G5 192 MiB preview, publish and reread with over 3.3 MB public data")
 

@@ -364,7 +364,24 @@ def translation_acceptance():
     verify(number)
 
 
-BUILT_INS = {**dict.fromkeys(range(161, 169), translation_acceptance),
+def public_cards():
+    from public_acceptance_test import posting, workspace
+    run('guest_cards_test.py', require=['G1 public roles', 'G2 preserve the approved', 'G2 PO-only',
+        'G4 public names', 'G5 192 MiB'] +
+        [f'G3 list, filters, board, keyboard, PO preview and no unintended publication {screen}'
+         for screen in ('1360 ja', '360 en')])
+    workspace()
+    posting()
+    run('public_translation_workspace_test.py', require=['G1 visible project', 'G2 consent',
+        'G3 withdrawal', 'G4 approved copy', 'G5 read ja 1360', 'G5 read en 360'])
+    observe(1, '同じ合成案件のメンバー5件と公開4件で状態別件数を照合。一覧・カンバンの切替、カードの列と構成、検索と6つの絞り込み欄、解除を実画面で確認。')
+    observe(2, '番号検索、状態・種別・優先度・色付きタグ・担当を照合。非公開1件を件数から除外し、内部件名・タグ・ログイン名で検索しても0件。内部タグの選択肢なし。')
+    observe(3, '未割当、AI担当・実装者名、人間の担当者・責任者・実装責任者の既定匿名化を確認。POのプレビューと承認後の別名、撤回、内部ID不掲載、権限外・不正名・旧版の拒否を確認。')
+    observe(4, 'パスキー起票・確認・BANと内部操作の遮断、案件分離、課題と履歴への直リンク、承認済み訳文と原文の切替、再取得と公開停止時の消去を合成環境で確認。')
+    observe(5, '日本語・明色1360pxと英語・暗色360pxで一覧とカンバン、キーボード、動き低減、横幅を確認。公開設定・権限の回帰と192MiB環境で3.3MB超のプレビュー・公開・再読込が合格。')
+
+
+BUILT_INS = {169:public_cards, **dict.fromkeys(range(161, 169), translation_acceptance),
      **dict.fromkeys(range(145, 161), public_acceptance),124:tab_projects,125:assignments,126:participation,127:publication,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
      134:handoff,135:handoff,136:reload_focus,137:pull_requests,138:issue_transitions,
      139:public_release,140:public_release,141:public_release,142:review_handoff,143:review_catalog,
