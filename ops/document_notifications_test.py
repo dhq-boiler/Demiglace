@@ -7,7 +7,7 @@ import ssl
 import subprocess
 import tempfile
 from urllib.request import Request, urlopen
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from access_test import project_api
 
@@ -192,7 +192,8 @@ if __name__ == "__main__":
     parser.add_argument("--ui", action="store_true")
     parser.add_argument("--from-image", help="Local pre-notification web image")
     args = parser.parse_args()
-    name = "dgdocnotices" + uuid4().hex
+    test_uuid = os.environ.get("DG_TEST_UUID")
+    name = "dgtest" + UUID(test_uuid).hex if test_uuid else "dgdocnotices" + uuid4().hex
     with tempfile.TemporaryDirectory() as folder:
         override = Path(folder) / "old.json"
 

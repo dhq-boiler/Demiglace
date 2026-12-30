@@ -2,7 +2,9 @@ const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
 const {execFileSync}=require('node:child_process')
 const [project,port,dir]=process.argv.slice(2)
-assert(/^dgux[a-f0-9]{32}$/.test(project)&&dir&&/^\d+$/.test(port))
+const reviewProject=process.env.DG_TEST_UUID?.replaceAll('-','').toLowerCase()
+assert((/^dgux[a-f0-9]{32}$/.test(project)||
+  (/^dgtest[a-f0-9]{32}$/.test(project)&&project==='dgtest'+reviewProject))&&dir&&/^\d+$/.test(port))
 const url='https://127.0.0.1:'+port
 const key=execFileSync('docker',['compose','-p',project,'exec','-T','web','dotnet','Demiglace.dll','user','create-admin','restorecheck'],{encoding:'utf8'}).trim()
 

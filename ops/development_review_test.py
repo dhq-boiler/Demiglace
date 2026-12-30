@@ -397,7 +397,79 @@ def document_outline():
     observe(5, '日本語・明色1360pxと英語・暗色320pxで右配置と上部開閉、Enter・Space・Escape、動き低減と横幅を確認。759/760/761pxの境界、公開権限・承認・撤回・再起動の回帰も合格。')
 
 
-BUILT_INS = {170:document_outline, 169:public_cards, **dict.fromkeys(range(161, 169), translation_acceptance),
+def decision_records():
+    run('decision_records_test.py', '--ui', require=[
+        'G1 question, options', 'G1 T3 selected answer', 'G1 title bounds', 'G2 write and read',
+        'G3 idempotent retries', 'G4 project isolation', 'decision records and their confirmation history',
+        *['G5 timeline, ADR, search, deep link, keyboard, correction dialog '+s for s in ('ja 1360 light', 'en 360 dark')]])
+    observe(1, '合成対話の選択箇所だけをPowerShell経由で登録し、質問・選択肢・回答原文・要約・出典を個別に照合。出典の欠落を拒否。表題0、1、159、160、161文字も検査。')
+    observe(2, '外部記録は本人未確認。読み書きの権限を分け、他人の確認を拒否し、判断者本人のブラウザーセッションで確認。記録者と判断者を別項目で照合。')
+    observe(3, '同じ依頼の再送で増えず、重複・旧版・競合する訂正を拒否。訂正後の旧決定と確認記録を照合し、再起動後も保持。')
+    observe(4, '課題、文書版、コミット、試験への参照を照合。別案件の参照や秘密を拒否し、通常コメントと公開履歴に決定の内容が含まれないことを確認。')
+    observe(5, 'Chromeで課題タイムラインとADR一覧、検索、直リンク、訂正ダイアログを日本語明色1360pxと英語暗色360pxで操作。キーボード操作、履歴保存と公開分離の回帰も確認。')
+
+
+def session_restore():
+    run('ux_test.py', '--session', '--scope', require=[
+        prefix+str(width) for width in (1360, 360) for prefix in (
+            'G1 dashboard and sidebar stay in the same document; history, deep links and reload ',
+            'G2 no sign-in screen or account data during script, session and catalog delays ',
+            'G3 signed out, malformed storage, expired session, sign-in and logout ',
+            'G4 separate tab, blocked storage, network failure and partial 503 retry with the original session and route ',
+            'G5 language, theme, keyboard, fit and motion preference ',
+            'recovery after missing router script; explicit sign-out during recovery revokes the session ')])
+    run('ux_test.py', '--workspace', '--scope', require=[
+        'G1 separate projects in two tabs', 'G3 expired selection', 'session reload, logout, key rotation', 'review scope 84'])
+    observe(1, 'メニュー・課題・文書の遷移、履歴移動、直リンクと再読込をChromeで検査。目的の画面に到達し、サインイン済みの移動中にログイン画面の表示なし。')
+    observe(2, 'スクリプト、認証、一覧取得の応答を個別に遅延。待機中はログインフォームと未確認の案件情報を表示せず、復元後に対象画面を表示。')
+    observe(3, '保存情報なし・破損・期限切れ時のログイン、ログアウトと認証キー交換を検査。復旧画面からログアウト後、元のセッションによる取得は401。')
+    observe(4, '通信断、503、ルーター欠落から再試行し元の経路に復帰。別タブ・保存拒否・2案件の再読込を照合し、期限切れ後に別人に選択が引き継がれないことを確認。')
+    observe(5, '1360px日本語明色と360px英語暗色でキーボード、横幅、通常と動き低減の表示を照合。同一ブラウザーの案件選択・認証・ログアウトの回帰が合格。')
+
+
+def initial_tags():
+    run('initial_tags_test.py', '--ui', require=[
+        'G1 unconfigured project', 'G2-G3 multiple tags', 'G2 named AI', 'G4 reassignment', 'G4 queued work',
+        'G5 restart', 'G5 guest consent', 'G5 ja light 1360 keyboard', 'G5 en dark 360 keyboard'])
+    observe(1, '制限時は起票時のタグ指定を403で拒否し、空で作成した課題は初回分類待ち。設定なしの別案件ではタグ付き起票に成功。')
+    observe(2, '指定した人による2件の一括付与と指定AIのREST・MCP経由の操作を照合。未指定の管理者・読者を拒否。課題限定キーの再利用と他案件タグも拒否。')
+    observe(3, '分類前は指定状態への遷移を名称変更後も422で拒否。初回後の全解除・再付与・通常編集と遷移に成功。既存課題の付与済み・全解除済み・未分類を区別。')
+    observe(4, '通常編集での初回付与の迂回を拒否。担当交代・権限失効・アカウント停止・AI削除・緊急停止と同時更新を照合。未分類が他の実行可能な作業を妨げないことを確認。')
+    observe(5, '日本語明色1360px・英語暗色360pxで設定・起票・初回付与・状態をキーボード操作。案件分離、再起動、公開情報からの内部項目除外、権限復帰をAPIと画面で検査。')
+
+
+def document_notifications():
+    run('document_notifications_test.py', '--ui', require=[
+        'G1 author, PM, PO', 'G2 analysis, clarification', 'G3 receipt persists', 'G3 latest 20',
+        'G4 lost role', 'G4/G5 network recovery', 'G5 dual-role dashboard', 'G5 PM-only documents',
+        'G5 outcomes in order'])
+    run('git_documents_test.py', require=['G2 #180 Git integration', 'G3 re-review', 'G4 stale'])
+    observe(1, '発議者・PM・PO・兼任・閲覧者・監査の6条件を照合。3文書の発議はPM兼POの意思決定で1件。通知の概要に本文や分析の原文なし。')
+    observe(2, '分析待ち、要確認、PM・PO両方の判断待ちからPOだけの待ち、承認・差し替え・取り下げ・却下を照合。合成Gitで統合待ち、参照の移動、再照合と承認の通知を確認。')
+    observe(3, '審議中の第3号の既読操作後も判断待ちは1件で文書不変。再起動後も既読を維持し他人の未読に影響なし。直近20件と全履歴、通常通知を含む一括既読を検査。')
+    observe(4, '役割失効と再任で承認待ちを再計算。旧通知からの既読409、別案件404、権限外の操作拒否、通信復旧と案件切替後の遅延応答の破棄を確認。')
+    observe(5, '通知・意思決定から番号指定で該当発議へ移動し、差し替え済みの旧発議にも到達。日本語・英語、明暗、360px、キーボードと動き低減、Git文書の回帰を確認。')
+
+
+def automatic_translation():
+    run('automatic_translation_worker_test.py', require=[
+        'G1 299.999999', 'G2 exact originals', 'G2 G4 unexpected source', 'G4 outage', 'G4 queued work'])
+    run('automatic_translation_test.py', '--ui', require=[
+        'G1 G2 default off', 'G1 G3 later listing', 'G1 G5 automatic English', 'G2 source warnings',
+        'G3 no stale publication', 'G4 restart', 'G2 G4 revoked agent', 'G1 G2 external posting',
+        'G1 G3 concurrent triage', 'G5 ja status', 'G5 en status', 'G5 durable AI attribution', 'G3 project made Private'])
+    run('public_translation_batch_test.py', require=[
+        '#166 G1 141 drafts', '#166 G1 G4 G5 ja 1360', '#166 G1 G4 G5 en 320', '#166 G2 G3 exact public texts'])
+    run('automatic_translation_test.py', '--expiry', require=['G1 G4 real five-minute boundary'])
+    observe(1, '登録前の公開分とプレビューは対象外。内部から初公開、メンバー・外部起票を確認。模擬応答で公開から300秒未満に英訳を反映。299.999999秒で有効、300秒・直後は失効。')
+    observe(2, '模擬モデルへの入力は検査済みの公開件名と掲載本文だけ。件名のみの場合は本文なし。コメント除外、危険な原文の遮断、訳の数字変更・リンク追加・判定不明の拒否と正常訳の自動公開を確認。')
+    observe(3, '同時取得は1件だけ成功。応答喪失時は同じ結果だけ再送しモデル呼出し1回。改版と復元、掲載撤回と再掲載、手動切替、停止、権限失効、Private化後の旧結果を拒否。')
+    observe(4, '2枠で3件を各1回処理し、通信断・中断時に再推論なし。実時間5分経過で待機中と取得済みの両方が失効し英訳なし。保留理由、原文の維持、手動依頼への切替を確認。')
+    observe(5, '他案件での専用キー使用は401。既存の訳・手動依頼を保全し、141件の一括承認と重複拒否を検査。日英・1360/360px、公開・メンバー両画面のAI表示と原文切替を確認。')
+
+
+BUILT_INS = {181:automatic_translation,180:document_notifications,173:initial_tags,172:session_restore,171:decision_records,
+     170:document_outline, 169:public_cards, **dict.fromkeys(range(161, 169), translation_acceptance),
      **dict.fromkeys(range(145, 161), public_acceptance),124:tab_projects,125:assignments,126:participation,127:publication,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
      134:handoff,135:handoff,136:reload_focus,137:pull_requests,138:issue_transitions,
      139:public_release,140:public_release,141:public_release,142:review_handoff,143:review_catalog,

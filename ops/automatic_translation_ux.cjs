@@ -78,7 +78,7 @@ async function management(browser,lang){
   await fits(desk)
   await fits(desk.locator('.localeBody'))
   await fits(panel)
-  await page.screenshot({path:'artifacts/181-locales-'+lang+'.png'})
+  if(!process.env.DG_TEST_UUID)await page.screenshot({path:'artifacts/181-locales-'+lang+'.png'})
   await page.press('#localeConsent','Space')
   await desk.getByRole('button',{name:/未翻訳を選択|Select untranslated/}).click()
   assert(await row('確認が必要').locator('input').isChecked())
