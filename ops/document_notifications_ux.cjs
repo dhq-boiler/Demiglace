@@ -28,6 +28,75 @@ const noticeUrl='**/api/projects/'+project+'/documents/notifications'
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
     if(process.env.DG_NOTICE_SHOT)await p.screenshot({path:'artifacts/180-'+label+'.png',animations:'disabled'})
   }
+  async function checkQueue(narrow){
+    const page=await login(owner,'/judges/',narrow)
+    const tile=page.locator('#waitingLink')
+    const link=page.locator('.documentTask a')
+    const selected=page.locator('#decisionHistory #wordmarkRequest')
+    const stamp='2026-12-20T06:00:00Z'
+    let extra=false
+    await page.route('**/api/projects/'+project+'/dashboard',async route=>{
+      const response=await route.fetch()
+      const json=await response.json()
+      json.wordmark={sequence:'1',stale:false,choice:{
+        id:'previous',number:79,revision:3,name:'owner',option:'choice1',requested:stamp,decided:stamp,
+        prompt:{title:narrow?'Feature name':'機能名の選定',guidance:'OLD-GUIDANCE',options:[
+          {label:narrow?'Compliance check':'要件適合チェック',description:'Option A'},{label:'Other',description:'Option B'}]}
+      }}
+      if(extra)json.items.push({id:'blocked',number:'2',kind:'blocked',actionable:false,title:'Queued work',
+        basis:'approval_invalid',impact:'Review',options:'Hold',due:stamp})
+      await route.fulfill({response,json})
+    })
+    const refresh=async()=>{
+      await page.click('#decisionRefresh')
+      await page.waitForSelector('#home:not([inert])')
+      await selected.waitFor()
+    }
+    await refresh()
+    const url=base+'/basic-design#history/3'
+    assert.equal(await tile.evaluate(a=>a.href),url)
+    assert.equal(await link.evaluate(a=>a.href),url)
+    assert.equal(await page.textContent('#waitingCount'),narrow?'1 item':'1件')
+    assert.match(await tile.innerText(),narrow?/Open proposal 3/:/文書発議 第3号を開く/)
+    assert.doesNotMatch(await selected.innerText(),/OLD-GUIDANCE/)
+    assert.match(await selected.innerText(),narrow?/Compliance check/:/要件適合チェック/)
+    assert.equal(await selected.locator('a').evaluate(a=>a.href),base+'/judges/1')
+    assert(await link.evaluate(a=>a.getBoundingClientRect().bottom<document.querySelector('#decisionHistory').getBoundingClientRect().top))
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    if(narrow)assert.equal(await tile.evaluate(a=>getComputedStyle(a).transitionDuration),'0s')
+    if(process.env.DG_NOTICE_SHOT)await page.locator('#decisions').screenshot({path:'artifacts/183-'+(narrow?'en':'ja')+'.png',animations:'disabled'})
+    extra=true
+    await refresh()
+    await page.waitForSelector('.decisionCard')
+    assert.equal(await page.textContent('#waitingCount'),narrow?'2 items':'2件')
+    assert.equal(await tile.getAttribute('href'),'#pendingDecisions')
+    await tile.press('Enter')
+    assert.equal(await page.evaluate(()=>document.activeElement.id),'pendingDecisions')
+    assert.equal(page.url(),base+'/judges/')
+    await page.check('#decisionMine')
+    assert.equal(await page.locator('.decisionCard').count(),0)
+    assert.equal(await page.textContent('#railNav .decisionBadge'),'2')
+    assert.equal(await page.textContent('#waitingCount'),narrow?'1 item':'1件')
+    assert.equal(await tile.evaluate(a=>a.href),url)
+    const start=await page.evaluate(()=>performance.timeOrigin)
+    await tile.press('Enter')
+    await page.waitForURL(url)
+    await page.waitForSelector('#basicDoc .docVote button.primary')
+    assert.equal(await page.evaluate(()=>performance.timeOrigin),start)
+    const comparisons=page.locator('#basicDoc .docReview details:has(.docCompare)')
+    assert.equal(await comparisons.count(),3)
+    for(const comparison of await comparisons.all()){
+      await comparison.locator('summary').press('Enter')
+      await comparison.locator('.diffHunk[aria-current="true"]').waitFor()
+      assert(await comparison.locator('.diffHunk .minus').count())
+      assert(await comparison.locator('.diffHunk .plus').count())
+    }
+    assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+    await page.goBack()
+    await link.waitFor()
+    assert(await page.isChecked('#decisionMine'))
+    await page.close()
+  }
   const rail=id=>'#railNav a[data-page="'+id+'"]'
   const mark=async (p,button)=>{
     const saved=p.waitForResponse(r=>r.url().endsWith('/notifications/read')&&r.request().method()==='POST')
@@ -56,6 +125,9 @@ const noticeUrl='**/api/projects/'+project+'/documents/notifications'
       console.log('PASS G5 outcomes in order, pinned links open the superseded proposal rather than the latest one')
       return
     }
+    await checkQueue(false)
+    await checkQueue(true)
+    console.log('PASS G5 single proposal shortcut, multiple decisions, filtered counts and separate completed history at 1340/360px')
     const p=await login(owner,'/judges/')
     await p.locator('.documentTask[data-proposal="3"]').waitFor()
     assert.equal(await p.textContent('#waitingCount'),'1件')
@@ -126,6 +198,10 @@ const noticeUrl='**/api/projects/'+project+'/documents/notifications'
     assert.equal(await m.textContent('#railNav .unread'),'')
     assert(!await m.isVisible('#decisionBody'))
     await shot(m,'narrow-judges')
+    await m.locator('#viewHint a').press('Enter')
+    await m.waitForURL(base+'/basic-design#history/3')
+    await m.waitForSelector('#basicDoc .docVote button.primary')
+    assert.equal(await m.locator('#basicDoc .docVote button.primary').count(),1)
     console.log('PASS G5 PM-only documents, keyboard, English dark 360px and reduced motion, no issue API access')
 
     const r=await login(reader,'/notifications')
@@ -140,6 +216,7 @@ const noticeUrl='**/api/projects/'+project+'/documents/notifications'
     assert(!/判断待ちを更新しました/.test(await p.textContent('#notice')))
     assert.equal(await p.locator('.documentTask a').count(),0)
     assert.equal(await p.textContent('#waitingCount'),'—')
+    assert.equal(await p.getAttribute('#waitingLink','href'),null)
     await p.unroute(noticeUrl)
     await p.evaluate(()=>window.dispatchEvent(new Event('online')))
     await p.waitForSelector('.documentTask a')
@@ -166,6 +243,9 @@ const noticeUrl='**/api/projects/'+project+'/documents/notifications'
     await p.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
     assert.equal(await p.locator('.documentTask,[data-proposal]').count(),0)
     assert.equal(await p.textContent('#waitingCount'),'0件')
+    assert.equal(await p.getAttribute('#waitingLink','href'),null)
+    assert(!await p.isVisible('#waitingAction'))
+    assert(!await p.isVisible('#decisionHistory'))
     assert.equal(await p.textContent('#railNav .unread'),'')
     assert.deepEqual(errors,[])
     console.log('PASS G4/G5 network recovery, no false zero, observer inbox and late response after project switch')

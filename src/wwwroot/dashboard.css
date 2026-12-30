@@ -7,6 +7,15 @@
 .decisionTotals>div+div{border-inline-start:1px solid #608375}
 .decisionTotals span,.decisionTotals small{font-size:.875rem;color:#e1eee7}
 .decisionTotals strong{font-size:clamp(1.2rem,3.3vw,1.8rem);font-variant-numeric:tabular-nums;line-height:1.4;margin:.25rem 0}
+#waitingLink{display:flex;flex-wrap:wrap;align-items:center;column-gap:.8rem;row-gap:.15rem;color:inherit;text-decoration:none;border-radius:.4rem;overflow-wrap:anywhere}
+#waitingLabel{flex-basis:100%}
+#waitingLink #waitingAction{color:var(--teal);font-weight:650;text-decoration:underline;text-underline-offset:.2em}
+#waitingLink[href]:is(:hover,:focus-visible){background:color-mix(in srgb,var(--teal) 9%,transparent);box-shadow:0 0 0 .3rem color-mix(in srgb,var(--teal) 9%,transparent)}
+#waitingLink[href]:is(:hover,:focus-visible) #waitingAction{text-decoration-thickness:2px}
+#viewHint .pendingProposal{display:inline-flex;align-items:center;gap:.5rem;min-height:2.5rem;font-weight:650}
+#viewHint .pendingProposal::after{content:"→"}
+.documentTask.proposalCard>a{justify-content:center;padding:.45rem .9rem;background:var(--dark-action,#096957);color:white;border-radius:.55rem;text-decoration:none}
+.documentTask.proposalCard>a:is(:hover,:focus-visible){background:var(--dark-action-hover,#074e43);color:white;text-decoration:underline}
 #coverageBar{height:.55rem;accent-color:#b7edaf;width:100%;margin-top:.6rem;border:0;border-radius:1rem;overflow:hidden;background:#507267}
 #coverageBar::-webkit-progress-bar{background:#507267}
 #coverageBar::-webkit-progress-value{background:#b7edaf}
@@ -18,6 +27,12 @@
 .decisionMeta strong{color:#145b42;background:#e7f4ea;padding:.15rem .6rem;border-radius:.4rem}
 .decisionLate{color:#962e11;font-weight:bold}
 #decisions h3{margin:.55rem 0 .25rem;font-size:1.1rem}
+#decisions #pendingDecisions{font-size:1rem;color:var(--ink);margin:0;scroll-margin-block:1.2rem}
+#decisionHistory{border-top:1px solid var(--line);background:var(--paper)}
+#decisionHistory #decisionHistoryHeading{font-size:.92rem;color:var(--muted);margin:0;padding:1rem 1.2rem 0}
+#decisionHistory #wordmarkRequest{padding:.4rem 1.2rem 1rem;border-color:var(--line);font-size:.92rem;overflow-wrap:anywhere}
+#decisionHistory #wordmarkRequest h3{font-size:1rem;margin:.2rem 0}
+#decisionHistory #wordmarkRequest p{margin:.25rem 0 0}
 #decisions article p{margin:.3rem 0;white-space:pre-line}
 #decisions article .line:not(:empty){margin-top:.75rem}
 #decisionRows details{margin-bottom:0}
@@ -40,10 +55,13 @@
   .decisionTotals>div{padding:0 .65rem}
   .decisionTotals>div:last-child{grid-column:1/-1;flex-direction:row;align-items:center;flex-wrap:wrap;border:0;gap:.5rem;margin-top:.6rem}
   .decisionOrder,#decisions article,.decisionEmpty,#decisionMetrics{padding:.8rem}
+  #decisionHistory #wordmarkRequest,#decisionHistory #decisionHistoryHeading{padding-inline:.8rem}
+  .documentTask.proposalCard>a{width:100%;min-height:44px}
   #decisionStats{grid-template-columns:repeat(2,minmax(0,1fr))}
   #decisions button,#decisions summary{min-height:44px}
 }
 @media(prefers-reduced-motion:no-preference){
+  #waitingLink[href],.documentTask.proposalCard>a{transition:background-color .16s ease-out,box-shadow .16s ease-out}
   #decisionRows article,#decisionRows details[open] form,#decisionMetrics[open] dl{animation:reveal .16s ease-out}
   #coverageBar::-webkit-progress-value{transition:width .16s ease-out}
 }
