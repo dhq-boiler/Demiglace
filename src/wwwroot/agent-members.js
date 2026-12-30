@@ -140,7 +140,7 @@ async function loadMyAgents(){
       el(id).disabled=agent?!rights.includes(scope):!dutyRoles.includes(role)
     }
     const mode=el('clientMode')
-    for(const opt of mode.options)opt.disabled=['impact','inspect','translate','explain','dispatch','handoff'].includes(opt.value)?!rights?.includes(opt.value):
+    for(const opt of mode.options)opt.disabled=['impact','inspect','translate','explain','dispatch','handoff','triage'].includes(opt.value)?!rights?.includes(opt.value):
       opt.value==='govern'?!rights?.some(k=>agentDuties.includes(k)):
       !!agent&&!rights.includes(opt.value==='project'?'read':'observe')
     mode.value=Array.from(mode.options).find(o=>!o.disabled).value

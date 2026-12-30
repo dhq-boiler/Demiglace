@@ -192,6 +192,22 @@
 <section id="tagManager" hidden>
 <div class="line"><h2>タグ管理</h2><button id="tagReload">最新の状態に更新</button><button id="tagReturn">課題一覧へ戻る</button></div>
 <p>このプロジェクトのタグを作成します。ラベルや色の変更は、使用中の課題すべてに反映されます。</p>
+<details id="tagTriageSettings">
+<summary>初回タグのトリアージ担当者<span id="triageBadge"></span></summary>
+<p id="triageStatus" role="status"></p>
+<form id="tagTriageForm" hidden>
+<label class="triageChoice"><input id="triageEnabled" type="checkbox" aria-controls="triageFields">初回のタグ付けを指定した担当者に限定する</label>
+<p>有効にすると、タグなしで起票します。初回は複数のタグをまとめて選べます。以後は通常の編集権限に戻り、すべて外しても初回には戻りません。</p>
+<fieldset id="triageFields" hidden disabled>
+<legend>トリアージ担当者（複数選択可）</legend>
+<div id="triageChoices"></div>
+<p>編集できるメンバーと、そのメンバーが責任者の閲覧可能な管理対象AIから選びます。AIの指定だけでは責任者本人に権限は付きません。</p>
+<p>AIを指定したら「連携キー」で課題ごとに専用キーを発行してください。ここでAIが自動起動することはありません。</p>
+<label>初回タグを必須にする遷移先（任意）<select id="triageState"></select></label>
+</fieldset>
+<div class="line"><button class="primary" id="triageSave">トリアージ設定を保存</button><button type="button" id="triageReload">設定を読み直す</button></div>
+</form>
+</details>
 <form id="tagForm">
 <label>ラベル<input id="tagLabel" required maxlength="40" placeholder="例　画面改善"></label>
 <label>色<input id="tagColor" type="color" value="#168574"></label>
@@ -562,7 +578,10 @@
 <label>有効時間（分）<input id="clientMinutes" type="number" required min="1" max="1440" value="60"></label>
 </div>
 <small>連携名は小文字の英字で始め、英小文字・数字・ハイフン・下線で32文字以内。有効時間は最大1日です。</small>
-<label>利用目的<select id="clientMode"><option value="project">外部連携 ／ 課題・手順・実行の閲覧</option><option value="observe">調査用 AI ／ 1実行の観測のみ</option><option value="impact" disabled>文書の影響分析専用</option><option value="handoff" disabled>担当変更専用 ／ 1課題</option><option value="dispatch" disabled>担当課題の自動着手専用</option><option value="translate" disabled>翻訳専用</option><option value="inspect" disabled>要件インスペクション専用</option><option value="explain" disabled>コードの説明専用</option><option value="govern" disabled>統治担当 ／ 1課題のみ</option></select></label>
+<label>利用目的<select id="clientMode"><option value="project">外部連携 ／ 課題・手順・実行の閲覧</option><option value="observe">調査用 AI ／ 1実行の観測のみ</option><option value="impact" disabled>文書の影響分析専用</option><option value="triage" disabled>初回タグ設定専用 ／ 1課題</option><option value="handoff" disabled>担当変更専用 ／ 1課題</option><option value="dispatch" disabled>担当課題の自動着手専用</option><option value="translate" disabled>翻訳専用</option><option value="inspect" disabled>要件インスペクション専用</option><option value="explain" disabled>コードの説明専用</option><option value="govern" disabled>統治担当 ／ 1課題のみ</option></select></label>
+<fieldset id="triageAccess" hidden disabled><legend>初回タグ設定専用</legend>
+<label>初回タグを付ける課題<select id="triageIssue" required></select></label>
+<p>対象のタグ候補を取得し、初回のタグをまとめて保存すると失効します。本文の取得や状態変更はできません。</p></fieldset>
 <fieldset id="handoffAccess" hidden disabled><legend>担当変更専用</legend>
 <label>現在担当する課題の ID<input id="handoffIssue" required></label>
 <p>指定課題の担当を、憲章で許可された相手にだけ渡せます。承認や完了はできません。</p></fieldset>
@@ -578,7 +597,7 @@
 <label>試行群 ID<input required id="clientBatch" maxlength="36"></label>
 <label>実行 ID<input required id="clientRunId" maxlength="36"></label>
 </fieldset>
-<p>外部連携は課題本文も読み取れます。調査用 AI には対象実行の状態と選別済みの診断結果だけを渡します。</p>
+<p id="clientReadHint">外部連携は課題本文も読み取れます。調査用 AI には対象実行の状態と選別済みの診断結果だけを渡します。</p>
 <button class="primary">連携キーを発行</button>
 </form>
 <section id="newKey" hidden>

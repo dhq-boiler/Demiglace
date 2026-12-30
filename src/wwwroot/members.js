@@ -150,6 +150,8 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     if(path.endsWith('/issue-agents') && [400,404,409].includes(response.status))
       throw Error(({400:dgText('AI名を確認してください。'),404:dgText('登録が見つかりません。課題を開き直してください。'),
         409:dgText('同じ名前が登録済みか、プロジェクトの上限（128件）に達しました。')})[response.status])
+    if(path.includes('/issues/')&&path.endsWith('/tags')&&response.status===403)
+      throw Error(dgText('初回タグの担当者または編集権限が変わりました。課題を開き直してください。'))
     if(path.endsWith('/tags') && [400,409,422].includes(response.status))
       throw Error(({400:dgText('ラベルは1〜40文字で入力し、色を指定してください。'),409:dgText('タグが変更されました。「最新の状態に更新」で最新の一覧を確認してください。'),
         422:body.remove?dgText('使用中のタグです。課題から外してから削除してください。'):dgText('同じラベルのタグがあります。')})[response.status])
@@ -193,6 +195,8 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
       await refreshControl()
       throw Error(dgText('緊急停止中のため連携キーを発行できません。'))
     }
+    if(path.endsWith('/clients')&&body?.scopes?.includes('triage')&&[400,403,404,409].includes(response.status))
+      throw Error(dgText('課題ID、初回タグの有無、担当者とAI送信の許可、キーの発行上限を確認してください。'))
     if(path.includes('/clients')&&[400,404,409].includes(response.status))
       throw Error(({400:dgText('連携名・有効時間・対象 ID を確認してください。'),404:dgText('対象が見つかりません。試行群と実行の組み合わせを確認してください。'),409:dgText('有効なキーは最大16件です。不要なキーを失効してください。')})[response.status])
     if(path.endsWith('/video') && response.status===403)
@@ -216,6 +220,12 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
       throw Error(dgText('共有の手順案を確認し、確定してから再試行してください。承認済みの記録だけを固定できます。'))
     if(path.includes('/recipes') && [400,409].includes(response.status))
       throw Error(response.status===409?dgText('手順案が更新されました。内容を控えてから手順を再取得してください。'):dgText('ハッシュ、対象、期限、期待値と不具合の特徴、試行数を確認してください。'))
+    if(path.endsWith('/transition')&&response.status===422)
+      throw Error(dgText('トリアージ担当者が初回のタグを保存してから、この状態に変更してください。'))
+    if(path.endsWith('/tags/triage')&&[409,422].includes(response.status))
+      throw Error(dgText('担当者、状態、設定のいずれかが更新されました。設定を読み直してください。'))
+    if(path.endsWith('/issues')&&method==='POST'&&response.status===403&&body?.fields?.tags?.length)
+      throw Error(dgText('起票権限とトリアージ設定を確認してください。初回の制限が有効な場合、タグなしで起票します。'))
     if(path.includes('/issues') && [400,409,422].includes(response.status))
       throw new Error(({400:dgText('入力内容、日付、添付サイズを確認してください。'),409:dgText('他の人が更新しました。入力を控えてから詳細を開き直してください。'),422:dgText('親・依存先の循環、自己参照、担当者の所属、タグが削除されていないかを確認してください。')})[response.status])
     throw new Error(({400:dgText('役割と期限を確認してください。'),401:dgText('キーが無効です。再入力してください。'),

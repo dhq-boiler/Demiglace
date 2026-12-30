@@ -312,6 +312,26 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 #manageTags{background:#e6f6ef;color:#125044;border-color:#80b7a6;font-weight:650}
 #manageTags:hover{background:#c9eddf}
 #tagManager h3{margin-top:1.5rem}
+#tagTriageSettings{margin:1rem 0;max-width:54rem}
+#tagTriageSettings summary{cursor:pointer;font-weight:650;padding:.65rem 0}
+#tagTriageForm{display:grid;gap:.75rem;min-width:0}
+#tagTriageForm p,#triageStatus{margin:.25rem 0;font-size:.91rem;line-height:1.6}
+#triageStatus:empty{display:none}
+#triageFields{display:grid;grid-template-columns:minmax(0,1fr);gap:.55rem;margin:0;min-width:0;padding:.8rem;border:1px solid #879f98;border-radius:.55rem}
+#triageFields legend{max-width:100%}
+#triageFields>label{max-width:30rem}
+#tagTriageSettings :is(summary,select,button,input){scroll-margin-block:8rem 3rem}
+#triageBadge{display:inline-block;font-size:.83rem;margin-inline-start:.65rem;font-weight:500}
+#triageIssue,#triageState{max-width:100%;min-width:0;width:100%}
+#triageChoices{display:grid;gap:.45rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,19rem),1fr))}
+#tagTriageForm .triageChoice{display:flex;align-items:center;gap:.5rem;cursor:pointer;min-height:2.75rem;padding:.3rem .5rem;margin:0;overflow-wrap:anywhere;border:1px solid transparent;border-radius:.45rem}
+#tagTriageForm .triageChoice input{flex:none;margin:0}
+#triageChoices .triageChoice{border-color:#879f98}
+#tagTriageForm .triageChoice:has(:checked){background:#279b8019;border-color:#26947d}
+#tagTriageForm .triageChoice:focus-within{outline:2px solid currentColor;outline-offset:2px}
+.triageKind{font-size:.78rem;font-weight:700;min-width:2em;flex:none}
+.triageHint{flex:1 0 100%;font-size:.93rem}
+@media(prefers-reduced-motion:no-preference){#triageFields:not([hidden]),#tagTriageForm:not([hidden]){animation:reveal .16s ease-out}#tagTriageForm .triageChoice{transition:background-color .15s ease-out,border-color .15s ease-out}}
 #tagList>p{padding:1rem;border:1px dashed #99ada7;border-radius:.7rem}
 @media(prefers-reduced-motion:no-preference){
   #manageTags{transition:background-color .16s ease-out,transform .12s ease-out}

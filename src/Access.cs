@@ -72,6 +72,7 @@ sealed partial class Store
             foreach(var project in Index(old.Id))
             {
                 ChangeList(project);
+                RetireTagTriager(project,null,old.Id);
                 if(!IsGuestProject(project))continue;
                 ResetLimitedProjectRead(project,old.Id);
                 Save(DocumentTerm(project,old.Id,"access-owner"),new GuidRef(Guid.NewGuid()));
@@ -178,7 +179,11 @@ sealed partial class Store
                 Save(DocumentTerm(p.Id,target,"access-owner"),new GuidRef(Guid.NewGuid()));
             if(Load<GuidRef>(JoinStamp(p.Id,target))!=null)Save(JoinStamp(p.Id,target),new GuidRef(Guid.Empty));
             InvalidateClients(p.Id,target,actor);
-            if(!keepOwner)ResetAgentPermissions(p.Id,target,actor);
+            if(!keepOwner)
+            {
+                RetireTagTriager(p.Id,actor,target,keepHuman:previous?.Allows("write")==true && next?.Allows("write")==true);
+                ResetAgentPermissions(p.Id,target,actor);
+            }
         }
         var revision = checked(p.Revision + 1);
         Save($"index/{target}", index);

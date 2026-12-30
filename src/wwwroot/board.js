@@ -70,6 +70,12 @@ function explain(){
     (action==='authorize'?dgText('承認理由を記録し、'):'')+'「'+states[edge.to]+dgText('」に変更します。')+
     (edge.to==='done'?dgText('人による確認内容を残します。'):isEnd(issueFlow,edge.to)?dgText('修正確認としては扱いません。'):''):
     action==='investigated'?dgText('調査終了を通知します。状態は変わりません。'):dgText('理由を記録して終了します。修正確認としては扱いません。')
+  const gate=edge&&edge.to===triageState
+  const blocked=gate&&(moving.fields&&moving.id===current?.id?needsInitialTags:moving.classified===false)
+  el('applyMove').disabled=!!blocked
+  if(blocked)el('explanation').textContent=dgText('トリアージ担当者が初回のタグを保存してから、この状態に変更してください。')
+  else if(gate&&!moving.fields&&moving.classified==null&&!moving.tags?.length)
+    el('explanation').textContent+=' '+dgText('この状態に進むには初回のタグ付けが必要です。')
   if(moving.reviewTransfer&&['return','reopen'].includes(action)){
     el('explanation').textContent+=' '+dgText('担当は次の実装責任者に戻ります。')+' '+implementerLabel(moving.reviewTransfer)
   }
@@ -83,6 +89,7 @@ el('action').onchange=explain
 el('cancelMove').onclick=()=>el('move').close()
 el('transition').onsubmit=event=>{
   event.preventDefault()
+  if(el('applyMove').disabled)return
   const x=moving, action=el('action').value
   const reason=el('reason').required ? el('reason').value.trim() : null
   if(reason===''){el('reason').focus();return}

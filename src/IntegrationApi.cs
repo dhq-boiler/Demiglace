@@ -21,7 +21,7 @@ sealed class IntegrationApi(SemaphoreSlim slots)
                     .Where(x=>client.Scopes.Contains(x.Value.Scope))
                     .Select(x=>new Tool {Name=x.Key,Description=x.Value.Description,
                         InputSchema=JsonSerializer.SerializeToElement(x.Value.Schema(),Json),
-                        Annotations=new ToolAnnotations {ReadOnlyHint=x.Value.Scope is "read" or "observe" || x.Key is "get_document_impact" or "get_explanation" or "get_handoffs" or "get_translation" or "get_inspection",
+                        Annotations=new ToolAnnotations {ReadOnlyHint=x.Value.Scope is "read" or "observe" || x.Key is "get_document_impact" or "get_explanation" or "get_handoffs" or "get_tag_triage" or "get_translation" or "get_inspection",
                             DestructiveHint=x.Key=="cancel_replay",OpenWorldHint=false}}).ToList()});
             })
             .WithCallToolHandler(async (request,ct)=>{
@@ -141,6 +141,8 @@ sealed class IntegrationApi(SemaphoreSlim slots)
         api.MapPost("/moderation/unban",(HttpContext c,JsonElement body)=>Rest(c,"unban_poster",body));
         api.MapPost("/assignment/claim",(HttpContext c,JsonElement body)=>Rest(c,"claim_assignment",body));
         api.MapPost("/assignment/report",(HttpContext c,JsonElement body)=>Rest(c,"report_assignment",body));
+        api.MapPost("/triage/options",(HttpContext c,JsonElement body)=>Rest(c,"get_tag_triage",body));
+        api.MapPost("/triage/initial-tags",(HttpContext c,JsonElement body)=>Rest(c,"set_initial_tags",body));
         api.MapPost("/handoff/options",(HttpContext c,JsonElement body)=>Rest(c,"get_handoffs",body));
         api.MapPost("/handoff/change",(HttpContext c,JsonElement body)=>Rest(c,"handoff_issue",body));
         api.MapPost("/translation/public/claim",(HttpContext c,JsonElement body)=>Rest(c,"claim_public_translation",body));

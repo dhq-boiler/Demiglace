@@ -18,18 +18,23 @@ sealed partial class Store
         if (old is null)
         {
             Save($"count/{project}", new IssueCount(item.Number));
-            refs.Add(Summary(item));
+            refs.Add(Summary(item) with { Classified = item.Fields.Tags is { Length: > 0 } });
         }
         else
         {
             var index = (item.Number-1)%PageSize;
             if(AssigneeKey(old.Fields)!=AssigneeKey(item.Fields))EndHandoffKeys(project,old,actor?.Id);
             var previous = TagReference(old, refs);
+            if (WaitingForInitialTags(project, old, item.State, previous))
+                throw new Denied(422);
             beforeTags = previous.Tags ?? [];
             // A transition or a legacy editor must not restore the tags frozen in the old review.
             if (action != "edit" || item.Fields.Tags == null)
                 item = item with { Fields = item.Fields with { Tags = previous.Tags } };
-            refs[index] = Summary(item) with { TagRevision = previous.TagRevision };
+            refs[index] = Summary(item) with {
+                TagRevision = previous.TagRevision,
+                Classified = beforeTags.Length > 0 || item.Fields.Tags is { Length: > 0 } ? true : previous.Classified
+            };
         }
         Save(key, refs);
         ChangeList(project);
