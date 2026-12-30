@@ -329,7 +329,7 @@
     }
     #charterGraph .endNode, .charterVersion, .handoffPair.isNext,
     .handoffJump:is(:hover, :focus-visible), .documentTask:not(:empty), .docState,
-    .docImpact.affected, .docCompare > div:last-child, .docCompare > div:last-child mark,
+    .docImpact.affected,
     .gitStatus, .gitToc button:hover, .gitToc button[aria-current="page"],
     .prTag:is(.independent, .open, .pass, .approve, .added),
     #pulls .prTabs button:is(:hover, [aria-selected="true"]) {
@@ -357,7 +357,7 @@
     .handoffJump.isBack, .docCaution, .traceRow summary .traceRisk, .prBad, .prReasons {
       color: var(--dark-warning);
     }
-    .docAlert, .docImpact.uncertain, .docCaution, .docCompare mark, .traceIssues,
+    .docAlert, .docImpact.uncertain, .docCaution, .traceIssues,
     .gitStatus.gitOffline, .explainSource .selectedLine, .prTag:is(.wait, .changes) {
       background: var(--dark-warning-bg);
       border-color: var(--dark-warning);

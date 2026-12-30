@@ -207,6 +207,7 @@ const root='https://127.0.0.1:'+port,base=root+'/projects/'+project
     await voter.locator('.docReview summary').first().click()
     assert.match(await voter.innerText('.docReview:first-of-type .docCompare'),/20件.*30件/s)
     await shot(voter,1280)
+    await require('./document_diff_ux.cjs')(await screen(member,'/requirements-spec'))
     await click(voter,'PM として承認')
     await voter.click('#sendDoc')
     await voter.waitForSelector('.docState:text-is("PO 承認待ち")')

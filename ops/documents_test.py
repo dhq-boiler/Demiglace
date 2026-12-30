@@ -190,6 +190,7 @@ def exercise_documents(call,key,owner,port,tls):
         lambda change:vote(member,None,change,"withdraw"),lambda:submit(7,body="説明依頼の版を確認"))
     if os.environ.get("DG_WORK_UI")=="1":
         sp.run(["node","ops/document_trace_test.cjs"],check=True)
+        sp.run(["node","ops/document_diff_test.cjs"],check=True)
         env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve()))
         sp.run(["node","ops/documents_ux.cjs"],input=json.dumps(dict(port=port,project=project[1:],member=member,
             both=both,audit=audit,owner=owner,analyst=analyst)),text=True,env=env,check=True)
