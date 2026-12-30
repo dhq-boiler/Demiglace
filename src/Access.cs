@@ -73,6 +73,7 @@ sealed partial class Store
             {
                 ChangeList(project);
                 RetireTagTriager(project,null,old.Id);
+                RetireAutoTranslator(project,null,old.Id);
                 ClearDocumentNotifications(project,old.Id);
                 if(!IsGuestProject(project))continue;
                 ResetLimitedProjectRead(project,old.Id);

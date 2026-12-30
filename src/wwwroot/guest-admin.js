@@ -478,6 +478,9 @@ window.guestAdmin = (() => {
       '旧版では投稿先を記録していないため、過去の作業メモも公開候補に含まれることがあります。プレビューで内容を確認してください。',
       'Older posts may lack audience information. Check the preview for internal notes before publishing.')))
     const names = s.configuration.members.filter(m => request.aliases[m.id]).map(m => m.name + ' → ' + request.aliases[m.id])
+    if (s.configuration.automaticTranslation) content.append(node('p', t(
+      '初めて公開する課題は、下の個別許可と別に、公開する件名・本文を安全検査後に Codex に1回送信し、検査を通った英訳を自動公開します。',
+      'For newly public issues, the public title and description go to Codex once after checks, independently of the permissions below. English translations that pass checks are published automatically.')))
     content.append(counts, workflow,
       node('p', t('許可する公開用表示名', 'Public names to approve') + ' — ' + (names.join(' · ') || none)),
       node('p', t('一般公開で投稿できる人', 'Public posting allowed for') + ' — ' + (publishers.join(' · ') || none)),

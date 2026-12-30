@@ -140,6 +140,7 @@
     const priority = issue.card?.priority
     if (priorities.has(priority)) meta.append(node('span', text(...priorities.get(priority)), priority))
     if (routeHash() !== '#/board') meta.append(state)
+    if (issue.automatic) meta.append(node('span', text('AI自動翻訳', 'AI translation'), 'autoTranslation'))
     return meta
   }
 
@@ -506,7 +507,7 @@
     const hasCopies = !!data?.translations?.[root.lang]
     el('readingLanguage').hidden = !hasCopies
     el('readingLabel').textContent = originalOnly ? text('原文を表示中','Showing originals') :
-      text('確認済みの訳文を表示中。未翻訳の箇所は原文です。','Reviewed translations · untranslated content appears in the original language.')
+      text('訳文を表示中。未翻訳の箇所は原文です。','Showing translations · untranslated content appears in the original language.')
     el('showOriginal').textContent = originalOnly ? text('訳文を表示','Show translations') : text('原文を表示','Show originals')
     drawBooks()
     window.guestPosting(live && data?.posting === true ? data.name : null)
@@ -599,6 +600,7 @@
         const parts = translated['issue-' + row.number]
         if (Array.isArray(parts) && parts.every(string) && parts.length === (row.body?.trim() ? 2 : 1)) {
           row.title = parts[0]
+          row.automatic = row.automaticLanguages?.includes(root.lang)
           if (parts.length === 2) row.body = parts[1]
         }
         const occurrences = new Map()

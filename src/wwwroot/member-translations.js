@@ -60,7 +60,9 @@ const issueLanguage=(()=>{
     el('issueTextStatus').textContent=stale?
       t('新版があります。入力を控えてから開き直してください。','A newer version is available. Keep a copy of your edits before reopening.'):
       !parts?'':!translated?t('原文','Original'):
-      (parts[1]?t('承認済みの英訳','Approved translation'):t('件名のみ英訳','Translated title only'))+
+      (data.automaticLanguages?.includes(language)?
+        (parts[1]?t('AI自動翻訳','AI translation'):t('件名のみAI自動翻訳','AI translation of title only')):
+        (parts[1]?t('承認済みの英訳','Approved translation'):t('件名のみ英訳','Translated title only')))+
       (edited?t('（未保存の変更は下の原文にあります）',' · Unsaved edits are in the original below.'):'')
     const text=show&&parts[1]
     if(!text)clearBody()

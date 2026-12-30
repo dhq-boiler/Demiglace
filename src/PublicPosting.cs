@@ -14,9 +14,16 @@ sealed partial class Store
     public object PostingStatus(Guid project,GuestBook book,Guid? writer)
     {
         var author=writer.HasValue?PostingAuthor(project,writer.Value):Guid.Empty;
-        if (writer != null && Load<Project>($"project/{project}") is {} p && AcceptingTriage(p))
-            return new {signedIn=true,blocked=Blocked(project,author)!=null,name=PostingName(author),
-                book.Revision,automaticTriage=true};
+        if (writer != null && Load<Project>($"project/{project}") is {} p)
+        {
+            var triage=AcceptingTriage(p);
+            if (AutoTranslator(project).Agent!=null)
+                return new {signedIn=true,blocked=Blocked(project,author)!=null,name=PostingName(author),
+                    book.Revision,automaticTriage=triage,automaticTranslation=true};
+            if (triage)
+                return new {signedIn=true,blocked=Blocked(project,author)!=null,name=PostingName(author),
+                    book.Revision,automaticTriage=true};
+        }
         return new {signedIn=writer!=null,blocked=writer!=null && Blocked(project,author)!=null,
             name=writer!=null?PostingName(author):null,book.Revision};
     }
@@ -63,7 +70,8 @@ sealed partial class Store
         PostingQuota($"{root}/rate/{author}",5,TimeSpan.FromMinutes(10),now);
         PostingQuota($"{root}/rate",30,TimeSpan.FromMinutes(5),now);
         var p=Load<Project>($"project/{project}")??throw new Denied(404);
-        if (!request.TriageNotice && AcceptingTriage(p)) throw new Denied(409);
+        if (!request.TriageNotice && AcceptingTriage(p) ||
+            !request.TranslationNotice && AutoTranslator(project).Agent!=null) throw new Denied(409);
         var item=new Issue(Guid.NewGuid(),checked(Count($"count/{project}")+1),author,PostingName(author),now,1,
             new IssueFields(title,"task",Body:body));
         PersistIssue(p,null,null,item,"edit");

@@ -21,6 +21,7 @@ static partial class AccessApi
     {
         var settings=group.MapGroup("/{id:guid}/guest");
         MapGuestDocuments(settings);
+        MapAutoTranslation(group,settings);
         settings.MapGet("/locales/{language}",(HttpContext c,Guid id,string language,string? key)=>
             Results.Ok(Db(c).LocaleSettings(id,Actor(c),language,key)));
         settings.MapPost("/locales/{language}",(HttpContext c,Guid id,string language,LocaleCommand command)=>

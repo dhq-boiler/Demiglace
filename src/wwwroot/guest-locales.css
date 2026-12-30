@@ -31,3 +31,11 @@
 .localeDraft button{justify-self:start}
 @media(max-width:640px){.localePair{grid-template-columns:1fr}.localeItem{grid-template-columns:minmax(0,1fr) auto}.localeItem label{grid-column:1/-1}}
 @media(prefers-reduced-motion:no-preference){.localeDesk[open],.localePair{animation:reveal .15s ease-out}}
+.localeAutomatic{margin:.8rem 0;padding:.65rem .85rem;border:1px solid #7c999577;border-inline-start:.25rem solid #359581;background:#2caa8f0f;border-radius:.6rem}
+.localeAutomatic .line{justify-content:space-between;flex-wrap:wrap;gap:.25rem .75rem}
+.localeAutomatic p{margin:.45rem 0;line-height:1.6}
+.localeAutomatic small{flex:1 1 18rem}
+.localeAutomatic button{margin-inline:0}
+.localeAutoState{display:grid;gap:.15rem;max-width:17rem;font-variant-numeric:tabular-nums}
+@media(prefers-reduced-motion:no-preference){.localeAutomatic{animation:reveal .15s ease-out}}
+@media(max-width:640px){.localeAutomatic button{width:100%}.localeAutoState{max-width:none}}
