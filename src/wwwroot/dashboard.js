@@ -60,8 +60,6 @@ async function refreshDashboard(){
     if(choiceDetail?.pending&&!data.items.some(x=>x.number===choiceDetail.sequence))choiceDetail=null
     if(choiceDetail?.choice&&data.wordmark?.choice.id===choiceDetail.choice.id)choiceDetail=data.wordmark
     showWordmark(choiceDetail?.choice?choiceDetail:data.wordmark)
-    el('waitingCount').textContent=(data.items.length+Number(wordmarkPending(data.wordmark)))+dgText('件')
-    el('decisionMine').closest('.decisionOrder').hidden=!data.items.length
     el('lateCount').textContent=late?dgText('期限超過 ')+late+dgText('件'):dgText('期限超過なし')
     el('coverageValue').textContent=data.percent==null?dgText('未測定'):data.percent+'%'
     el('coverageRatio').textContent=data.required?data.satisfied+' / '+data.required+dgText('件が合格'):dgText('承認済み要件なし')
@@ -109,6 +107,7 @@ async function refreshDashboard(){
     if(!token)throw error
     el('decisionError').hidden=false
     el('decisionError').textContent=dgText('集計できませんでした。権限と接続を確認して、判断待ちを更新してください。')
+    documentAlerts.render()
   }
 }
 function decisionBillButton(id){
@@ -151,7 +150,7 @@ function showDecisions(){
   const drafts=new Map([...list.querySelectorAll('textarea')].map(t=>[t.closest('article').dataset.request,t.value]))
   list.replaceChildren()
   const rows=dashboard.items.filter(x=>choiceDetail?.pending?x.number===choiceDetail.sequence:!el('decisionMine').checked||x.actionable)
-  if(!rows.length&&!wordmarkPending(dashboard.wordmark))list.append(node('p',dashboard.items.length?dgText('現在の役割で対応できる案件はありません。'):dgText('現在、判断待ちはありません。'),'decisionEmpty'))
+  if(!rows.length&&!wordmarkPending(dashboard.wordmark))list.append(node('p',el('decisionMine').checked?dgText('現在の役割で対応できる案件はありません。'):dgText('現在、判断待ちはありません。'),'decisionEmpty'))
   for(const x of rows.slice(0,decisionLimit)){
     const card=node('article','','decisionCard')
     card.dataset.request=x.id
@@ -188,6 +187,7 @@ function showDecisions(){
     list.append(card)
   }
   el('moreDecisions').hidden=rows.length<=decisionLimit
+  documentAlerts.render()
 }
 el('decisionMine').onchange=()=>{
   if(!leaveDecision()){el('decisionMine').checked=!el('decisionMine').checked;return}
@@ -202,9 +202,9 @@ el('moreDecisions').onclick=()=>{
   moveFocus(el('decisionRows').children[index].querySelector('h3'))
 }
 el('decisionRefresh').onclick=()=>run(async()=>{
-  showDocumentTask()
+  const documentsLoaded=await documentAlerts.refresh()
   await refreshDashboard()
-  if(dashboard)return dgText('判断待ちを更新しました。')
+  if(dashboard&&documentsLoaded)return dgText('判断待ちを更新しました。')
 })
 
 const wordmarkPending=w=>!!w&&!w.stale&&!w.choice.option

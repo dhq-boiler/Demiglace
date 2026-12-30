@@ -20,6 +20,8 @@ function clearBoard(){
   el('move').close()
   for(const id of ['notices','results','workflow','ownerFilter','matches']) el(id).replaceChildren()
   el('inbox').open=false
+  receipt=0
+  el('inbox').dataset.unread='0'
   el('bell').textContent=dgText('通知')
   filters.forEach(id=>el(id).value='')
 }
@@ -438,10 +440,8 @@ async function loadInbox(before){
   if(version!==inboxVersion) return
   receipt=data.total
   cursor=data.items.at(-1)?.seq
-  el('bell').textContent=dgText('通知　未読 ')+(data.total-data.seen)+dgText(' 件')
   el('inbox').dataset.unread=data.total-data.seen
   updateUnread()
-  el('readAll').disabled=data.total===data.seen
   el('older').hidden=!data.more
   const list=el('notices')
   list.replaceChildren()
@@ -454,14 +454,11 @@ async function loadInbox(before){
     }
     row('notices',(seq>data.seen?dgText('未読　'):'')+(n.action.startsWith('go:')?dgText('状態変更'):actions[n.action])+(n.version?dgText(' ／ 手順 v')+n.version:'')+' ／ '+n.by+' ／ '+new Date(n.at).toLocaleString(dgPreferences.locale),detailButton(x))
   }
-  if(!data.total) list.textContent=dgText('通知はありません。')
+  if(!data.total) list.textContent=documentAlerts.noIssues
 }
-el('readAll').onclick=()=>run(async()=>{
-  await api('/'+selected+'/notifications/read','POST',{through:receipt})
-  await loadInbox()
-})
+el('readAll').onclick=()=>run(()=>documentAlerts.markRead(true))
 el('older').onclick=()=>run(()=>loadInbox(cursor))
-el('latest').onclick=()=>run(()=>loadInbox())
+el('latest').onclick=()=>run(async()=>{await documentAlerts.refresh(); await loadInbox()})
 setInterval(async()=>{
   if(busy || document.hidden || !selected || el('issues').hidden || el('inbox').open || el('move').open) return
   try{await loadInbox()}catch{el('bell').textContent=dgText('通知を取得できません。更新してください。')}

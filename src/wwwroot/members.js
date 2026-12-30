@@ -113,6 +113,7 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     body:JSON.stringify(body),signal:AbortSignal.timeout(10000)
   })
   if (!response.ok) {
+    if(response.status!==401&&path.includes('/notifications/read'))throw Object.assign(new Error(),{status:response.status})
     if(response.status!==401&&path.includes('/decision-records'))throw Object.assign(new Error(),{status:response.status})
     // Publication paths also match the proposal and requirements handlers below.
     if(response.status!==401 && /^\/[^/]+\/guest\/(?:documents|locales)(?:[/?]|$)/.test(path))
@@ -471,6 +472,7 @@ async function refreshProject(id,duty,strict=false){
   initProtection(dutyRoles)
   await initIssues(dutyRoles)
   if(dutyRoles.includes('legislate')) await loadChamber()
+  await documentAlerts.refresh()
   await initDashboard(dutyRoles)
   if(!dutyRoles.includes('manage')) return
   const project = await api('/'+selected+'/members')

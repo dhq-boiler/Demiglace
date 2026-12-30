@@ -27,6 +27,8 @@ let readerView='',readerPage=0,readerGeneration=0
 function resetReader(){
   readerGeneration++
   readerView=''
+  el('readerNotices').hidden=true
+  el('readerNotices').replaceChildren()
   issueLanguage.setSummary(null)
   el('viewReader').hidden=true
   for(const id of ['viewContent','viewHeading','viewHint','viewPage'])el(id).replaceChildren()
@@ -71,7 +73,9 @@ function renderView(view,data){
 async function openReader(id,n=0){
   issueLanguage.setSummary(null)
   const generation=++readerGeneration
-  if(id==='decisions')showDocumentTask()
+  el('readerNotices').hidden=true
+  el('readerNotices').replaceChildren()
+  if(id==='decisions'||id==='inbox')documentAlerts.refresh()
   el('viewBack').textContent=id==='inbox'?dgText('新しい40件'):dgText('前の40件')
   el('viewMore').textContent=id==='inbox'?dgText('以前の40件'):dgText('次の40件')
   readerView=id
@@ -83,6 +87,11 @@ async function openReader(id,n=0){
   el('viewContent').textContent=dgText('読み込み中…')
   el('viewPage').textContent=''
   el('viewBack').hidden=el('viewMore').hidden=true
+  if(id==='inbox'&&!dutyRoles.some(r=>r==='manage'||r==='audit')){
+    el('viewHint').textContent=documentAlerts.inboxLabel
+    el('viewContent').replaceChildren()
+    return
+  }
   if(id==='decisions'&&documentOnly()){
     el('viewHint').textContent=dgText('文書の改訂案を確認できます。')
     el('viewContent').replaceChildren()

@@ -50,8 +50,12 @@ function dutyAccess(roles){
     views.decisions??=dgText('閲覧のみ ・ 議決待ちと要件の充足状況')
   if(has('manage')||has('audit')){
     views.issues??=dgText('閲覧のみ ・ 課題の件名・状態・優先度')
-    views.inbox??=dgText('閲覧のみ ・ 自分宛ての通知履歴')
+    if(has('audit'))views.inbox=dgText('閲覧のみ ・ 自分宛ての通知履歴')
     views.clients??=dgText('閲覧のみ ・ 発行先・権限・有効期限')
+  }
+  if(roles.length&&!has('audit')){
+    views.decisions??=dgText('文書の改訂案を確認')
+    views.inbox??=documentAlerts.inboxLabel
   }
   if(has('audit')){
     views.protection=dgText('閲覧のみ ・ 保存方針・保護期限・削除状況')
@@ -93,7 +97,7 @@ function clearDuty(){
   resetReader()
   resetCharterPage()
   resetDocuments()
-  resetDocumentTask()
+  documentAlerts.clear()
   el('projectRole').textContent=''
   chosenDuty=''
   dutyRoles=[]

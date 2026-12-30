@@ -1,6 +1,28 @@
 .projectDocument,#docDialog{min-width:0;overflow-wrap:anywhere}
 .documentTask:not(:empty){margin:.8rem 0;padding:.85rem 1rem;border:1px solid #baded1;border-radius:.75rem;background:#ecf9f4}
-.documentTask a{margin-left:auto}
+.proposalCard{display:flex;align-items:center;gap:.8rem 1.2rem;justify-content:space-between;flex-wrap:wrap;overflow-wrap:anywhere;color:var(--ink)}
+.proposalCard a{display:inline-flex;align-items:center;min-height:2.5rem;font-weight:650;color:var(--teal);text-underline-offset:.18em}
+.proposalCard a::after{content:"→";padding-inline-start:.5rem}
+.proposalInfo{display:grid;gap:.35rem;flex:1 1 25rem;min-width:0}
+.proposalInfo p{margin:0;font-size:.95rem}
+.proposalMeta{display:flex;align-items:center;flex-wrap:wrap;gap:.35rem .65rem}
+.proposalMeta:first-child{color:var(--muted);font-size:.88rem}
+.proposalUnread{color:var(--teal);display:inline-flex;align-items:center;gap:.35rem}
+.proposalUnread::before{content:"";width:.5rem;height:.5rem;border-radius:50%;background:currentColor}
+:is(#documentNotices,#readerNotices){margin-block:.8rem;padding-bottom:1rem;border-bottom:1px solid var(--line)}
+:is(#documentNotices,#readerNotices) h3{margin:.2rem 0}
+:is(#documentNotices,#readerNotices) .proposalCard{padding:.9rem .25rem;border-top:1px solid var(--line);margin-top:.4rem}
+#decisions .documentTask{margin:.6rem 1.2rem 1rem}
+#railNav .decisionBadge:not(:empty){margin-left:auto;font-weight:700;font-size:.8rem;line-height:1.55;border:1px solid currentColor;border-radius:1rem;padding-inline:.45rem}
+@media(max-width:600px){
+  #decisions .documentTask{margin:.5rem .75rem}
+  .proposalCard{gap:.35rem}
+}
+@media(prefers-reduced-motion:no-preference){
+  .proposalCard{animation:reveal .16s ease-out}
+  .proposalCard a::after{transition:transform .16s ease-out}
+  .proposalCard a:is(:hover,:focus-visible)::after{transform:translateX(.2rem)}
+}
 .docHead h3,.docReview p,.docReason,.docSheet h4{margin:.45rem 0}
 .docSheet,.docAlert,.docHistory{margin:.9rem 0}
 .docSheet{padding:clamp(.85rem,2vw,1.5rem);border:1px solid var(--line);border-radius:1rem;background:white;box-shadow:var(--shadow)}

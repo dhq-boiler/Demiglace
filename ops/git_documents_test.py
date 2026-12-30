@@ -179,12 +179,16 @@ def exercise(compose, repo, directory, save, config):
     vote(second,"pm")
     waiting=vote(second,"po")
     assert waiting["change"]["status"]=="pending" and waiting["current"]==old
+    assert call(both,doc+"/notifications")["task"]["stage"]=="integration"
     integrate(second,first_sha,expect=409)
     save("上限を30件へ",{"docs/requirements/limits.md":"# 件数の上限\n\n31件目は追加できません。"})
     publish(config,directory)
     assert not call(owner,doc)["git"]["match"]["valid"]
     assert not call(both,doc+"/pending")["git"]["valid"]
+    assert call(both,doc+"/notifications")["task"]["stage"]=="gitCheck"
     third=submit(member,proposal(1,second))
+    notices=call(both,doc+"/notifications")
+    assert notices["results"][-1]["stage"]=="superseded" and notices["task"]["stage"]=="analysis"
     assert third["analysis"] is None and not third["approvals"]
     assert call(audit,doc+"?number=2")["change"]["status"]=="superseded"
     external(second,409)
@@ -203,6 +207,7 @@ def exercise(compose, repo, directory, save, config):
     assert merged!=third["git"]["commit"]
     integrate(third,different,expect=409)
     integrate(third,merged,audit,403)
+    assert call(both,doc+"/notifications")["task"]["stage"]=="publish"
     if ui("publish"):
         accepted=call(member,doc)
     else:
@@ -211,6 +216,9 @@ def exercise(compose, repo, directory, save, config):
     assert [x["revision"] for x in accepted["current"]]==[2,1,1]
     assert accepted["git"]["current"]["integratedCommit"]==merged
     assert accepted["change"]["before"]==old
+    notices=call(both,doc+"/notifications")
+    assert not notices["task"] and notices["results"][-1]["stage"]=="approved"
+    print("PASS G2 #180 Git integration, stale reference, replacement, publish and approval notifications")
     print("PASS G3 re-review on moved HEAD, both approvals, no partial integration, merged contents across all chapters, branch deletion")
     save("直接変更",{"docs/basic.md":"# 新しい画面"})
     publish(config,directory)

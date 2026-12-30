@@ -119,7 +119,8 @@ sealed partial class Store
 
     public object GitDocuments(Guid project,Human actor,GitDocumentInput input,bool preview)
     {
-        var grant=Find(project,actor.Id).Members[actor.Id];
+        var p=Find(project,actor.Id);
+        var grant=p.Members[actor.Id];
         if(grant.Allows("audit"))throw new Denied(403);
         var head=DocumentIndex(project);
         if(head.Latest!=input.Latest)throw new Denied(409);
@@ -156,7 +157,7 @@ sealed partial class Store
         var now=DateTimeOffset.UtcNow;
         if(prior is {Status:"pending"})
         {
-            Save($"{DocumentsKey(project)}/{prior.Number}",prior with {Status="superseded",ClosedBy=actor.Name,ClosedAt=now});
+            SaveDocumentDecision(p,prior with {Status="superseded",ClosedBy=actor.Name,ClosedAt=now});
             Log(project,actor.Id,"document.replace",prior.Id,$"proposal={prior.Number}");
         }
         var number=checked(head.Latest+1);

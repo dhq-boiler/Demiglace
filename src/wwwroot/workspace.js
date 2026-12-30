@@ -124,11 +124,13 @@ function route(){
   }
   return {project,id:Object.keys(routes).find(k=>routes[k]===part),number}
 }
-function navigateTo(id){
+function navigateTo(id,href){
   return event=>{
     if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button>0)return
     event.preventDefault()
-    if(!busy)showPage(id,'push',true)
+    if(busy)return
+    if(href)history.pushState(null,'',href)
+    showPage(id,href?'replace':'push',true)
   }
 }
 el('projectOverview').onclick=navigateTo('overview')
@@ -142,10 +144,11 @@ function drawOverview(){
     link.onclick=navigateTo(key)
     link.append(workspaceIcon(key),node('strong',label),node('span',dutyAccess(dutyRoles)[key]))
     if(key==='issues'&&!usesReader(key))link.append(node('b',refs.length+dgText('件')))
-    if(key==='decisions'&&dashboard)link.append(node('b',dgText('判断待ち ')+el('waitingCount').textContent))
+    if(key==='decisions')link.append(node('b','','proposalCount'))
     link.append(workspaceIcon('next'))
     links.append(link)
   }
+  documentAlerts.counts()
 }
 function updateIssueTab(id){
   const section={reportTop:dgText('詳細'),playback:dgText('再現と検証'),activity:dgText('再現手順'),comments:dgText('タイムライン')}
@@ -183,7 +186,8 @@ function showPage(id,mode='push',focus=false,invite=false){
   if(id==='records'&&(changed||focus||mode==='push'||!el(id).childElementCount))recordDesk.open(recordId)
   if(changed)observeIssues()
   describeDuty(id)
-  if(documentPages[id]&&(changed||focus||!el(id).childElementCount))openDocuments(id)
+  if(documentPages[id]&&(changed||focus||!el(id).childElementCount))
+    openDocuments(id,mode==='replace'&&route().project===selected?linkedProposal(id):null)
   if(id==='charter'&&(changed||focus||!charterLoaded))loadCharterPage()
   if(id==='pulls'&&(changed||focus||mode==='push'))prDesk.open(prRoute)
   if(id==='trialBudget' && !busy && (changed || !el('trialSummary').childElementCount))enterTrialBudget()
@@ -191,8 +195,8 @@ function showPage(id,mode='push',focus=false,invite=false){
     queueMicrotask(()=>openQuote(el('quoteOutput').dataset.quote))
   const detail=issuePages.includes(id)
   const inspect=usesReader(id)
-  if(id!=='decisions')resetDocumentTask()
-  else if(!inspect&&(changed||focus))showDocumentTask()
+  if(id!=='decisions')documentAlerts.hideTask()
+  if((id==='decisions'||id==='inbox'||id==='overview')&&(changed||focus)&&!inspect)documentAlerts.refresh()
   const managing=id==='admin'&&!inspect&&dutyRoles.includes('manage')
   if(managing&&(focus||changed||mode==='push')){
     showMemberGroup(false)
@@ -337,6 +341,7 @@ function updateNavigation(){
       link.title=action
       if(action.startsWith(dgText('閲覧のみ')))link.append(node('small',dgText('閲覧'),'readBadge'))
       if(id==='inbox')link.append(node('span','','unread'))
+      if(id==='decisions')link.append(node('span','','decisionBadge'))
       link.onclick=navigateTo(id)
       if(id==='charter'||id==='records'||documentPages[id]){
         if(!documents){
@@ -378,8 +383,7 @@ for(const link of document.querySelectorAll('#issueNav a,#shortcuts a')){
   }
 }
 function updateUnread(){
-  const badge=el('railNav').querySelector('.unread')
-  if(badge)badge.textContent=Number(el('inbox').dataset.unread)||''
+  documentAlerts.counts()
 }
 function updateStatePicks(selectedState){
   const box=el('statePicks')
