@@ -70,6 +70,10 @@ def worker(folder):
             raise AssertionError("Unexpected source field")
         except ValueError:
             assert sent == [True]
+        job["until"] = (datetime.now(timezone.utc) - timedelta(seconds=1)).isoformat()
+        assert runner.once(post, model, folder) == "cancelled"
+        assert sent == [True] and not (folder / "pending.json").exists()
+    print("PASS G4 expired grant after input retrieval cancels before model invocation")
     print("PASS worker single subscription call, no tools or extra fields, ambiguous result and interrupted receipt")
 
 

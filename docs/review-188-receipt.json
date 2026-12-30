@@ -1,0 +1,55 @@
+{
+  "issue": 188,
+  "commit": "b5e5f1510e495cbc9552c058ed4dead1f700c2ad",
+  "web": "1.0.42",
+  "publicationRevision": 135,
+  "charter": {
+    "previous": 6,
+    "current": 7,
+    "titleOnly": [
+      "ja",
+      "en"
+    ],
+    "article": "7-2",
+    "verified": [
+      "defaultPublic",
+      "specificVulnerabilityRisk",
+      "internalReason",
+      "revisitAfterFix"
+    ],
+    "unchanged": [
+      "quorum",
+      "requiredYes",
+      "separateAuthor",
+      "autoComplete",
+      "pmoAcceptance",
+      "policy"
+    ]
+  },
+  "issues": {
+    "preserved": 158,
+    "summaryOnly": 7,
+    "newlyListed": 29,
+    "createdPublic": 1,
+    "total": 188,
+    "fields": [
+      "number",
+      "title",
+      "body",
+      "state",
+      "tags"
+    ],
+    "expectedSha256": "54577258CD400DF65C613BB4452F7A9E5E1D28EEEBE39C0C4102CE38E2932DC1",
+    "publishedSha256": "54577258CD400DF65C613BB4452F7A9E5E1D28EEEBE39C0C4102CE38E2932DC1",
+    "events": {
+      "created": 30,
+      "tags": 29,
+      "step": 89
+    },
+    "comments": 0,
+    "personalAliases": 0,
+    "otherEvents": 0,
+    "aiGrants": 0
+  },
+  "verificationSha256": "DD97B8BA4308A457827B1E923207A59CE59AE53D6D1DEF9574EE8F2E04F8C524"
+}

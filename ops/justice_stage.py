@@ -3,7 +3,7 @@ from pathlib import Path
 import json
 import shutil
 import sys
-from justice_ai import fingerprint
+from justice_ai import fingerprint, FIXTURES
 
 root=Path(__file__).resolve().parents[1]
 
@@ -16,7 +16,10 @@ def stage(target):
     for name in ('src','experiments/governance','artifacts/ui/node_modules/playwright-core'):
         shutil.copytree(root/name,suite/name,ignore=shutil.ignore_patterns('__pycache__','obj','*.user','.vs',
             *(['bin'] if name=='src' else [])))
-    for name in ('ops/self-decision.ps1','ops/decision_records_ux.cjs','ops/session_restore_ux.cjs',
+    for name in ('ops/decision_followup_ux.cjs','ops/followup_runner.py','ops/triage_runner.py',
+                 'ops/public_translation_review_ux.cjs','ops/settings_ux.cjs','ops/ai_completion_ux.cjs',
+                 'ops/self-work.ps1','ops/self-visibility-test.ps1','docs/review-188-receipt.json',
+                 'ops/self-decision.ps1','ops/decision_records_ux.cjs','ops/session_restore_ux.cjs',
                  'ops/initial_tags_ux.cjs','ops/document_notifications_ux.cjs',
                  'ops/public_translation_runner.py','ops/automatic_translation_ux.cjs',
                  'docs/review-161-168-receipts.json','ops/member_translation_ux.cjs',
@@ -49,7 +52,6 @@ def stage(target):
     from development_review_test import check_implementations
     import hashlib
     # Historical sources are test inputs, never part of the deployed application.
-    from public_acceptance_test import FIXTURES
     for number, digest in FIXTURES.items():
         path = root/'artifacts'/f'review-{number}.zip'
         if path.exists():

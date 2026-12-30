@@ -11,7 +11,7 @@ import hashlib
 import tempfile
 import sys
 
-from justice_ai import CATALOG, CATALOG_DIGEST, evaluate, fingerprint, save_proof
+from justice_ai import CATALOG, CATALOG_DIGEST, FIXTURES, evaluate, fingerprint, save_proof
 from justice_env import child_env
 
 HOME=Path(os.environ['LOCALAPPDATA'])/'Demiglace'/'justice'
@@ -83,11 +83,19 @@ def match_candidate(root, config, job, active):
             objects[path]=(mode,kind,sha)
         # Never execute files supplied by a PR. Only the preinstalled suite can run.
         checked=set()
+        # Historical fixtures are absent from Git. They are pinned independently of the candidate tree.
+        fixtures={f'artifacts/review-{n}.zip': sha for n,sha in FIXTURES.items()}
         for file in root.rglob('*'):
             name=file.relative_to(root).as_posix()
             if not file.is_file() or '__pycache__' in file.parts or name.startswith('artifacts/ui/node_modules/'):
                 continue
             data=file.read_bytes()
+            if name in fixtures:
+                if file.is_symlink() or name in objects or hashlib.sha256(data).hexdigest()!=fixtures[name]:
+                    raise ValueError('suite fixture mismatch')
+                continue
+            if name not in objects:
+                raise ValueError('suite coverage mismatch')
             digest=hashlib.sha1(b'blob '+str(len(data)).encode()+b'\0'+data).hexdigest()
             mode,kind,sha=objects[name]
             if mode not in ('100644','100755') or kind!='blob' or digest!=sha:

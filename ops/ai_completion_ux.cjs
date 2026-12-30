@@ -71,7 +71,7 @@ async function check(browser,lang,width){
     .filter(n=>n.scrollWidth>n.clientWidth+1).map(n=>n.id||n.outerHTML.slice(0,50)))
   assert.deepEqual(layout,[])
   await p.locator('#flowCompletion').evaluate(e=>e.scrollIntoView({block:'center'}))
-  await p.locator('#flowEditor').screenshot({path:'artifacts/187-flow-'+lang+'.png',animations:'disabled'})
+  if(!process.env.DG_TEST_UUID)await p.locator('#flowEditor').screenshot({path:'artifacts/187-flow-'+lang+'.png',animations:'disabled'})
   assert.deepEqual((await save(p)).routes,[{from:'working',to:'review'}])
   await p.waitForSelector('#charterGraph path.autoEdge',{state:'attached'})
   assert.match(await p.innerText('#charterCompletion'),en?/In progress → In review/:/対応中 → 確認待ち/)

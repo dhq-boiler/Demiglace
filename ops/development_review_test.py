@@ -468,7 +468,132 @@ def automatic_translation():
     observe(5, '他案件での専用キー使用は401。既存の訳・手動依頼を保全し、141件の一括承認と重複拒否を検査。日英・1360/360px、公開・メンバー両画面のAI表示と原文切替を確認。')
 
 
-BUILT_INS = {181:automatic_translation,180:document_notifications,173:initial_tags,172:session_restore,171:decision_records,
+def proposal_diff():
+    run('justice_scope.py', '103', require=[
+        'G1 two edits among 100 lines', 'G2 distinct edits within a line', 'G3 minimal insertions',
+        '#182 G1-G5 separate changes, line numbers, text-only content, full context, keyboard and layout ja 1360 light',
+        '#182 G1-G5 separate changes, line numbers, text-only content, full context, keyboard and layout en 360 dark',
+        'D4 two explicit roles', 'D5 concurrency', 'D6 documents', 'review scope 103'])
+    run('git_documents_test.py', require=[
+        'G1 local and remote', 'G2 manager-only', 'G5 initial settings', 'G3 re-review', 'G4 stale'])
+    observe(1, '100行の2行目と99行目の修正を分離し、間の96行に変更の強調なし。旧・新行番号、追加・削除行と変更語句を照合。')
+    observe(2, '重複行、空行、空白、改行、絵文字、長い日本語を含む48,000文字で原文を復元。16,929例の編集数を独立計算と照合。')
+    observe(3, '通常発議の前後移動・全文切替、Git文書の章別差分・現在位置を照合。新規、全削除、同一内容、Git取得の47,999・48,000・48,001文字を検査。')
+    observe(4, '記法を文字として表示し要素を生成しない。表示操作で更新せず、両承認・失効、旧版拒否と再起動後の現行版・履歴を確認。')
+    observe(5, '日本語明色1360px、英語暗色360pxで折返し、キーボード移動と動き低減を確認。通常発議、Gitの再照合と統合の回帰を実施。')
+
+
+def pending_decisions():
+    run('document_notifications_test.py', '--ui', require=[
+        'G1 author, PM, PO', 'G3 receipt persists', 'G5 single proposal shortcut',
+        'G5 dual-role dashboard', 'G5 PM-only documents', 'G4/G5 network recovery',
+        'G4 lost role', 'G5 outcomes in order', 'G2 analysis, clarification'])
+    run('wordmark_test.py', '--choices', '--scope', require=[
+        'project paths, issue number', 'choice privacy:', 'choice screen:', 'choice history:', 'review scope 79'])
+    observe(1, '判断待ち0件はリンクなし、1件は発議・審議・選択の対象へ直接、2件は一覧にフォーカス。担当絞り込み後の件数も照合。')
+    observe(2, '現在の判断待ちを選定済み履歴より上に表示。過去の選択の詳細、差し替え済み発議の元の番号、古い依頼の失効を照合。')
+    observe(3, '3文書の発議を兼任者でも1件と数え、既読後も判断とリンクは保持。通常審議・選択依頼のリンク、明示選択と二重回答の拒否を確認。')
+    observe(4, 'PM単独・兼任・閲覧者の対象を分離。権限失効、通信断と復旧、別案件へ切替後の遅延応答で古い導線が残らないことを検査。')
+    observe(5, '日英・明暗・1340/360pxで操作と表示幅を確認。キーボード、動き低減、戻る・再読込、選定履歴と課題の回帰を確認。')
+
+
+def decision_followup():
+    run('decision_followup_test.py', '--ui', require=[
+        'worker single subscription call', 'G4 expired grant', 'G1 opted-in choice', 'G2 superseded', 'G3 private fields',
+        'G4 stop, resume', 'G5 consent, option changes', 'removal of dedicated builder'])
+    observe(1, '許可した選択結果から合成の作業1件を起票。初回タグ後に指定担当へ渡し着手計画を内部登録。決定と課題を双方向に追跡。曖昧な回答は保留。')
+    observe(2, '選択の確定と文書の両承認で起動し、片方の承認だけでは起動なし。差し替え・却下・撤回を除外し、文書本文と分析原文の送信なし。')
+    observe(3, '模擬モデルに渡る項目を照合。内部情報、危険な入出力、指定外担当、古い許可や他案件を拒否。担当の登録解除で未消化の許可も失効。')
+    observe(4, '同時取得は1件だけ。応答喪失後の同一結果の再送、期限切れ、停止・再開、再起動、中断、人の編集を検査し、二重起票・二重着手なし。')
+    observe(5, '意思決定・発議の許可と取消、課題へのリンクと履歴を照合。日本語明色、英語暗色360px、キーボードと動き低減で確認。')
+
+
+def translation_review():
+    run('public_translation_review_test.py', '--ui', require=[
+        'G1 off by default', 'G2 neutral statements', 'G2 rewritten fenced code', 'G4 immediate checks', 'G3 stale source',
+        'G5 activate ja 1360', 'G5 activate en 360', 'G5 manual ja 1360', 'G5 manual en 360'])
+    run('public_translation_review_test.py', '--capacity', require=['G4 overflow keeps every full draft'])
+    run('automatic_translation_worker_test.py', require=['G1 299.999999', 'G2 G4 unexpected source'])
+    run('automatic_translation_test.py', '--ui', require=[
+        'G1 G5 automatic English', 'G2 source warnings', 'G3 no stale publication',
+        'G4 restart', 'G5 durable AI attribution', 'G3 project made Private'])
+    run('public_translation_batch_test.py', require=[
+        '#166 G1 141 drafts', '#166 G1 G4 G5 ja 1360', '#166 G1 G4 G5 en 320', '#166 G2 G3 exact public texts'])
+    observe(1, '初期無効。既存の翻訳担当と手入力の合成訳案をプレビューで対象2件・保留7件に分離。有効化後の新規訳も同じ基準で検査。追加のAI送信なし。')
+    observe(2, '数字・リンク・コード・チェック項目の改変、電話番号や危険な指示を保留し、正常訳だけを公開。原文警告と不正な訳文の双方を検査。')
+    observe(3, '改版・旧回答、期限失効、権限喪失、非公開化、緊急停止と他案件での操作を拒否。承認済み訳と公開対象外の情報を保護。')
+    observe(4, '同一応答の再送、競合、容量超過で一部だけ公開されず訳案を保持。容量回復後の再検査、再起動後の履歴、撤回後の再公開防止を確認。')
+    observe(5, '日英1360/360pxで有効化・手入力・保留理由を確認。公開とメンバー画面、既存自動翻訳、141件の一括承認・320pxキーボード操作が合格。')
+
+
+def settings_pages():
+    run('settings_test.py', require=[
+        'G1 permission changes', 'G1 reader, auditor',
+        *['G2–G5 project actions, nested links, personal controls, reload, history, keyboard, layout '+mode
+          for mode in ('ja 1360','en 360')]])
+    run('issue_agents_test.py', '--shortcuts', '--scope', require=[
+        'shortcut modes:', 'shortcut markdown:', 'review scope 87'])
+    run('ux_test.py', '--session', '--scope', require=[
+        'G3 signed out, malformed storage, expired session, sign-in and logout 1360',
+        'G5 language, theme, keyboard, fit and motion preference 360'])
+    run('guest_cards_test.py', require=['G1 public roles', 'G3 list, filters, board, keyboard, PO preview and no unintended publication 360 en'])
+    observe(1, '基本情報、公開範囲、文書公開、翻訳、メンバーへの入口と役割別の表示を照合。閲覧・監査と権限失効を確認し、別案件の設定操作なし。')
+    observe(2, '案件未選択でも言語・テーマ・実行キーを個人設定から操作。ブラウザーでの保存と再読込を確認し、プロジェクトへの書き込みなし。')
+    observe(3, '設定の直リンク、子画面から戻る操作、再読込、案件切替後の権限と表示内容を照合。')
+    observe(4, '日本語1360px・英語360px、明暗、キーボードと動き低減で表示幅と操作を確認。')
+    observe(5, '既存設定、Markdown入力での実行キー・IME・連打、ログイン前とログアウト、公開一覧・ボード・POプレビューを回帰検査。')
+
+
+def ai_completion():
+    run('ai_completion_test.py', '--ui', require=[
+        'G1 initial off', 'G2 zero boundary', 'G2 active job', 'G3 stop, denied reader',
+        'G4 concurrent zero', 'G3 moving into approval', 'G1–G4 custom states',
+        'G5 keyboard, toggle, remove, discard, timeline, reduced motion and viewport ja 1360',
+        'G5 keyboard, toggle, remove, discard, timeline, reduced motion and viewport en 360',
+        'G5 read-only diagram'])
+    run('review_handoff_test.py', '--ui', '--scope', require=[
+        'G1 default off', 'G2 acquire, return', 'G3 duplicate', 'G4 only valid registered',
+        'G5 1360 review roles', 'G5 360 review roles'])
+    observe(1, '初期無効で遡及なし。管理者だけが既存経路を指定でき、独自の状態名・改名後にも動作。経路変更で旧設定は無効。')
+    observe(2, '有効なAI担当の残工数0の明示報告だけ遷移。残あり、未割当、人、PMO、停止したAI、通常編集、コメント、初動計画では遷移なし。')
+    observe(3, '閲覧者、権限失効、緊急停止、タグ未設定、案件間の誤操作を拒否。承認段階に進んでも自動承認や自動完了なし。')
+    observe(4, '競合した報告の成功は1回・遷移は1段。報告と遷移を別版で記録し、PMO移管後も実装者を保持。再送、自己審査、未登録・証拠不足の完了を拒否。')
+    observe(5, '設定・取消・履歴、閲覧専用の遷移図と移管表示を日英・明暗・1360/360px・キーボード・動き低減で確認。')
+
+
+def public_creation():
+    run('self_visibility_test.py', require=[
+        'normal creation pins', 'vulnerability reason only', 'a missing, blank', 'scope, permission',
+        'synthetic project-private', 'public payload', 'stopped project'])
+    run('issue_agents_test.py', '--charter', '--scope', require=[
+        'charter screen:', 'charter permissions:', 'charter rules:', 'review scope 83'])
+    run('guest_cards_test.py', require=[
+        'G1 public roles', 'G2 PO-only', 'G3 list, filters, board, keyboard, PO preview and no unintended publication 1360 ja',
+        'G4 public names', 'G5 192 MiB preview'])
+    receipt = json.loads(read_fixed('review-188-receipt.json', '83202b534c7aa177023f371cb62a171f15c91c51c0763e13930c08bf0bbfd7c3'))
+    assert receipt['issue'] == 188 and receipt['publicationRevision'] == 135
+    charter = receipt['charter']
+    assert (charter['previous'], charter['current'], charter['titleOnly']) == (6, 7, ['ja', 'en'])
+    assert charter['article'] == '7-2' and charter['verified'] == [
+        'defaultPublic','specificVulnerabilityRisk','internalReason','revisitAfterFix']
+    assert charter['unchanged'] == ['quorum','requiredYes','separateAuthor','autoComplete','pmoAcceptance','policy']
+    rows = receipt['issues']
+    assert rows['preserved'] == 158 and rows['summaryOnly'] == 7 and rows['newlyListed'] == 29
+    assert rows['createdPublic'] == 1 and rows['total'] == rows['preserved'] + rows['newlyListed'] + 1
+    assert rows['fields'] == ['number','title','body','state','tags']
+    assert rows['expectedSha256'] == rows['publishedSha256'] and re.fullmatch('[A-F0-9]{64}', rows['expectedSha256'])
+    assert rows['events'] == dict(created=30, tags=29, step=89)
+    assert all(rows[k] == 0 for k in ('personalAliases','comments','otherEvents','aiGrants'))
+    observe(1, '合成Webと実際の起票コマンドで通常課題を一般公開。設定版を固定し、内部番号2に対応する公開番号1へのURLと掲載本文を照合。')
+    observe(2, '脆弱性修正の限定理由は内部コメントにだけ保存。非公開の課題・理由・内部IDの露出なし。理由の空欄、空白だけ、501文字を拒否。')
+    observe(3, '公開停止、権限失効、別案件、版競合、不適切な入力、部分失敗時の発行回数を検査。非公開への自動切替や二重起票なし。')
+    observe(4, '照合記録で第7条の2の原則公開、具体的な危険に限る例外・理由記録と修正後の見直しを確認。第6版から第7版は日英表題だけ変更。合成案件で過去版と議決条件を再検証。')
+    observe(5, '匿名集計で既存158件中の概要のみ7件を維持。公開29件と新規1件の件名・本文・状態・タグが一致し、履歴148件に内部コメント・人名なし。合成試験でPOの表示名許可と撤回も確認。')
+
+
+BUILT_INS = {188:public_creation,187:ai_completion,186:settings_pages,185:translation_review,
+     184:decision_followup,183:pending_decisions,182:proposal_diff,
+     181:automatic_translation,180:document_notifications,173:initial_tags,172:session_restore,171:decision_records,
      170:document_outline, 169:public_cards, **dict.fromkeys(range(161, 169), translation_acceptance),
      **dict.fromkeys(range(145, 161), public_acceptance),124:tab_projects,125:assignments,126:participation,127:publication,128:charter_guard,129:runtime,130:translations,131:passages,132:version,133:release,
      134:handoff,135:handoff,136:reload_focus,137:pull_requests,138:issue_transitions,

@@ -36,7 +36,7 @@ async function exercise(browser,lang,width){
     assert.match(await policy.innerText(),ja?/検査合格 2件・保留 7件/:/2 passed · 7 held/)
     await history.press('Enter')
     await fit()
-    await page.screenshot({path:'artifacts/185-activate-'+lang+'.png'})
+    if(!process.env.DG_TEST_UUID)await page.screenshot({path:'artifacts/185-activate-'+lang+'.png'})
     await confirm(toggle,ja?/手入力.*AI.*一般公開/:/Manual and AI.*public/,!ja)
     if(!ja){
       await desk.getByText(/2 published · 7 held after/).waitFor()
@@ -51,7 +51,7 @@ async function exercise(browser,lang,width){
     assert.match(await row('issue-1').innerText(),ja?/自動承認・公開済み/:/Auto-approved/)
     assert.match(await row('issue-3').innerText(),ja?/数字・書式/:/Numbers, formatting/)
     await fit()
-    await page.screenshot({path:'artifacts/185-results-'+lang+'.png'})
+    if(!process.env.DG_TEST_UUID)await page.screenshot({path:'artifacts/185-results-'+lang+'.png'})
     await confirm(toggle,ja?/停止/:/Stop/,false)
     await row('issue-3').locator('button').press('Enter')
     await desk.locator('.localeHold').waitFor()

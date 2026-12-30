@@ -49,6 +49,17 @@ class StagedCandidate(unittest.TestCase):
             config=dict(sha256=digest,combinations={"fixture":pin})
             job=dict(request,issue="fixture",requestId=request["id"])
             self.assertEqual(match_candidate(suite,config,job,lambda:True),expected)
+            for name, error in [('review-148.zip','fixture mismatch'), ('review-999.zip','coverage mismatch')]:
+                extra=suite/'artifacts'/name
+                original=extra.read_bytes() if extra.exists() else None
+                extra.write_bytes(b'not an approved fixture')
+                pin['suite']=config['sha256']=fingerprint(suite)
+                with self.assertRaisesRegex(ValueError,error):
+                    match_candidate(suite,config,job,lambda:True)
+                if original is None:
+                    extra.unlink()
+                else:
+                    extra.write_bytes(original)
             file=suite/"src"/"ReviewRunner.cs"
             original=file.read_bytes()
             file.write_bytes(original+b" ")

@@ -174,6 +174,18 @@ def exercise(temp, ui, capacity=False):
     worker(dict(requestId=worker()['requestId'],translations=['Difference 5%']))
     assert rows()[signed]['reviewProblem']=='structure' and signed not in public()
     cmd('cancel',[signed])
+    bodies.append(issue('コード例','~~~text\noriginal\n~~~'))
+    publish()
+    code='issue-12'
+    request([code])
+    worker(dict(requestId=worker()['requestId'],translations=['Example','~~~text\nmodified\n~~~']))
+    assert rows()[code]['reviewProblem']=='structure' and code not in public()
+    cmd('cancel',[code])
+    request([code])
+    parts=['Example','~~~text\noriginal\n~~~']
+    worker(dict(requestId=worker()['requestId'],translations=parts))
+    assert public()[code]==parts
+    print('PASS G2 rewritten fenced code held, intact code published')
     print('PASS G4 immediate checks, once-only delivery, restart, history and no automatic re-publication after withdrawal')
     request([num])
     job=worker()

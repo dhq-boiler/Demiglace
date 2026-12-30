@@ -79,7 +79,7 @@ async function permissions(browser){
 async function workflow(browser,lang,width){
   const ja=lang==='ja'
   const page=await visit(browser,'manager',project+'/issues',width,lang)
-  const shot=which=>page.screenshot({path:'artifacts/186-'+which+'-'+lang+'.png',fullPage:true,animations:'disabled'})
+  const shot=which=>!process.env.DG_TEST_UUID&&page.screenshot({path:'artifacts/186-'+which+'-'+lang+'.png',fullPage:true,animations:'disabled'})
   const mode=async()=>page.getAttribute('html','data-theme')
   for(const id of ['admin','clients','tagManager','protection'])assert.equal(await page.locator(rail(id)).count(),0)
   assert(await page.isHidden('#openShortcuts'))
