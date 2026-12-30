@@ -13,7 +13,7 @@ const description=p=>p.frameLocator('#translatedBody iframe').locator('#markdown
 const source=p=>p.frameLocator('#mdHost iframe')
 const fit=async p=>assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),'horizontal overflow '+p.url())
 const shot=async (p,label)=>{
-  if(process.env.DG_WORK_UI==='1')await p.screenshot({path:__dirname+'/../artifacts/168-'+label+'.png',animations:'disabled'})
+  if(process.env.DG_WORK_UI==='1'&&!process.env.DG_TEST_UUID)await p.screenshot({path:__dirname+'/../artifacts/168-'+label+'.png',animations:'disabled'})
 }
 async function login(browser,user,lang,width,path=''){
   const p=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width,height:880},

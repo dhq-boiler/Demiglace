@@ -1,0 +1,77 @@
+{
+  "regression": {
+    "162": [
+      178,
+      179
+    ],
+    "164": [
+      178,
+      179
+    ],
+    "165": [
+      178,
+      179
+    ],
+    "166": [
+      178,
+      179
+    ],
+    "167-id": [
+      178,
+      179
+    ],
+    "168": [
+      178,
+      179
+    ]
+  },
+  "first": {
+    "documents": {
+      "requirements": {
+        "requirements": 19,
+        "headings": 36,
+        "diagrams": 0
+      },
+      "basic": {
+        "requirements": 19,
+        "headings": 45,
+        "diagrams": 2
+      },
+      "detailed": {
+        "requirements": 19,
+        "headings": 36,
+        "diagrams": 0
+      }
+    },
+    "titleOnly": 7,
+    "issues": 138,
+    "excluded": 7,
+    "review": 141,
+    "published": 0,
+    "retainedAfter": [
+      "1.0.25",
+      "1.0.26"
+    ]
+  },
+  "extension": {
+    "kinds": {
+      "project": 1,
+      "doc": 1,
+      "state": 2,
+      "comment": 355,
+      "issue": 6
+    },
+    "held": 16,
+    "manual": 17,
+    "translator": 348,
+    "responseRejected": 1,
+    "review": 365,
+    "published": 141,
+    "activeKeys": 0
+  },
+  "afterApproval": {
+    "published": 506,
+    "titles": 144,
+    "bodies": 137
+  }
+}
