@@ -1,13 +1,15 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 record TimelineVersion(Issue item,Guid Id,DateTimeOffset At,string action,string? reason,string? Step=null,int FlowRevision=0,
-    IssueTagDelta? TagDelta=null);
+    IssueTagDelta? TagDelta=null, int? AiCompletionRevision=null);
 record FieldChange(string Field,JsonElement? Before,JsonElement? After);
 record TimelineEvent(DateTimeOffset At,string Kind,string? Actor,string Text,
     Entry? Entry=null,int? Sequence=null,string? Destination=null,string? DecisionNumber=null,
     FieldChange[]? Changes=null,bool CanCancel=false,PullHistoryRow? PullHistory=null,bool StateChanged=false,
     IssueTagDelta? TagDelta=null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] DecisionPointer? Record=null);
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] DecisionPointer? Record=null,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? AiCompletionRevision=null);
 
 sealed partial class Store
 {
@@ -87,7 +89,7 @@ sealed partial class Store
                 version.Id==Guid.Empty && kind=="complete"?"PMO":Name(version.Id);
             rows.Add(new(version.At,kind,by,text,Changes:
                 previous!=null && (version.action=="edit" || previous.Assignee!=fields.Assignee ||
-                    previous.AgentName!=fields.AgentName) ? ChangesBetween(previous,fields) : null,StateChanged:changed));
+                    previous.AgentName!=fields.AgentName) ? ChangesBetween(previous,fields) : null,StateChanged:changed,AiCompletionRevision:version.AiCompletionRevision));
             previous=fields;
             AppendTags();
         }

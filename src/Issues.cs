@@ -11,7 +11,7 @@ record IssueFields(string Title, string Type = "bug", string Priority = "normal"
 record IssueImage(Guid Id,byte[] Data);
 record IssueEdit(IssueFields Fields, int Revision = 0, bool ReplaceHours = false,IssueImage[]? Images=null,
     int TagRevision = 0,int? HandoffRevision=null,string? Audience=null,int? GuestRevision=null);
-record IssueProgress(int Revision, decimal? RemainingHours, string Text);
+record IssueProgress(int Revision, decimal? RemainingHours, string Text, int? FlowRevision=null, int? AiCompletionRevision=null);
 record Issue(Guid Id, int Number, Guid Reporter, string ReporterName, DateTimeOffset Created,
     int Revision, IssueFields Fields, string State = "open", string? Resolution = null, string? Reason = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReviewTransfer? ReviewTransfer=null);
@@ -127,9 +127,21 @@ sealed partial class Store
             string.IsNullOrWhiteSpace(input.Text) || input.Text.Length>4000)throw new Denied(400);
         var next=old with {Revision=checked(old.Revision+1),
             Fields=old.Fields with {RemainingHours=input.RemainingHours}};
-        PersistIssue(p,actor,old,next,"progress");
+        next=PersistIssue(p,actor,old,next,"progress");
         Append(project,actor,id,input.Text,null);
-        return next;
+        if(input.RemainingHours!=0 || old.Fields.AgentName is not {} agent || old.Fields.Assignee is not Guid owner)
+            return next;
+        var policy=CompletionFor(project);
+        var flow=Flow(project);
+        if(input.AiCompletionRevision is int expected && expected!=(policy?.Revision??0) ||
+           input.FlowRevision is int version && version!=flow.Revision)throw new Denied(409);
+        if(policy==null || policy.Routes.SingleOrDefault(r=>r.From==old.State) is not {} route ||
+            Control(project).Stopped || !ActiveImplementer(p,owner,agent))return next;
+        if(flow.CompletionEdge(route) is not {} edge || JobFor(project,id)?.State=="started" ||
+            LatestOrder(project,id)?.Running==true)throw new Denied(409);
+        // A separate version keeps the progress entry outside any previously authorized review.
+        return MoveCore(project,actor,id,new(next.Revision,flow.Action(edge),FlowRevision:flow.Revision),
+            false,null,policy.Revision);
     }
 
     public Issue SaveIssue(Guid project, Human actor, Guid? id, IssueEdit input,bool followup=false)

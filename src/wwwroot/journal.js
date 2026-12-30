@@ -1,5 +1,6 @@
 'use strict'
 const auditNames={
+  'workflow.ai-completion':dgText('AI担当の自動遷移を設定'),'issue.auto-transition':dgText('AI担当の作業完了で自動遷移'),
   'document.propose':dgText('文書の改訂を発議'),'document.replace':dgText('文書案の差し替え'),'document.analyze':dgText('文書の影響分析'),
   'document.approve':dgText('文書案を承認'),'document.reject':dgText('文書案を却下'),'document.withdraw':dgText('文書案を取り下げ'),
   'github.fetch':dgText('GitHub 取得開始'),'github.post':dgText('コメント送信開始'),'github.delivery':dgText('コメント送信結果'),'github.refresh':dgText('GitHub 再取得'),'github.import':dgText('GitHub 取込'),'github.failed':dgText('GitHub 取得失敗'),'github.link':dgText('GitHub 関連付け'),'regression.pin':dgText('回帰テスト用に固定'),'regression.prepare':dgText('回帰テスト版の作成'),'regression.result':dgText('回帰テスト結果の判定'),'regression.notify':dgText('再発候補の通知'),'compare.approve':dgText('証跡比較で承認'),'compare.return':dgText('証跡比較で差し戻し'),'client.issue':dgText('連携キー発行'),'client.revoke':dgText('連携キー失効'),'access.denied':dgText('権限不足で拒否'),'audit.export':dgText('監査記録を出力'),'issue.create':dgText('課題作成'),'issue.edit':dgText('課題更新'),

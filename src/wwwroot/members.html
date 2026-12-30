@@ -157,6 +157,7 @@
 <div class="line charterCaption"><span id="flowCaptionText"></span><span id="flowScrollHint" hidden>左右にスクロールできます</span></div>
 <div id="charterViewport" class="flowViewport" role="region" aria-label="通常課題の状態と遷移" aria-describedby="flowScrollHint" tabindex="0"><div id="charterGraph" class="flowCanvas"></div></div>
 <div class="line flowLegend"><span>実線　通常・承認・終了</span><span>破線　差し戻し・再開</span></div>
+<div class="line" id="charterCompletion" hidden></div>
 <details id="charterTransitions"><summary>遷移の一覧と条件</summary><div id="charterEdges"></div></details>
 </section>
 <section id="handoffCharter" class="charterPart" aria-label="担当者ワークフロー" hidden></section>
@@ -848,6 +849,13 @@
 <div id="flowViewport" class="flowViewport" role="region" aria-label="状態と遷移の編集" tabindex="0"><div id="flowGraph" class="flowCanvas"></div></div>
 <div class="line flowLegend"><span>実線　通常・承認・終了</span><span>破線　差し戻し・再開</span></div>
 <p id="flowStatus" role="status"></p>
+<details id="flowCompletion">
+<summary>AI担当の作業完了時 <span id="flowCompletionCount"></span></summary>
+<p id="flowCompletionHelp">AI担当の課題で残工数0の進捗報告を受けたとき、指定した状態へ1回だけ進めます。起票や課題の編集では進みません。</p>
+<div id="flowCompletionRoutes"></div>
+<p>「登録」権限で理由が不要な矢印から選べます。承認や終了は自動化されません。</p>
+</details>
+<p id="flowCompletionWarning" role="alert" hidden>矢印の変更により自動遷移が解除されます。保存前に遷移先を確認してください。</p>
 <p id="flowGuidance">承認者を選んで追加すると、最終確認の直前に自動でつながります。複数段階にするには、順に別の承認者を指定してください。</p>
 <form id="flowNodeForm">
 <label>状態名<input id="flowLabel" required maxlength="24" placeholder="例　調査中"></label>
