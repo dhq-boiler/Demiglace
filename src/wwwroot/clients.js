@@ -72,7 +72,7 @@ function initClients(roles=[]){
   el('clients').hidden=!roles.some(role=>['read','write','run','approve'].includes(role))
   el('clientAgent').replaceChildren(new Option(dgText('通常の連携'),''))
   el('agentLimits').textContent=''
-  for(const opt of el('clientMode').options)opt.disabled=['govern','impact','inspect','translate','explain','dispatch','handoff'].includes(opt.value)
+  for(const opt of el('clientMode').options)opt.disabled=['govern','impact','inspect','translate','explain','dispatch','handoff','triage'].includes(opt.value)
   el('clientForm').reset()
   el('clientName').readOnly=false
   el('clientList').replaceChildren()
@@ -85,16 +85,22 @@ function changeClientMode(){
   forgetKey()
   const single=el('clientMode').value==='observe'
   const govern=el('clientMode').value==='govern'
+  const triage=el('clientMode').value==='triage'
+  el('triageAccess').hidden=el('triageAccess').disabled=!triage
+  el('clientReadHint').hidden=triage
+  const issues=triage?refs.filter(r=>!r.classified&&!r.tags?.length&&!r.tagRevision):[]
+  el('triageIssue').replaceChildren(new Option(issues.length?dgText('対象の課題を選択'):dgText('初回タグの対象候補はありません。'),''),
+    ...issues.map(r=>new Option('#'+r.number+' '+r.title,r.id)))
   el('handoffAccess').hidden=el('handoffAccess').disabled=el('clientMode').value!=='handoff'
   el('clientGovern').hidden=el('clientGovern').disabled=!govern
-  el('clientAccess').hidden=el('clientAccess').disabled=single||govern||['impact','inspect','translate','explain','dispatch','handoff'].includes(el('clientMode').value)
+  el('clientAccess').hidden=el('clientAccess').disabled=single||govern||['impact','inspect','translate','explain','dispatch','handoff','triage'].includes(el('clientMode').value)
   el('clientTarget').hidden=el('clientTarget').disabled=!single
 }
 el('clientMode').onchange=changeClientMode
 el('clients').ontoggle=()=>{if(!el('clients').open)forgetKey();else if(selected)run(refreshControl)}
 el('dismissKey').onclick=forgetKey
 el('issuedKey').onclick=()=>el('issuedKey').select()
-const scopeLabels={handoff:dgText('担当変更専用'),translate:dgText('翻訳専用'),inspect:dgText('要件インスペクション専用'),dispatch:dgText('担当課題の自動着手専用'),explain:dgText('コードの説明専用'),impact:dgText('文書の影響分析専用'),govern:dgText('統治案件の担当操作'),read:dgText('課題閲覧'),run:dgText('再生・取消'),evidence:dgText('機密ログ登録'),observe:dgText('1実行の観測のみ')}
+const scopeLabels={triage:dgText('初回タグ設定専用'),handoff:dgText('担当変更専用'),translate:dgText('翻訳専用'),inspect:dgText('要件インスペクション専用'),dispatch:dgText('担当課題の自動着手専用'),explain:dgText('コードの説明専用'),impact:dgText('文書の影響分析専用'),govern:dgText('統治案件の担当操作'),read:dgText('課題閲覧'),run:dgText('再生・取消'),evidence:dgText('機密ログ登録'),observe:dgText('1実行の観測のみ')}
 async function listClients(){
   const clients=await api(clientsPath())
   el('clientList').replaceChildren()
@@ -102,7 +108,7 @@ async function listClients(){
   for(const client of clients){
     const detail=client.scopes.map(x=>scopeLabels[x]).join('・')
     row('clientList',(client.agentName?'AI　':'')+client.name+' ／ '+detail+dgText(' ／ 期限 ')+localDate(client.expires)+
-      (client.scopes.includes('handoff')?dgText(' ／ 課題 ')+client.issue:'')+(client.run?dgText(' ／ 実行 ')+client.run:'')+dgText(' ／ キー ID ')+client.id,button(dgText('失効'),()=>run(async()=>{
+      (client.scopes.some(x=>x==='handoff'||x==='triage')?dgText(' ／ 課題 ')+client.issue:'')+(client.run?dgText(' ／ 実行 ')+client.run:'')+dgText(' ／ キー ID ')+client.id,button(dgText('失効'),()=>run(async()=>{
         if(!confirm(client.name+dgText(' の連携を停止しますか？ このキーの実行予約も停止対象になります。')))return
         forgetKey()
         await api(clientsPath()+'/'+client.id,'DELETE')
@@ -115,9 +121,10 @@ el('refreshClients').onclick=()=>run(listClients)
 form('clientForm',async()=>{
   forgetKey()
   const body={name:el('clientName').value,minutes:Number(el('clientMinutes').value),scopes:['read']}
+  if(el('clientMode').value==='triage')body.issue=el('triageIssue').value.trim()
   if(el('clientMode').value==='handoff')body.issue=el('handoffIssue').value.trim()
   if(el('clientAgent').value)body.agentName=el('clientAgent').value
-  if(['impact','inspect','translate','explain','dispatch','handoff'].includes(el('clientMode').value))body.scopes=[el('clientMode').value]
+  if(['impact','inspect','translate','explain','dispatch','handoff','triage'].includes(el('clientMode').value))body.scopes=[el('clientMode').value]
   else if(el('clientMode').value==='govern'){
     body.scopes=['govern']
     body.issue=el('clientIssue').value.trim()

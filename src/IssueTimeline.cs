@@ -49,7 +49,8 @@ sealed partial class Store
             void AppendTags()
             {
                 foreach(var tag in tagChanges)
-                    rows.Add(new(tag.At,"tags",Name(tag.Actor),tag.Delta.MemberText(),TagDelta:tag.Delta));
+                    rows.Add(new(tag.At,"tags",tag.AgentName == null ? Name(tag.Actor) : $"AI {tag.AgentName} ({Name(tag.Actor)})",
+                        tag.Delta.MemberText(),TagDelta:tag.Delta));
             }
             if(version==null){previousState=null;AppendTags();continue;}
             var fields=version.item.Fields;

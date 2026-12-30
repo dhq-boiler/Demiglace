@@ -23,7 +23,8 @@ record IssueRef(Guid Id, int Number, string Title, int Revision, string State, s
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? AgentName = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? AgentActive = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] int TagRevision = 0,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReviewTransfer? ReviewTransfer=null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] ReviewTransfer? ReviewTransfer=null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? Classified=null);
 record IssueCount(int Value);
 record NoteInput(string Text,bool Markdown=false,IssueImage[]? Images=null,string? Audience=null,int? GuestRevision=null,int? ParentRevision=null);
 record FileInput(string Name, string Kind, byte[] Data, string? Category=null);
@@ -58,15 +59,16 @@ sealed partial class Store
         var agents=page==0 && p.Members[actor].Allows("write") ?
             registered.Where(a=>active.Contains(a.Owner))
             .Select(a=>new {a.Owner,a.Name,account=p.Members[a.Owner].Caption(),mine=a.Owner==actor && directory.Policies?.Any(r=>r.Agent==a)!=true}).ToArray() : null;
+        var showClassification = TagTriageFor(project).Enabled;
         var summaries = items.Select(x=>x.Revision == 0 ? Summary(GetIssue(project,x.Id)) : x)
-            .Select(x=> x with { AgentActive=x.AgentName==null ? null :
+            .Select(x=> x with { Classified=showClassification ? x.Classified : null, AgentActive=x.AgentName==null ? null :
                 x.Assignee is Guid principal && active.Contains(principal) && registered.Contains(new(principal,x.AgentName)),
                 AssigneeName=x.Assignee is Guid a ? p.Members.GetValueOrDefault(a)?.Caption() : null })
             .ToArray();
         var book=GuestAt(project);
         return new { listStamp=ListStamp(project), items = summaries, agents, viewer=actor,flow=page==0?Flow(project):null, more = count > (long)end*PageSize,
             guest=page==0?GuestAccess(p,actor,book):null,translatedTitles=MemberTitles(p,book,summaries),
-            tags = page == 0 ? TagsFor(project) : null,
+            tags = page == 0 ? VisibleTags(p,actor) : null,
             candidates = p.Members[actor].Allows("write") && page == 0 ? Candidates(p).ToArray() : [] };
     }
 
@@ -92,7 +94,8 @@ sealed partial class Store
         item = item with { Fields = item.Fields with { Tags = summary.Tags } };
         return new IssueDetail(item, entries, item.Fields.Assignee is Guid a
             ? p.Members.GetValueOrDefault(a)?.Caption() : null, GitData(project,issue), summary.TagRevision,
-            withMinutes ? ReadLinkedMinutes(project,issue) : null);
+            withMinutes ? ReadLinkedMinutes(project,issue) : null,
+            TagTriageFor(project).Enabled && NeedsFirstTag(project,item,summary));
     }
 
     void CheckLinks(Guid project, Guid issue, IssueFields fields, bool parent)
@@ -147,9 +150,10 @@ sealed partial class Store
             foreach(var value in new[]{f.Title,f.Body,f.Actual,f.Expected,f.Environment,f.Steps,f.FoundVersion,f.TargetVersion,f.Frequency,f.Milestone})CheckPostText(value);
         if (f.Tags != null)
         {
-            if ((old == null ? 0 : TagReference(project, old).TagRevision) != input.TagRevision)
-                throw new Denied(409);
+            var reference = old == null ? null : TagReference(project, old);
+            if ((reference?.TagRevision ?? 0) != input.TagRevision) throw new Denied(409);
             ValidateTags(TagsFor(project), f.Tags);
+            if (f.Tags.Length > 0) ClaimFirstTags(project, actor.Id, old, reference);
         }
         // Older clients omit both fields when editing the rest of the issue.
         if(old!=null && !input.ReplaceHours)

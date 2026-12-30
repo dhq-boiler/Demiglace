@@ -107,6 +107,8 @@ sealed partial class Store
                     if(seen.Contains(forward?e.From:e.To))seen.Add(forward?e.To:e.From);
             if(ids.Any(id=>!seen.Contains(id)))throw new Denied(400);
         }
+        if(TagTriageFor(project).State is {} triaged && (!ids.Contains(triaged) || input.End(triaged)))
+            throw new Denied(409);
         var removed=current.Nodes.Where(n=>!ids.Contains(n.Id) ||
             n.Terminal!=input.Node(n.Id).Terminal || (n.Approver!=null)!=gates.Any(g=>g.Id==n.Id)).Select(n=>n.Id).ToHashSet();
         if(removed.Count>0)

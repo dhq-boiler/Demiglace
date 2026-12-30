@@ -14,12 +14,22 @@ param(
 . "$PSScriptRoot/self-api.ps1"
 $all = @(Get-SelfIssues)
 if ($Action -eq 'Triage') {
-    $all | Where-Object { !$_.PSObject.Properties['tags'] -or !$_.tags } |
-        Sort-Object number | Select-Object number,state,type,title
+    $restricted = (Invoke-SelfProject 'tags').PSObject.Properties['canTriage']
+    $all | Where-Object {
+        if ($_.PSObject.Properties['tags'] -and $_.tags) { return $false }
+        if (!$restricted) { return $true }
+        if ($_.PSObject.Properties['classified']) { return !$_.classified }
+        # Older untagged rows may have had tags removed in an ordinary issue edit.
+        $detail = Invoke-SelfProject "issues/$($_.id)"
+        return $detail.PSObject.Properties['needsInitialTags'] -and $detail.needsInitialTags
+    } | Sort-Object number | Select-Object number,state,type,title
     return
 }
 if ($Action -in 'New','Tag') {
     $catalog=Invoke-SelfProject 'tags'
+    if ($Action -eq 'New' -and $Tags.Count -and $catalog.PSObject.Properties['canTriage']) {
+        throw '初回のタグ付けを制限中。-Tags を外して起票し、指定されたトリアージ担当者が初回の分類を行う。'
+    }
     $ids=@(foreach ($label in $Tags) {
         $match=@($catalog.items | Where-Object label -eq $label)
         if ($match.Count -ne 1) { throw "未登録または一意でないタグ $label" }
@@ -86,6 +96,10 @@ switch ($Action) {
     'Show' { $detail | ConvertTo-Json -Depth 15 }
     'Tag' {
         if (!$ids.Count) {throw '追加するタグを指定'}
+        if ($detail.PSObject.Properties['needsInitialTags'] -and $detail.needsInitialTags -and
+            (!$catalog.PSObject.Properties['canTriage'] -or !$catalog.canTriage)) {
+            throw '初回タグの保存にはトリアージ担当者の指定が必要。AIの責任者本人には権限が付かない。'
+        }
         $current=$detail.item
         if ($current.revision -ne $ref.revision) {throw '課題版が変わったため再取得が必要'}
         $before=@(if ($current.fields.PSObject.Properties['tags']) { $current.fields.tags })

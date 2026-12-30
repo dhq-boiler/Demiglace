@@ -8,7 +8,7 @@ record IssueTagDelta(string?[] Added, string?[] Removed,
 }
 
 record TagHistoryPosition(int IssueRevision, int? TagRevision);
-record TagTimelineChange(TagHistoryPosition Position, DateTimeOffset At, Guid Actor, IssueTagDelta Delta);
+record TagTimelineChange(TagHistoryPosition Position, DateTimeOffset At, Guid Actor, IssueTagDelta Delta, string? AgentName=null);
 
 sealed partial class Store
 {
@@ -79,7 +79,7 @@ sealed partial class Store
             while (tags?.Revision == n)
             {
                 var delta = Resolve(prior,tags.Tags,tags.Delta ?? LegacyTagDelta(prior, tags));
-                if (delta != null) changes.Add(new(new(n, next), tags.At, tags.Actor, delta));
+                if (delta != null) changes.Add(new(new(n, next), tags.At, tags.Actor, delta, tags.AgentName));
                 prior = tags.Tags;
                 next++;
                 tags = ReadTags();

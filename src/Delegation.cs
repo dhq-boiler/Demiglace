@@ -5,7 +5,8 @@ record ClientRequest(string Name,string[] Scopes,int Minutes,Guid? Batch=null,Gu
     Guid? Issue=null,string? Model=null,string? AgentName=null);
 record ClientKey(Guid Id,Guid Project,Guid Owner,string Account,string Name,string[] Scopes,
     DateTimeOffset Expires,Guid? Batch,Guid? Run,string Digest,string Credential,DateTimeOffset? Revoked=null,
-    Guid? Issue=null,string? Model=null,string? AgentName=null,int? HandoffRevision=null,Guid? ModerationTerm=null)
+    Guid? Issue=null,string? Model=null,string? AgentName=null,int? HandoffRevision=null,Guid? ModerationTerm=null,
+    int? TriageRevision=null)
 {
     public object Summary()=>new {Id,Name,Scopes,Expires,Batch,Run,Revoked,Issue,Model,AgentName};
 }
@@ -25,12 +26,20 @@ sealed partial class Store
         if(Control(project).Stopped)throw new Denied(409);
         if(!ValidName(input.Name??"") || input.Minutes is <1 or >1440 ||
             input.Scopes is not {Length:>0 and <=3} ||
-            input.Scopes.Except(["read","run","evidence","observe","govern","impact","explain","inspect","translate","dispatch","handoff","moderate"]).Any() ||
+            input.Scopes.Except(["read","run","evidence","observe","govern","impact","explain","inspect","translate","dispatch","handoff","moderate","triage"]).Any() ||
             input.Scopes.Distinct().Count()!=input.Scopes.Length) throw new Denied(400);
         bool govern=input.Scopes.Contains("govern");
         var rule=Agents(project).Policies?.Find(r=>r.Agent==new IssueAgent(actor.Id,input.Name!));
         Guid? moderation=null;
-        if(input.Scopes.Contains("moderate"))
+        int? triageRevision=null;
+        if(input.Scopes.Contains("triage"))
+        {
+            if(rule==null || input.AgentName!=input.Name || !grant.Allows("write"))throw new Denied(403);
+            if(input.Scopes.Length!=1 || input.Batch!=null || input.Run!=null ||
+                input.Model!=null || input.Issue is not Guid target)throw new Denied(400);
+            triageRevision=RequireTriageIssue(project,actor.Id,rule.Agent.Name,target,out _,out _);
+        }
+        else if(input.Scopes.Contains("moderate"))
         {
             if(input.AgentName!=input.Name || input.Scopes.Length!=1 || input.Batch!=null || input.Run!=null)
                 throw new Denied(403);
@@ -43,7 +52,7 @@ sealed partial class Store
                 : input.Scopes.Except(rule.Permissions).Any()))throw new Denied(403);
         }
         var handoff=input.Scopes.Contains("handoff");
-        if(!govern && (!handoff && input.Issue!=null || input.Model!=null))throw new Denied(400);
+        if(!govern && (!handoff && triageRevision==null && input.Issue!=null || input.Model!=null))throw new Denied(400);
         int? handoffRevision=null;
         if(handoff)
         {
@@ -74,7 +83,7 @@ sealed partial class Store
             var b=Batch(input.Batch.Value);
             if(b.Project!=project || b.Runs.All(r=>r.Id!=input.Run)) throw new Denied(404);
         }
-        else if(moderation==null && (input.Batch!=null || input.Run!=null || !input.Scopes.Contains("read"))) throw new Denied(400);
+        else if(moderation==null && triageRevision==null && (input.Batch!=null || input.Run!=null || !input.Scopes.Contains("read"))) throw new Denied(400);
         if((input.Scopes.Contains("run") && !grant.Allows("run")) ||
            (input.Scopes.Contains("evidence") && !grant.Allows("write"))) throw new Denied(403);
         var now=DateTimeOffset.UtcNow;
@@ -86,7 +95,7 @@ sealed partial class Store
         var key=Guid.NewGuid();
         var token=$"dg1.{key:N}.{Convert.ToHexString(RandomNumberGenerator.GetBytes(32))}";
         var client=new ClientKey(key,project,actor.Id,actor.Name,input.Name!,input.Scopes,expires,
-            input.Batch,input.Run,Hash(Encoding.UTF8.GetBytes(token)),actor.Digest,Issue:input.Issue,Model:input.Model,AgentName:input.AgentName,HandoffRevision:handoffRevision,ModerationTerm:moderation);
+            input.Batch,input.Run,Hash(Encoding.UTF8.GetBytes(token)),actor.Digest,Issue:input.Issue,Model:input.Model,AgentName:input.AgentName,HandoffRevision:handoffRevision,ModerationTerm:moderation,TriageRevision:triageRevision);
         ids.Items.Add(key);
         Save(ClientPath(key),client);
         Save(ClientIndex(project,actor.Id),ids);

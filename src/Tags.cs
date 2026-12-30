@@ -1,12 +1,14 @@
 using System.Text.Json.Serialization;
 
 record ProjectTag(Guid Id, string Label, string Color);
-record TagCatalog(int Revision, ProjectTag[] Items);
+record TagCatalog(int Revision, ProjectTag[] Items,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? CanTriage = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? TriageState = null);
 record TagEdit(int Revision, Guid? Id = null, string? Label = null, string? Color = null, bool Remove = false);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record IssueTagEdit([property: JsonRequired] int Revision, [property: JsonRequired] int TagRevision,
     [property: JsonRequired] int CatalogRevision, Guid[] Tags);
-record IssueTagChange(int Revision, DateTimeOffset At, Guid Actor, Guid[] Tags, string Text, IssueTagDelta? Delta=null);
+record IssueTagChange(int Revision, DateTimeOffset At, Guid Actor, Guid[] Tags, string Text, IssueTagDelta? Delta=null, string? AgentName=null);
 
 sealed partial class Store
 {
@@ -33,7 +35,15 @@ sealed partial class Store
         return row.Revision == item.Revision ? row : throw new Denied(409);
     }
 
-    public object SetIssueTags(Guid project, Guid issue, Human actor, IssueTagEdit edit)
+    TagCatalog VisibleTags(Project project, Guid actor)
+    {
+        var catalog = TagsFor(project.Id);
+        var rule = TagTriageFor(project.Id);
+        return rule.Enabled ? catalog with { TriageState = rule.State, CanTriage = project.Members[actor].Allows("write") &&
+            rule.Targets.Contains(AssigneeKey(actor, null)) } : catalog;
+    }
+
+    public object SetIssueTags(Guid project, Guid issue, Human actor, IssueTagEdit edit, string? agent = null)
     {
         Require(project, actor.Id, "write");
         var item = GetIssue(project, issue);
@@ -45,6 +55,7 @@ sealed partial class Store
         if (edit.Revision != item.Revision || edit.TagRevision != row.TagRevision ||
             edit.CatalogRevision != catalog.Revision) throw new Denied(409);
         ValidateTags(catalog, edit.Tags);
+        if (edit.Tags.Length > 0) ClaimFirstTags(project, actor.Id, item, row, agent);
         var previous = row.Tags ?? [];
         if (!previous.ToHashSet().SetEquals(edit.Tags))
         {
@@ -53,23 +64,23 @@ sealed partial class Store
             var tags = catalog.Items.Where(t => edit.Tags.Contains(t.Id)).Select(t => t.Id).ToArray();
             var delta = TagDelta(previous, tags, catalog)!;
             var at = DateTimeOffset.UtcNow;
-            row = row with { Tags = tags, TagRevision = next };
+            row = row with { Tags = tags, TagRevision = next, Classified = true };
             refs[(item.Number-1)%PageSize] = row;
             Save(key, refs);
             ChangeList(project);
             Save(TagHistory(project, issue, next), new IssueTagChange(item.Revision, at,
-                actor.Id, tags, delta.MemberText(), delta));
+                actor.Id, tags, delta.MemberText(), delta, agent));
             PublishTagChange(project, issue, new(item.Revision, next), at, delta);
             Log(project, actor.Id, "issue.tags", issue,
-                $"v{item.Revision} tags={next} catalog={catalog.Revision} [{string.Join(',', tags)}]");
+                $"v{item.Revision} tags={next} catalog={catalog.Revision} [{string.Join(',', tags)}]" +
+                (agent == null ? "" : $" agent={agent}"));
         }
         return new { item.Id, item.Number, item.Revision, row.TagRevision, row.Tags };
     }
 
     public TagCatalog ManagedTags(Guid project, Human actor)
     {
-        Require(project, actor.Id, "manage");
-        return TagsFor(project);
+        return VisibleTags(Require(project, actor.Id, "manage"), actor.Id);
     }
 
     public TagCatalog EditTag(Guid project, Human actor, TagEdit input)
@@ -111,6 +122,6 @@ sealed partial class Store
         Save($"tags/{project}", next);
         ChangeList(project);
         Log(project, actor.Id, input.Remove ? "tag.delete" : index < 0 ? "tag.create" : "tag.edit", id, $"v{next.Revision}");
-        return next;
+        return ManagedTags(project, actor);
     }
 }

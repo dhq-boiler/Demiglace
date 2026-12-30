@@ -29,10 +29,12 @@ sealed partial class Store
         var owners=p.Members.Where(pair=>(!mine || pair.Key==actor.Id) && pair.Value.Allows("read") &&
             Load<Human>("user/"+pair.Value.Name) is {Digest.Length:>0} user && user.Id==pair.Key)
             .Select(pair=>new {id=pair.Key,account=pair.Value.Name,permissions=AgentPermissions(pair.Value)}).ToArray();
+        var triage=TagTriageFor(project);
         var items=agents.Items.Where(a=>!mine || a.Owner==actor.Id).Select(a=>{
             var rule=agents.Policies?.Find(r=>r.Agent==a);
             return new {a.Owner,a.Name,account=p.Members.GetValueOrDefault(a.Owner)?.Name,
-                managed=rule!=null,permissions=rule?.Permissions??[]};
+                managed=rule!=null,permissions=mine && triage.Enabled && rule?.Permissions.Contains("read")==true &&
+                    triage.Targets.Contains(AssigneeKey(a.Owner,a.Name)) ? rule.Permissions.Append("triage").ToArray() : rule?.Permissions??[]};
         }).Where(a=>!mine || a.managed);
         return new {agents.Revision,owners,items=items.ToArray()};
     }
@@ -83,6 +85,7 @@ sealed partial class Store
         ChangeList(project);
         Save(AgentsKey(project),agents with {Revision=checked(agents.Revision+1),Policies=rules});
         RetireModerator(project,agent);
+        if(edit.Remove || !edit.Permissions.Contains("read"))RetireTagTriager(project,actor.Id,agent.Owner,agent.Name);
         Log(project,actor.Id,edit.Remove?"agent.retire":"agent.permissions",edit.Owner,
             edit.Remove?agent.Name:$"{agent.Name} [{string.Join(',',edit.Permissions)}]");
         return AgentDirectory(project,actor,false);

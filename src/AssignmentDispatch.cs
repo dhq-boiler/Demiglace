@@ -134,7 +134,9 @@ sealed partial class Store
         }
         var job=JobFor(id,issue);
         var block=job is {State:"queued" or "approved" or "started"}?DispatchBlock(p,item,job):null;
-        return new {item.Revision,stamp=CurrentStamp(p,issue),routes=RoutesFor(id).Revision,state=block!=null?"held":job?.State??"none",reason=block??job?.Reason,
+        var waiting=block==null && job is {State:"queued" or "approved"} && WaitingForInitialTags(id,item,"working");
+        return new {item.Revision,stamp=CurrentStamp(p,issue),routes=RoutesFor(id).Revision,state=block!=null?"held":job?.State??"none",
+            reason=waiting?"初回のタグ付け待ち":block??job?.Reason,
             name=item.Fields.AgentName,job?.Until,
             canStart=p.Members[actor.Id].Allows("manage") && p.Members[actor.Id].Allows("approve") &&
                 item.State=="open" && item.Fields.AgentName!=null && (job==null || job.State=="held" && job.Client==null)};
@@ -156,6 +158,8 @@ sealed partial class Store
                 StoreJob(p.Id,job with {State="held",Reason=reason},user.Id);
                 continue;
             }
+            // Keep this job queued without blocking other issues the agent can start now.
+            if(WaitingForInitialTags(p.Id,item,"working"))continue;
             var started=Move(p.Id,user,id,new(item.Revision,"start",FlowRevision:job.Flow));
             var until=DateTimeOffset.UtcNow.AddMinutes(10);
             var next=job with {Revision=started.Revision,State="started",Reason=key.Name+" が着手",
