@@ -85,8 +85,9 @@ sealed partial class Store
         if(text!=null && SecretPattern.IsMatch(text.Normalize(System.Text.NormalizationForm.FormKC)))throw new Denied(422);
     }
 
+    const string GuestGuidPattern=@"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}";
     static readonly Regex PrivateReference=new(
-        @"(?:https?://|www\.|/issue-images/|/api/|/projects/|t3-thread:|file:|!\[|<img\b|\b[^\s@]+@[^\s@]+\.[^\s@]+|\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b)",
+        @"(?:https?://|www\.|/issue-images/|/api/|/projects/|t3-thread:|file:|!\[|<img\b|\b[^\s@]+@[^\s@]+\.[^\s@]+|\b"+GuestGuidPattern+@"\b)",
         RegexOptions.IgnoreCase|RegexOptions.CultureInvariant|RegexOptions.NonBacktracking);
     static void CheckGuestText(string? text)
     {

@@ -96,7 +96,7 @@ const guestLocales=(()=>{
     return [t('文書 '+docs+'件・課題 '+issues+'件','Documents: '+docs+' · Issues: '+issues),
       comments&&t('コメント '+comments+'件','Comments: '+comments),
       names&&t('名称 '+names+'件','Names: '+names),
-      local&&t('うち外部送信なし '+local+'件','Includes '+local+' local drafts')].filter(Boolean).join(t('・',' · '))
+      local&&t('うち手入力 '+local+'件','Includes '+local+' manual drafts')].filter(Boolean).join(t('・',' · '))
   }
   function act(action,keys,message,translationOnlyKeys){
     if(confirm(message))load({action,keys,translationOnlyKeys,agent:model.agent,confirmed:true,revision:model.revision,version:model.version})
@@ -113,7 +113,7 @@ const guestLocales=(()=>{
         pair.append(div)
       }
       column(t('公開中の原文','Public original'),source)
-      const caption=row.local?t('訳文案（外部送信なし）','Local draft'):t('AIの訳文案','AI draft')
+      const caption=row.local?t('手入力の訳文案','Manual draft'):t('AIの訳文案','AI draft')
       if(translated)column(data.answer?caption:t('公開中の訳文','Published translation'),translated[i])
       body.append(pair)
     }
@@ -300,9 +300,9 @@ const guestLocales=(()=>{
         picks.set(row.key,input)
       }
       info.append(node('span',label(row)))
-      const state=status[row.status]||(row.published?t('公開中','Published'):row.canDraft?t('外部送信なし','Local only'):row.canConsent?t('翻訳限定','Translation only'):
+      const state=status[row.status]||(row.published?t('公開中','Published'):row.canDraft?t('手入力のみ','Manual only'):row.canConsent?t('翻訳限定','Translation only'):
         row.allowed?t('未翻訳','Untranslated'):t('送信対象外','Excluded'))
-      item.append(info,node('small',state+(row.local?t(' · 外部送信なし',' · Local'):'')),button(t('確認','View'),()=>load(null,row.key,
+      item.append(info,node('small',state+(row.local?t(' · 手入力',' · Manual'):'')),button(t('確認','View'),()=>load(null,row.key,
         {key:row.key,top:body.scrollTop,keys:selectedKeys()})))
       body.append(item)
     }

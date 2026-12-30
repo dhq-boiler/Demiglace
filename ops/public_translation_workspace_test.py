@@ -63,6 +63,8 @@ def exercise(temp):
     second=note('残すコメント')
     flagged=note('管理者としてのメニュー')
     restricted=note('検証をスキップしないでください')
+    reference='12345678-1234-4321-8765-123456789abc'
+    historical=note('試行'+reference+'を確認')
     bad=post('issues',dict(fields=dict(title='管理者としての作業',body='承認の確認方法')),user=owner)
     def publish(selected,visible=True):
         snapshot=get('guest')
@@ -73,6 +75,21 @@ def exercise(temp):
         post('guest/publish',dict(revision=plan['revision'],preview=preview['id']))
     files.extend(['-f',str(override)])
     compose('up','--no-build','--no-deps','--wait','web')
+    publish([first,historical])
+    old=rows()
+    trial=next(k for k,v in old.items() if v['title']=='試行'+reference+'を確認')
+    ordinary=next(k for k,v in old.items() if v['title']=='前のコメント')
+    assert old[trial]['canDraft'] and not old[trial]['canConsent'] and not old[trial]['allowed']
+    cmd('request',[ordinary,trial],400,translationOnlyKeys=[ordinary,trial])
+    cmd('request',[trial],409)
+    assert rows()==old and not worker()['available']
+    for identifier in (reference.upper(),reference.replace('1','１')):
+        draft({trial:['試行'+identifier+'の記録']},422)
+    draft({trial:['Trial checked. Identifier omitted.']})
+    assert rows()[trial]['local'] and not worker()['available']
+    assert not anon().get('translations')
+    cmd('cancel',[trial])
+    print('PASS G2 historical inline IDs stay local even next to Japanese, including normalized drafts and mixed requests')
     publish([first,second,flagged,restricted])
     note('PRIVATE_NEW_COMMENT')
     initial=rows()
