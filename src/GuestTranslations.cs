@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 record PublicCopy(string Source,string[] Parts);
 record LocaleSource(string Key,string Stamp,string[] Parts,bool Allowed,int? Revision=null,bool NeedsConsent=false,
@@ -88,6 +89,14 @@ sealed partial class Store
     static Dictionary<string,Dictionary<string,string[]>>? VisibleTranslations(GuestBook book,IssueFlow flow)=>
         CurrentCopies(book,flow)?.ToDictionary(x=>x.Key,x=>x.Value.ToDictionary(y=>y.Key,y=>y.Value.Parts));
 
+    // Public text can predate the translation policy. A Japanese character beside a GUID is
+    // a word character, so checking word boundaries would let identifiers reach the translator.
+    static readonly Regex TranslationIdentifier=new(GuestGuidPattern,
+        RegexOptions.IgnoreCase|RegexOptions.CultureInvariant|RegexOptions.NonBacktracking);
+
+    static bool TranslationBlocked(string[] parts)=>UntrustedText.Unsafe(parts) ||
+        parts.Any(text=>TranslationIdentifier.IsMatch(text.Normalize(System.Text.NormalizationForm.FormKC)));
+
     Dictionary<string,LocaleSource> LocaleSources(Guid project,GuestBook book,string? only=null)
     {
         var all=new Dictionary<string,LocaleSource>();
@@ -97,14 +106,14 @@ sealed partial class Store
             {
                 var key=DocumentKey(doc.Kind);
                 if(only!=null&&key!=only)continue;
-                all[key]=new(key,GuestDocumentDigest(doc),doc.Chapters,!UntrustedText.Unsafe(doc.Chapters),doc.Revision);
+                all[key]=new(key,GuestDocumentDigest(doc),doc.Chapters,!TranslationBlocked(doc.Chapters),doc.Revision);
             }
             if(only!=null)return all;
         }
         foreach(var source in WorkspaceSources(book,Flow(project)))
         {
             if(only!=null&&source.Key!=only)continue;
-            all[source.Key]=UntrustedText.Unsafe(source.Parts)?source with {Allowed=false,NeedsConsent=false}:source;
+            all[source.Key]=TranslationBlocked(source.Parts)?source with {Allowed=false,NeedsConsent=false}:source;
             if(only!=null)break;
         }
         return all;
@@ -243,11 +252,10 @@ sealed partial class Store
 
     static string[] CheckedTranslation(LocaleSource source,string[]? values)
     {
-        if(values==null||values.Length!=source.Parts.Length)throw new Denied(400);
+        if(values==null||values.Length!=source.Parts.Length||values.Any(string.IsNullOrWhiteSpace))throw new Denied(400);
+        if(TranslationBlocked(values))throw new Denied(422);
         foreach(var text in values)
         {
-            if(string.IsNullOrWhiteSpace(text))throw new Denied(400);
-            UntrustedText.RequireSafe(text);
             if(source.Revision==null||source.Key=="doc-charter")CheckGuestText(text);
             else CheckDevelopmentText(text);
         }

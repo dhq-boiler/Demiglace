@@ -77,7 +77,7 @@ async function exercise(browser,lang,width){
       assert.equal(await desk.locator('.localeItem input:checked').count(),7)
       await contains('.localeReview',ja?'コメント 4件':'Comments: 4')
       await contains('.localeReview',ja?'名称 2件':'Names: 2')
-      await contains('.localeReview',ja?'外部送信なし 3件':'Includes 3 local drafts')
+      await contains('.localeReview',ja?'手入力 3件':'Includes 3 manual drafts')
       let confirm
       page.once('dialog',async d=>{confirm=d.message();if(ja)await d.dismiss();else await d.accept()})
       await desk.locator('#localePublish').press('Enter')
