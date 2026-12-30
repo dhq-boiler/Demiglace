@@ -1,5 +1,5 @@
 'use strict'
-let dashboard=null, dashboardRoles=[], decisionLimit=5
+let dashboard=null, dashboardRoles=[], decisionLimit=5, dashboardLoad=0
 const decisionNames={vote:dgText('要件の審議'),appeal:dgText('異議の審議'),reconsider:dgText('再審議'),resolve:dgText('改善の確認'),blocked:dgText('委託の停止')}
 const decisionReasons={approval_invalid:dgText('承認が無効です'),requirements_changed:dgText('要件が改版されました'),
   no_finding:dgText('司法の判定待ち'),policy_changed:dgText('テスト方針が変わりました'),submission_changed:dgText('再提出・再検証が必要です'),
@@ -11,12 +11,14 @@ const decisionReasons={approval_invalid:dgText('承認が無効です'),requirem
 const decisionExplanation=code=>Object.hasOwn(decisionReasons,code)?decisionReasons[code]:
   Object.hasOwn(stopLabels,code)?stopLabels[code]:code
 const decisionMoney=n=>n==null?dgText('未測定'):n.toLocaleString(dgPreferences.locale)+dgText('円')
+const decisionCount=n=>n===1?dgText('1件'):n+dgText('件')
 const decisionDate=t=>new Date(t).toLocaleString(dgPreferences.locale,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})
 const decisionDraft=()=>[...el('decisionRows').querySelectorAll('textarea')].some(t=>t.value.trim())
 function leaveDecision(){
   return !decisionDraft()||confirm(dgText('入力中の結論を破棄しますか？'))
 }
 function resetDashboard(){
+  dashboardLoad++
   choiceDetail=null
   dashboard=null
   dashboardRoles=[]
@@ -28,6 +30,8 @@ function resetDashboard(){
   clearDecisionData()
 }
 function clearDecisionData(){
+  clearWaitingLink()
+  el('decisionHistory').hidden=true
   el('wordmarkRequest').replaceChildren()
   el('wordmarkRequest').hidden=true
   el('decisionBody').hidden=true
@@ -43,8 +47,10 @@ async function initDashboard(roles){
 }
 async function refreshDashboard(){
   if(el('decisions').hidden)return
+  const project=selected,load=++dashboardLoad
   try{
-    const data=await api('/'+selected+'/dashboard')
+    const data=await api('/'+project+'/dashboard')
+    if(load!==dashboardLoad||selected!==project)return
     for(const x of data.items){
       if(['vote','appeal','reconsider'].includes(x.kind)&&!dashboardRoles.includes('legislate'))x.actionable=false
       if(x.kind==='resolve'&&!dashboardRoles.includes('manage'))x.actionable=false
@@ -56,11 +62,9 @@ async function refreshDashboard(){
     el('decisionTime').textContent=decisionDate(data.asOf)+dgText(' 時点')
     el('decisionError').hidden=true
     el('decisionBody').hidden=false
-    const late=data.items.filter(x=>x.due&&Date.parse(x.due)<Date.parse(data.asOf)).length
     if(choiceDetail?.pending&&!data.items.some(x=>x.number===choiceDetail.sequence))choiceDetail=null
     if(choiceDetail?.choice&&data.wordmark?.choice.id===choiceDetail.choice.id)choiceDetail=data.wordmark
     showWordmark(choiceDetail?.choice?choiceDetail:data.wordmark)
-    el('lateCount').textContent=late?dgText('期限超過 ')+late+dgText('件'):dgText('期限超過なし')
     el('coverageValue').textContent=data.percent==null?dgText('未測定'):data.percent+'%'
     el('coverageRatio').textContent=data.required?data.satisfied+' / '+data.required+dgText('件が合格'):dgText('承認済み要件なし')
     el('coverageBar').hidden=data.percent==null
@@ -102,6 +106,7 @@ async function refreshDashboard(){
     }
     showDecisions()
   }catch(error){
+    if(load!==dashboardLoad||selected!==project)return
     dashboard=null
     clearDecisionData()
     if(!token)throw error
@@ -144,6 +149,45 @@ function resolutionForm(x){
     })
   }
   return form
+}
+function clearWaitingLink(){
+  const link=el('waitingLink')
+  link.removeAttribute('href')
+  link.onclick=null
+  el('waitingAction').hidden=true
+  el('waitingAction').textContent=''
+}
+function showWaitingSummary(proposal,failed){
+  const mine=el('decisionMine').checked
+  const rows=dashboard.items.filter(x=>!mine||x.actionable)
+  const choice=wordmarkPending(dashboard.wordmark)?dashboard.wordmark:null
+  const count=rows.length+Number(!!choice)+Number(!!proposal)
+  const late=rows.filter(x=>x.due&&Date.parse(x.due)<Date.parse(dashboard.asOf)).length
+  const link=el('waitingLink'),action=el('waitingAction')
+  el('waitingLabel').textContent=mine?dgText('自分の判断待ち'):dgText('判断待ち')
+  el('waitingCount').textContent=failed?'—':decisionCount(count)
+  el('lateCount').textContent=failed?'':late?dgText('期限超過 ')+decisionCount(late):dgText('期限超過なし')
+  if(failed||!count)return clearWaitingLink()
+  action.hidden=false
+  if(count>1){
+    action.textContent=dgText('判断待ち一覧へ')+' ↓'
+    link.href='#pendingDecisions'
+    link.onclick=e=>{
+      if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button>0)return
+      e.preventDefault()
+      const heading=el('pendingDecisions')
+      if(moveFocus(heading))heading.scrollIntoView({block:'start'})
+    }
+  }else if(proposal){
+    action.textContent=dgText('文書発議 第{n}号を開く').replace('{n}',proposal.number)+' →'
+    link.href=proposal.href
+    link.onclick=navigateTo(proposal.id,proposal.href)
+  }else{
+    const number=choice?choice.sequence:rows[0].number
+    action.textContent=dgText('意思決定 #{n} を開く').replace('{n}',number)+' →'
+    link.href=projectPath('decisions',number)
+    link.onclick=null
+  }
 }
 function showDecisions(){
   const list=el('decisionRows')
@@ -211,6 +255,11 @@ const wordmarkPending=w=>!!w&&!w.stale&&!w.choice.option
 function showWordmark(w){
   const box=el('wordmarkRequest')
   const draft=box.dataset.request===w?.choice.id?box.querySelector('input:checked')?.value:null
+  const history=el('decisionHistory')
+  const past=w&&!wordmarkPending(w)&&!choiceDetail
+  history.hidden=!past
+  if(past)history.append(box)
+  else el('decisionRows').before(box)
   box.replaceChildren()
   box.hidden=!w
   if(!w)return
@@ -226,7 +275,7 @@ function showWordmark(w){
   detail.className='choiceLink'
   box.append(detail)
   box.append(heading,node('small',c.name+dgText(' 宛て ／ 課題 第')+c.revision+dgText('版 ／ ')+decisionDate(c.requested)))
-  if(c.prompt)box.append(node('p',c.prompt.guidance))
+  if(c.prompt&&!past)box.append(node('p',c.prompt.guidance))
   if(c.option){
     box.append(node('p',dgText('選定済み　')+options.find(([id])=>id===c.option)?.[1]+' ／ '+decisionDate(c.decided)))
     return

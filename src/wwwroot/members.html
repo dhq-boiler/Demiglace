@@ -132,16 +132,20 @@
 <div id="decisionError" role="alert" hidden></div>
 <div id="decisionBody">
 <div class="decisionTotals">
-<div><span>判断待ち</span><strong id="waitingCount"></strong><small id="lateCount"></small></div>
+<div><a id="waitingLink"><span id="waitingLabel">判断待ち</span><strong id="waitingCount"></strong>
+<span id="waitingAction" hidden></span></a><small id="lateCount"></small></div>
 <div><span>要件充足率</span><strong id="coverageValue"></strong><small id="coverageRatio"></small>
 <progress id="coverageBar" aria-label="要件充足率" max="100"></progress></div>
 <div><span>推定費用</span><strong id="decisionCost"></strong><small>報告済みの累計</small></div>
 </div>
-<div id="wordmarkRequest" hidden></div>
-<div class="line decisionOrder"><strong>期限の近い順</strong>
+<div class="line decisionOrder"><h3 id="pendingDecisions" tabindex="-1">判断待ち一覧</h3>
 <label><input type="checkbox" id="decisionMine"> 自分が対応できるもの</label></div>
+<div id="wordmarkRequest" hidden></div>
 <div id="decisionRows"></div>
 <button type="button" id="moreDecisions" hidden>次の5件を表示</button>
+<section id="decisionHistory" aria-labelledby="decisionHistoryHeading" hidden>
+<h3 id="decisionHistoryHeading">選択の履歴</h3>
+</section>
 <details id="decisionMetrics"><summary>要件ごとの根拠と改善指標</summary>
 <p>現行版が承認済みの要件が対象です。関連する全課題が独立テストに合格したとき、要件を1件だけ充足に数えます。</p>
 <dl id="decisionStats"></dl>
@@ -962,6 +966,7 @@
 <script src="/trial-budget.js"></script>
 <script src="/document-trace.js"></script>
 <script src="/code-explanations.js"></script>
+<script src="/document-diff.js"></script>
 <script src="/git-documents.js"></script>
 <script src="/documents.js"></script>
 <script src="/document-notifications.js"></script>

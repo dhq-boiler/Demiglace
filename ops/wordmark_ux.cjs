@@ -62,6 +62,8 @@ const {port,key,project,request,issue,timeline,sequence}=JSON.parse(require('nod
   await p.waitForSelector('.markOption')
   assert.equal(await p.locator('.markOption').count(),4)
   assert.equal(await p.textContent('#waitingCount'),'1件')
+  assert.equal(await p.getAttribute('#waitingLink','href'),await p.getAttribute('#wordmarkRequest .choiceLink','href'))
+  assert(!await p.isVisible('#decisionHistory'))
   assert(await p.isDisabled('#wordmarkRequest button'))
   for(const width of [375,1360]){
     await p.setViewportSize({width,height:810})
@@ -81,6 +83,9 @@ const {port,key,project,request,issue,timeline,sequence}=JSON.parse(require('nod
   await p.getByText(/選定済み.*Bodoni Moda/).waitFor()
   assert.equal(await post('parisienne'),409)
   assert.equal(await p.textContent('#waitingCount'),'0件')
+  assert.equal(await p.getAttribute('#waitingLink','href'),null)
+  assert(await p.isVisible('#decisionHistory #wordmarkRequest'))
+  assert(!await p.isVisible('#pendingDecisions'))
   p.on('pageerror',e=>console.error(e.message))
   await p.waitForSelector('#home:not([inert])')
   await p.evaluate(id=>{location.hash='#comments/'+id},issue)

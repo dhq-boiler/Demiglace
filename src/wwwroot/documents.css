@@ -50,11 +50,79 @@
 .docReview:first-of-type,.docEdit{margin-top:.8rem}
 .docReview details,.docSheet>details{margin:.55rem 0 0}
 .docReview p,.docVote span{font-size:.92rem}
-.docCompare{display:grid;gap:.8rem;grid-template-columns:repeat(2,minmax(0,1fr));margin-top:.7rem}
-.docCompare>div{min-width:0;border-radius:.65rem;background:var(--paper);padding:.8rem}
-.docCompare>div:last-child{background:#eef8f2}
-.docCompare mark{background:#ffe7c7;color:#563715}
-.docCompare>div:last-child mark{background:#c5efd5;color:#07452c}
+.docCompare{
+  --removed-bg:#fff1ec;--removed-ink:#913720;--removed-mark:#ffccbb;
+  --added-bg:#e3f7ed;--added-ink:#13664d;--added-mark:#ace6c9;
+  container-type:inline-size;min-width:0;margin-top:.7rem;border:1px solid var(--line);
+  border-radius:.75rem;background:var(--dark-surface,white);color:var(--ink)
+}
+html[data-theme=dark] .docCompare{
+  --removed-bg:#3b2826;--removed-ink:#ffc3ab;--removed-mark:#7a3d31;
+  --added-bg:#183d34;--added-ink:#9fe2c9;--added-mark:#20614d
+}
+.diffBar,.diffControls,.diffTitles strong{display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap}
+.diffBar,.diffEmpty{padding:.65rem .85rem}
+.diffBar button{min-height:2.45rem;padding:.35rem .7rem;font-size:.9rem}
+.diffBar button[aria-disabled=true],html[data-theme=dark] .diffBar button[aria-disabled=true]{
+  cursor:default;color:var(--muted);background:var(--paper);border-color:var(--line);transform:none
+}
+.diffBar button:focus-visible{outline:2px solid var(--teal);outline-offset:2px}
+.diffPosition,.diffTitles span,.diffNumber{font-variant-numeric:tabular-nums}
+.diffPosition{font-weight:650;font-size:.9rem}
+.diffTitles,.diffRow{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+.diffTitles{background:var(--paper);border-block:1px solid var(--line);font-size:.87rem}
+.diffTitles strong{padding:.45rem .85rem}
+.diffTitles span{border-radius:.45rem;padding:.05rem .5rem}
+.diffTitles .minus{background:var(--removed-bg);color:var(--removed-ink)}
+.diffTitles .plus{background:var(--added-bg);color:var(--added-ink)}
+.diffBody{position:relative;max-height:min(32rem,54dvh);overflow:auto;overscroll-behavior-inline:contain;border-radius:0 0 .7rem .7rem}
+.diffBody:focus-visible{outline:2px solid var(--teal);outline-offset:-2px}
+.diffHunk{background:var(--paper);position:relative}
+.diffHunk::before{content:"";position:absolute;inset:0 auto 0 0;width:3px;background:var(--teal);opacity:0;pointer-events:none}
+.diffHunk[aria-current]::before{opacity:1}
+.diffLine{display:grid;grid-template-columns:3.45rem 1.4rem minmax(0,1fr);align-items:start;padding:.2rem .65rem .2rem 0;line-height:1.7;min-width:0}
+.diffNumber,.diffSign{font: .78rem/1.6rem ui-monospace,monospace;user-select:none}
+.diffNumber{text-align:right;padding-right:.4rem;color:var(--muted);border-right:1px solid var(--line)}
+.diffSign{text-align:center;font-size:.95rem;font-weight:bold}
+.diffText{white-space:pre-wrap;tab-size:4;overflow-wrap:anywhere;font:.89rem/1.6rem ui-monospace,monospace}
+.diffText:empty::before{content:"↵";color:var(--muted)}
+.diffLine.minus{background:var(--removed-bg)}
+.diffLine.plus{background:var(--added-bg);grid-column:2}
+.diffLine.minus :is(.diffSign,.diffNumber){color:var(--removed-ink)}
+.diffLine.plus :is(.diffSign,.diffNumber){color:var(--added-ink)}
+.diffTitles strong+strong,.diffRow>.diffLine:nth-child(2),.diffRow>.plus:only-child{border-left:1px solid var(--line)}
+.diffLine mark{background:var(--removed-mark);color:inherit;border-radius:.16rem;text-decoration:underline;text-underline-offset:.18em}
+.diffLine.plus mark{background:var(--added-mark)}
+.diffGap{background:var(--paper);border-block:1px solid var(--line);font-size:.8rem;color:var(--muted);text-align:center;padding:.28rem}
+@container (max-width:38rem){
+  .diffRow{grid-template-columns:minmax(0,1fr)}
+  .diffLine{grid-template-columns:2.9rem 1.2rem minmax(0,1fr);padding-right:.45rem}
+  .diffLine.plus{grid-column:1}
+  .diffSame .diffLine+.diffLine{display:none}
+  .diffRow>.diffLine:nth-child(2),.diffRow>.plus:only-child{border-left:0}
+  .diffTitles strong{padding:.4rem .5rem;gap:.25rem}
+}
+@container (max-width:27rem){
+  .diffBar{padding:.55rem;gap:.45rem}
+  .diffControls{width:100%;gap:.3rem}
+  .diffBar button{font-size:.82rem;padding:.3rem .45rem}
+  .diffBar>button{width:100%}
+  .diffPosition{font-size:.8rem}
+  .diffTitles strong{font-size:.81rem}
+  .diffTitles span{padding:.05rem .35rem}
+}
+@container (max-width:17rem){
+  .diffTitles strong{flex-flow:column;align-items:start}
+  .diffPosition{order:-1;width:100%;text-align:center}
+  .diffControls button{flex:1}
+}
+@media(prefers-reduced-motion:no-preference){
+  .diffHunk::before{transition:opacity .14s ease-out}
+}
+@media(forced-colors:active){
+  .diffHunk[aria-current]{outline:2px solid Highlight;outline-offset:-2px}
+  .diffLine mark{color:MarkText;background:Mark}
+}
 #docDialog{padding:0;color:var(--ink);border:none;border-radius:1rem;width:min(54rem,94vw);max-height:90dvh;overscroll-behavior:contain}
 #docDialog::backdrop{background:#102e3070}
 #docForm{margin:0;border:0}
@@ -121,7 +189,7 @@
 .gitPage .docBody{margin-top:.45rem}
 .gitPreview>strong{display:block;margin-top:1rem}
 .gitSettings select,#docInputs>label select{display:block;max-width:100%;width:100%;margin:.35rem 0 .8rem}
-.gitPreview .docCompare pre{max-height:17rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+.gitPreview .diffBody{max-height:min(24rem,46dvh)}
 @media(prefers-reduced-motion:no-preference){
   .gitPage .docBody,.gitPreview>details,.gitPin[open]>div{animation:reveal .16s ease-out}
   .projectDocument .docTabs button{transition:background-color .16s ease-out,box-shadow .16s ease-out}
@@ -141,7 +209,6 @@
   .traceRow dl{grid-template-columns:minmax(0,1fr)}
   .traceRow dd{border-top:0}
   .traceRow summary span{display:block;margin:.35rem 0 0}
-  .docCompare{grid-template-columns:minmax(0,1fr)}
   .docHead button:not(.gitJump),.docVote span,.docHistory strong{width:100%}
   .docVote button{flex:1 1 9rem}
   #docForm .line:last-child button{flex:1 1 auto}

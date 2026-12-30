@@ -34,6 +34,18 @@ const documentAlerts=(()=>{
       default:return ''
     }
   }
+  function destination(x){
+    const id=Object.keys(documentPages).find(k=>documentPages[k]===x.origin)
+    return {id,number:x.number,href:projectPath(id)+'#history/'+x.number}
+  }
+  function proposalLink(x,label,style){
+    const link=node('a',label,style)
+    const {id,href}=destination(x)
+    link.href=href
+    link.onclick=navigateTo(id,href)
+    link.setAttribute('aria-label',label+' · '+title(x.number))
+    return link
+  }
   function card(x,decision=false){
     const item=node('article','',decision?'documentTask proposalCard':'proposalCard')
     item.dataset.proposal=x.number
@@ -48,11 +60,7 @@ const documentAlerts=(()=>{
     info.append(meta,line)
     const hint=guidance(x)
     if(hint)info.append(node('p',hint))
-    const link=node('a',hint?t('変更案を確認','Review proposal'):t('結果を見る','View outcome'))
-    const id=Object.keys(documentPages).find(k=>documentPages[k]===x.origin)
-    link.href=projectPath(id)+'#history/'+x.number
-    link.onclick=navigateTo(id,link.href)
-    link.setAttribute('aria-label',link.textContent+' · '+title(x.number))
+    const link=proposalLink(x,hint?t('変更案を確認','Review proposal'):t('結果を見る','View outcome'))
     item.append(info,link)
     return item
   }
@@ -84,7 +92,7 @@ const documentAlerts=(()=>{
     const proposals=Number(!!data?.task)
     const total=proposals+(dashboard?dashboard.items.length+Number(wordmarkPending(dashboard.wordmark)):0)
     const documents=t('審議中の文書発議 '+proposals+'件','Pending document proposals: '+proposals)
-    const summary=dashboard?dgText('判断待ち ')+total+dgText('件'):documents
+    const summary=dashboard?dgText('判断待ち ')+decisionCount(total):documents
     const text=(target,value)=>{if(target&&target.textContent!==value)target.textContent=value}
     text(badge,failed?'!':unread?String(unread):'')
     if(badge)badge.title=failed?failure:t('未読 '+unread+'件',unread+' unread')
@@ -93,14 +101,21 @@ const documentAlerts=(()=>{
     const pending=el('railNav').querySelector('.decisionBadge')
     text(pending,failed?'?':total?String(total):'')
     if(pending)pending.title=failed?failure:summary
-    if(readerView==='decisions'&&documentOnly())text(el('viewHint'),failed?'':documents)
+    if(readerView==='decisions'&&documentOnly()){
+      const hint=el('viewHint')
+      if(!data?.task||failed)text(hint,failed?'':documents)
+      else if(hint.firstElementChild?.getAttribute('href')!==destination(data.task).href)
+        hint.replaceChildren(proposalLink(data.task,documents,'pendingProposal'))
+    }
     if(readerView==='inbox'&&!dutyRoles.some(r=>r==='manage'||r==='audit'))
       text(el('viewHint'),failed?'':t('未読 '+unread+'件',unread+' unread'))
     const count=el('overviewLinks').querySelector('.proposalCount')
     text(count,failed?t('文書の件数不明','Document count unavailable'):summary)
     if(dashboard){
-      text(el('waitingCount'),failed?'—':total+dgText('件'))
-      el('decisionMine').closest('.decisionOrder').hidden=!dashboard.items.length&&!data?.task
+      const current=data?.task
+      const visible=current&&(!el('decisionMine').checked||mine(current))
+      showWaitingSummary(visible?destination(current):null,failed)
+      el('decisionMine').closest('.decisionOrder').hidden=!total
     }
   }
   function renderInbox(){
@@ -136,6 +151,7 @@ const documentAlerts=(()=>{
   }
   function clear(){
     generation++
+    clearWaitingLink()
     data=null
     failed=false
     hideTask()

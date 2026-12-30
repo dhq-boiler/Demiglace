@@ -254,7 +254,9 @@ function changeView(data){
     else if(edit){
       const details=node('details'),grid=node('div','','docCompare')
       details.append(node('summary',dgText('変更前と変更案を比較')),grid)
-      compareDocumentText(grid,old.body,edit.body)
+      details.addEventListener('toggle',()=>{
+        if(details.open&&!grid.hasChildNodes())compareDocumentText(grid,old.body,edit.body)
+      })
       section.append(details)
     }
     panel.append(section)
@@ -285,31 +287,6 @@ function changeView(data){
     panel.append(actions)
   }
   return panel
-}
-
-function compareDocumentText(grid,old,next){
-  const a=old?old.split('\n'):[],b=next.split('\n')
-  const limit=Math.min(a.length,b.length)
-  let start=0,end=0
-  while(start<limit&&a[start]===b[start])start++
-  while(start+end<limit&&a.at(-1-end)===b.at(-1-end))end++
-  for(const [label,lines] of [[dgText('変更前'),a],[dgText('変更案'),b]]){
-    const cell=node('div'),text=node('pre')
-    text.tabIndex=0
-    text.setAttribute('aria-label',label)
-    const changed=lines.slice(start,lines.length-end)
-    const mark=node('mark',changed.length?changed.join('\n'):dgText('（該当行なし）'))
-    if(start)text.append(lines.slice(0,start).join('\n')+'\n')
-    text.append(mark)
-    if(end)text.append('\n'+lines.slice(-end).join('\n'))
-    cell.append(node('strong',label+'　'+(lines.length?dgText('差分開始 ')+(start+1)+dgText('行目'):dgText('未作成'))),text)
-    grid.append(cell)
-    // Keep the full context available even when a long common preamble precedes the edit.
-    const details=grid.closest('details')
-    details.addEventListener('toggle',()=>{
-      if(details.open)text.scrollTop=Math.max(0,mark.offsetTop-text.offsetTop-42)
-    })
-  }
 }
 
 function documentForm(title,hint,submit,request,onSuccess){
