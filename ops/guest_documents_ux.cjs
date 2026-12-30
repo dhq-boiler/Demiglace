@@ -16,6 +16,7 @@ async function checkGroup(page,lang,expected){
   assert.deepEqual(await links.evaluateAll(items=>items.map(a=>a.dataset.page||a.hash.split('/').pop())),expected)
   const names=lang==='ja'?['プロジェクト憲章','要件定義書','基本設計書','詳細設計書']:
     ['Project charter','Requirements specification','High-level design','Detailed design']
+  if(expected.includes('records'))names.push(lang==='ja'?'意思決定記録・ADR':'Decision records & ADRs')
   assert.deepEqual(await links.allTextContents(),names.slice(0,expected.length))
   await toggle.press('Enter')
   await links.first().waitFor()
@@ -116,7 +117,7 @@ async function navigation(browser,workspace,failures){
     await page.fill('#key',owner)
     await page.press('#key','Enter')
     await page.waitForSelector('#home:not([inert]) #issues')
-    await checkGroup(page,lang,['charter','specDoc','basicDoc','detailDoc'])
+    await checkGroup(page,lang,['charter','specDoc','basicDoc','detailDoc','records'])
     await page.keyboard.press('Enter')
     await page.waitForSelector('#charterHeading')
     await page.reload()

@@ -42,6 +42,12 @@ const guestLocales=(()=>{
     clearBody()
     notice.textContent=t('確認中…','Loading…')
     try{
+      const disable=command?.action==='disable'
+      if(disable){
+        await api(url+'/automatic','POST',command)
+        if(!valid())return
+        command=null
+      }
       const data=await api(url+(key?'?key='+encodeURIComponent(key):''),command?'POST':'GET',command??undefined)
       if(!valid())return
       notice.textContent=''
@@ -55,6 +61,7 @@ const guestLocales=(()=>{
         }
         model=data
         list(restore?.keys)
+        if(disable)notice.textContent=t('自動英訳を解除しました。公開済みの訳文は維持されます。','Automatic translation disabled. Published translations are unchanged.')
         if(command?.action==='publish')notice.textContent=t('訳文を'+command.keys.length+'件公開しました。',
           'Translations published: '+command.keys.length)
       }
@@ -210,6 +217,54 @@ const guestLocales=(()=>{
     review.hidden=false
     update()
   }
+  function automaticPanel(auto){
+    const jobs=new Map()
+    if(!auto?.registered)return jobs
+    const states={
+      queued:t('自動英訳待ち','Queued for automatic translation'),running:t('自動英訳中','Translating automatically'),
+      unsafe:t('原文の安全検査で保留','Source held by safety checks'),
+      unsafeAnswer:t('訳文の検査で保留','Translation held by checks'),
+      uncertain:t('翻訳判断を保留','Uncertain translation'),
+      failed:t('翻訳失敗','Translation failed'),interrupted:t('翻訳中断','Interrupted'),
+      expired:t('5分の期限切れ','5-minute deadline missed'),
+      stopped:t('緊急停止で中止','Cancelled by emergency stop'),changed:t('原文変更で中止','Source changed'),
+      revoked:t('権限失効','Access revoked'),full:t('待ち行列の上限','Queue full'),capacity:t('公開容量の上限','Publication limit reached'),
+      published:t('英訳を自動公開済み','English published automatically')
+    }
+    for(const job of auto.jobs){
+      if(!Object.hasOwn(states,job.state))continue
+      const busy=['queued','running'].includes(job.state)
+      const published=job.state==='published'
+      const stamp=new Date(busy?job.until:job.updated)
+      const when=busy?t('期限 ','Due ')+stamp.toLocaleTimeString(document.documentElement.lang):
+        published?stamp.toLocaleString(document.documentElement.lang,{dateStyle:'short',timeStyle:'short'}):t('原文を維持','Original retained')
+      jobs.set(job.key,{busy,published,label:states[job.state],when})
+    }
+    const panel=node('section','','localeAutomatic')
+    panel.setAttribute('aria-labelledby','localeAutomaticName')
+    const name=node('strong',t('新規公開課題の自動英訳','Automatic English translation for new public issues'))
+    name.id='localeAutomaticName'
+    const status=auto.stopped?t('緊急停止中','Emergency stop'):!auto.enabled?t('権限の確認が必要','Check permissions'):
+      auto.online?t('稼働中','Online'):t('接続確認待ち','Waiting for connection')
+    const head=node('div','','line')
+    head.append(name,node('span',status+' · '+t('処理待ち・実行中 '+auto.pending+'件',auto.pending+' pending or running')))
+    const stop=button(t('自動英訳を解除','Disable automatic translation'),()=>{
+      if(confirm(t('新規受付と実行中の訳文の公開を止め、専用キーを失効します。公開済みの訳文は残ります。解除しますか？',
+        'Stop accepting issues and prevent pending translations from being published? The dedicated key will be revoked. Published translations will stay online.')))
+        load({action:'disable',revision:auto.revision})
+    })
+    stop.id='localeAutoDisable'
+    const text=node('p',t('課題を初めて公開したとき、公開する件名・本文だけを安全検査後にCodexへ1回送ります。5分以内を目標に、検査に通った英訳を自動公開します。',
+      'Only the public title and description are sent to Codex once, after checks. Checked translations are published automatically, with a target of 5 minutes from first publication.'))
+    const foot=node('div','','line')
+    foot.append(node('small',t('保留・期限切れは原文のままです。必要に応じて下の一覧から手動で対応してください。',
+      'Held or expired issues keep the original. Use the list below for manual review.')),stop)
+    panel.append(head,text,foot)
+    if(auto.overflow)panel.append(node('strong',t('待ち行列の上限で対象外になった課題 '+auto.overflow+'件',
+      'Issues skipped because the queue was full: '+auto.overflow)))
+    body.append(panel,node('h3',t('手動での翻訳依頼と確認','Manual requests and review')))
+    return jobs
+  }
   function list(restored=[]){
     const toolbar=node('div','','line')
     const select=node('select')
@@ -221,6 +276,7 @@ const guestLocales=(()=>{
     const agent=model.agent?.name||t('翻訳担当AIなし','No translator assigned')
     toolbar.append(select,node('strong',agent),button(t('更新','Refresh'),()=>load()))
     body.append(toolbar)
+    const automatic=automaticPanel(model.automatic)
     if(!model.agent){
       body.append(node('p',t('メンバーのAIエージェントに翻訳専用の権限を設定してください。','Assign a dedicated translator under Members → AI agents.')),
         button(t('メンバーを開く','Open members'),()=>{reset();showPage('admin');el('showAgents').click()}))
@@ -241,7 +297,7 @@ const guestLocales=(()=>{
     const actions=node('div','','line')
     const picks=new Map()
     const selectedKeys=()=>[...picks].filter(([,box])=>box.checked&&!box.disabled).map(([key])=>key)
-    const limited=model.items.filter(row=>row.canConsent)
+    const limited=model.items.filter(row=>row.canConsent&&!automatic.get(row.key)?.busy)
     if(!blocked&&limited.length){
       const scope=node('label','','localeScope')
       const allow=node('input')
@@ -288,7 +344,8 @@ const guestLocales=(()=>{
       const item=node('div','','localeItem')
       item.dataset.key=row.key
       const info=node('label')
-      if(row.status==='review'||((row.allowed||row.canConsent)&&!blocked)){
+      const auto=automatic.get(row.key)
+      if(row.status==='review'||((row.allowed||row.canConsent)&&!blocked&&!auto?.busy)){
         const input=node('input')
         input.type='checkbox'
         if(row.status==='review')input.checked=restored.includes(row.key)
@@ -300,9 +357,15 @@ const guestLocales=(()=>{
         picks.set(row.key,input)
       }
       info.append(node('span',label(row)))
-      const state=status[row.status]||(row.published?t('公開中','Published'):row.canDraft?t('手入力のみ','Manual only'):row.canConsent?t('翻訳限定','Translation only'):
+      const state=status[row.status]||(row.autoPublished?t('英訳を自動公開済み','Published · AI translation'):
+        row.published?t('公開中','Published'):row.canDraft?t('手入力のみ','Manual only'):row.canConsent?t('翻訳限定','Translation only'):
         row.allowed?t('未翻訳','Untranslated'):t('送信対象外','Excluded'))
-      item.append(info,node('small',state+(row.local?t(' · 手入力',' · Manual'):'')),button(t('確認','View'),()=>load(null,row.key,
+      const detail=node('small',state+(row.local?t(' · 手入力',' · Manual'):''))
+      if(auto&&row.status==='none'&&auto.published===row.published&&(!auto.published||row.autoPublished)){
+        detail.className='localeAutoState'
+        detail.replaceChildren(node('strong',auto.label),node('span',auto.when))
+      }
+      item.append(info,detail,button(t('確認','View'),()=>load(null,row.key,
         {key:row.key,top:body.scrollTop,keys:selectedKeys()})))
       body.append(item)
     }

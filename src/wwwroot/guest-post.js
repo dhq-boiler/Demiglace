@@ -79,6 +79,9 @@ const postScope=(()=>{
         comment?t('課題を閲覧できるメンバーに共有します。','Visible to project readers.'):
         scope.row?t('件名・種別・状態は公開中。本文はプロジェクト内のみです。','Title, type and status are public. Description is internal.'):
         t('件名や状態もプロジェクト内に限定されます。','Only project readers can see this issue, including title and status.')
+      if(scope.public&&!comment&&!current&&access.automaticTranslation)
+        hint.textContent+=t(' 安全検査後、件名と本文をCodexに1回送信し、検査に通った英訳を自動公開します。',
+          ' After safety checks, the title and description go to Codex once. English translations that pass checks are published automatically.')
     }
     if(writable&&(comment?access.canPost&&scope.row:!current&&(access.canPost||access.mode!=='live'))){
       const select=node('select')

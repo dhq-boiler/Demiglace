@@ -12,7 +12,8 @@ record GuestConfirm(int Revision,Guid Preview=default);
 record GuestEvent(DateTimeOffset Time,string Kind,string? Before=null,string? After=null,string? Text=null,
     [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] IssueTagDelta? TagDelta=null);
 record GuestTicket(int Number,string Type,string State,string Title,string? Body,GuestEvent[] Events,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GuestCard? Card=null);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GuestCard? Card=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] string[]? AutomaticLanguages=null);
 record GuestTagUpdate(TagHistoryPosition Position,GuestEvent Event);
 record GuestRecord(int Number,GuestTicket? Ticket,bool History,Guid[] Comments,string? Ai,bool? ResumeBody=null,
     GuestTagUpdate[]? LiveTagUpdates=null);
@@ -51,6 +52,7 @@ sealed partial class Store
     {
         book=book with {Locales=CurrentCopies(book,Flow(id))};
         ReconcileTranslations(id,book);
+        TrackNewPublicTickets(id,book,json!=null);
         WriteGuest(GuestRoot(id),book,PublicHeader(book,json));
         ChangeList(id);
     }
@@ -141,7 +143,7 @@ sealed partial class Store
         var live=GuestLive(p,book);
         return new {path=GuestPaths[p.Id],revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
             canManageDocuments=p.Members[actor].Allows("manage"),canModerate=CanModerate(p,actor),canManage=IsGuestOwner(p,actor),canStop=p.Members[actor].Allows("manage")||IsGuestOwner(p,actor),
-            canPost=live&&GuestWriter(p,actor,book),
+            canPost=live&&GuestWriter(p,actor,book),automaticTranslation=live&&AutoTranslator(p.Id).Agent!=null,
             restricted=book?.Items.Where(x=>x.Value.Ticket==null && x.Value.ResumeBody==null).Select(x=>x.Key).ToArray()??[],
             published=live?book!.Items.Where(x=>x.Value.Ticket!=null).Select(x=>new {
                 id=x.Key,number=x.Value.Number,body=x.Value.Ticket!.Body!=null,comments=x.Value.Comments
@@ -173,6 +175,7 @@ sealed partial class Store
         }).ToArray();
         return new {path=GuestPaths[id],revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
             canManage=true,canPost=live&&GuestWriter(p,actor.Id,book),members,
+            automaticTranslation=live&&AutoTranslator(id).Agent!=null,
             publicName=live?book!.Name:null,currentName=p.Name,states=flow.Nodes.Select(x=>x.Label).ToArray(),
             publishers=live?members.Where(m=>GuestWriter(p,m.id,book)).Select(m=>m.id).ToArray():[],items};
     }
@@ -186,18 +189,21 @@ sealed partial class Store
         var names=flow.Nodes.Select((node,index)=>(node.Id,Key:node.Id is "open" or "working" or "review" or "done"
             ?node.Id:$"state{index}")).ToDictionary(x=>x.Id,x=>x.Key);
         var cards=GuestCards(project,book);
+        var copies=CurrentCopies(book,flow);
         var json=JsonSerializer.Serialize(new GuestPayload(
             book.Name,!string.IsNullOrEmpty(AccessApi.PostingOrigin),new {
                 nodes=flow.Nodes.Where(_=>populated).Select(n=>new {id=names[n.Id],n.Label,n.Terminal}),
                 edges=flow.Edges.Where(_=>populated).Select(e=>new {from=names[e.From],to=names[e.To]})
             },
             book.Items.Where(x=>x.Value.Ticket!=null).OrderByDescending(x=>x.Value.Number)
-                .Select(x=>WithCard(x.Value,x.Key)),PublishedDocuments(project,book),VisibleTranslations(book,flow)),JsonSerializerOptions.Web);
+                .Select(x=>WithCard(x.Value,x.Key)),PublishedDocuments(project,book),VisibleTranslations(copies)),JsonSerializerOptions.Web);
         if(json.Length>4_000_000)throw new Denied(413);
         return json;
 
         GuestTicket WithCard(GuestRecord r,Guid id)=>r.Ticket! with {
                     Card=cards.GetValueOrDefault(id),
+                    AutomaticLanguages=copies?.Where(x=>x.Value.GetValueOrDefault(TicketKey(r.Number))?.Automatic==true)
+                        .Select(x=>x.Key).ToArray() is {Length:>0} languages?languages:null,
                     State=names[r.Ticket!.State],
                     Events=r.LiveTagUpdates is {Length:>0} updates
                         ? r.Ticket.Events.Concat(updates.Select(u=>u.Event)).OrderBy(e=>e.Time).ToArray()
@@ -363,7 +369,7 @@ sealed partial class Store
             live&&!plan.UpdateName?old!.Name:p.Name,flow.Revision,last,grants,records,GuestPaths[id],live?old!.Documents:null,live?old!.Locales:null,
             PlanAliases(p,plan,live?old:null));
         var json=GuestJson(id,flow,book);
-        var stamp=Hash(JsonSerializer.SerializeToUtf8Bytes(new {book=Hash(JsonSerializer.SerializeToUtf8Bytes(book)),counts,p.Revision,payload=AccessApi.PublicStamp(json)}));
+        var stamp=Hash(JsonSerializer.SerializeToUtf8Bytes(new {book=Hash(JsonSerializer.SerializeToUtf8Bytes(book)),counts,p.Revision,translation=AutoTranslator(id).Revision,payload=AccessApi.PublicStamp(json)}));
         return (book,json,stamp);
     }
 

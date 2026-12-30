@@ -2,7 +2,8 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
-record PublicCopy(string Source,string[] Parts);
+record PublicCopy(string Source,string[] Parts,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool Automatic=false);
 record LocaleSource(string Key,string Stamp,string[] Parts,bool Allowed,int? Revision=null,bool NeedsConsent=false,
     DateTimeOffset? CommentAt=null)
 {
@@ -86,8 +87,8 @@ sealed partial class Store
         return valid.Count==0?null:valid;
     }
 
-    static Dictionary<string,Dictionary<string,string[]>>? VisibleTranslations(GuestBook book,IssueFlow flow)=>
-        CurrentCopies(book,flow)?.ToDictionary(x=>x.Key,x=>x.Value.ToDictionary(y=>y.Key,y=>y.Value.Parts));
+    static Dictionary<string,Dictionary<string,string[]>>? VisibleTranslations(Dictionary<string,Dictionary<string,PublicCopy>>? copies)=>
+        copies?.ToDictionary(x=>x.Key,x=>x.Value.ToDictionary(y=>y.Key,y=>y.Value.Parts));
 
     // Public text can predate the translation policy. A Japanese character beside a GUID is
     // a word character, so checking word boundaries would let identifiers reach the translator.
@@ -171,10 +172,12 @@ sealed partial class Store
             }
             var canDraft=canConsent&&!control.Stopped&&(rows.Count==0||active&&batch!.Author==actor.Id&&rows.Count<500);
             return new {version,book.Revision,agent,control.Stopped,languages=PublicLanguages,until=batch?.Until,
+                automatic=AutoTranslationStatus(p,actor.Id,language,book),
                 items=sources.Values.Select(s=>new {s.Key,s.Revision,s.CommentAt,
                     title=s.Revision!=null?null:s.CommentAt!=null?Excerpt(s.Parts[0]):s.Parts[0],
                     local=rows.GetValueOrDefault(s.Key)?.Local==true,canDraft=canDraft&&s.LocalOnly&&!rows.ContainsKey(s.Key),
                     s.Allowed,canConsent=canConsent&&s.NeedsConsent,published=published.ContainsKey(s.Key),
+                    autoPublished=published.GetValueOrDefault(s.Key)?.Automatic==true,
                     status=rows.TryGetValue(s.Key,out var r)?active?r.Status:"stale":"none"})};
         }
         if(!input.Confirmed||input.Keys is not {Length:>0} keys||keys.Length>500||
@@ -236,6 +239,8 @@ sealed partial class Store
                 break;
             default: throw new Denied(400);
         }
+        if(input.Action is "request" or "draft" or "publish" or "hide")
+            PreferManualTranslation(id,language,keys,actor.Id);
         if(input.Action is "publish" or "hide")
             SaveGuestChange(p,book with {Locales=copies},actor.Id,id,"guest.locale."+input.Action);
         var targets=input.Action is "publish" or "draft"?string.Join(',',keys):keys[0];
