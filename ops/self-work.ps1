@@ -122,11 +122,22 @@ switch ($Action) {
             if ($null -eq $RemainingHours -or $detail.item.resolution -or $detail.item.state -eq 'done') {throw '未完了の課題と残工数が必要'}
             $note="【進捗】`n$note"
             if ($detail.item.fields.remainingHours -eq $RemainingHours -and $detail.entries.Count -and $detail.entries[-1].text -ceq $note) {return}
-            $saved=Invoke-SelfProject "$route/progress" @{revision=$detail.item.revision;remainingHours=$RemainingHours;text=$note}
+            $report=@{revision=$detail.item.revision;remainingHours=$RemainingHours;text=$note}
+            if ($RemainingHours -eq 0 -and $detail.item.fields.PSObject.Properties['agentName'] -and $detail.item.fields.agentName) {
+                $flow=Invoke-SelfProject 'issue-flow'
+                $report.flowRevision=$flow.revision
+                $report.aiCompletionRevision=if ($flow.PSObject.Properties['aiCompletion'] -and $flow.aiCompletion) {$flow.aiCompletion.revision} else {0}
+            }
+            $saved=Invoke-SelfProject "$route/progress" $report
             $check=Invoke-SelfProject $route
             if ($saved.fields.remainingHours -ne $RemainingHours -or $check.item.fields.remainingHours -ne $RemainingHours -or
                 !($check.entries | Where-Object { !$_.kind -and $_.text -ceq $note })) {throw '進捗の再照合に失敗'}
-            "Recorded #$Number"
+            if ($saved.state -ne $detail.item.state) {
+                if ($check.item.revision -ne $saved.revision -or $check.item.state -ne $saved.state) {throw '進捗後の状態が変わったため再確認が必要'}
+                "Recorded #$Number ($($detail.item.state) → $($saved.state), v$($saved.revision))"
+            } else {
+                "Recorded #$Number"
+            }
             return
         }
         if ($detail.entries | Where-Object { !$_.kind -and $_.text -ceq $note }) {return}

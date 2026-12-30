@@ -124,11 +124,71 @@ function toggleEdge(from,to){
   flowStatus(index<0?dgText('矢印を追加しました。'):dgText('矢印を解除しました。'))
   el('flowGraph').querySelector('[data-id="'+to+'"]').focus()
 }
-function drawFlow(changed=false){
+const completionRoutes=flow=>flow.aiCompletion?.routes||[]
+const completionEnabled=(flow,from,to)=>completionRoutes(flow).some(r=>r.from===from&&r.to===to)
+function completionEdges(flow){
+  return flow.edges.filter(e=>e.from!=='review'&&!isEnd(flow,e.from)&&!flowNode(flow,e.from)?.approver&&
+    !isEnd(flow,e.to)&&flowRole(e,flow)==='write'&&!e.requireReason)
+}
+function showCompletionCount(){
+  const count=completionRoutes(flowDraft).length
+  const target=el('flowCompletionCount')
+  target.classList.toggle('active',count>0)
+  target.textContent=count?dgText('自動遷移 {n}件').replace('{n}',count):dgText('自動遷移なし')
+}
+function drawCompletion(){
+  const container=el('flowCompletionRoutes')
+  container.replaceChildren()
+  const edges=completionEdges(flowDraft)
+  const routes=completionRoutes(flowDraft)
+  const valid=routes.filter(r=>edges.some(e=>e.from===r.from&&e.to===r.to))
+  if(routes.length!==valid.length){
+    flowDraft.aiCompletion.routes=valid
+    el('flowCompletionWarning').hidden=false
+  }
+  showCompletionCount()
+  if(!edges.length)container.append(node('p',dgText('対象の矢印がありません。遷移の追加・編集から通常の矢印を設定してください。')))
+  for(const state of flowDraft.nodes){
+    const from=state.id
+    const choices=edges.filter(e=>e.from===from)
+    if(!choices.length)continue
+    const row=node('label','')
+    const arrow=node('span','→')
+    arrow.setAttribute('aria-hidden','true')
+    const select=node('select','')
+    select.dataset.from=from
+    select.setAttribute('aria-label',dgText('自動遷移先')+' · '+dgState(state.label))
+    select.setAttribute('aria-describedby','flowCompletionHelp')
+    select.add(new Option(dgText('自動遷移しない'),''))
+    for(const e of choices)select.add(new Option(dgState(flowNode(flowDraft,e.to).label),e.to))
+    select.value=valid.find(r=>r.from===from)?.to||''
+    row.classList.toggle('active',!!select.value)
+    select.onchange=()=>{
+      const next=completionRoutes(flowDraft).filter(r=>r.from!==from)
+      if(select.value)next.push({from,to:select.value})
+      flowDraft.aiCompletion={revision:flowDraft.aiCompletion?.revision??0,routes:next}
+      row.classList.toggle('active',!!select.value)
+      showCompletionCount()
+      markFlowChanged(true)
+      for(const path of el('flowGraph').querySelectorAll('path[data-from]'))
+        path.classList.toggle('autoEdge',completionEnabled(flowDraft,path.dataset.from,path.dataset.to))
+      for(const badge of el('edgeList').querySelectorAll('.completionBadge'))
+        badge.hidden=!completionEnabled(flowDraft,badge.dataset.from,badge.dataset.to)
+      flowStatus(dgText('自動遷移を設定しました。図を確認して変更を保存してください。'))
+    }
+    row.append(node('span',dgState(state.label)),arrow,select)
+    container.append(row)
+  }
+}
+function markFlowChanged(changed){
   flowChanged=changed
   const {revision}=flowDraft
   el('flowVersion').textContent=dgText('第')+revision+dgText('版')+(changed?dgText(' ・ 未保存'):'')
   el('saveFlow').disabled=!changed
+}
+function drawFlow(changed=false){
+  markFlowChanged(changed)
+  drawCompletion()
   editEdge(null)
   renderFlowDiagram(flowDraft,el('flowGraph'),el('edgeList'),flowPeople)
   selectFlowNode(null)
@@ -190,7 +250,15 @@ function renderFlowDiagram(flow,graph,list,people){
     const summary=[description,edge.label,roleNames[flowRole(edge,flow)],flowReason(edge,flow)?dgText('理由必須'):''].filter(Boolean).join(' ／ ')
     path.append(svg('title',{}))
     path.firstChild.textContent=summary
-    line.append(node('span',summary))
+    const automatic=completionEnabled(flow,from,to)
+    path.classList.toggle('autoEdge',automatic)
+    const badge=node('span',dgText('AI完了時に自動遷移'),'completionBadge')
+    badge.dataset.from=from
+    badge.dataset.to=to
+    badge.hidden=!automatic
+    const caption=node('span',summary+' ')
+    caption.append(badge)
+    line.append(caption)
     if(editable){
       const modify=button(dgText('編集'),()=>editEdge(edge.original))
       const remove=button(dgText('解除'),()=>toggleEdge(from,to))
@@ -228,6 +296,8 @@ async function openFlow(){
   el('flowApprover').replaceChildren(new Option(dgText('なし（通常状態）'),''),
     ...flowPeople.map(m=>new Option(m.name,m.id)))
   flowDraft=data
+  el('flowCompletionWarning').hidden=true
+  el('flowCompletion').open=false
   drawFlow()
   flowDialog.showModal()
   el('flowViewport').scrollLeft=0
@@ -284,10 +354,15 @@ el('saveFlow').onclick=async()=>{
   flowDialog.inert=true
   try{
     const saved=await api('/'+selected+'/issue-flow','PUT',flowDraft)
+    const settingsOnly=saved.revision===flowDraft.revision
     flowChanged=false
     flowDialog.close()
-    if(page==='charter')await loadCharterPage()
     await run(async()=>{
+      if(settingsOnly){
+        if(page==='charter')showCharterFlow(saved)
+        return dgText('自動遷移の設定を保存しました。')
+      }
+      if(page==='charter')await loadCharterPage()
       if(boardRoles.includes('read')||boardRoles.some(r=>['write','run','approve'].includes(r)))await loadRefs()
       return dgText('状態遷移図の第')+saved.revision+dgText('版を保存しました。')
     })

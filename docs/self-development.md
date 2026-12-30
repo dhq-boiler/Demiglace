@@ -184,7 +184,7 @@ SilverHamu の課題レコードに `fields.estimateHours` と `fields.remaining
 ./ops/self-work.ps1 Show 56
 ```
 
-書き込みは本番に反映される。既存課題を優先し、追加が必要な場合だけ `New -Title 題名 -Text 本文 -Milestone 工程 -DependsOn 56 -EstimateHours 5 -RemainingHours 3` を指定する。着手時は `Start 番号`、進捗は `Progress 番号 -RemainingHours 2 -Text 記録`、補足は `Note 番号 -Text 記録`。検証結果と未確認事項を分け、実行ログの場所や成果物の版を記録する。確認待ちへの変更は `Review 番号`。正式な司法審査依頼と完了は別操作。
+書き込みは本番に反映される。既存課題を優先し、追加が必要な場合だけ `New -Title 題名 -Text 本文 -Milestone 工程 -DependsOn 56 -EstimateHours 5 -RemainingHours 3` を指定する。着手時は `Start 番号`、進捗は `Progress 番号 -RemainingHours 2 -Text 記録`、補足は `Note 番号 -Text 記録`。検証結果と未確認事項を分け、実行ログの場所や成果物の版を記録する。AI担当の作業完了は `Progress 番号 -RemainingHours 0 -Text 記録` で報告する。[状態遷移図の自動遷移](design/issue-flow.md) が設定されていれば、同じ報告で次の状態へ進み、変更前後と版が表示される。既に移った課題に重ねて `Review` しない。手動で確認待ちへ移すときは `Review 番号`。正式な司法審査依頼と完了は別操作。
 
 人手調査 #44 は保留。先行課題を待たずに合成検証を行った場合は、その範囲を明記する。作業委託の参照欄 `wbs` は自己開発では `dg-56` のように課題番号を使う。過去の委託記録のIDは維持する。
 

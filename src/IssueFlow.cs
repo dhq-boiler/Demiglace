@@ -1,8 +1,12 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 record FlowNode(string Id,string Label,Guid? Approver=null,bool Terminal=false);
 record FlowEdge(string From,string To,string? Label=null,string? Role=null,bool RequireReason=false);
-record IssueFlow(int Revision,FlowNode[] Nodes,FlowEdge[] Edges,bool Explicit=false)
+record CompletionRoute(string From,string To);
+record AiCompletion(int Revision,CompletionRoute[] Routes);
+record IssueFlow(int Revision,FlowNode[] Nodes,FlowEdge[] Edges,bool Explicit=false,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] AiCompletion? AiCompletion=null)
 {
     public FlowNode Node(string id)=>Nodes.Single(n=>n.Id==id);
     public bool End(string id)=>id=="done" || Node(id).Terminal;
@@ -19,6 +23,10 @@ record IssueFlow(int Revision,FlowNode[] Nodes,FlowEdge[] Edges,bool Explicit=fa
         return "go:"+e.To;
     }
     public string Permission(FlowEdge e)=>e.Role??(e.From=="review"||Node(e.From).Approver!=null||End(e.To)?"approve":"write");
+
+    public FlowEdge? CompletionEdge(CompletionRoute route) =>
+        Edges.SingleOrDefault(e=>e.From==route.From && e.To==route.To && e.From!="review" &&
+            !End(e.From) && Node(e.From).Approver==null && !End(e.To) && Permission(e)=="write" && !e.RequireReason);
 
     // Older diagrams stored only forward edges. Materialize implicit transitions without rewriting history.
     public IssueFlow Expand()
@@ -44,7 +52,28 @@ sealed partial class Store
         var p=Find(project,actor);
         if(!p.Members[actor].Allows("manage") && !p.Members[actor].Allows("read") &&
            !p.Members[actor].Allows("audit"))throw new Denied(403);
-        return Flow(project);
+        return Flow(project) with { AiCompletion=CompletionFor(project) };
+    }
+
+    // The diagram revision also pins the public workspace, handoffs and acceptance plans.
+    static string CompletionKey(Guid project)=>$"issue-completion/{project}";
+    AiCompletion? CompletionFor(Guid project)=>Load<AiCompletion>(CompletionKey(project));
+
+    AiCompletion? SaveCompletion(Guid project,Guid actor,IssueFlow flow,AiCompletion? current)
+    {
+        var input=flow.AiCompletion;
+        if((input?.Revision??0)!=(current?.Revision??0))throw new Denied(409);
+        if(input==null)return current;
+        if(input.Routes is not {Length:<=12} || input.Routes.Any(r=>r==null || flow.CompletionEdge(r)==null) ||
+           input.Routes.DistinctBy(r=>r.From).Count()!=input.Routes.Length)throw new Denied(400);
+        var routes=input.Routes.OrderBy(r=>r.From,StringComparer.Ordinal).ToArray();
+        if(routes.SequenceEqual(current?.Routes??[]))return current;
+        var next=new AiCompletion(checked(input.Revision+1),routes);
+        var key=CompletionKey(project);
+        Save(key,next);
+        Save($"{key}/{next.Revision}",next);
+        Log(project,actor,"workflow.ai-completion",project,$"v{next.Revision} "+Hash(JsonSerializer.SerializeToUtf8Bytes(next,JsonSerializerOptions.Web)));
+        return next;
     }
 
     public IssueFlow SaveFlow(Guid project,Guid actor,IssueFlow input)
@@ -121,12 +150,15 @@ sealed partial class Store
                     throw new Denied(409);
             }
         }
-        var next=input with {Revision=checked(input.Revision+1)};
+        var completion=SaveCompletion(project,actor,input,CompletionFor(project));
+        if(input.AiCompletion!=null && input.Nodes.SequenceEqual(current.Nodes) && input.Edges.SequenceEqual(current.Edges))
+            return current with {AiCompletion=completion};
+        var next=input with {Revision=checked(input.Revision+1),AiCompletion=null};
         Save(FlowPath(project),next);
         ChangeList(project);
         Save($"{FlowPath(project)}/{next.Revision}",next);
         Log(project,actor,"workflow.save",project,$"v{next.Revision} "+Hash(JsonSerializer.SerializeToUtf8Bytes(next,JsonSerializerOptions.Web)));
-        return next;
+        return next with {AiCompletion=completion};
     }
 
     bool LockedForApproval(Guid project,Issue item)

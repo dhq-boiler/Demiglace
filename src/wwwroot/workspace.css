@@ -457,6 +457,27 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 #flowEditor label{margin:0;min-width:0;flex:1 1 11rem}
 #flowEditor :is(select,input:not([type=checkbox])){width:100%;min-width:0}
 #flowEditor details{margin:.6rem 0}
+#flowCompletion{border:1px solid var(--line);border-radius:.8rem;padding:.65rem .9rem;background:var(--paper)}
+#flowCompletion summary{line-height:2;overflow-wrap:anywhere}
+#flowCompletionCount,.completionBadge{display:inline-block;color:var(--teal);background:color-mix(in srgb,var(--teal) 10%,transparent);font-weight:600;font-size:.82rem;border-radius:.65rem;padding:.06rem .58rem}
+.completionBadge[hidden]{display:none}
+#flowCompletionCount{margin-inline-start:.35rem}
+#flowCompletionCount:not(.active){color:var(--muted);background:transparent}
+#flowCompletion p{margin:.45rem 0;font-size:.9rem;color:var(--muted)}
+#flowCompletionRoutes{display:grid;gap:.5rem;margin:.65rem 0}
+#flowCompletionRoutes label{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1.4fr);align-items:center;gap:.65rem;padding:.35rem .65rem;border:1px solid var(--line);border-radius:.65rem}
+#flowCompletionRoutes label.active{border-color:var(--teal);background:color-mix(in srgb,var(--teal) 6%,transparent)}
+#flowCompletionRoutes label span{overflow-wrap:anywhere}
+#flowCompletionWarning{font-weight:600;border-inline-start:.25rem solid currentColor;padding:.25rem .55rem}
+.flowCanvas path.autoEdge:not(.traceEdge){stroke:var(--teal);stroke-width:4}
+@media(max-width:34rem){
+  #flowCompletionRoutes label{grid-template-columns:minmax(0,1fr);gap:.25rem;padding:.6rem}
+  #flowCompletionRoutes label span[aria-hidden]{display:none}
+}
+@media(prefers-reduced-motion:no-preference){
+  #flowCompletion[open] #flowCompletionRoutes{animation:reveal .16s ease-out}
+  #flowCompletionRoutes label{transition:background-color .14s ease-out,border-color .14s ease-out}
+}
 #edgeList .line{justify-content:space-between;padding:.25rem 0;border-bottom:1px solid var(--line)}
 .flowFooter{position:sticky;bottom:0;padding:.6rem 0;background:white}
 @media(prefers-reduced-motion:no-preference){#flowEditor[open],.flowCanvas .flowState{animation:reveal .16s ease-out}}

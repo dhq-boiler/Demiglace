@@ -25,7 +25,7 @@ function resetCharterPage(){
   el('handoffCharter').replaceChildren()
   el('charterTransitions').open=false
   for(const id of ['charterStatus','currentCharterVersion','currentPrinciples','charterTerms','currentFlowVersion',
-    'flowCaptionText','charterGraph','charterEdges'])el(id).replaceChildren()
+    'flowCaptionText','charterGraph','charterEdges','charterCompletion'])el(id).replaceChildren()
 }
 function showCharterRules({document:d,policy,canEdit}){
   el('currentCharterVersion').textContent=d.revision?dgText('第')+d.revision+dgText('版'):dgText('未制定')
@@ -61,6 +61,15 @@ function showCharterFlow(flow){
   el('currentFlowVersion').textContent=flow.revision?dgText('第')+flow.revision+dgText('版'):dgText('標準')
   el('flowCaptionText').textContent=dgText('通常課題に適用　状態 ')+flow.nodes.length+dgText(' 件・遷移 ')+flow.edges.length+dgText(' 件')
   renderFlowDiagram(flow,el('charterGraph'),el('charterEdges'))
+  const summary=el('charterCompletion')
+  const automatic=completionRoutes(flow)
+  summary.hidden=!automatic.length
+  summary.replaceChildren()
+  if(automatic.length){
+    summary.append(node('strong',dgText('AI担当の作業完了時')))
+    const label=id=>dgState(flowNode(flow,id).label)
+    for(const route of automatic)summary.append(node('span',label(route.from)+' → '+label(route.to),'completionBadge'))
+  }
   el('configureFlow').hidden=!dutyRoles.includes('manage')
   el('charterFlow').hidden=false
   el('charterViewport').scrollLeft=0

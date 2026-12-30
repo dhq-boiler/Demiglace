@@ -177,6 +177,11 @@ function timelineRow(event,files){
   const action=event.record?recordDesk.label(event.kind):eventLabels[event.kind]||actions[event.kind]||event.kind
   header.append(node('strong',event.stateChanged?eventLabels.step:action))
   if(event.stateChanged&&event.kind!=='step')header.append(node('span',action))
+  if(event.aiCompletionRevision){
+    const badge=node('span',dgText('AI担当の作業完了で自動遷移'),'completionBadge')
+    badge.title=dgText('自動遷移の設定 第{n}版').replace('{n}',event.aiCompletionRevision)
+    header.append(badge)
+  }
   header.append(node('span',event.actor||dgText('旧メンバー')),when)
   if(event.kind==='comment')postScope.badge(header,event.entry?.id)
   item.append(header)
