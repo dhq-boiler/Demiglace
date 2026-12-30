@@ -96,6 +96,7 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     body:JSON.stringify(body),signal:AbortSignal.timeout(10000)
   })
   if (!response.ok) {
+    if(response.status!==401&&path.includes('/decision-records'))throw Object.assign(new Error(),{status:response.status})
     // Publication paths also match the proposal and requirements handlers below.
     if(response.status!==401 && /^\/[^/]+\/guest\/(?:documents|locales)(?:[/?]|$)/.test(path))
       throw Object.assign(new Error(),{status:response.status})

@@ -1,0 +1,31 @@
+#records{max-width:70rem;margin:auto}
+#records h2{margin-inline-end:auto}
+.recordCard,.recordFilters{padding:clamp(.9rem,2vw,1.5rem);margin:1rem 0;border:1px solid var(--line);border-radius:.9rem;background:var(--dark-surface,#fff);box-shadow:var(--shadow);overflow-wrap:anywhere}
+.recordFilters{display:grid;grid-template-columns:minmax(9rem,1fr) 3fr;gap:1rem;align-items:end}
+.recordFilters label,.recordCard .line>*,.recordEditor label{min-width:0}
+.recordFilters select,.recordEditor :is(input,select,textarea){display:block;width:100%;margin-top:.35rem;padding:.55rem;font:inherit;max-width:100%}
+.recordCard .line strong{color:var(--teal);font-variant-numeric:tabular-nums}
+.recordCard .line>a:first-of-type{margin-inline-start:auto}
+.recordState{border-radius:1rem;padding:.15rem .6rem;font-size:.85rem;background:var(--paper);border:1px solid var(--line)}
+.recordCard h3{font-size:1.1rem;margin-block:1rem .4rem}
+.recordCard dl{display:grid;grid-template-columns:minmax(8rem,23%) minmax(0,1fr);margin-block:1.25rem}
+.recordCard dt,.recordCard dd{margin:0;padding:.7rem 0;border-block-start:1px solid var(--line)}
+.recordCard dt{font-weight:600;color:var(--muted)}
+.recordCard dd,.recordSummary,.recordCard blockquote{white-space:pre-wrap}
+.recordCard blockquote{border-inline-start:.22rem solid var(--teal);margin:0;padding:.4rem 1rem;background:var(--paper)}
+.recordSummary{margin:.4rem 0;max-width:75ch}
+.recordEditor{width:min(44rem,96vw);max-height:90dvh;overflow:auto;background:var(--paper);color:var(--ink);border:1px solid var(--line);border-radius:1rem}
+.recordEditor textarea{min-height:5rem;resize:vertical}
+.recordEditor button{margin:.5rem .6rem 0 0}
+@media(max-width:760px){
+ .recordFilters,.recordCard dl{display:block}
+ .recordFilters label{display:block;margin:.55rem 0}
+ .recordCard dt{padding-block-end:0}
+ .recordCard dd{padding-block-start:.2rem;border:0}
+}
+@media(prefers-reduced-motion:no-preference){
+ .recordEditor[open]{animation:recordIn .16s ease-out}
+ .recordCard{transition:border-color .16s ease-out}
+ .recordCard:focus-within{border-color:var(--teal)}
+ @keyframes recordIn{from{opacity:.4;transform:translateY(.5rem)}}
+}

@@ -6,7 +6,8 @@ record FieldChange(string Field,JsonElement? Before,JsonElement? After);
 record TimelineEvent(DateTimeOffset At,string Kind,string? Actor,string Text,
     Entry? Entry=null,int? Sequence=null,string? Destination=null,string? DecisionNumber=null,
     FieldChange[]? Changes=null,bool CanCancel=false,PullHistoryRow? PullHistory=null,bool StateChanged=false,
-    IssueTagDelta? TagDelta=null);
+    IssueTagDelta? TagDelta=null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] DecisionPointer? Record=null);
 
 sealed partial class Store
 {
@@ -27,6 +28,7 @@ sealed partial class Store
         var grant=p.Members[actor];
         var detail=Detail(project,actor,issue);
         var rows=new List<TimelineEvent>();
+        AppendDecisionRecords(project,issue,rows);
         var visiblePulls=AppendPullHistory(project,detail.GitHub,grant,rows);
         var marks=PrByIssue(project,issue)+"/marks";
         int markCount=PrVisible(grant)?Count(marks):0;

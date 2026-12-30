@@ -120,8 +120,8 @@ const root='https://127.0.0.1:'+port,base=root+'/projects/'+project
     await docView(author).locator('p:focus').waitFor()
     assert(await docView(author).locator('p').nth(1).evaluate(p=>p.matches(':focus')))
     const nav=author.locator('#railNav a')
-    assert.deepEqual((await nav.evaluateAll(list=>list.map(a=>a.dataset.page))).slice(1,6),
-      ['charter','specDoc','basicDoc','detailDoc','decisions'])
+    assert.deepEqual((await nav.evaluateAll(list=>list.map(a=>a.dataset.page))).slice(1,7),
+      ['charter','specDoc','basicDoc','detailDoc','records','decisions'])
     await author.click('#railNav a[data-page=basicDoc]')
     await author.waitForSelector('#basicDoc .docBody iframe')
     await author.reload()
