@@ -15,6 +15,7 @@ const {port,key,reader,project,save}=JSON.parse(require('node:fs').readFileSync(
  }
  try{
    const p=await open(key,1360)
+   await p.click('#overviewLinks [href$="/settings"]')
    await p.click('#renameProject')
    await p.waitForSelector('#projectRename')
    assert(await p.isDisabled('#submitProjectName'))
@@ -66,7 +67,7 @@ const {port,key,reader,project,save}=JSON.parse(require('node:fs').readFileSync(
    if(save)await p.screenshot({path:'artifacts/85-wide.png'})
    await p.keyboard.press('Escape')
    await p.waitForSelector('#projectHistory',{state:'hidden'})
-   assert.equal(p.url(),url)
+   assert.equal(p.url(),url+'/settings')
    assert.match(await p.textContent('#projects'),/新しい <img> 名前/)
    const r=await open(reader,320)
    await verify(r,'#projectLogo')

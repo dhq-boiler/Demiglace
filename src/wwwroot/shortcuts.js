@@ -8,7 +8,7 @@ let submitMode='standard'
 function applySubmitMode(mode){
   submitMode=['enter','ctrl'].includes(mode)?mode:'standard'
   const key=submitMode==='enter'?'Enter':submitMode==='ctrl'?'Control+Enter':''
-  el('currentShortcut').textContent=key?'　'+key.replace('Control','Ctrl'):''
+  el('currentShortcut').textContent='　'+(key?key.replace('Control','Ctrl'):document.documentElement.lang==='en'?'Standard':'標準')
   for(const id of submitForms){
     for(const control of el(id).elements){
       if(control.type!=='submit')continue

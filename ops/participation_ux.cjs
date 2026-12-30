@@ -28,7 +28,7 @@ const deadline=()=>{
         assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),name+' overflow '+width)
         if(process.env.DG_ACCESS_SHOTS)await p.screenshot({path:'artifacts/participation-'+name+'-'+width+'.png',animations:'disabled'})
       }
-      const p=await open(project+'/charter',po)
+      const p=await open(project+'/settings',po)
       const desk=mode==='apply'?'#joinDesk':'#publishDesk'
       await p.locator(desk+'>summary').press('Enter')
       const owner=p.locator(desk)

@@ -62,6 +62,8 @@ function dutyAccess(roles){
     views.admin=dgText('閲覧のみ ・ 所属・担当・有効期限')
   }
   if(has('manage'))views.admin=dgText('招待・役割の変更・失効')
+  views.personalSettings=settingsDesk.labels.personalGuide
+  if(views.admin||views.clients||views.protection||has('po'))views.projectSettings=settingsDesk.labels.projectGuide
   return views
 }
 function operationGuide(id,roles,action){
@@ -85,7 +87,7 @@ function viewList(box,roles){
   const access=dutyAccess(roles)
   box.replaceChildren()
   for(const [id,title] of railItems){
-    if(!access[id]||['projectHub','reportTop'].includes(id))continue
+    if(!access[id]||['projectHub','reportTop','personalSettings','projectSettings'].includes(id))continue
     const line=node('div','','dutyRow')
     line.append(node('strong',id==='issues'?issueDesk(roles).title:title),node('span',operationGuide(id,roles,access[id])))
     box.append(line)

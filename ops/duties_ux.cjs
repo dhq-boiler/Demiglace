@@ -55,6 +55,9 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
     assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),role)
     if(!process.env.DG_TEST_UUID)await p.screenshot({path:'artifacts/duty-'+role+'.png',animations:'disabled'})
   }
+  const grouped=['admin','tagManager','protection','clients']
+  const menu=id=>grouped.includes(id)?'projectSettings':id
+  const expected=pages=>[...new Set(['projectHub','personalSettings','charter',...documents,...pages.map(menu)])].sort()
   const board=['issues','inbox','clients','decisions']
   const development=[...board,'pulls']
   const screens={read:board,write:development,run:development,approve:development,environment:['devices','protection','inbox','decisions'],
@@ -78,13 +81,20 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
       await api(key,root+'/clients','POST',{name:'test',minutes:30,scopes:['read']},403)
     }
     await login(key,['audit','run','legislate'].includes(role)?375:1320)
-    assert.deepEqual(await links(),['projectHub','charter',...documents,...(['read','write','run','approve'].includes(role)?['records']:[]),...pages].sort(),role)
+    assert.deepEqual(await links(),expected([...(['read','write','run','approve'].includes(role)?['records']:[]),...pages]),role)
     assert(await p.isHidden('#dutyPicker'))
-    assert.equal(await p.evaluate(()=>document.querySelector('#railNav [aria-current]').dataset.page),pages[0])
+    assert.equal(await p.evaluate(()=>document.querySelector('#railNav [aria-current]').dataset.page),menu(pages[0]))
     await shot(role)
     await p.click('#projectOverview')
     await p.waitForSelector('#home:not([inert]) #overview')
-    assert.equal(await p.isVisible('#renameProject'),role==='manage',role)
+    assert(await p.isHidden('#renameProject'))
+    if(pages.some(id=>grouped.includes(id))){
+      await p.click('#overviewLinks [href$="/settings"]')
+      assert.equal(await p.isVisible('#renameProject'),role==='manage',role)
+      const options=await p.locator('#settingGroups [data-setting]').evaluateAll(links=>links.map(a=>a.dataset.setting))
+      assert.deepEqual(options.filter(id=>grouped.includes(id)).sort(),pages.filter(id=>grouped.includes(id)).sort(),role)
+      await p.click('#projectOverview')
+    }
     await p.click('#openProjectTimeline')
     await p.waitForSelector('#projectEvents li')
     assert(await p.isHidden('#projectRename'))
@@ -98,7 +108,8 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
     assert.equal(await p.isVisible('#configureFlow'),role==='manage',role)
     assert.equal(await p.textContent('#charterStatus'),'',role)
     if(await p.isVisible('#menuToggle'))await p.click('#menuToggle')
-    await p.click('#railNav a[data-page="'+pages[0]+'"]')
+    await p.click('#railNav a[data-page="'+menu(pages[0])+'"]')
+    if(grouped.includes(pages[0]))await p.click('#settingGroups [data-setting="'+pages[0]+'"]')
     if(pages===board){
       assert.equal(await p.inputValue('#statusFilter'),role==='run'?'working':role==='approve'?'review':'')
       if(role==='run')await p.click('#statePicks [data-state=""]')
@@ -117,7 +128,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
     if(pages===board||role==='audit'||role==='manage'){
       for(const id of role==='audit'?[...board,'protection','admin']:role==='manage'?board.slice(0,3):['decisions']){
         await p.evaluate(id=>location.hash=id,id)
-        await p.waitForFunction(id=>!location.hash&&document.querySelector('#railNav [aria-current]')?.dataset.page===id&&document.querySelector('#viewReader:not([hidden])')&&
+        await p.waitForFunction(id=>!location.hash&&document.querySelector('#railNav [aria-current]')?.dataset.page===(['clients','protection','admin'].includes(id)?'projectSettings':id)&&document.querySelector('#viewReader:not([hidden])')&&
           document.getElementById('viewContent').textContent!=='読み込み中…'&&document.getElementById('viewHeading').textContent===railItems.find(x=>x[0]===id)[1],id)
         assert(!/取得できません|操作権限|接続を確認/.test(await p.innerText('#viewContent')))
         assert.equal(await p.locator('#viewReader form').count(),0)
@@ -130,7 +141,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
       await p.evaluate(()=>location.hash='devices')
       await p.waitForFunction(()=>!location.hash&&location.pathname.endsWith('/audit'))
       assert(!await p.isVisible('#admin'))
-      assert.equal(await p.locator('#railNav .readBadge').count(),12)
+      assert.equal(await p.locator('#railNav .readBadge').count(),9)
     }
     await exit()
   }
@@ -138,10 +149,11 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   await api(owner,root+'/members/worker_manager','PUT',{revision:revision++,roles:['manage','read'],sensitive:[]})
   await api(manager,root+'/accept?revision='+revision++,'POST')
   await login(manager,1360)
-  assert.deepEqual(await links(),['projectHub','charter',...documents,'records',...screens.manage,'pulls'].sort())
+  assert.deepEqual(await links(),expected(['records',...screens.manage,'pulls']))
   assert(await p.isHidden('#newIssue'))
   assert(await p.isHidden('#create'))
-  await p.click('#railNav a[data-page="admin"]')
+  await p.click('#railNav [data-page=projectSettings]')
+  await p.click('#settingGroups [data-setting=admin]')
   assert(await p.isHidden('#edit'))
   await p.click('#inviteMember')
   assert(await p.isVisible('#edit'))
@@ -186,7 +198,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   assert(await p.isHidden('#workflow button'))
   assert(await p.isHidden('#rechecks button.primary'))
   await select('approve')
-  assert.deepEqual(await links(),['projectHub','charter',...documents,'records',...development].sort())
+  assert.deepEqual(await links(),expected(['records',...development]))
   assert(await p.locator('.ticket .issueLink').count()>0)
   assert.equal(await p.locator('.ticket button:not(.issueLink)').count(),0)
   await shot('focused')
@@ -200,7 +212,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   assert.equal((await p.innerText('#dutyAction')).split('\n').length,4)
   await shot('combined')
   await p.setViewportSize({width:1360,height:900})
-  assert((await links()).includes('admin'))
+  assert((await links()).includes('projectSettings'))
   await select('write')
   await api(owner,root+'/members/owner','PUT',{revision,roles:['manage','environment'],sensitive:[]})
   await p.reload()

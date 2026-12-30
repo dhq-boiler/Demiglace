@@ -49,7 +49,7 @@ async function exercise(browser,lang,width){
       await contains('#entries','Keep this comment')
     }
   }else{
-    await page.goto(url+'/projects'+project+'/issues')
+    await page.goto(url+'/projects'+project+'/settings')
     await page.fill('#key',owner)
     await page.press('#key','Enter')
     await page.click('#guestLocales')

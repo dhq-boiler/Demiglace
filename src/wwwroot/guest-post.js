@@ -9,10 +9,11 @@ const postScope=(()=>{
     return element
   }
   function project(visibility,data){
-    const canSet=data?.canManage||data?.canStop&&visibility==='public'
-    el('projectVisibility').hidden=!!canSet
+    const canSet=data?.canManage&&dutyRoles.includes('po')||
+      data?.canStop&&visibility==='public'&&dutyRoles.includes('manage')
+    badgeFor(visibility,el('projectVisibility')).hidden=false
     el('guestSettings').hidden=!canSet
-    const label=badgeFor(visibility,el(canSet?'guestSettings':'projectVisibility'))
+    const label=badgeFor(visibility,el('guestSettings'))
     if(canSet)label.title=t('プロジェクトの公開範囲を変更','Change project visibility')
   }
   function issueLevel(meta,id){
@@ -36,10 +37,11 @@ const postScope=(()=>{
   }
   function init(data){
     access=data
-    el('guestLocales').hidden=!data?.canManageDocuments||data.mode!=='live'
-    el('documentVisibility').hidden=!data?.canManageDocuments
+    const manage=data?.canManageDocuments&&dutyRoles.includes('manage')
+    el('guestLocales').hidden=!manage||data.mode!=='live'
+    el('documentVisibility').hidden=!manage
     el('documentVisibility').textContent=t('文書の公開設定','Document visibility')
-    el('openModeration').hidden=!data?.canModerate
+    el('openModeration').hidden=!data?.canModerate||data.canManageDocuments&&!manage
     el('openModeration').textContent=t('外部投稿管理','Moderation')
     publicIssues=new Map(data?.published.map(row=>[row.id,row]))
     restrictedIssues=new Set(data?.restricted)

@@ -67,6 +67,7 @@ function resumeSession(){
   })
 }
 function logout(expired=false){
+  settingsDesk.reset()
   resetParticipation()
   if(!expired)rememberProject()
   document.title='Demiglace'
@@ -382,6 +383,7 @@ async function refresh(id=selected,duty=id===selected?chosenDuty:''){
   }
 }
 async function refreshProject(id,duty,strict=false){
+  settingsDesk.reset()
   resetParticipation()
   resetProjectHistory()
   el('constitution').close()

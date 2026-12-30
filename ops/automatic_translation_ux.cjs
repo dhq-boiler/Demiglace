@@ -59,7 +59,7 @@ async function management(browser,lang){
   const en=lang==='en'
   assert.equal(new URL(url).hostname,'127.0.0.1')
   const page=await open(browser,lang)
-  await page.goto(url+'/projects'+project+'/issues')
+  await page.goto(url+'/projects'+project+'/settings')
   await page.fill('#key',manager)
   await page.press('#key','Enter')
   await page.click('#guestLocales')
@@ -99,6 +99,8 @@ async function management(browser,lang){
     assert.match(await row('公開用の確認').innerText(),/Published/)
   }
   await page.keyboard.press('Escape')
+  if(await page.isVisible('#menuToggle'))await page.click('#menuToggle')
+  await page.click('#railNav a[data-page=issues]')
   await page.click('#newIssue')
   await page.waitForSelector('#issueAudience')
   assert.equal((await page.innerText('#reportScope')).includes('Codex'),!en)

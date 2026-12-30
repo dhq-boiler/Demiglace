@@ -91,7 +91,7 @@ async function main(){
       manager.setDefaultTimeout(8000)
       manager.on('pageerror',e=>errors.push(e.message))
       await manager.addInitScript(lang=>localStorage.setItem('demiglace.language',lang),lang)
-      await manager.goto('https://127.0.0.1:'+port+'/projects'+first+'/issues')
+      await manager.goto('https://127.0.0.1:'+port+'/projects'+first+'/settings')
       await manager.fill('#key',owner)
       await manager.press('#key','Enter')
       await manager.click('#openModeration')

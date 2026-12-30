@@ -15,7 +15,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
         if(window===window.top)localStorage.setItem('demiglace.language',l)
       },lang)
       if(lang==='ja'||consent||chapters){
-        await page.goto(url+'/projects'+project+'/issues')
+        await page.goto(url+'/projects'+project+'/settings')
         await page.fill('#key',owner)
         await page.press('#key','Enter')
         await page.click('#guestLocales')

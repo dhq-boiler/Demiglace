@@ -255,7 +255,7 @@ async function main(){
     const page=await ctx.newPage()
     page.on('pageerror',err=>failures.push(err.message))
     page.on('request',req=>{if(req.url().includes('/public/') || req.frame().parentFrame())failures.push('preview request')})
-    await page.goto(url+'/projects'+project+'/issues')
+    await page.goto(url+'/projects'+project+'/settings')
     await page.fill('#key',owner)
     await page.press('#key','Enter')
     await page.click('#documentVisibility')

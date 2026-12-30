@@ -67,9 +67,11 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
     await shot('overview')
     await icon.evaluate(el=>el.parentElement.blur())
     await shot('dashboard')
+    const menu=id=>['clients','protection','admin'].includes(id)?'projectSettings':id
     const jump=async id=>{
       if(width<=900)await p.click('#menuToggle')
-      await p.click('#railNav a[data-page="'+id+'"]')
+      await p.click('#railNav a[data-page="'+menu(id)+'"]')
+      if(menu(id)!==id)await p.click('#settingGroups a[data-setting="'+id+'"]')
     }
     await jump('issues')
     assert.equal(await p.locator('.ticketType svg[aria-hidden=true]').count(),3)
@@ -150,7 +152,9 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
       await jump(id)
       assert(await p.isVisible('#'+id),id)
       assert(!await p.isVisible('#workspace'))
-      assert.equal(await p.locator('#railNav [aria-current]').getAttribute('href'),new URL(p.url()).pathname)
+      const active=await p.locator('#railNav [aria-current]').getAttribute('href')
+      if(id!==menu(id))assert.equal(active,await p.getAttribute('#settingReturn','href'))
+      else assert.equal(active,new URL(p.url()).pathname)
     }
     await jump('projectHub')
     assert(await p.isVisible('#title'))
