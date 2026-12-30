@@ -12,6 +12,7 @@ const {port,key,reader,project,paging}=JSON.parse(require('node:fs').readFileSyn
    await view.getByText('見直しの結果を次の計画に反映する。',{exact:false}).first().waitFor()
    assert.equal(await view.locator('h2').count(),10)
    assert.equal(await view.locator('h2 .dgLink').count(),10)
+   assert.deepEqual(await p.locator('#currentPrinciples .outlineLink').allTextContents(),await view.locator('h2').allTextContents())
    assert.equal(await view.locator('p .dgLink').count(),10)
    assert.equal(await view.locator('strong').first().innerText(),'回帰試験')
    assert.equal(await view.locator('li').count(),2)
