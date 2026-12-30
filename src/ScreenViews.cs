@@ -38,7 +38,7 @@ sealed partial class Store
                 int count=Count($"count/{id}");
                 var refs=Load<List<IssueRef>>($"refs/{id}/{page}")??[];
                 return new {listStamp=ListStamp(id),flow=Flow(id),items=refs.Select(r=>new {r.Number,r.Title,r.State,r.Priority,r.Revision}).ToArray(),
-                    more=count>start+size};
+                    translatedTitles=MemberTitles(project,GuestAt(id),refs),more=count>start+size};
             case "clients":
                 return Slice(Keys("delegations/"+id).SelectMany(key=>Load<ClientIds>(key)?.Items??[])
                     .Select(Client).Where(c=>c.Project==id).OrderByDescending(c=>c.Expires).ThenBy(c=>c.Id)

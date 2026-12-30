@@ -57,6 +57,7 @@ for(const [name,formId,control] of [['Comment','addNote','note'],['Attachment','
 el('editTicket').onclick=()=>{
   timelinePopup(false)
   timelineEdit=current.id
+  issueLanguage.original()
   showPage('reportTop')
   moveFocus(fields.namedItem('title'))
 }

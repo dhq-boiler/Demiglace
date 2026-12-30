@@ -133,10 +133,9 @@ sealed partial class Store
         }
     }
 
-    object? GuestAccess(Project p,Guid actor)
+    object? GuestAccess(Project p,Guid actor,GuestBook? book)
     {
         if(!IsGuestProject(p.Id))return null;
-        var book=GuestAt(p.Id);
         var live=GuestLive(p,book);
         return new {path=GuestPaths[p.Id],revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
             canManageDocuments=p.Members[actor].Allows("manage"),canModerate=CanModerate(p,actor),canManage=IsGuestOwner(p,actor),canStop=p.Members[actor].Allows("manage")||IsGuestOwner(p,actor),
@@ -154,7 +153,7 @@ sealed partial class Store
         if(!IsGuestOwner(p,actor.Id))
         {
             if(candidates)throw new Denied(403);
-            return GuestAccess(p,actor.Id)!;
+            return GuestAccess(p,actor.Id,GuestAt(id))!;
         }
         var book=GuestAt(id);
         bool live=GuestLive(p,book);

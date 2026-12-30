@@ -19,8 +19,10 @@ window.addEventListener('beforeunload',event=>{
 })
 function clearIssues(){
   listGeneration++
+  reloadList=false
   listStamp=null
   observeIssues()
+  issueLanguage.reset()
   postScope.reset()
   resetTimelineActions()
   clearMarkdown()
@@ -69,37 +71,53 @@ async function initIssues(roles){
   if(!el('issues').hidden){ await loadRefs(); await loadInbox() }
   else if(roles.includes('manage'))await reloadTags()
 }
-let listStamp,listGeneration=0,watchTimer,watchController
+let listStamp,listGeneration=0,watchTimer,watchController,reloadList=false
 function observeIssues(stamp=listStamp,delay=0){
   clearTimeout(watchTimer)
   watchController?.abort()
   listStamp=stamp
-  if(!stamp||page!=='issues'||document.hidden||!token||!selected)return
+  if(!stamp||(page!=='issues'&&!issueLanguage.watching())||document.hidden||!token||!selected)return
   watchTimer=setTimeout(checkIssues,delay)
 }
 async function checkIssues(){
   if(busy||document.querySelector('dialog[open]'))return observeIssues(listStamp,500)
   const control=watchController=new AbortController()
   const project=selected,session=token,summary=usesReader('issues'),generation=readerGeneration
-  const valid=()=>!control.signal.aborted&&session===token&&selected===project&&page==='issues'&&!document.hidden
+  const report=issueLanguage.watching()?current:null
+  const valid=()=>!control.signal.aborted&&session===token&&selected===project&&!document.hidden&&
+    (report?current===report&&issueLanguage.watching():page==='issues')
+  const since=report?issueLanguage.stamp():!reloadList&&listStamp
   let retry=100
   try{
-    const response=await fetch('/api/projects'+issueRoot()+'/updates?since='+encodeURIComponent(listStamp)+'&summary='+summary,{
+    // Recheck access even when the last translation read failed and we have no current version.
+    const marker=since||'00000000-0000-0000-0000-000000000000'
+    const response=await fetch('/api/projects'+issueRoot()+'/updates?since='+encodeURIComponent(marker)+'&summary='+summary,{
       headers:{Authorization:'Session '+session},cache:'no-store',signal:AbortSignal.any([control.signal,AbortSignal.timeout(10000)])
     })
     if(!valid())return
     if([401,403,404].includes(response.status)){logout(true);return}
     if(!response.ok)throw new Error()
-    if(!await response.json()||!valid()||busy)return
-    if(summary){
+    const changed=await response.json()
+    if((!changed&&since)||!valid()||busy)return
+    if(report){
+      const data=await issueLanguage.read(report.id)
+      if(valid()&&!busy)issueLanguage.display(data)
+    }else if(summary){
       const data=await api('/'+project+'/views/issues?page='+readerPage)
       if(!valid()||generation!==readerGeneration||busy)return
       renderView('issues',data)
       el('viewMore').hidden=!data.more
       el('viewPage').textContent=readerPage||data.more?(readerPage+1)+dgText(' ページ'):''
       listStamp=data.listStamp
+      reloadList=false
     }else await loadRefs(valid)
-  }catch{retry=3000}
+  }catch{
+    if(valid()){
+      issueLanguage.unavailable()
+      reloadList=true
+    }
+    retry=3000
+  }
   finally{if(valid())observeIssues(listStamp,retry)}
 }
 for(const event of ['online','pageshow'])window.addEventListener(event,()=>observeIssues())
@@ -112,6 +130,7 @@ async function loadRefs(live){
     (!live||(live()&&!busy&&!document.querySelector('dialog[open]')))
   let first
   const all = []
+  const titles={}
   const pages=25
   for(let page = 0;;page+=pages){
     const data = await api(root+'?page='+page+'&pages='+pages)
@@ -122,6 +141,7 @@ async function loadRefs(live){
       throw Error(dgText('接続を確認して、最新の情報に更新してください。'))
     }
     all.push(...data.items)
+    Object.assign(titles,data.translatedTitles)
     if(!data.more) break
   }
   const restore=live&&rememberBoard()
@@ -130,8 +150,10 @@ async function loadRefs(live){
   candidates=first.candidates
   issueAgents=first.agents||[]
   refs = all.reverse()
+  issueLanguage.setList(first,titles)
   displayTags(first.tags)
   drawBoard(restore)
+  reloadList=false
   observeIssues(first.listStamp)
 }
 function showEntries(entries){
@@ -303,12 +325,12 @@ el('registerIssueAgent').onclick=()=>run(async()=>{
   return dgText('AIを登録しました。課題を保存すると担当が反映されます。')
 })
 async function openReport(id,keepActivity=false,scroll=true){
-  const project=selected
-  const [detail,guide]=await Promise.all([id?api(issueRoot()+'/'+id+'?withMinutes=true'):null,
-    api('/'+selected+'/assignee-flow')])
-  if(selected!==project)return
+  const project=selected,session=token
+  const [detail,guide,copy]=await Promise.all([id?api(issueRoot()+'/'+id+'?withMinutes=true'):null,
+    api('/'+selected+'/assignee-flow'),issueLanguage.read(id).catch(()=>null)])
+  if(selected!==project||token!==session)return
   if(guide.flowRevision!==issueFlow.revision)await loadRefs()
-  if(selected!==project)return
+  if(selected!==project||token!==session)return
   if(guide.flowRevision!==issueFlow.revision)throw new Error(dgText('状態の構成が変わりました。課題を開き直してください。'))
   assignmentGuide=guide
   persistedAssignee=detail?.assigneeName
@@ -334,7 +356,6 @@ async function openReport(id,keepActivity=false,scroll=true){
   if(!keepActivity) for(const name of ['addNote','addFile']) closeComposer(name)
   el('reportTop').hidden = el('report').hidden = false
   el('activity').hidden = !id
-  el('issueHeading').textContent = id ? '#'+current.number+'　'+f.title : dgText('課題を登録')
   el('issueInfo').textContent = id ? dgText('報告者 ')+current.reporterName+' ／ '+new Date(current.created).toLocaleString(dgPreferences.locale)+dgText(' ／ 更新版 ')+current.revision+
     (issueTagRevision?dgText(' ／ タグ更新 ')+issueTagRevision+dgText('回'):'') :
     dgText('件名だけで保存できます。コメントと添付は保存後に追加できます。')
@@ -362,6 +383,8 @@ async function openReport(id,keepActivity=false,scroll=true){
   }
   postScope.bind()
   mountMarkdown(detail?.entries||[])
+  issueLanguage.display(copy)
+  if(issuePages.includes(page))observeIssues()
   loadedReport=reportValues()
   drawGit(detail?.gitHub)
   prDesk.issue(current)
