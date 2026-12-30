@@ -90,7 +90,7 @@ window.guestAdmin = (() => {
 
   async function load(s, issue) {
     s.configuration = null
-    s.items = s.publishers = null
+    s.items = s.publishers = s.aliases = null
     screen(s, projectTitle, () => {})
     status.textContent = t('公開範囲を確認中…', 'Checking project visibility…')
     try {
@@ -149,6 +149,7 @@ window.guestAdmin = (() => {
       }
       s.configuration = config
       s.publishers = new Set(config.mode === 'live' ? config.publishers : config.members.map(m => m.id))
+      s.aliases = new Map(config.members.filter(m => m.alias).map(m => [m.id, m.alias]))
       s.items = config.items.map(item => ({
         ...item, listed: item.defaults.listed, body: item.defaults.body, history: item.defaults.history,
         comments: new Set(item.defaults.comments)
@@ -175,6 +176,41 @@ window.guestAdmin = (() => {
 
   function visible(s, item) {
     return item.listed && !parentHidden(s, item)
+  }
+
+  function aliasSettings(s) {
+    const panel = node('details', '', 'guestAdminPublishers guestAliases')
+    panel.append(node('summary', t('人の公開用表示名', 'Public names for people')),
+      node('p', t('公開課題の種別・優先度・タグ・AI名は表示されます。担当者・責任者・実装責任者の人名は、ここで許可した表示名だけが今後の担当変更も含めて表示されます。',
+        'Public issues show type, priority, tags and AI names. Only approved public names appear for human assignees, AI owners and implementers, including future assignments.')),
+      node('small', t('ログイン名や連絡先は使えません。文字・数字で始め、空白・ハイフン・下線を含め40文字まで。チェックを外して再承認すると非表示になります。',
+        'Use a unique name of up to 40 letters, numbers, spaces, hyphens or underscores, starting with a letter or number. Avoid account names and contact details. Uncheck and approve again to hide.')))
+    for (const member of s.configuration.members) {
+      const field = document.createElement('input')
+      field.type = 'text'
+      field.autocomplete = 'off'
+      field.maxLength = 40
+      field.required = true
+      field.placeholder = t('公開用表示名', 'Public name')
+      field.setAttribute('aria-label', member.name + ' · ' + field.placeholder)
+      field.disabled = !s.aliases.has(member.id)
+      field.value = s.aliases.get(member.id) ?? ''
+      field.oninput = () => s.aliases.set(member.id, field.value.trim())
+      const choice = check(member.name, !field.disabled, enabled => {
+        field.disabled = !enabled
+        if (enabled) {
+          s.aliases.set(member.id, field.value.trim())
+          field.focus()
+        } else {
+          s.aliases.delete(member.id)
+          field.value = ''
+        }
+      })
+      const row = node('div', '', 'guestAlias')
+      row.append(choice.label, field)
+      panel.append(row)
+    }
+    return panel
   }
 
   function edit(s, returnTo) {
@@ -248,7 +284,7 @@ window.guestAdmin = (() => {
         })
         publishers.append(choice.label)
       }
-      content.append(publishers)
+      content.append(publishers, aliasSettings(s))
       actions.append(button(t('公開内容をプレビュー', 'Preview public content'), () => preview(s), 'primary'))
     })
     focusTarget?.focus()
@@ -351,6 +387,7 @@ window.guestAdmin = (() => {
     return {
       revision: s.configuration.revision,
       publishers: [...s.publishers],
+      aliases: Object.fromEntries(s.aliases),
       items: s.items.map(item => {
         const { id, revision, body, history, comments, ai } = item
         const listed = visible(s, item)
@@ -361,6 +398,14 @@ window.guestAdmin = (() => {
   }
 
   async function preview(s) {
+    const missing = [...content.querySelectorAll('.guestAlias input[type=text]:enabled')].find(field => !field.value.trim())
+    if (missing) {
+      missing.closest('details').open = true
+      missing.value = ''
+      missing.focus()
+      missing.reportValidity()
+      return
+    }
     const request = payload(s)
     let view
     screen(s, t('公開プレビュー', 'Public preview'), current => {
@@ -386,8 +431,8 @@ window.guestAdmin = (() => {
       }
       status.textContent = ''
       error.textContent = failure.status === 422
-        ? t('親課題が掲載対象か、内部URL・連絡先・添付の参照・機密情報がないか確認してください。',
-          'Check parent visibility, internal URLs, contact details, attachments and sensitive information.')
+        ? t('公開用表示名の形式・重複、親課題の掲載範囲、内部URL・連絡先・添付の参照・機密情報がないか確認してください。',
+          'Check public name format and duplicates, parent visibility, internal URLs, contact details, attachments and sensitive information.')
         : t('プレビューを作成できません。接続を確認するか、最新の公開設定を読み込んでください。',
           'Could not create the preview. Check your connection or reload the latest settings.')
       actions.append(button(t('最新の公開設定を読み込む', 'Reload public access settings'), () => load(s)))
@@ -420,7 +465,9 @@ window.guestAdmin = (() => {
     if (s.configuration.mode !== 'live') content.append(node('p', t(
       '旧版では投稿先を記録していないため、過去の作業メモも公開候補に含まれることがあります。プレビューで内容を確認してください。',
       'Older posts may lack audience information. Check the preview for internal notes before publishing.')))
+    const names = s.configuration.members.filter(m => request.aliases[m.id]).map(m => m.name + ' → ' + request.aliases[m.id])
     content.append(counts, workflow,
+      node('p', t('許可する公開用表示名', 'Public names to approve') + ' — ' + (names.join(' · ') || none)),
       node('p', t('一般公開で投稿できる人', 'Public posting allowed for') + ' — ' + (publishers.join(' · ') || none)),
       node('p', t('外部AIへの送信を許可する課題', 'External AI sending allowed for') + ' — ' + (ai.join(' · ') || none)),
       node('p', t('公開投稿者の通常の課題やコメントは公開が初期値です。公開課題の状態変更も自動で反映されます。',
@@ -441,7 +488,7 @@ window.guestAdmin = (() => {
   }
 
   function stale(s, message) {
-    s.items = s.publishers = null
+    s.items = s.publishers = s.aliases = null
     screen(s, t('公開設定を再確認', 'Review public access settings again'), () => {
       actions.append(button(t('最新の公開設定を読み込む', 'Reload public access settings'), () => load(s), 'primary'))
     })

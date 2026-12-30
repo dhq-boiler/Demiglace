@@ -33,6 +33,9 @@
     ['bug', ['不具合', 'Bug']], ['feature', ['機能要求', 'Feature']],
     ['improvement', ['改善', 'Improvement']], ['task', ['作業', 'Task']]
   ])
+  const priorities = new Map([
+    ['urgent', ['緊急', 'Urgent']], ['high', ['高', 'High']], ['normal', ['通常', 'Normal']], ['low', ['低', 'Low']]
+  ])
   const stateTranslations = new Map([
     ['未対応', 'Open'], ['対応中', 'In progress'], ['確認待ち', 'In review'],
     ['レビュー待ち', 'Awaiting review'], ['完了', 'Done']
@@ -126,16 +129,31 @@
   function metadata(issue) {
     const kind = node('span', typeLabel(issue.type), 'ticketType')
     kind.dir = 'auto'
+    kind.dataset.type = issue.type
     if (types.has(issue.type)) kind.prepend(icon(issue.type))
     const state = node('strong', stateLabel(states.get(issue.state).label))
     state.dir = 'auto'
     const meta = node('div', '', 'metadata')
-    meta.append(kind, state)
+    meta.append(kind)
+    const priority = issue.card?.priority
+    if (priorities.has(priority)) meta.append(node('span', text(...priorities.get(priority)), priority))
+    if (routeHash() !== '#/board') meta.append(state)
     return meta
   }
 
   function issuePath(number) {
     return '#/issues/' + number
+  }
+
+  function assignment(role) {
+    if (!role) return text('未割り当て', 'Unassigned')
+    if (!role.agent) return role.alias ? text('人間　', 'Human · ') + role.alias : text('人間', 'Human')
+    return 'AI　' + role.agent + (role.alias ? text('（責任者 ' + role.alias + '）', ' (Owner ' + role.alias + ')') : '')
+  }
+
+  function ownerKey(role) {
+    if (!role) return 'unassigned'
+    return role.agent ? 'ai:' + role.agent : role.alias ? 'person:' + role.alias : 'human'
   }
 
   function card(issue) {
@@ -144,7 +162,25 @@
     const title = link(issuePath(issue.number), '#' + issue.number + ' ' + issue.title)
     title.className = 'issueLink'
     title.lastChild.dir = 'auto'
-    item.append(metadata(issue), title)
+    const group = node('div', '', 'tagGroup')
+    const details = node('div', '', 'ticketTitle')
+    for (const tag of issue.card?.tags ?? []) group.append(tagChip(tag))
+    if (!group.childElementCount) group.append(node('span', text('タグ未設定', 'No tags'), 'tagEmpty'))
+    details.append(title, group)
+    item.append(metadata(issue), details)
+    const { assigned, implementation } = issue.card ?? {}
+    if (implementation) {
+      const box = node('div', '', 'ticketAssignment')
+      const roles = node('dl', '', 'reviewTransferRoles')
+      for (const [caption, role] of [[text('現在の担当','Current assignee'), assigned],
+        [text('実装責任者','Implementer'), implementation]]) {
+        const row = node('div')
+        row.append(node('dt', caption), node('dd', assignment(role)))
+        roles.append(row)
+      }
+      box.append(roles)
+      item.append(box)
+    } else item.append(node('small', assignment(assigned)))
     return item
   }
 
@@ -193,12 +229,20 @@
     const normalize = value => value.normalize('NFKC').toLowerCase()
     const tokens = normalize(el('query').value.trim()).split(/\s+/).filter(Boolean)
     const kind = availableTypes[el('typeFilter').value]
+    const owner = el('ownerFilter').value
+    const priority = el('priorityFilter').value
+    const tag = el('tagFilter').value
+    el('statusFilter').value = selectedState ?? ''
     const items = data.items.filter(issue => {
       if ((selectedState !== undefined && issue.state !== selectedState) || (kind && issue.type !== kind)) return false
       const state = states.get(issue.state).label
-      const corpus = normalize([issue.title, issue.body, state, stateLabel(state), typeLabel(issue.type)].join(' '))
+      const { assigned, implementation, tags = [] } = issue.card ?? {}
+      if (owner && owner !== ownerKey(assigned) || priority && issue.card?.priority !== priority ||
+          tag && (tag === 'none' ? tags.length : !tags.some(t => 'tag:' + t.label === tag))) return false
+      const corpus = normalize([issue.title, issue.body, issue.searchText, state, stateLabel(state),
+        typeLabel(issue.type), assignment(assigned), implementation && assignment(implementation), ...tags.map(t => t.label)].join(' '))
       return tokens.every(token => /^#\d+$/.test(token) ?
-        token.replace('#', '') === String(issue.number) : corpus.includes(token))
+        token.replace('#', '') === String(issue.number) : (tokens.length === 1 && token === String(issue.number)) || corpus.includes(token))
     })
     el('matches').textContent = text(`${items.length} / ${data.items.length} 件`, `${items.length} of ${data.items.length} issues`)
     const selected = [...states.keys()].indexOf(selectedState) + 1
@@ -228,6 +272,11 @@
       showCards(lane, rows, id)
       results.append(lane)
     }
+  }
+
+  function clearSearch() {
+    el('query').value = ''
+    for (const select of el('workspace').querySelectorAll('.filters select')) select.value = ''
   }
 
   function filter() {
@@ -338,7 +387,7 @@
       box.type = 'button'
       box.setAttribute('aria-label', text(stateLabel(label) + 'の課題を表示', 'View issues in ' + stateLabel(label)))
       box.onclick = () => {
-        el('query').value = el('typeFilter').value = ''
+        clearSearch()
         selectedState = id
         limits.clear()
         if (preview) {
@@ -430,7 +479,11 @@
     label(el('listView'), text('一覧', 'List'), 'list')
     label(el('boardView'), text('カンバン', 'Board'), 'board')
     el('queryLabel').textContent = text('検索', 'Search')
-    el('query').placeholder = text('#公開番号・件名・本文', '#number, title or description')
+    el('query').placeholder = text('番号・件名・本文・担当・タグ', 'Number, title, body, assignee, tag')
+    el('statusLabel').textContent = text('状態','Status')
+    el('ownerLabel').textContent = text('担当','Assignee')
+    el('priorityLabel').textContent = text('優先度','Priority')
+    el('tagLabel').textContent = text('タグ','Tag')
     el('typeLabel').textContent = text('種別', 'Type')
     el('resetFilters').textContent = text('解除', 'Clear')
     el('issueNav').setAttribute('aria-label', text('課題内の移動', 'Issue navigation'))
@@ -472,17 +525,26 @@
       else recent.append(node('p', text('公開中の課題はありません。', 'No public issues.'), 'guestEmpty'))
     }
     buttons()
-    const select = el('typeFilter')
-    const selection = select.value
-    const option = (caption, value) => {
-      const element = node('option', caption)
-      element.value = value
-      return element
+    function options(id, entries) {
+      const select = el(id)
+      const selection = select.value
+      select.replaceChildren(new Option(text('すべて','All'), ''),
+        ...entries.map(([key, name]) => new Option(name, key)))
+      select.value = selection
+      if (select.selectedIndex < 0) select.selectedIndex = 0
     }
-    select.replaceChildren(option(text('すべて', 'All'), ''),
-      ...availableTypes.map((kind, index) => option(typeLabel(kind), String(index))))
-    select.value = selection
-    if (select.selectedIndex < 0) select.selectedIndex = 0
+    const owners = new Map(), tags = new Map()
+    for (const issue of data?.items ?? []) {
+      const assigned = issue.card?.assigned
+      owners.set(ownerKey(assigned), assignment(assigned))
+      for (const { label } of issue.card?.tags ?? []) tags.set('tag:' + label, label)
+    }
+    const byLabel = ([,a],[,b]) => a.localeCompare(b, root.lang)
+    options('ownerFilter', [...owners].sort(byLabel))
+    options('tagFilter', [['none', text('タグ未設定', 'No tags')], ...[...tags].sort(byLabel)])
+    options('priorityFilter', [...priorities].map(([key, value]) => [key, text(...value)]))
+    options('statusFilter', [...states].map(([key, state]) => [key, stateLabel(state.label)]))
+    options('typeFilter', availableTypes.map((kind, index) => [String(index), typeLabel(kind)]))
   }
 
   function readData(raw) {
@@ -516,6 +578,10 @@
         value.documents.some(d => !Object.hasOwn(bookLabels,d.kind) || !Number.isInteger(d.revision) || d.revision < 1 ||
           !Array.isArray(d.chapters) || !d.chapters.every(string)))) throw new Error('Invalid document')
     items.sort((a, b) => b.number - a.number)
+    for (const row of items) {
+      const copies = Object.values(value.translations ?? {}).flatMap(locale => locale['issue-' + row.number] ?? [])
+      row.searchText = [row.title, row.body, ...copies].join(' ')
+    }
     const translated = !originalOnly && value.translations?.[root.lang]
     value.statusNames = new Map()
     if (translated) {
@@ -644,9 +710,13 @@
 
   el('heading').tabIndex = -1
   el('menuToggle').onclick = () => setMenu(el('menuToggle').getAttribute('aria-expanded') !== 'true')
-  el('query').oninput = el('typeFilter').onchange = filter
+  el('query').oninput = filter
+  for (const select of el('workspace').querySelectorAll('.filters select')) select.onchange = () => {
+    if (select.id === 'statusFilter') selectedState = select.value || undefined
+    filter()
+  }
   el('resetFilters').onclick = () => {
-    el('query').value = el('typeFilter').value = ''
+    clearSearch()
     selectedState = undefined
     filter()
   }

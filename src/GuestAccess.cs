@@ -5,20 +5,22 @@ using System.Text.RegularExpressions;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record GuestChoice(Guid Id,int Revision,bool Listed,bool Body,bool History,Guid[] Comments,bool Ai);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-record GuestPlan(int Revision,Guid[] Publishers,GuestChoice[] Items);
+record GuestPlan(int Revision,Guid[] Publishers,GuestChoice[] Items,Dictionary<Guid,string>? Aliases=null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record GuestConfirm(int Revision,Guid Preview=default);
 
 record GuestEvent(DateTimeOffset Time,string Kind,string? Before=null,string? After=null,string? Text=null,
     [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] IssueTagDelta? TagDelta=null);
-record GuestTicket(int Number,string Type,string State,string Title,string? Body,GuestEvent[] Events);
+record GuestTicket(int Number,string Type,string State,string Title,string? Body,GuestEvent[] Events,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GuestCard? Card=null);
 record GuestTagUpdate(TagHistoryPosition Position,GuestEvent Event);
 record GuestRecord(int Number,GuestTicket? Ticket,bool History,Guid[] Comments,string? Ai,bool? ResumeBody=null,
     GuestTagUpdate[]? LiveTagUpdates=null);
 record GuestBook(int Revision,Guid Owner,Guid Term,string Name,int Flow,int Last,Dictionary<Guid,Guid> Publishers,
     Dictionary<Guid,GuestRecord> Items,string? PublicPath=null,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] GuestDocumentPin[]? Documents=null,
-    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] Dictionary<string,Dictionary<string,PublicCopy>>? Locales=null);
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] Dictionary<string,Dictionary<string,PublicCopy>>? Locales=null,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] Dictionary<Guid,GuestAlias>? Aliases=null);
 record GuestPreview(Guid Id,DateTimeOffset Created,GuestPlan Plan,string Stamp);
 
 sealed partial class Store
@@ -39,11 +41,11 @@ sealed partial class Store
     }
 
     record GuestHeader(int Value,GuestBook? Access,string? Stamp);
-    static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid,GuestHeader> legacyHeaders=new();
+    static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid,(Guid Version,string? Book,string Stamp)> publicStamps=new();
 
     // The public marker covers only the anonymous payload. Internal activity must not change it.
     static GuestHeader PublicHeader(GuestBook book,string? json)=>new(0,
-        book with { Items=[],Publishers=[],Documents=null,Locales=null },json==null?null:AccessApi.PublicStamp(json));
+        book with { Items=[],Publishers=[],Documents=null,Locales=null,Aliases=null },json==null?null:AccessApi.PublicStamp(json));
 
     void SaveBook(Guid id,GuestBook book,string? json)
     {
@@ -158,8 +160,9 @@ sealed partial class Store
         var book=GuestAt(id);
         bool live=GuestLive(p,book);
         var flow=Flow(id);
+        var aliases=ActiveAliases(p,live?book:null);
         var members=p.Members.Where(x=>DocumentReviewer(p,x.Key,"write"))
-            .Select(x=>new {id=x.Key,name=x.Value.Caption()}).ToArray();
+            .Select(x=>new {id=x.Key,name=x.Value.Caption(),alias=aliases.GetValueOrDefault(x.Key)?.Label}).ToArray();
         var items=GuestRefs(id).Select(x=>{
             var row=live?book!.Items.GetValueOrDefault(x.Id):null;
             return new {x.Id,x.Number,x.Title,x.Type,state=flow.Node(x.State).Label,x.Revision,
@@ -181,37 +184,38 @@ sealed partial class Store
         bool populated=book.Items.Values.Any(row=>row.Ticket!=null);
         var names=flow.Nodes.Select((node,index)=>(node.Id,Key:node.Id is "open" or "working" or "review" or "done"
             ?node.Id:$"state{index}")).ToDictionary(x=>x.Id,x=>x.Key);
+        var cards=GuestCards(project,book);
         var json=JsonSerializer.Serialize(new GuestPayload(
             book.Name,!string.IsNullOrEmpty(AccessApi.PostingOrigin),new {
                 nodes=flow.Nodes.Where(_=>populated).Select(n=>new {id=names[n.Id],n.Label,n.Terminal}),
                 edges=flow.Edges.Where(_=>populated).Select(e=>new {from=names[e.From],to=names[e.To]})
             },
-            book.Items.Values.Where(r=>r.Ticket!=null).OrderByDescending(r=>r.Number)
-                .Select(r=>r.Ticket! with {
+            book.Items.Where(x=>x.Value.Ticket!=null).OrderByDescending(x=>x.Value.Number)
+                .Select(x=>WithCard(x.Value,x.Key)),PublishedDocuments(project,book),VisibleTranslations(book,flow)),JsonSerializerOptions.Web);
+        if(json.Length>4_000_000)throw new Denied(413);
+        return json;
+
+        GuestTicket WithCard(GuestRecord r,Guid id)=>r.Ticket! with {
+                    Card=cards.GetValueOrDefault(id),
                     State=names[r.Ticket!.State],
                     Events=r.LiveTagUpdates is {Length:>0} updates
                         ? r.Ticket.Events.Concat(updates.Select(u=>u.Event)).OrderBy(e=>e.Time).ToArray()
                         : r.Ticket.Events
-                }),PublishedDocuments(project,book),VisibleTranslations(book,flow)),JsonSerializerOptions.Web);
-        if(json.Length>4_000_000)throw new Denied(413);
-        return json;
+                };
     }
 
     public string PublicListStamp(Guid project)
     {
         var header=Load<GuestHeader>(GuestRoot(project))??throw new Denied(404);
-        if(header.Access==null)
+        if(header.Access!=null)
         {
-            // Pre-upgrade books have only a part count. Reads must not migrate production data.
-            if(!legacyHeaders.TryGetValue(project,out header))
-            {
-                PublicWorkspace(project);
-                header=legacyHeaders[project];
-            }
+            var p=Load<Project>("project/"+project)??throw new Denied(404);
+            if(header.Stamp==null || !GuestLive(p,header.Access))throw new Denied(404);
         }
-        var p=Load<Project>("project/"+project)??throw new Denied(404);
-        if(header.Stamp==null || !GuestLive(p,header.Access))throw new Denied(404);
-        return header.Stamp;
+        // The internal list version also changes for private edits. Only expose the public digest.
+        if(publicStamps.TryGetValue(project,out var cached) && cached.Version==ListStamp(project) &&
+            cached.Book==header.Stamp)return cached.Stamp;
+        return AccessApi.PublicStamp(PublicWorkspace(project));
     }
 
     public string PublicWorkspace(Guid project)
@@ -220,25 +224,25 @@ sealed partial class Store
         var book=GuestAt(project);
         if(!GuestLive(p,book))throw new Denied(404);
         var json=GuestJson(project,Flow(project),book!);
-        if(Load<GuestHeader>(GuestRoot(project))?.Access==null)
-            legacyHeaders[project]=PublicHeader(book!,json);
+        publicStamps[project]=(ListStamp(project),Load<GuestHeader>(GuestRoot(project))?.Stamp,AccessApi.PublicStamp(json));
         return json;
+    }
+
+    static bool SafeGuestLabel(Project p,string? label)
+    {
+        if(label==null || !CanPublishText(label))return false;
+        var name=label.Normalize(System.Text.NormalizationForm.FormKC);
+        return !p.Members.Values.Any(m=>
+            Regex.IsMatch(name,$@"(?<![a-z0-9_-]){Regex.Escape(m.Name)}(?![a-z0-9_-])",
+                RegexOptions.IgnoreCase|RegexOptions.CultureInvariant) ||
+            m.DisplayName is {Length:>0} display &&
+            name.Contains(display.Normalize(System.Text.NormalizationForm.FormKC),StringComparison.OrdinalIgnoreCase));
     }
 
     static GuestEvent? GuestTags(Project p,DateTimeOffset at,IssueTagDelta delta)
     {
-        bool Safe(string? label)
-        {
-            if(label==null || !CanPublishText(label))return false;
-            var name=label.Normalize(System.Text.NormalizationForm.FormKC);
-            return !p.Members.Values.Any(m=>
-                Regex.IsMatch(name,$@"(?<![a-z0-9_-]){Regex.Escape(m.Name)}(?![a-z0-9_-])",
-                    RegexOptions.IgnoreCase|RegexOptions.CultureInvariant) ||
-                m.DisplayName is {Length:>0} display &&
-                name.Contains(display.Normalize(System.Text.NormalizationForm.FormKC),StringComparison.OrdinalIgnoreCase));
-        }
         (string? Label,string? Color)[] Filter(string?[] labels,string?[]? colors) =>
-            labels.Select((label,i)=>(Label:label,Color:colors?.ElementAtOrDefault(i))).Where(x=>Safe(x.Label)).ToArray();
+            labels.Select((label,i)=>(Label:label,Color:colors?.ElementAtOrDefault(i))).Where(x=>SafeGuestLabel(p,x.Label)).ToArray();
         var added=Filter(delta.Added,delta.Palette?.Added);
         var removed=Filter(delta.Removed,delta.Palette?.Removed);
         if(added.Length+removed.Length==0)return null;
@@ -355,9 +359,10 @@ sealed partial class Store
         }
         if(choices.Count!=0)throw new Denied(409);
         var book=new GuestBook(checked(plan.Revision+1),actor.Id,TermFor(id,actor.Id,"access-owner"),
-            p.Name,flow.Revision,last,grants,records,GuestPaths[id],live?old!.Documents:null,live?old!.Locales:null);
+            p.Name,flow.Revision,last,grants,records,GuestPaths[id],live?old!.Documents:null,live?old!.Locales:null,
+            PlanAliases(p,plan,live?old:null));
         var json=GuestJson(id,flow,book);
-        var stamp=Hash(JsonSerializer.SerializeToUtf8Bytes(new {book,counts,p.Revision,json}));
+        var stamp=Hash(JsonSerializer.SerializeToUtf8Bytes(new {book=Hash(JsonSerializer.SerializeToUtf8Bytes(book)),counts,p.Revision,payload=AccessApi.PublicStamp(json)}));
         return (book,json,stamp);
     }
 
