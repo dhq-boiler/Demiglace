@@ -150,6 +150,7 @@ function createMarkdown(comment=false,reader=null){
         try{
           const win=frame.contentWindow,doc=win.document,editor=win.postwpEditor
           dgLocalizeShell(doc)
+          if(reader?.language)doc.documentElement.lang=reader.language
           const input=doc.getElementById('editor_content')
           const output=doc.getElementById('markdownPreview')
           const fragment=win.postwpPreviewFragment

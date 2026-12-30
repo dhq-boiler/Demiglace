@@ -27,6 +27,7 @@ let readerView='',readerPage=0,readerGeneration=0
 function resetReader(){
   readerGeneration++
   readerView=''
+  issueLanguage.setSummary(null)
   el('viewReader').hidden=true
   for(const id of ['viewContent','viewHeading','viewHint','viewPage'])el(id).replaceChildren()
 }
@@ -34,6 +35,7 @@ function viewTime(value){
   return value?new Date(value).toLocaleString(dgPreferences.locale):dgText('期限なし')
 }
 function renderView(view,data){
+  issueLanguage.setSummary(view==='issues'?data:null)
   const box=el('viewContent')
   box.replaceChildren()
   if(view==='decisions'){
@@ -56,7 +58,7 @@ function renderView(view,data){
   }
   for(const x of view==='inbox'?oldestFirst(data.items):data.items){
     switch(view){
-      case 'issues':add('#'+x.number+'　'+x.title,(data.flow?.nodes.find(n=>n.id===x.state)?.label||states[x.state]||x.state)+dgText(' ／ 優先度 ')+(priorities[x.priority]||x.priority)+dgText(' ／ 第')+x.revision+dgText('版'));break
+      case 'issues':add('#'+x.number+'　'+issueLanguage.title(x,data.translatedTitles),(data.flow?.nodes.find(n=>n.id===x.state)?.label||states[x.state]||x.state)+dgText(' ／ 優先度 ')+(priorities[x.priority]||x.priority)+dgText(' ／ 第')+x.revision+dgText('版'));break
       case 'admin':add(x.name+' ・ '+profileName(x.roles),(!x.current?dgText('期限切れ'):x.pending?dgText('招待中'):dgText('参加中'))+' ／ '+roles(x));break
       case 'clients':add(x.name+' ・ '+x.account,x.scopes.map(key=>scopeLabels[key]||key).join('・')+' ／ '+(x.revoked?dgText('失効済み'):Date.parse(x.expires)<=Date.now()?dgText('期限切れ'):dgText('有効期限'))+' '+viewTime(x.revoked||x.expires));break
       case 'inbox':add('#'+x.number+'　'+(actions[x.action]||x.action),viewTime(x.at));break
@@ -67,6 +69,7 @@ function renderView(view,data){
   if(!data.items.length)box.append(node('p',dgText('表示する記録はありません。')))
 }
 async function openReader(id,n=0){
+  issueLanguage.setSummary(null)
   const generation=++readerGeneration
   if(id==='decisions')showDocumentTask()
   el('viewBack').textContent=id==='inbox'?dgText('新しい40件'):dgText('前の40件')

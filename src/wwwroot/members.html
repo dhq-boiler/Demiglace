@@ -80,7 +80,7 @@
 <button type="button" id="openProjectTimeline" aria-haspopup="dialog">プロジェクトのタイムライン</button>
 <div id="overviewLinks" class="overviewLinks"></div></section>
 <section id="viewReader" hidden aria-labelledby="viewHeading">
-<div class="line"><h2 id="viewHeading" tabindex="-1"></h2><button id="viewRefresh">再読み込み</button></div>
+<div class="line"><h2 id="viewHeading" tabindex="-1"></h2><button type="button" id="readerTitles" hidden></button><button id="viewRefresh">再読み込み</button></div>
 <p id="viewHint"></p><div id="viewContent" aria-live="polite"></div>
 <div class="line"><button id="viewBack">前の40件</button><span id="viewPage"></span><button id="viewMore">次の40件</button></div>
 </section>
@@ -223,6 +223,7 @@
 <div id="viewBar" class="line">
 <div role="group" aria-label="表示方法"><button id="listView" aria-pressed="true">一覧</button><button id="boardView" aria-pressed="false">カンバン</button></div>
 <span id="matches" role="status"></span>
+<button type="button" id="toggleTitles" hidden aria-controls="results"></button>
 </div>
 <div class="filters">
 <label>検索 <kbd aria-hidden="true">/</kbd><input type="search" aria-keyshortcuts="/" id="query" placeholder="番号・件名・担当・版・マイルストーン・タグ"></label>
@@ -246,10 +247,15 @@
 </dialog>
 <div id="reportTop" hidden>
 <div class="line"><h3 id="issueHeading" tabindex="-1"></h3><button id="quickSave" form="report" class="primary">保存</button></div>
+<div id="issueTextControls" class="line" hidden>
+<span id="issueTextStatus" role="status"></span>
+<button type="button" id="toggleIssueText" aria-controls="issueHeading translatedBody sourceTitleField issueMarkdown"></button>
+</div>
 <nav id="issueNav" aria-label="課題内の移動">
 <a href="#query">← 一覧</a><a href="#issueInfo">詳細</a><a href="#playVersion">再現と検証</a>
 <a href="#recipeSummary">再現手順</a><a href="#comments">タイムライン</a>
 </nav>
+<div id="translatedBody" dir="auto" hidden></div>
 <details id="workThreads" hidden>
 <summary>作業スレッド</summary>
 <div id="threadList"></div>
@@ -384,7 +390,7 @@
 <section id="rechecks" hidden aria-label="要件適合チェック" tabindex="-1"></section>
 <div id="reportScope" class="postingScope" hidden></div>
 <fieldset id="fields">
-<label class="wide">件名（必須）<input name="title" required maxlength="160" placeholder="例　変更を却下しても文書に差分が残る"></label>
+<label class="wide" id="sourceTitleField">件名（必須）<input name="title" required maxlength="160" placeholder="例　変更を却下しても文書に差分が残る"></label>
 <div class="wide" id="tagArea" hidden><strong id="tagHeading">タグ</strong>
 <div class="tagGroup" role="group" aria-labelledby="tagHeading" id="tagChoices"></div></div>
 <label>種別<select name="type"><option value="bug">不具合</option><option value="feature">機能要求</option><option value="improvement">改善</option><option value="task">作業</option></select></label>
@@ -880,6 +886,7 @@
 <script src="/assignment.js"></script>
 <script src="/passages.js"></script>
 <script src="/issue-markdown.js"></script>
+<script src="/member-translations.js"></script>
 <script src="/issues.js"></script>
 <script src="/work-threads.js"></script>
 <script src="/timeline-tags.js"></script>

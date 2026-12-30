@@ -136,6 +136,10 @@ function drawOverview(){
     links.append(link)
   }
 }
+function updateIssueTab(id){
+  const section={reportTop:dgText('詳細'),playback:dgText('再現と検証'),activity:dgText('再現手順'),comments:dgText('タイムライン')}
+  document.title=el('heading').textContent+' ｜ '+section[id]+' | '+el('issueHeading').textContent+' | Demiglace'
+}
 function showPage(id,mode='push',focus=false,invite=false){
   const allowed=allowedPages().map(([key])=>key)
   if(!allowed.length)return
@@ -197,7 +201,7 @@ function showPage(id,mode='push',focus=false,invite=false){
   hide(el('issueTools'),!list && id!=='inbox')
   hide(el('inbox'),id!=='inbox')
   hide(el('reportTop'),!detail)
-  for(const key of ['quickSave','workThreads','gitPanel','translationPanel','inspectionPanel','procedurePanel','effortPanel','drillPanel','delegationPanel','workPanel','report'])hide(el(key),id!=='reportTop')
+  for(const key of ['quickSave','translatedBody','workThreads','gitPanel','translationPanel','inspectionPanel','procedurePanel','effortPanel','drillPanel','delegationPanel','workPanel','report'])hide(el(key),id!=='reportTop')
   if(id!=='reportTop')el('workThreads').open=false
   hide(el('playback'),id!=='playback')
   el('playEmpty').hidden=id!=='playback'||!el('playback').hidden
@@ -229,10 +233,12 @@ function showPage(id,mode='push',focus=false,invite=false){
       link.setAttribute('aria-current','page')
     }
   }
-  const section={reportTop:dgText('詳細'),playback:dgText('再現と検証'),activity:dgText('再現手順'),comments:dgText('タイムライン')}
-  const label=inviting?dgText('メンバーを招待'):id==='overview'?dgText('プロジェクトダッシュボード'):detail?section[id]+' | '+el('issueHeading').textContent:
-    id==='issues'?issueDesk(dutyRoles).title:railItems.find(([key])=>key===id)[1]
-  document.title=(selected&&id!=='projectHub'?el('heading').textContent+' ｜ ':'')+label+' | Demiglace'
+  if(detail)updateIssueTab(id)
+  else{
+    const label=inviting?dgText('メンバーを招待'):id==='overview'?dgText('プロジェクトダッシュボード'):
+      id==='issues'?issueDesk(dutyRoles).title:railItems.find(([key])=>key===id)[1]
+    document.title=(selected&&id!=='projectHub'?el('heading').textContent+' ｜ ':'')+label+' | Demiglace'
+  }
   const fragment=mode==='replace'&&(documentPages[id]||id==='charter')&&route().project===selected&&
     (passageTarget(id)||isDocumentHistory(id))?location.hash:''
   const path=projectPath(id,id==='pulls'?prRoute:choiceDetail?.sequence)+(inviting?'/invite':'')+fragment

@@ -295,7 +295,7 @@ function card(x){
   else if(x.resolution&&x.resolution!=='closed') meta.append(node('strong',resolutionLabel(x)))
   const who=assignmentLabel(x)
   const title=node('div','','ticketTitle')
-  title.append(detailButton(x))
+  title.append(detailButton({...x,title:issueLanguage.title(x)}))
   title.append(tagBadges(x.tags||[]))
   item.append(meta,title)
   const summary=node('small',(x.reviewTransfer?'':who)+(x.due?(x.reviewTransfer?dgText('期限　'):dgText(' ／ 期限 '))+x.due:''))
@@ -391,7 +391,7 @@ function render(prior){
     if(state && state!==x.state || owner && owner!==(ownerValue(x.assignee,x.agentName)||'none') ||
        priority && priority!==x.priority || type && type!==x.type) return false
     if(tag && (tag==='none'?x.tags?.length:!x.tags?.includes(tag)))return false
-    const text=normalize([states[x.state],...(x.tags||[]).map(id=>tagMap.get(id)?.label),x.title,x.reporter,assignmentLabel(x),
+    const text=normalize([states[x.state],...(x.tags||[]).map(id=>tagMap.get(id)?.label),x.title,issueLanguage.alternate(x),x.reporter,assignmentLabel(x),
       x.reviewTransfer?implementerLabel(x.reviewTransfer):'',x.targetVersion,x.milestone].join(' '))
     return words.every(w=>/^#?\d+$/.test(w) && w.replace('#','')===String(x.number) || text.includes(w))
   })
