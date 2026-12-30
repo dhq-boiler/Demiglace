@@ -66,6 +66,7 @@ const dgEnglish={
   "プロジェクト設定": "Project settings",
   "プロジェクトのタイムライン": "Project timeline",
   "再読み込み": "Reload",
+  "画面を読み込めませんでした。接続を確認して、再読み込みしてください。": "Couldn’t load the page. Check your connection and reload.",
   "前の40件": "Previous 40",
   "次の40件": "Next 40",
   "プロジェクト憲章": "Project charter",

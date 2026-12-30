@@ -9,6 +9,17 @@ body{font: .9375rem/1.65 "Segoe UI","Yu Gothic UI","Meiryo",system-ui,sans-serif
 .health header a{color:#c0f8e9}
 .health article{box-shadow:var(--shadow)}
 main:has(#rail),main:has(#issues:not([hidden])){max-width:none;margin:0;padding:0;display:grid;grid-template-columns:15.5rem minmax(0,1fr);min-height:100dvh}
+/* The router uses [hidden] to detect unavailable pages and needs their layout during restoration. */
+main[inert]{visibility:hidden}
+body:has(>main[inert]){overflow:hidden}
+#sessionRestore{position:fixed;inset:0;display:grid;place-content:center;text-align:center;overflow:auto;padding:1.5rem;background:var(--paper);color:var(--ink)}
+html[lang="ja"] #sessionPending [lang="en"],html[lang="en"] #sessionPending [lang="ja"]{display:none}
+#sessionFailure{max-width:28rem}
+#sessionFailure button{margin:.25rem}
+@media(prefers-reduced-motion:no-preference){
+  #sessionPending{animation:showPending .16s ease-out .24s backwards}
+  @keyframes showPending{from{opacity:0}}
+}
 #shortcuts{position:absolute}
 #rail{display:flex;flex-flow:column nowrap;align-items:stretch;gap:1rem;position:sticky;top:0;height:100dvh;overflow:auto;background:var(--deep);color:white;padding:1.7rem 1rem 1.2rem;z-index:4}
 #rail .brand{padding:0 .65rem 1rem}
