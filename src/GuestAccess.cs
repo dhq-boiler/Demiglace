@@ -5,7 +5,7 @@ using System.Text.RegularExpressions;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record GuestChoice(Guid Id,int Revision,bool Listed,bool Body,bool History,Guid[] Comments,bool Ai);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-record GuestPlan(int Revision,Guid[] Publishers,GuestChoice[] Items,Dictionary<Guid,string>? Aliases=null);
+record GuestPlan(int Revision,Guid[] Publishers,GuestChoice[] Items,Dictionary<Guid,string>? Aliases=null,bool UpdateName=false);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record GuestConfirm(int Revision,Guid Preview=default);
 
@@ -172,7 +172,8 @@ sealed partial class Store
                 defaults=candidates?GuestDefaults(id,GetIssue(id,x.Id),book?.Items.GetValueOrDefault(x.Id),live):null};
         }).ToArray();
         return new {path=GuestPaths[id],revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
-            canManage=true,canPost=live&&GuestWriter(p,actor.Id,book),members,states=flow.Nodes.Select(x=>x.Label).ToArray(),
+            canManage=true,canPost=live&&GuestWriter(p,actor.Id,book),members,
+            publicName=live?book!.Name:null,currentName=p.Name,states=flow.Nodes.Select(x=>x.Label).ToArray(),
             publishers=live?members.Where(m=>GuestWriter(p,m.id,book)).Select(m=>m.id).ToArray():[],items};
     }
 
@@ -359,7 +360,7 @@ sealed partial class Store
         }
         if(choices.Count!=0)throw new Denied(409);
         var book=new GuestBook(checked(plan.Revision+1),actor.Id,TermFor(id,actor.Id,"access-owner"),
-            p.Name,flow.Revision,last,grants,records,GuestPaths[id],live?old!.Documents:null,live?old!.Locales:null,
+            live&&!plan.UpdateName?old!.Name:p.Name,flow.Revision,last,grants,records,GuestPaths[id],live?old!.Documents:null,live?old!.Locales:null,
             PlanAliases(p,plan,live?old:null));
         var json=GuestJson(id,flow,book);
         var stamp=Hash(JsonSerializer.SerializeToUtf8Bytes(new {book=Hash(JsonSerializer.SerializeToUtf8Bytes(book)),counts,p.Revision,payload=AccessApi.PublicStamp(json)}));

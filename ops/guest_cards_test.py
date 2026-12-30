@@ -89,7 +89,13 @@ def exercise(compose, override):
     assert manual==dict(priority="urgent",tags=[dict(label="Frontend",color="#23a799")],
                         assigned=dict(agent=None,alias=None),implementation=None)
     print("PASS G1 public roles, tags, priority and assignment with no personal identifiers")
+    api("/name","PUT",dict(revision=0,name="Internal new name"))
     aliases={person:"Sky",uid:"River"}
+    unchanged=api("/guest/preview","POST",plan(aliases),user=po)
+    assert "Internal new name" not in unchanged["html"] and "Public card fixture" in unchanged["html"]
+    renamed=api("/guest/preview","POST",dict(plan(aliases),updateName=True),user=po)
+    assert "Internal new name" in renamed["html"]
+    print("PASS G2 preserve the approved public name unless the PO previews a rename")
     original=plan(aliases)
     stale=api("/guest/preview","POST",original,user=po)
     api("/tags","POST",dict(revision=2,id=tag,label="Frontend",color="#332277"))
@@ -99,6 +105,7 @@ def exercise(compose, override):
     subprocess.run(["node","ops/guest_cards_ux.cjs"],check=True,timeout=90,
         input=json.dumps(dict(url=url,project=project[1:],po=po)).encode())
     rows=publish(aliases)
+    assert api("/guest",user=po)["publicName"]=="Public card fixture"
     assert rows[1]["card"]["assigned"]["alias"]=="Sky"
     for key in ("assigned","implementation"):
         assert rows[0]["card"][key]["alias"]=="River"
