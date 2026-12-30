@@ -18,6 +18,7 @@
 <link rel="stylesheet" href="/cloud.css">
 <link rel="stylesheet" href="/duties.css">
 <link rel="stylesheet" href="/documents.css">
+<link rel="stylesheet" href="/decision-records.css">
 <link rel="stylesheet" href="/document-outline.css">
 <link rel="stylesheet" href="/issue-tools.css">
 <link rel="stylesheet" href="/pulls.css">
@@ -88,6 +89,7 @@
 <section id="specDoc" class="projectDocument offPage" aria-label="要件定義書"></section>
 <section id="basicDoc" class="projectDocument offPage" aria-label="基本設計書"></section>
 <section id="detailDoc" class="projectDocument offPage" aria-label="詳細設計書"></section>
+<section id="records" class="offPage" aria-labelledby="recordsHeading"></section>
 <section id="charter" aria-labelledby="charterHeading" class="offPage">
 <div class="line"><h2 id="charterHeading" tabindex="-1">プロジェクト憲章</h2><button id="reloadCharter" type="button">再読み込み</button></div>
 <p id="charterStatus" role="status"></p>
@@ -501,6 +503,7 @@
 <div id="timelineActions" hidden>
 <button type="button" id="timelinePlus" class="primary" aria-label="タイムラインに追加" aria-expanded="false" aria-controls="timelinePopup">＋</button>
 <div id="timelinePopup" role="group" aria-label="タイムラインの操作" hidden>
+<button type="button" id="newRecord"></button>
 <button type="button" id="newComment">コメントを追加</button>
 <button type="button" id="newReview" aria-describedby="timelineReviewHint">要件適合チェックを依頼</button>
 <small id="timelineReviewHint"></small>
@@ -925,6 +928,7 @@
 <script src="/code-explanations.js"></script>
 <script src="/git-documents.js"></script>
 <script src="/documents.js"></script>
+<script src="/decision-records.js"></script>
 <script src="/duties.js"></script>
 <script src="/screen-views.js"></script>
 <script src="/project-logo.js"></script>

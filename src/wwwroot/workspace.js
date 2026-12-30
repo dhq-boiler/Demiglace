@@ -5,6 +5,7 @@ const railItems = [
   ['basicDoc',dgText('基本設計書'),'M3 4h18v16H3zM3 9h18M10 9v11'],
   ['detailDoc',dgText('詳細設計書'),'M5 3h14v18H5zM10 9l-3 3 3 3M14 9l3 3-3 3'],
   ['charter',dgText('プロジェクト憲章'),'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14'],
+  ['records',recordDesk.name,'M5 3h14v18H5zM8 8h8M8 12h8M8 16h5'],
   ['decisions',dgText('意思決定'),'M3 3h7v8H3zM14 3h7v5h-7zM3 15h7v6H3zM14 12h7v9h-7z'],
   ['chamber',dgText('要件審議'),'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3'],
   ['journal',dgText('システム監査'),'M12 2l9 4v6q-1 6-9 10-8-4-9-10V6zM8 12l3 3 5-6'],
@@ -95,7 +96,7 @@ function allowedPages(){
   const access=dutyAccess(dutyRoles)
   return railItems.filter(([id])=>access[id] && !el('home').hidden && (usesReader(id)||!el(id).closest('[hidden]')))
 }
-const routes={pulls:'pulls',specDoc:'requirements-spec',basicDoc:'basic-design',detailDoc:'detailed-design',issues:'issues',charter:'charter',decisions:'judges',chamber:'requirements',journal:'audit',tagManager:'tags',
+const routes={records:'decision-records',pulls:'pulls',specDoc:'requirements-spec',basicDoc:'basic-design',detailDoc:'detailed-design',issues:'issues',charter:'charter',decisions:'judges',chamber:'requirements',journal:'audit',tagManager:'tags',
   inbox:'notifications',clients:'clients',devices:'devices',cloud:'cloud',trialBudget:'budget',protection:'protection',admin:'members'}
 const issueSections={reportTop:'',playback:'/playback',activity:'/recipes',comments:'/timeline'}
 let choiceDetail=null
@@ -104,6 +105,7 @@ function projectPath(id,number){
   const base='/projects/'+selected
   if(id==='overview')return base
   if(issuePages.includes(id))return base+'/issues/'+(current?.number||'new')+issueSections[id]
+  if(id==='records')return base+'/decision-records'+(number?'/'+number:'')
   if(id==='pulls')return base+'/pulls'+(number?'/'+number:'')
   if(id==='decisions')return base+'/judges/'+(number||'')
   return base+'/'+routes[id]
@@ -164,9 +166,12 @@ function showPage(id,mode='push',focus=false,invite=false){
   if(changed && ['clients','devices','inbox'].includes(page))el(page).open=false
   if(changed && page==='playback')el('playback').querySelectorAll('video').forEach(v=>v.pause())
   if(changed&&documentPages[page])resetDocuments()
+  if(changed)recordDesk.reset()
   if(changed&&page==='pulls')prDesk.leave()
   const prRoute=id==='pulls'&&mode==='replace'&&route().project===selected?route().number:null
+  const recordId=id==='records'&&mode==='replace'&&route().project===selected?route().number:null
   page=id
+  if(id==='records'&&(changed||focus||mode==='push'||!el(id).childElementCount))recordDesk.open(recordId)
   if(changed)observeIssues()
   describeDuty(id)
   if(documentPages[id]&&(changed||focus||!el(id).childElementCount))openDocuments(id)
@@ -241,7 +246,7 @@ function showPage(id,mode='push',focus=false,invite=false){
   }
   const fragment=mode==='replace'&&(documentPages[id]||id==='charter')&&route().project===selected&&
     (passageTarget(id)||isDocumentHistory(id))?location.hash:''
-  const path=projectPath(id,id==='pulls'?prRoute:choiceDetail?.sequence)+(inviting?'/invite':'')+fragment
+  const path=projectPath(id,id==='records'?recordId:id==='pulls'?prRoute:choiceDetail?.sequence)+(inviting?'/invite':'')+fragment
   if(!deferredRoute&&location.pathname+location.search+location.hash!==path)history[mode+'State'](null,'',path)
   closeMenu()
   if(changed||focus)window.scrollTo(0,0)
@@ -327,7 +332,7 @@ function updateNavigation(){
         event.preventDefault()
         if(!busy)showPage(id,'push',true)
       }
-      if(id==='charter'||documentPages[id]){
+      if(id==='charter'||id==='records'||documentPages[id]){
         if(!documents){
           const group=node('details','','documentGroup')
           const toggle=node('summary','')
