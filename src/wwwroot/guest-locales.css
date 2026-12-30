@@ -31,11 +31,19 @@
 .localeDraft button{justify-self:start}
 @media(max-width:640px){.localePair{grid-template-columns:1fr}.localeItem{grid-template-columns:minmax(0,1fr) auto}.localeItem label{grid-column:1/-1}}
 @media(prefers-reduced-motion:no-preference){.localeDesk[open],.localePair{animation:reveal .15s ease-out}}
-.localeAutomatic{margin:.8rem 0;padding:.65rem .85rem;border:1px solid #7c999577;border-inline-start:.25rem solid #359581;background:#2caa8f0f;border-radius:.6rem}
-.localeAutomatic .line{justify-content:space-between;flex-wrap:wrap;gap:.25rem .75rem}
-.localeAutomatic p{margin:.45rem 0;line-height:1.6}
-.localeAutomatic small{flex:1 1 18rem}
-.localeAutomatic button{margin-inline:0}
+:is(.localeAutomatic,.localePolicy){margin:.8rem 0;padding:.65rem .85rem;border:1px solid #7c999577;border-inline-start:.25rem solid #359581;background:#2caa8f0f;border-radius:.6rem}
+:is(.localeAutomatic,.localePolicy) .line{justify-content:space-between;flex-wrap:wrap;gap:.25rem .75rem}
+:is(.localeAutomatic,.localePolicy) p{margin:.45rem 0;line-height:1.6}
+:is(.localeAutomatic,.localePolicy) small{flex:1 1 18rem}
+.localePolicy{overflow-wrap:anywhere}
+.localePolicyState,.localeHold{font-weight:650}
+.localePolicy details{margin-top:.4rem;border-top:1px solid #7c999555}
+.localePolicy summary{padding:.6rem 0;cursor:pointer}
+.localePolicy ol{padding-inline-start:1.3rem;font-size:.94rem;font-variant-numeric:tabular-nums}
+.localePolicy li+li{margin-top:.3rem}
+.localeHold{border-inline-start:3px solid #ce903f;padding-inline-start:.45rem}
+@media(prefers-reduced-motion:no-preference){.localePolicy details[open]>:not(summary){animation:reveal .15s ease-out}}
+:is(.localeAutomatic,.localePolicy) button{margin-inline:0}
 .localeAutoState{display:grid;gap:.15rem;max-width:17rem;font-variant-numeric:tabular-nums}
-@media(prefers-reduced-motion:no-preference){.localeAutomatic{animation:reveal .15s ease-out}}
-@media(max-width:640px){.localeAutomatic button{width:100%}.localeAutoState{max-width:none}}
+@media(prefers-reduced-motion:no-preference){:is(.localeAutomatic,.localePolicy){animation:reveal .15s ease-out}}
+@media(max-width:640px){:is(.localeAutomatic,.localePolicy) button{width:100%}.localeAutoState{max-width:none}}
