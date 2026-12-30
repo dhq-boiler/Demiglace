@@ -2,7 +2,7 @@ using System.Text.Json;
 
 record DocumentEdit(string Kind,string Body);
 record DocumentProposal(int Latest,string Origin,string Reason,DocumentEdit[] Changes,Guid? Replace=null);
-record DocumentDecision(Guid RequestId,string Action,string? Role=null,string? Reason=null,string? IntegratedCommit=null);
+record DocumentDecision(Guid RequestId,string Action,string? Role=null,string? Reason=null,string? IntegratedCommit=null,FollowupConsent? Followup=null);
 record DocumentVersion(string Kind,int Revision,int Source,bool Git=false);
 record DocumentHead(int Latest,DocumentVersion[] Current,GitPin? Git=null);
 record DocumentApproval(string Role,Guid Actor,string Name,Guid Term,DateTimeOffset At);
@@ -90,7 +90,7 @@ sealed partial class Store
             change=change==null?null:new {
                 change.Number,change.Id,change.AuthorName,change.Created,change.Reason,change.Origin,change.Status,
                 change.Analysis,change.ClosedAt,change.ClosedBy,change.ClosedRole,change.ClosureReason,change.Git,
-                mine=change.Author==actor.Id,before=prior?TextsAt(project,change.Before):null,
+                followup=DocumentFollowup(p,actor.Id,change),mine=change.Author==actor.Id,before=prior?TextsAt(project,change.Before):null,
                 changes=ProposedTexts(project,change),
                 approvals=change.Approvals.Select(a=>new {a.Role,a.Name,a.At,
                     valid=change.Status!="pending" || LiveApproval(p,a)}).ToArray()
@@ -183,6 +183,12 @@ sealed partial class Store
                     change=PublishDocuments(project,head,change,now,match);
             }
         }
+        if(input.Followup is {} consent)
+        {
+            if(change.Status!="approved")throw new Denied(409);
+            var source=DocumentSource(change,input.Action=="publish"?"publish":role!,change.Git?.IntegratedCommit);
+            EnqueueFollowup(p,actor,source,consent);
+        }
         SaveDocumentDecision(p,change);
         Log(project,actor.Id,"document."+input.Action,change.Id,$"proposal={change.Number} {role} {change.Status}");
         return Documents(project,actor);
@@ -270,6 +276,10 @@ static partial class AccessApi
         });
         routes.MapGet("/",(HttpContext c,Guid id,int? number)=>Results.Ok(Db(c).Documents(id,Actor(c),number)));
         routes.MapPost("/",(HttpContext c,Guid id,DocumentProposal input)=>Results.Ok(Db(c).ProposeDocuments(id,Actor(c),input)));
-        routes.MapPost("/decisions",(HttpContext c,Guid id,DocumentDecision input)=>Results.Ok(Db(c).DecideDocuments(id,Actor(c),input)));
+        routes.MapPost("/decisions",(HttpContext c,Guid id,DocumentDecision input)=>{
+            if(input.Followup!=null && !c.Request.Headers.Authorization.ToString().StartsWith("Session ",StringComparison.Ordinal))
+                throw new Denied(403);
+            return Results.Ok(Db(c).DecideDocuments(id,Actor(c),input));
+        });
     }
 }

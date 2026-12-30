@@ -14,7 +14,7 @@ record DecisionPrompt(string Title,string Guidance,DecisionOption[] Options)
     public DecisionOption? Resolve(string? key)=>Options.Where((_,i)=>key==$"choice{i+1}").FirstOrDefault();
 }
 record WordmarkRequest(Guid Issue,int Revision,string Recipient,DecisionPrompt? Prompt=null);
-record WordmarkSelection(Guid Request,string Option);
+record WordmarkSelection(Guid Request,string Option,FollowupConsent? Followup=null);
 record WordmarkChoice(Guid Id,Guid Issue,int Number,int Revision,Guid Owner,string Name,
     DateTimeOffset Requested,string? Option=null,DateTimeOffset? Decided=null,DecisionPrompt? Prompt=null);
 
@@ -26,7 +26,8 @@ sealed partial class Store
     {
         var root=WordmarkRoot(project,actor.Id);
         if(Load<WordmarkChoice>($"{root}/{Count(root)}") is not {} choice) return null;
-        return new {choice,sequence=DecisionNumber(project,choice.Id),stale=GetIssue(project,choice.Issue).Revision!=choice.Revision};
+        var stale=GetIssue(project,choice.Issue).Revision!=choice.Revision;
+        return new {choice,sequence=DecisionNumber(project,choice.Id),stale,followup=ChoiceFollowup(project,choice,stale)};
     }
 
     public object ReadChoice(Guid project,Human actor,string number)
@@ -39,7 +40,10 @@ sealed partial class Store
         {
             var choice=Load<WordmarkChoice>($"{root}/{n}")??throw new Denied(404);
             if(choice.Owner==actor.Id && DecisionNumber(project,choice.Id)==number)
-                return new {choice,sequence=number,stale=n!=last||GetIssue(project,choice.Issue).Revision!=choice.Revision};
+            {
+                var stale=n!=last||GetIssue(project,choice.Issue).Revision!=choice.Revision;
+                return new {choice,sequence=number,stale,followup=ChoiceFollowup(project,choice,stale)};
+            }
         }
         throw new Denied(404);
     }
@@ -81,6 +85,8 @@ sealed partial class Store
         if(choice.Prompt is {} prompt ? prompt.Resolve(input.Option)==null : input.Option is not ("playfairdisplay" or "cormorantgaramond" or "bodonimoda" or "parisienne"))
             throw new Denied(400);
         var answer=choice with { Option=input.Option,Decided=DateTimeOffset.UtcNow };
+        if(input.Followup is {} consent)
+            EnqueueFollowup(Find(project,actor.Id),actor,ChoiceSource(project,answer,input.Option),consent);
         Save(key,answer);
         Log(project,actor.Id,choice.Prompt==null?"wordmark.choose":"decision.choose",choice.Issue,$"{choice.Id} {answer.Option}");
         return answer;

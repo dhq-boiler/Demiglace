@@ -235,6 +235,7 @@ async function loadTimeline(auto=false){
     releaseComments();timelineImages.disconnect()
     list.replaceChildren()
     list.dataset.path=path
+    decisionFollowups.timeline(null)
     status.textContent=dgText('履歴を読み込み中…')
   }
   const valid=()=>generation===timelineGeneration&&page==='comments'&&current&&path===issueRoot()+'/'+current.id+'/timeline'
@@ -243,6 +244,7 @@ async function loadTimeline(auto=false){
       const data=await api(path)
       if(!valid())return
       syncTimelineActions(data)
+      decisionFollowups.timeline(data.followup)
       const rows=data.items
       const files=rows.filter(e=>e.entry?.kind).map(e=>e.entry)
       {
@@ -265,6 +267,7 @@ async function loadTimeline(auto=false){
     if(!valid())return
     releaseComments();timelineImages.disconnect()
     syncTimelineActions(null)
+    decisionFollowups.timeline(null)
     list.replaceChildren()
     status.textContent=dgText('履歴を取得できません。権限と接続を確認し、履歴を更新してください。')
   }

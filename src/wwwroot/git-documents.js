@@ -121,8 +121,9 @@ const gitBooks=(()=>{
     panel.append(documentButton(dgText('統合を確認して反映'),()=>{
       const body=documentForm(dgText('発議 ')+c.number+dgText(' を現行版に反映'),
         dgText('PM と PO の承認と統合先の全章をもう一度照合します。Git には書き込みません。'),dgText('現行版に反映'),()=>
-          api(docPath()+'/decisions','POST',{requestId:c.id,action:'publish',integratedCommit:match.commit}))
+          api(docPath()+'/decisions','POST',{requestId:c.id,action:'publish',integratedCommit:match.commit,followup:permission()}))
       body.append(pin(c.git),node('p',dgText('統合先　')+c.git.target+'　'+match.commit))
+      const permission=decisionFollowups.permission(body,c.followup,'publish')
     },'primary'))
   }
   function compose(data,replace,draftReason=''){

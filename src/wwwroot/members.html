@@ -6,6 +6,7 @@
 <script src="/preferences.js"></script>
 <link rel="stylesheet" href="/members.css">
 <link rel="stylesheet" href="/dashboard.css">
+<link rel="stylesheet" href="/decision-followups.css">
 <link rel="stylesheet" href="/workspace.css">
 <link rel="stylesheet" href="/guest-admin.css">
 <link rel="stylesheet" href="/document-visibility.css">
@@ -143,6 +144,7 @@
 <div id="wordmarkRequest" hidden></div>
 <div id="decisionRows"></div>
 <button type="button" id="moreDecisions" hidden>次の5件を表示</button>
+<section id="decisionFollowups" hidden></section>
 <section id="decisionHistory" aria-labelledby="decisionHistoryHeading" hidden>
 <h3 id="decisionHistoryHeading">選択の履歴</h3>
 </section>
@@ -534,6 +536,7 @@
 </details>
 <section id="comments"><div class="line"><h3 tabindex="-1">タイムライン</h3>
 <button type="button" id="limitedNotes" hidden></button><button id="refreshTimeline" type="button">履歴を更新</button><button type="button" id="lastTimeline">最新へ</button></div>
+<div id="followupOrigin" hidden></div>
 <small id="timelineStatus" role="status"></small>
 <ol id="entries" aria-label="課題の履歴（古い順）"></ol>
 <div id="timelineActions" hidden>
@@ -948,6 +951,7 @@
 <script src="/handoffs.js"></script>
 <script src="/handoff-diagram.js"></script>
 <script src="/tags.js"></script>
+<script src="/decision-followups.js"></script>
 <script src="/dashboard.js"></script>
 <script src="/protection.js"></script>
 <script src="/devices.js"></script>

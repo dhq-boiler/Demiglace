@@ -27,6 +27,7 @@ sealed partial class Store
         var p=Require(project,actor,"read");
         var grant=p.Members[actor];
         var detail=Detail(project,actor,issue);
+        var followup=FollowupForIssue(project,issue);
         var rows=new List<TimelineEvent>();
         AppendDecisionRecords(project,issue,rows);
         var visiblePulls=AppendPullHistory(project,detail.GitHub,grant,rows);
@@ -82,7 +83,9 @@ sealed partial class Store
             if(version.item.ReviewTransfer is {} handoff && previous?.AgentName!=PmoAgent)
                 text+=" ／ 実装責任者 "+(handoff.ImplementerAgent??handoff.ImplementerName)+$" ／ 担当ルール 第{handoff.WorkflowRevision}版";
             if(!string.IsNullOrWhiteSpace(version.reason)) text+=" ／ "+version.reason;
-            rows.Add(new(version.At,kind,version.Id==Guid.Empty && kind=="complete"?"PMO":Name(version.Id),text,Changes:
+            var by=followup!=null && n<=(followup.StartedRevision??1) ? $"AI {followup.Guard.Route.Builder.Name}" :
+                version.Id==Guid.Empty && kind=="complete"?"PMO":Name(version.Id);
+            rows.Add(new(version.At,kind,by,text,Changes:
                 previous!=null && (version.action=="edit" || previous.Assignee!=fields.Assignee ||
                     previous.AgentName!=fields.AgentName) ? ChangesBetween(previous,fields) : null,StateChanged:changed));
             previous=fields;
@@ -90,7 +93,7 @@ sealed partial class Store
         }
         // Detail already enforces attachment visibility and expiry. Journal rows can reveal hidden files.
         foreach(var e in detail.Entries)
-            rows.Add(new(e.At,e.Kind==null?"comment":"attachment",Name(e.Author)??e.Name,e.Text,e));
+            rows.Add(new(e.At,e.Kind==null?"comment":"attachment",e.Id==followup?.Report?$"AI {e.Name}":Name(e.Author)??e.Name,e.Text,e));
         var recipes=RecipeKey(project,issue);
         var latest=Load<RecipeBook>(recipes)?.Latest??0;
         for(int v=1;v<=latest;v++)
@@ -197,6 +200,7 @@ sealed partial class Store
         var stopped=Control(project).Stopped;
         bool transferBlocked=!IssueTransferAllowed(project,detail.Item);
         return new {items=rows.OrderBy(x=>x.At).ToArray(),revision=detail.Item.Revision,entries,sequence=count,
+            followup=FollowupIssueView(followup,actor),
             governed,pending,stopped,transferBlocked,canRequest=!transferBlocked && !stopped && grant.Allows("write") && !governed && detail.Item.State=="review" && !pending};
     }
 }
