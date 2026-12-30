@@ -36,18 +36,34 @@ function rememberSession(){
   } catch { /* Storage may be disabled for this tab. */ }
 }
 function resumeSession(){
+  sessionScreen.start()
   let saved
-  try {saved=JSON.parse(sessionStorage.getItem(sessionKey))} catch {return}
-  if(!/^[A-F0-9]{64}$/.test(saved?.id))return
+  try {saved=JSON.parse(sessionStorage.getItem(sessionKey))} catch {}
+  if(typeof saved?.id!=='string'||!/^[A-F0-9]{64}$/.test(saved.id)){
+    el('login').hidden=false
+    sessionScreen.ready()
+    updateNavigation()
+    return
+  }
   token=saved.id
-  el('login').hidden=true
   run(async()=>{
     try {
       const restored=await refresh(saved.project,saved.duty)
       // Hiding focus with CSS would also hide the next keyboard navigation cue.
       if(restored&&performance.getEntriesByType('navigation')[0]?.type==='reload'&&
         nextFocus?.matches('h1,h2,h3,summary,[role="heading"]'))nextFocus=null
-    }finally {if(el('home').hidden)el('login').hidden=false}
+    }catch(error){
+      // A 401 already logged out. A rejected destination can still leave a usable project list.
+      if(!token||page){
+        sessionScreen.ready()
+        throw error
+      }
+      selected=null
+      el('home').hidden=true
+      sessionScreen.failed(true)
+      return
+    }
+    sessionScreen.ready()
   })
 }
 function logout(expired=false){
@@ -79,6 +95,7 @@ function logout(expired=false){
   el('members').replaceChildren()
   el('home').hidden = el('logout').hidden = el('panel').hidden = true
   el('login').hidden = false
+  sessionScreen.ready()
   el('projectHub').open=true
   el('myRoles').open=false
   clearLogos()
@@ -495,7 +512,7 @@ form('edit',async()=>{
   return dgText('保存しました。招待中の利用者は本人の参加操作が必要です。')
 })
 el('refresh').onclick = ()=>run(()=>refresh())
-el('logout').onclick = ()=>{
+el('sessionSignOut').onclick=el('logout').onclick=()=>{
   if(discardDraft()&&leaveBill()&&leaveDecision())run(async()=>{
     try {await api('/session','DELETE')}
     finally {logout()}

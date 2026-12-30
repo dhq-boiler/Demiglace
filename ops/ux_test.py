@@ -23,7 +23,7 @@ try:
     compose("up", "--build", "--wait")
     port = compose("port", "silverhamu", "8443").rsplit(":", 1)[1]
     with tempfile.TemporaryDirectory() as profile:
-        script = {("--focus",):"ops/focus_ux.cjs", ("--legislation",):"ops/legislation_ux.cjs", ("--workspace",):"ops/workspace_ux.cjs",
+        script = {("--session",):"ops/session_restore_ux.cjs", ("--focus",):"ops/focus_ux.cjs", ("--legislation",):"ops/legislation_ux.cjs", ("--workspace",):"ops/workspace_ux.cjs",
                   ("--duties",):"ops/duties_ux.cjs", ():"ops/ux_test.cjs"}[tuple(sys.argv[1:-1] if scoped else sys.argv[1:])]
         subprocess.run(["node", script, project, port, profile], env=env, check=True)
     if scoped and "--focus" in sys.argv:

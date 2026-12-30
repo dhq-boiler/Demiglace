@@ -124,6 +124,14 @@ function route(){
   }
   return {project,id:Object.keys(routes).find(k=>routes[k]===part),number}
 }
+function navigateTo(id){
+  return event=>{
+    if(event.defaultPrevented||event.ctrlKey||event.metaKey||event.shiftKey||event.altKey||event.button>0)return
+    event.preventDefault()
+    if(!busy)showPage(id,'push',true)
+  }
+}
+el('projectOverview').onclick=navigateTo('overview')
 function drawOverview(){
   const links=el('overviewLinks')
   links.replaceChildren()
@@ -131,6 +139,7 @@ function drawOverview(){
     if(['projectHub','reportTop'].includes(key))continue
     const link=node('a','')
     link.href=projectPath(key)
+    link.onclick=navigateTo(key)
     link.append(workspaceIcon(key),node('strong',label),node('span',dutyAccess(dutyRoles)[key]))
     if(key==='issues'&&!usesReader(key))link.append(node('b',refs.length+dgText('件')))
     if(key==='decisions'&&dashboard)link.append(node('b',dgText('判断待ち ')+el('waitingCount').textContent))
@@ -311,6 +320,7 @@ window.addEventListener('hashchange',()=>{
   else run(restorePage)
 })
 function updateNavigation(){
+  if(sessionScreen.pending)return
   const nav=el('railNav')
   const visible=allowedPages()
   const signature=visible.length?String(systemAdmin)+visible.map(([id])=>id).join()+'|'+dutyRoles.join():''
@@ -327,11 +337,7 @@ function updateNavigation(){
       link.title=action
       if(action.startsWith(dgText('閲覧のみ')))link.append(node('small',dgText('閲覧'),'readBadge'))
       if(id==='inbox')link.append(node('span','','unread'))
-      link.onclick=event=>{
-        if(event.ctrlKey||event.metaKey||event.shiftKey||event.altKey)return
-        event.preventDefault()
-        if(!busy)showPage(id,'push',true)
-      }
+      link.onclick=navigateTo(id)
       if(id==='charter'||id==='records'||documentPages[id]){
         if(!documents){
           const group=node('details','','documentGroup')
@@ -394,5 +400,4 @@ function updateStatePicks(selectedState){
     pick.setAttribute('aria-pressed',String(state===selectedState))
   }
 }
-updateNavigation()
 resumeSession()

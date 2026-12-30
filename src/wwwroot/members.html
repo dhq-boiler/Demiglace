@@ -25,7 +25,16 @@
 <link rel="stylesheet" href="/dark.css">
 <link rel="stylesheet" href="/preferences.css">
 <link rel="icon" type="image/png" sizes="128x128" href="/demiglace-128.png">
-<main>
+<div id="sessionRestore">
+<p id="sessionPending" role="status" translate="no"><span lang="ja">読み込み中…</span><span lang="en">Loading…</span></p>
+<noscript>JavaScript を有効にして再読み込みしてください。 Enable JavaScript and reload the page.</noscript>
+<div id="sessionFailure" hidden>
+<p role="alert">画面を読み込めませんでした。接続を確認して、再読み込みしてください。</p>
+<button id="sessionRetry" type="button" class="primary">再読み込み</button>
+<button id="sessionSignOut" type="button">ログアウト</button>
+</div>
+</div>
+<main inert>
 <div id="playUpdates" class="srOnly" role="status" aria-atomic="true"></div>
 <nav id="shortcuts" aria-label="ページ内の移動">
 <a href="#query">課題検索へ</a><a href="#issueHeading">開いている課題へ</a>
@@ -46,7 +55,7 @@
 <div id="notice"><p id="message" role="status" aria-atomic="true" tabindex="-1"></p>
 <button id="backToAction" hidden>操作に戻る</button>
 <button type="button" id="dismissNotice" aria-label="通知を閉じる" hidden><svg class="workspaceIcon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-<form id="login">
+<form id="login" hidden>
 <div class="eyebrow">WORKSPACE</div>
 <h2>ログイン</h2>
 <p>管理者から受け取った個人用キーを入力してください。</p>
@@ -875,6 +884,7 @@
 </dialog>
 <script src="/en.js"></script>
 <script src="/locale.js"></script>
+<script src="/session-screen.js"></script>
 <script src="/members.js"></script>
 <script src="/constitution.js"></script>
 <script src="/charter-history.js"></script>
