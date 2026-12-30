@@ -6,7 +6,7 @@ import sys
 import tempfile
 import uuid
 
-scoped = sys.argv[1:] in (["--focus","--scope"],["--workspace","--scope"],["--duties","--scope"],["--legislation","--scope"])
+scoped = sys.argv[1:] in (["--session","--scope"],["--focus","--scope"],["--workspace","--scope"],["--duties","--scope"],["--legislation","--scope"])
 project = "dgtest"+uuid.UUID(os.environ["DG_TEST_UUID"]).hex if scoped else "dgux"+uuid.uuid4().hex
 print(project,flush=True)
 env = dict(os.environ, DEMIGLACE_PORT="0")
