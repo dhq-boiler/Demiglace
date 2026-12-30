@@ -68,10 +68,12 @@
     nav.querySelector('div').replaceChildren(...kinds.map(kind =>
       link('#/documents/' + kind, bookTitle(kind), kind)))
   }
+  let removeOutline
   function showBook(doc) {
     el('guestDocTitle').textContent = doc ? bookTitle(doc.kind) : text('この文書は公開されていません','This document is not public')
     el('guestDocRevision').textContent = doc ? text('公開版 · 第' + doc.revision + '版','Published revision · ' + doc.revision) : ''
     el('guestDocText').replaceChildren(...(doc?.chapters ?? []).map(guestMarkdown))
+    removeOutline = attachDocumentOutline(el('guestDocReader'), el('guestDocText'))
   }
   let returnTo = '#/issues'
   let returnIssue
@@ -415,7 +417,9 @@
       el('info').replaceChildren()
       el('entries').replaceChildren()
     }
-    if (!book) el('guestDocText').replaceChildren()
+    removeOutline?.()
+    removeOutline = null
+    if (!book || !data) el('guestDocText').replaceChildren()
     if (book && data) showBook(data?.documents?.find(d => d.kind === book[1]))
     for (const a of el('publicBooks').querySelectorAll('a')) {
       if (a.getAttribute('href') === hash) {

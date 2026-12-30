@@ -31,6 +31,77 @@ async function checkGroup(page,lang,expected){
   await page.keyboard.press('Tab')
   assert(await links.first().evaluate(a=>document.activeElement===a))
 }
+const article=[
+  '# Overview','## Setup','#### Details','##### Deep','###### Leaf',
+  '## Setup','```text\n# Not a heading\n```',
+  ...Array.from({length:35},(_,i)=>'## Chapter '+(i+1)+'\n\n'+('Sample content. '.repeat(35))),
+  '## '+('long-heading'.repeat(15)),'# End'
+].join('\n\n')
+
+async function follow(page,host,lang,member){
+  const small=page.viewportSize().width<760
+  const nav=host.locator('.docOutline')
+  const links=nav.locator('.outlineLink')
+  const toggle=nav.locator('.outlineToggle')
+  const active=nav.locator('[aria-current=location]')
+  await nav.waitFor()
+  await active.waitFor({state:'attached'})
+  await page.evaluate(async()=>{
+    await document.fonts.ready
+    await Promise.allSettled(document.getAnimations().filter(a=>a.animationName==='reveal').map(a=>a.finished))
+  })
+  assert.equal(await nav.getAttribute('aria-label'),lang==='ja'?'目次':'Contents')
+  assert.equal(await links.count(),43,'G1 heading count excludes fenced code')
+  assert.equal(await nav.locator('ul ul ul ul ul .outlineLink').first().textContent(),'Leaf')
+  assert.equal(await links.filter({hasText:'Not a heading'}).count(),0)
+  assert.equal(await toggle.isVisible(),small)
+  if(small){
+    assert(await links.first().isHidden())
+    await toggle.press('Enter')
+    await page.keyboard.press('Escape')
+    assert(await links.first().isHidden())
+    await toggle.press('Space')
+  }
+  const fold=nav.locator('.outlineFold').first()
+  assert.equal(await fold.evaluate(b=>getComputedStyle(b,'::after').transitionDuration==='0s'),small)
+  await fold.press('Enter')
+  assert(await links.nth(1).isHidden())
+  await fold.press('Space')
+  const headings=member?host.frameLocator('iframe').locator('#markdownPreview :is(h1,h2,h3,h4,h5,h6)'):
+    host.locator('.guestMarkdown :is(h3,h4,h5,h6)')
+  await links.nth(5).press('Enter')
+  assert(await headings.nth(5).evaluate(h=>h.matches(':focus')),'G2 second identical heading')
+  if(small)assert(await links.first().isHidden())
+  const top=async n=>(await headings.nth(n).boundingBox()).y
+  const rail=await page.locator('#rail').boundingBox()
+  const bar=await nav.boundingBox()
+  if(small)assert(bar.y>=rail.y+rail.height-1 && await top(5)>=bar.y+bar.height-1)
+  else assert(bar.x>=(await headings.nth(5).boundingBox()).x+(await headings.nth(5).boundingBox()).width-1)
+  const delta=await top(33)-await top(5)
+  await page.evaluate(y=>scrollBy({top:y,behavior:'instant'}),delta)
+  await links.nth(33).and(active).waitFor({state:'attached'})
+  assert(Math.abs((await nav.boundingBox()).y-bar.y)<2,'G2 sticky navigation')
+  if(small)await toggle.press('Enter')
+  const row=await active.boundingBox(),tree=await nav.locator('.outlineTree').boundingBox()
+  assert(row.y>=tree.y-1 && row.y+row.height<=tree.y+tree.height+1,'G2 visible current entry')
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+  if(process.env.DG_OUTLINE_SHOT)
+    await page.screenshot({path:'artifacts/outline-'+(member?'member':'guest')+'-'+lang+'.png',animations:'disabled'})
+  await links.last().click()
+  assert.equal(await active.textContent(),'End')
+  await page.evaluate(()=>scrollTo({top:0,behavior:'instant'}))
+  await links.first().and(active).waitFor({state:'attached'})
+  if(!member&&!small){
+    for(const width of [759,760,761]){
+      await host.evaluate((h,w)=>{h.style.width=w+'px'},width)
+      await toggle.waitFor({state:width<760?'visible':'hidden'})
+      assert.equal(await host.evaluate(h=>h.clientWidth),width)
+    }
+    await host.evaluate(h=>h.style.removeProperty('width'))
+  }
+  console.log('PASS G1/G2/G5 outline structure, duplicate target, scrolling, last, first, keyboard and width',member?'member':'guest',lang)
+}
+
 async function navigation(browser,workspace,failures){
   for(const [lang,width] of [['ja',1360],['en',320]]){
     const ctx=await browser.newContext({ignoreHTTPSErrors:true,locale:lang,viewport:{width,height:900},
@@ -59,6 +130,16 @@ async function navigation(browser,workspace,failures){
     await page.waitForSelector('#home:not([inert]) #detailDoc')
     await revealMenu(page)
     assert(await group.locator('[data-page=detailDoc][aria-current=page]').isVisible())
+    await page.route('**/api/projects/*/documents',async route=>{
+      const response=await route.fetch(),data=await response.json()
+      data.git=null
+      for(const d of data.current)Object.assign(d,{body:article,chapters:null})
+      await route.fulfill({response,json:data})
+    })
+    await page.reload()
+    await follow(page,page.locator('#detailDoc .docCurrent .docBody'),lang,true)
+    await page.locator('#detailDocHistoryTab').click()
+    assert(await page.locator('#detailDoc .docOutline').isHidden())
     await ctx.close()
     const guest=await browser.newContext({locale:lang,viewport:{width,height:900},colorScheme:width===320?'dark':'light',
       reducedMotion:width===320?'reduce':'no-preference'})
@@ -88,6 +169,31 @@ async function navigation(browser,workspace,failures){
       await revealMenu(tab)
       assert(await tab.locator('#publicBooks a[aria-current=page][href="#/documents/charter"]').isVisible())
     }
+    const html=require('node:fs').readFileSync(require('node:path').join(samples,'books-4.html'),'utf8')
+    const sample=html.replace(/(<script id="guest-data" type="application\/json">)([^<]+)/,(_,start,raw)=>{
+      const data=JSON.parse(raw)
+      for(const d of data.documents)d.chapters=[d.kind==='basic'?'Plain text':article]
+      data.translations={en:{'doc-detailed':['# English copy']}}
+      return start+JSON.stringify(data).replaceAll('<','\\u003c')
+    })
+    await tab.unroute(workspace)
+    await tab.route(workspace,r=>r.fulfill({body:sample,contentType:'text/html'}))
+    await tab.reload()
+    await follow(tab,tab.locator('#guestDocReader'),lang,false)
+    await tab.goto(workspace+'#/documents/basic')
+    await tab.getByText('Plain text',{exact:true}).waitFor()
+    assert.equal(await tab.locator('.docOutline').count(),0,'G1/G4 empty outline after navigation')
+    await tab.goto(workspace+'#/documents/detailed')
+    if(lang==='en'){
+      await tab.locator('.outlineLink').filter({hasText:'English copy'}).waitFor({state:'attached'})
+      await tab.locator('#showOriginal').click()
+      assert.equal(await tab.locator('.outlineLink').first().textContent(),'Overview')
+    }
+    await tab.route(workspace,r=>r.fulfill({status:404}))
+    await tab.evaluate(()=>window.refreshGuest())
+    await tab.locator('.docOutline').waitFor({state:'detached'})
+    assert.equal(await tab.locator('#guestDocText').textContent(),'')
+    console.log('PASS G4 outline removed after public withdrawal and content switch',lang)
     await guest.close()
     console.log('PASS G1-G5 navigation, permissions, 0/1/4 public documents, key presses, reload and layout '+lang+' '+width)
   }
@@ -116,6 +222,10 @@ async function main(){
       const image=page.locator('#guestDocText .guestDiagram img')
       await image.waitFor()
       assert(await image.evaluate(img=>img.naturalWidth>50 && img.naturalHeight>35))
+      const outline=page.locator('#guestDocReader .docOutline')
+      if(width<500)await outline.locator('.outlineToggle').click()
+      await outline.locator('.outlineLink').filter({hasText:'件数の上限'}).click()
+      assert(await page.locator('#guestDocText :focus').evaluate(h=>h.textContent.includes('件数の上限')),'G3 jump after diagram layout')
       assert.equal(await page.locator('iframe').count(),0)
       assert.equal(await page.locator('#publicBooks a').count(),3)
       assert.equal(await page.locator('#publicBooks a[aria-current]').getAttribute('href'),'#/documents/requirements')
@@ -168,7 +278,8 @@ async function main(){
     const row=box.locator('[data-kind="charter"]')
     await row.locator('button').first().click()
     const frame=box.frameLocator('iframe')
-    await frame.getByText('Principles v3',{exact:true}).waitFor()
+    await frame.getByRole('heading',{name:'Principles v3',exact:true}).waitFor()
+    assert.equal(await frame.locator('.outlineLink').textContent(),'Principles v3')
     const publish=box.locator('button.primary')
     assert.ok(await publish.isDisabled())
     await box.locator('input[type="checkbox"]').check()

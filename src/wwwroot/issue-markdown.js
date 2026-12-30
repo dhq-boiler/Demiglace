@@ -9,6 +9,7 @@ function createMarkdown(comment=false,reader=null){
   function clearMarkdown(){
     if(mdSession)for(const url of mdSession.urls)URL.revokeObjectURL(url)
     mdSession?.observer?.disconnect()
+    mdSession?.removeOutline?.()
     mdSession=null
     if(reader)return
     control('mdHost').replaceChildren()
@@ -124,7 +125,7 @@ function createMarkdown(comment=false,reader=null){
     frame.title=reader?(reader.title||dgText('コメント本文')):label+dgText('の Markdown エディタ')
     const host=reader?.host||control('mdHost')
     host.replaceChildren(frame)
-    const active=()=>mdSession===s&&host.firstChild===frame
+    const active=()=>mdSession===s&&frame.parentNode===host
     if(comment&&!reader)frame.focus()
     s.observer?.disconnect()
     s.editor=null
@@ -157,6 +158,13 @@ function createMarkdown(comment=false,reader=null){
           win.postwpPreviewFragment=html=>{
             const content=fragment(html)
             if(reader?.scope)passageLinks(doc,content,reader.scope,active)
+            if(reader?.fullText && host.matches('.docBody,#currentPrinciples')){
+              queueMicrotask(()=>{
+                if(!active())return
+                s.removeOutline?.()
+                s.removeOutline=attachDocumentOutline(host,output,frame)
+              })
+            }
             const images=Array.from(content.querySelectorAll('img[data-issue-image]'))
             queueMicrotask(()=>{
               if(!active())return
