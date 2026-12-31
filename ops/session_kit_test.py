@@ -1,4 +1,5 @@
 """Build a lab-only archive. Never register tasks or request elevation in this test."""
+import argparse
 import json
 import os
 import re
@@ -35,7 +36,7 @@ def preflight_script(archive,digest,*,source=None):
     return script
 
 
-def exercise():
+def exercise(*, evidence_only=False):
     folder = BASE / "artifacts"
     folder.mkdir(exist_ok=True)
     system = Path(os.environ["SystemRoot"]) / "System32"
@@ -65,8 +66,12 @@ def exercise():
                 raise RuntimeError(status)
             print("PASS desktop refusal, task definition and isolated tools", status)
 
-        probe()
+        if not evidence_only:
+            probe()
         packaged(staging,env,shell)
+        if evidence_only:
+            print("PASS synthetic archive only, no desktop preflight or task registration")
+            return
         host = staging / "dotnet/dotnet.exe"
         host.write_bytes(b"invalid")
         probe(b"Unexpected or corrupt kit file")
@@ -80,4 +85,7 @@ def exercise():
 
 
 if __name__ == "__main__":
-    exercise()
+    parser=argparse.ArgumentParser()
+    parser.add_argument("--evidence-only",action="store_true",
+                        help="Check the packaged offline receipt and delivery using a temporary kit, without desktop access")
+    exercise(evidence_only=parser.parse_args().evidence_only)

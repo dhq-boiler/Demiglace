@@ -106,7 +106,7 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
             import session_vault
             source=inbox
             if session_fixture:
-                from aws_session_test import deliver, retain
+                from aws_session_test import complete, deliver, retain
                 source=folder/"synthetic"
                 source.mkdir()
                 with TemporaryDirectory() as temp:
@@ -115,7 +115,7 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
                         from session_evidence_test import fixture
                         fixture(root,attempt)
                     else:
-                        record(root,35,attempt=attempt,variant=variant,agent=True)
+                        record(root,35,attempt=attempt,variant=variant,agent=True,queue_limit=True)
                         steps=root/"steps.json"
                         info=json.loads(steps.read_bytes())
                         info["desktopDpi"]=ctypes.windll.user32.GetDpiForSystem()
@@ -125,6 +125,7 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
                             receipt=hashlib.sha256(raw).hexdigest().upper())
                         steps.write_text(json.dumps(info),encoding="utf8")
                     archive,checksum=retain(root,attempt,folder/"device")
+                    complete(archive,attempt,checksum)
                     deliver(archive,attempt,checksum,source)
             archive,checksum=session_vault.wait_for_archive(source,attempt,send)
             def verify_archive(movie,digest):

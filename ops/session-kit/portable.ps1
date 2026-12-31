@@ -32,7 +32,7 @@ if ($Inbox) {
 }
 function Send-DemiglaceSessionEvidence([guid]$Attempt,[string]$Checksum) {
     & "$base\python\python.exe" -B -X utf8 "$PSScriptRoot\aws_session_test.py" --deliver $Attempt.ToString('D') $Checksum $Inbox
-    if ($LASTEXITCODE -ne 0) { throw 'Session delivery failed. Retry with VerifyTrial and EvidenceSha256.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Session delivery failed' }
 }
 if ($PSCmdlet.ParameterSetName -eq 'Verify') {
     $archive=Join-Path $env:LOCALAPPDATA ('Demiglace\session-evidence\'+$VerifyTrial.ToString('N')+'.zip')

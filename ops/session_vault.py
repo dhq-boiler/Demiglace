@@ -4,6 +4,7 @@ from io import BytesIO
 from time import monotonic, sleep
 from zipfile import ZipFile
 
+from aws_recorder import QUEUE_MOVIE_BYTES
 from aws_session_test import verify_entries
 from aws_transfer import collect, validate
 
@@ -19,7 +20,7 @@ def verify_snapshot(raw,expected,attempt,hashes):
     if len(raw)>3*1024**2 or sha256(raw).hexdigest()!=expected:
         raise ValueError("Archive size or digest mismatch")
     with ZipFile(BytesIO(raw)) as bundle:
-        if bundle.getinfo("capture.mp4").file_size>1048576:
+        if bundle.getinfo("capture.mp4").file_size>QUEUE_MOVIE_BYTES:
             raise ValueError("Video exceeds vault limit")
     info=verify_entries(BytesIO(raw),attempt)
     with ZipFile(BytesIO(raw)) as bundle:

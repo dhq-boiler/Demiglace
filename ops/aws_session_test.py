@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory, NamedTemporaryFile
 from uuid import UUID
 from zipfile import ZipFile, ZIP_STORED
 
-from aws_recorder import FILES, SUBJECT, record
+from aws_recorder import FILES, QUEUE_MOVIE_BYTES, SUBJECT, record
 
 LIMITS = {"steps.json": 1024**2, "agent.json": 65536, "capture.mp4": 128*1024**2}
 
@@ -110,7 +110,7 @@ def retain(root, trial, folder):
     return target, checksum
 
 
-def publish_once(target, data):
+def publish_once(target, data, *, conflict="Conflicting inbox file"):
     # Windows rename refuses an existing destination even if another writer wins the race.
     with NamedTemporaryFile(dir=target.parent, prefix=".dg-", suffix=".part", delete=False) as stream:
         temp=Path(stream.name)
@@ -128,7 +128,18 @@ def publish_once(target, data):
             temp.unlink(missing_ok=True)
     with target.open("rb") as existing:
         if existing.read(len(data)+1)!=data:
-            raise ValueError("Conflicting inbox file")
+            raise ValueError(conflict)
+
+
+def completion_record(archive, trial, expected):
+    return archive.with_suffix(".ready"), f"{trial}\n{expected}\n".encode("ascii")
+
+
+def complete(archive, trial, expected):
+    if not trial.int or digest(archive)!=expected:
+        raise ValueError("Evidence archive mismatch")
+    marker, receipt=completion_record(archive,trial,expected)
+    publish_once(marker,receipt,conflict="Conflicting completion record")
 
 
 def deliver(archive, trial, expected, inbox):
@@ -138,8 +149,15 @@ def deliver(archive, trial, expected, inbox):
         raw=source.read(3*1024**2+1)
     if len(raw)>3*1024**2 or not trial.int or hashlib.sha256(raw).hexdigest()!=expected:
         raise ValueError("Evidence archive mismatch")
+    ready,receipt=completion_record(archive,trial,expected)
+    try:
+        with ready.open("rb") as saved:
+            if saved.read(len(receipt)+1)!=receipt:
+                raise ValueError("Conflicting completion record")
+    except FileNotFoundError as error:
+        raise ValueError("Missing replay completion record") from error
     with ZipFile(BytesIO(raw)) as bundle:
-        if bundle.getinfo("capture.mp4").file_size>1048576:
+        if bundle.getinfo("capture.mp4").file_size>QUEUE_MOVIE_BYTES:
             raise ValueError("Movie exceeds vault limit")
     verify_entries(BytesIO(raw),trial)
     target=inbox/(trial.hex+".zip")
@@ -158,13 +176,13 @@ def deliver(archive, trial, expected, inbox):
     publish_once(marker,checksum)
 
 
-def exercise(trial):
+def exercise(trial, *, queued=False):
     if ctypes.windll.shell32.IsUserAnAdmin():
         raise RuntimeError("Expected a non-elevated desktop")
     with TemporaryDirectory() as tmp:
         root=Path(tmp)
         dpi=ctypes.windll.user32.GetDpiForSystem()
-        record(root,35,attempt=trial,variant="Original",agent=True,session_zero=True)
+        record(root,35,attempt=trial,variant="Original",agent=True,session_zero=True,queue_limit=queued)
         if dpi<=0 or ctypes.windll.user32.GetDpiForSystem()!=dpi:
             raise ValueError("Desktop DPI changed during replay")
         steps=root/"steps.json"
@@ -172,12 +190,17 @@ def exercise(trial):
         info["desktopDpi"]=dpi
         steps.write_text(json.dumps(info,indent=2),encoding="utf8")
         folder=Path(os.environ["LOCALAPPDATA"])/"Demiglace"/"session-evidence"
-        target, checksum=retain(root,trial,folder)
-        print("PASS Session 0 replay",trial,"ZIP",target,"SHA256",checksum,flush=True)
+        _,checksum=retain(root,trial,folder)
+        print(checksum,flush=True)
 
 
 if __name__=="__main__":
-    if len(sys.argv)==5 and sys.argv[1]=="--deliver":
+    if len(sys.argv)==4 and sys.argv[1]=="--complete":
+        trial=UUID(sys.argv[2])
+        archive=Path(os.environ["LOCALAPPDATA"])/"Demiglace"/"session-evidence"/(trial.hex+".zip")
+        complete(archive,trial,sys.argv[3])
+        print("PASS Session 0 replay",trial,"ZIP",archive,"SHA256",sys.argv[3],flush=True)
+    elif len(sys.argv)==5 and sys.argv[1]=="--deliver":
         trial=UUID(sys.argv[2])
         archive=Path(os.environ["LOCALAPPDATA"])/"Demiglace"/"session-evidence"/(trial.hex+".zip")
         deliver(archive,trial,sys.argv[3],Path(sys.argv[4]))
@@ -187,5 +210,7 @@ if __name__=="__main__":
         print("PASS evidence consistency",info["attempt"],"MP4",info["sha256"],info["durationMs"])
     elif len(sys.argv)==2:
         exercise(UUID(sys.argv[1]))
+    elif len(sys.argv)==3 and sys.argv[2]=="--queued":
+        exercise(UUID(sys.argv[1]),queued=True)
     else:
-        raise RuntimeError("Expected trial ID, --verify archive trial sha256 or --deliver trial sha256 inbox")
+        raise RuntimeError("Expected trial [--queued], --complete trial sha256, --verify archive trial sha256 or --deliver trial sha256 inbox")

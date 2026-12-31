@@ -73,14 +73,21 @@ try {
     Write-Output "Running $name"
     if ($proc.WaitForExit(1500)) {throw 'Session 0 controller exited before desktop connection'}
     Assert-DemiglaceActiveDesktop
-    & $python.Source -B -X utf8 "$PSScriptRoot\aws_session_test.py" $trial
+    $replayArguments=@($trial)
+    if ($QueueAttempt -ne [guid]::Empty) { $replayArguments+='--queued' }
+    $staged=@(& $python.Source -B -X utf8 "$PSScriptRoot\aws_session_test.py" @replayArguments)
     if ($LASTEXITCODE -ne 0) {throw 'Session replay failed'}
+    if ($staged.Count -ne 1 -or $staged[0] -cnotmatch '^[0-9a-f]{64}$') {throw 'Invalid staged evidence checksum'}
 } catch {
     $failure=$_.Exception.Message
 } finally {
     if (!$proc.WaitForExit(100000)) {throw "Cleanup timeout $name"}
-    try { $remaining=$root.GetTask($name) } catch [System.IO.FileNotFoundException] { $remaining=$null }
-    if ($remaining) { throw "Task still registered $name" }
+    try {
+        if ($root.GetTask($name)) { throw "Task still registered $name" }
+        throw "Task absence not confirmed $name"
+    } catch {
+        if ($_.Exception.GetBaseException().HResult -ne 0x80070002) { throw }
+    }
     if ($started) { Write-Output "Removed $name" } else { Write-Output "No task remains $name" }
 }
 if ($proc.ExitCode -ne 0) {
@@ -89,3 +96,5 @@ if ($proc.ExitCode -ne 0) {
     throw $detail
 }
 if ($failure) { throw $failure }
+& $python.Source -B -X utf8 "$PSScriptRoot\aws_session_test.py" --complete $trial $staged[0]
+if ($LASTEXITCODE -ne 0) {throw 'Session evidence completion failed'}

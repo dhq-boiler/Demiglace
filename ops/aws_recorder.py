@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]/"experiments"
 SUBJECT = ROOT/"replay-poc/Fixture/bin/Release/net10.0-windows/publish"
 RECORDER = ROOT/"aws-recorder/bin/Release/net10.0-windows10.0.19041.0/Recorder.exe"
 AGENT = ROOT/"aws-agent/bin/Release/net10.0-windows10.0.19041.0/Agent.exe"
+QUEUE_MOVIE_BYTES = 1024**2
 FILES = ("Fixture.exe", "Fixture.dll", "Original.dll", "Fixed.dll", "Regression.dll",
          "Fixture.deps.json", "Fixture.runtimeconfig.json")
 
@@ -42,7 +43,24 @@ def prepare_subject(subject, attempt, variant, payload=None):
     return hashes
 
 
-def record(folder, timeout, *, attempt: UUID, variant: str, agent=False, session_zero=False, payload=None):
+def encode_capture(run, video, *, queue_limit):
+    def encode(target, *quality):
+        run("ffmpeg","-nostdin","-v","error","-f","concat","-i","frames.ffconcat","-an",
+            "-vf","pad=ceil(iw/2)*2:ceil(ih/2)*2","-c:v","libx264","-pix_fmt","yuv420p",
+            *quality,"-bf","0","-fps_mode","vfr","-movflags","+faststart",target)
+
+    encode(video)
+    if queue_limit and video.stat().st_size>QUEUE_MOVIE_BYTES:
+        # Reuse the original frames. Replaying the action or truncating the clip would change the evidence.
+        smaller=video.with_name("compact.mp4")
+        encode(smaller,"-crf","28")
+        if smaller.stat().st_size>QUEUE_MOVIE_BYTES:
+            raise ValueError("Recording exceeds vault limit")
+        smaller.replace(video)
+
+
+def record(folder, timeout, *, attempt: UUID, variant: str, agent=False, session_zero=False, payload=None,
+           queue_limit=False):
     if variant not in ("Original","Fixed","Exit") or not isinstance(attempt, UUID) or not attempt.int:
         raise ValueError("Unknown trial")
     if payload is not None and (not agent or session_zero):
@@ -111,9 +129,7 @@ def record(folder, timeout, *, attempt: UUID, variant: str, agent=False, session
                 raise ValueError("Unexpected or frozen capture")
 
         video = folder/"capture.mp4"
-        run("ffmpeg","-nostdin","-v","error","-f","concat","-i","frames.ffconcat","-an",
-            "-vf","pad=ceil(iw/2)*2:ceil(ih/2)*2","-c:v","libx264","-pix_fmt","yuv420p",
-            "-bf","0","-fps_mode","vfr","-movflags","+faststart",video)
+        encode_capture(run,video,queue_limit=queue_limit)
         streams = json.loads(run("ffprobe","-v","error","-show_streams","-of","json",video))["streams"]
         if (len(streams)!=1 or streams[0]["codec_name"]!="h264" or
                 abs(float(streams[0]["duration"])-(data["end"]-start)/1000)>.15):

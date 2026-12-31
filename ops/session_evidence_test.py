@@ -9,7 +9,7 @@ from unittest.mock import patch
 from uuid import uuid4
 from zipfile import ZipFile
 
-from aws_session_test import FILES, SUBJECT, deliver, digest, publish_once, retain, verify
+from aws_session_test import FILES, SUBJECT, complete, completion_record, deliver, digest, publish_once, retain, verify
 
 
 def fixture(root,trial=None):
@@ -126,6 +126,7 @@ class Evidence(TestCase):
         self.assertEqual(read_evidence(archive,pack(),self.trial,data["hashes"]),(data,movie))
         steps.write_text(json.dumps(dict(data,progressUpdates=10)),encoding="utf8")
         checksum=pack()
+        complete(archive,self.trial,checksum)
         with self.assertRaisesRegex(ValueError,"progress counts"):
             deliver(archive,self.trial,checksum,inbox)
         self.assertEqual(list(inbox.iterdir()),[])
@@ -143,6 +144,7 @@ class Evidence(TestCase):
 
     def test_disconnect_before_marker_resumes_without_replacing_archive(self):
         archive,checksum=retain(self.root,self.trial,self.out)
+        complete(archive,self.trial,checksum)
         inbox=self.root/"private drop"
         inbox.mkdir()
         target=inbox/archive.name
@@ -165,6 +167,7 @@ class Evidence(TestCase):
 
     def test_conflicts_never_replace_data_or_publish_a_marker(self):
         archive,checksum=retain(self.root,self.trial,self.out)
+        complete(archive,self.trial,checksum)
         inbox=self.root/"inbox"
         inbox.mkdir()
         target=inbox/archive.name
@@ -180,12 +183,50 @@ class Evidence(TestCase):
             deliver(archive,self.trial,"0"*64,inbox)
         self.assertEqual(list(inbox.iterdir()),[])
 
+    def test_unconfirmed_archive_can_be_verified_but_cannot_be_sent(self):
+        archive,checksum=retain(self.root,self.trial,self.out)
+        inbox=self.root/"inbox"
+        inbox.mkdir()
+        self.assertEqual(verify(archive,self.trial,checksum)["attempt"],str(self.trial))
+        with self.assertRaisesRegex(ValueError,"Missing replay completion record"):
+            deliver(archive,self.trial,checksum,inbox)
+        self.assertEqual(list(self.out.iterdir()),[archive])
+        self.assertEqual(list(inbox.iterdir()),[])
+
+    def test_completion_record_is_bound_to_both_attempt_and_archive(self):
+        archive,checksum=retain(self.root,self.trial,self.out)
+        inbox=self.root/"inbox"
+        inbox.mkdir()
+        marker,receipt=completion_record(archive,self.trial,checksum)
+        with self.assertRaisesRegex(ValueError,"archive mismatch"):
+            complete(archive,self.trial,"0"*64)
+        self.assertFalse(marker.exists())
+        _,another_attempt=completion_record(archive,uuid4(),checksum)
+        _,another_digest=completion_record(archive,self.trial,"0"*64)
+        for incorrect in (another_attempt,another_digest,receipt+b"\n"):
+            with self.subTest(receipt=incorrect):
+                marker.write_bytes(incorrect)
+                with self.assertRaisesRegex(ValueError,"Conflicting completion record"):
+                    deliver(archive,self.trial,checksum,inbox)
+                with self.assertRaisesRegex(ValueError,"Conflicting completion record"):
+                    complete(archive,self.trial,checksum)
+                self.assertEqual(marker.read_bytes(),incorrect)
+                self.assertEqual(list(inbox.iterdir()),[])
+        marker.unlink()
+        complete(archive,self.trial,checksum)
+        original=marker.stat().st_ino
+        complete(archive,self.trial,checksum)
+        self.assertEqual(marker.stat().st_ino,original)
+        deliver(archive,self.trial,checksum,inbox)
+        self.assertEqual(marker.read_bytes(),receipt)
+        self.assertEqual(digest(inbox/archive.name),checksum)
+
 
 def packaged(staging, env, shell):
     with TemporaryDirectory() as tmp:
         root=Path(tmp)
         trial=fixture(root)
-        _,expected=retain(root,trial,root/"Demiglace/session-evidence")
+        archive,expected=retain(root,trial,root/"Demiglace/session-evidence")
         def run(checksum,*extra):
             return subprocess.run([shell,"-NoProfile","-NonInteractive","-File",
                 staging/"ops/aws_session_portable.ps1","-VerifyTrial",str(trial),
@@ -200,6 +241,15 @@ def packaged(staging, env, shell):
         print("PASS bundled offline receipt and movie check with synthetic metadata")
         inbox=root/"local inbox"
         inbox.mkdir()
+        pending=run(expected.upper(),"-Inbox",inbox)
+        if not pending.returncode or b"Missing replay completion record" not in pending.stderr or list(inbox.iterdir()):
+            raise RuntimeError("Unconfirmed archive was not rejected for delivery")
+        completed=subprocess.run([staging/"python/python.exe","-B","-X","utf8",
+            staging/"ops/aws_session_test.py","--complete",str(trial),expected],
+            env=dict(env,LOCALAPPDATA=str(root)),cwd=root,timeout=20,capture_output=True)
+        if completed.returncode or b"PASS Session 0 replay" not in completed.stdout:
+            raise RuntimeError(completed.stderr)
+        assert archive.with_suffix(".ready").read_bytes()==f"{trial}\n{expected}\n".encode("ascii")
         result=run(expected.upper(),"-Inbox",inbox)
         if result.returncode or b"PASS delivered session evidence" not in result.stdout:
             raise RuntimeError(result.stderr)
