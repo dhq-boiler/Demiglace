@@ -1,5 +1,11 @@
 'use strict'
 const dgEnglish={
+  "有効な担当者を設定してからレビューを依頼してください。": "Assign an active team member or agent before requesting a review.",
+  "担当を選んでください": "Choose an assignee",
+  "未割り当てを許可するのは初期状態だけです。": "Only issues in the initial status may be unassigned.",
+  "担当者が必須です。担当表で一意に決まる場合は、状態と担当を一緒に更新します。": "An assignee is required. If the handoff rules identify one person or agent, the status and assignee change together.",
+  "担当者を確定できません。課題の担当を選ぶか、管理者に担当者ワークフローと権限の確認を依頼してください。": "Cannot determine the assignee. Choose one on the issue or ask a manager to check the handoff rules and permissions.",
+  "未完了（終了状態を除く）": "Incomplete (all non-final statuses)",
   "レビュー中（AI）": "AI review in progress",
   "レビュー中（人間）": "Human review in progress",
   "AIと人間のレビュー中の状態を分ける": "Show separate AI and human review statuses",

@@ -1,6 +1,6 @@
 'use strict'
 let dirty = false
-let issueAgents=[],assignmentGuide
+let issueAgents=[],assignmentGuide,listAssignment
 let current, refs=[], candidates=[], writable=false
 let needsInitialTags=false, initialTagJob=null, issueTagRevision=0, loadedReport=''
 const reportValues=()=>JSON.stringify([...new FormData(el('report'))])
@@ -45,7 +45,7 @@ function clearIssues(){
   dirty = false
   current = null
   refs = []
-  assignmentGuide=null
+  assignmentGuide=listAssignment=null
   el('issueHandoff').hidden=true
   el('issueRoutes').replaceChildren()
   candidates = []
@@ -147,6 +147,7 @@ async function loadRefs(live){
   const restore=live&&rememberBoard()
   if(!live||first.flow.revision!==issueFlow.revision||first.flow.reviewStages?.revision!==issueFlow.reviewStages?.revision)
     applyIssueFlow(first.flow,first.viewer)
+  listAssignment={requirement:first.requirement,handoffRevision:first.handoffRevision}
   postScope.init(first.guest)
   candidates=first.candidates
   issueAgents=first.agents||[]
@@ -316,7 +317,9 @@ function populateAssignees(value){
     el('myIssueAgents').append(remove)
   }
   const empty=new Option(dgText('未割り当て'),'')
-  empty.disabled=!!guide&&!guide.has('')
+  select.required=!!(current&&current.state!=='open'&&assignmentGuide?.requirement?.enabled)
+  empty.disabled=select.required||!!guide&&!guide.has('')
+  if(select.required&&!value)empty.textContent=dgText('担当を選んでください')
   select.replaceChildren(empty,people,agents)
   select.value=value
   if(value&&guide&&!guide.has(value)&&!select.value){

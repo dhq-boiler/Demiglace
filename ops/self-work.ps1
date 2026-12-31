@@ -150,7 +150,25 @@ switch ($Action) {
         "Tagged #$Number"
     }
     {$_ -in 'Start','Review'} {
-        $item=Invoke-SelfProject "$route/transition" @{revision=$detail.item.revision;action=$Action.ToLowerInvariant()}
+        $flow=Invoke-SelfProject 'issue-flow'
+        $handoffs=Invoke-SelfProject 'assignee-flow'
+        $change=@{revision=$detail.item.revision;action=$Action.ToLowerInvariant();flowRevision=$flow.revision}
+        if ($handoffs.PSObject.Properties['requirement']) {
+            $change.requirementRevision=$handoffs.requirement.revision
+            $change.handoffRevision=$handoffs.current.revision
+        }
+        if ($Action -eq 'Start' -and $detail.item.state -ne 'open') {
+            $triage=(Invoke-SelfProject 'tags/triage').current
+            $gate=if ($triage.PSObject.Properties['state']) {$triage.state}
+            $edge=@($flow.edges | Where-Object {$_.from -eq $gate -and $_.to -eq 'working'})
+            if (!$gate -or $gate -ne $detail.item.state -or $gate -in 'working','review','done' -or
+                $edge.Count -ne 1 -or $edge[0].requireReason -or
+                ($edge[0].PSObject.Properties['role'] -and $edge[0].role -notin $null,'write')) {
+                throw '現在の状態から通常の着手経路を確認できません。状態遷移図を確認してください。'
+            }
+            $change.action='go:working'
+        }
+        $item=Invoke-SelfProject "$route/transition" $change
         $item | Select-Object number,state,revision
     }
     {$_ -in 'Note','Progress'} {

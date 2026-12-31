@@ -189,13 +189,29 @@
     return item
   }
 
+  const unfinished = id => id !== 'done' && !states.get(id)?.terminal
+  const matchesState = id => selectedState === 'unfinished' ? unfinished(id) :
+    selectedState === undefined || selectedState === id
+
+  function statusChoices() {
+    const choices = [...states].map(([key, state]) => [key, stateLabel(state.label)])
+    const label = text('未完了', 'Incomplete')
+    return [['unfinished', choices.some(([, name]) => name === label) ?
+      text('未完了（終了状態を除く）', 'Incomplete (all non-final statuses)') : label], ...choices]
+  }
+
   function buttons() {
     const container = el('statePicks')
     const counts = new Map()
-    for (const { state } of data?.items ?? []) counts.set(state, (counts.get(state) ?? 0) + 1)
+    counts.set('unfinished', 0)
+    for (const { state } of data?.items ?? []) {
+      counts.set(state, (counts.get(state) ?? 0) + 1)
+      if (unfinished(state)) counts.set('unfinished', counts.get('unfinished') + 1)
+    }
     function pick(state, name, count) {
       const button = node('button', name)
       button.type = 'button'
+      button.dataset.state = state ?? ''
       button.append(node('span', count))
       button.onclick = () => {
         selectedState = state
@@ -206,7 +222,7 @@
     container.replaceChildren()
     if (!data) return
     pick(undefined, text('すべて', 'All'), data.items.length)
-    for (const { id, label } of states.values()) pick(id, stateLabel(label), counts.get(id) ?? 0)
+    for (const [id, label] of statusChoices()) pick(id, label, counts.get(id) ?? 0)
   }
 
   function showCards(box, items, lane) {
@@ -239,7 +255,7 @@
     const tag = el('tagFilter').value
     el('statusFilter').value = selectedState ?? ''
     const items = data.items.filter(issue => {
-      if ((selectedState !== undefined && issue.state !== selectedState) || (kind && issue.type !== kind)) return false
+      if (!matchesState(issue.state) || (kind && issue.type !== kind)) return false
       const state = states.get(issue.state).label
       const { assigned, implementation, tags = [] } = issue.card ?? {}
       if (owner && owner !== ownerKey(assigned) || priority && issue.card?.priority !== priority ||
@@ -250,9 +266,8 @@
         token.replace('#', '') === String(issue.number) : (tokens.length === 1 && token === String(issue.number)) || corpus.includes(token))
     })
     el('matches').textContent = text(`${items.length} / ${data.items.length} 件`, `${items.length} of ${data.items.length} issues`)
-    const selected = [...states.keys()].indexOf(selectedState) + 1
-    Array.from(el('statePicks').children).forEach((button, index) =>
-      button.setAttribute('aria-pressed', String(index === selected)))
+    for (const button of el('statePicks').children)
+      button.setAttribute('aria-pressed', String(button.dataset.state === (selectedState ?? '')))
     el(board ? 'listView' : 'boardView').removeAttribute('aria-current')
     el(board ? 'boardView' : 'listView').setAttribute('aria-current', 'page')
     const results = el('results')
@@ -269,7 +284,7 @@
       return
     }
     for (const { id, label } of states.values()) {
-      if (selectedState !== undefined && selectedState !== id) continue
+      if (!matchesState(id)) continue
       const lane = node('section', '', 'lane ' + tone(id))
       const rows = items.filter(issue => issue.state === id)
       const heading = node('h3', stateLabel(label) + ' · ' + rows.length)
@@ -550,7 +565,7 @@
     options('ownerFilter', [...owners].sort(byLabel))
     options('tagFilter', [['none', text('タグ未設定', 'No tags')], ...[...tags].sort(byLabel)])
     options('priorityFilter', [...priorities].map(([key, value]) => [key, text(...value)]))
-    options('statusFilter', [...states].map(([key, state]) => [key, stateLabel(state.label)]))
+    options('statusFilter', statusChoices())
     options('typeFilter', availableTypes.map((kind, index) => [String(index), typeLabel(kind)]))
   }
 
@@ -636,8 +651,7 @@
   function replaceData(next, raw, nextStatus) {
     const focused = document.activeElement
     const type = availableTypes[el('typeFilter').value]
-    const focusedPick = Array.from(el('statePicks').children).indexOf(focused)
-    const focusedState = [...states.keys()][focusedPick - 1]
+    const focusedState = focused.closest('#statePicks button')?.dataset.state
     const focusedLink = focused.closest('a')?.getAttribute('href')
     const focusSection = focused.closest('section[id]')
     const flowScroll = el('flowRegion').scrollLeft
@@ -648,7 +662,7 @@
     status = nextStatus
     states = new Map(data?.flow.nodes.map(entry => [entry.id, entry]))
     availableTypes = [...new Set(data?.items.map(issue => issue.type))].sort()
-    if (!states.has(selectedState)) selectedState = undefined
+    if (!data || (selectedState !== 'unfinished' && !states.has(selectedState))) selectedState = undefined
     for (const lane of limits.keys()) if (lane !== undefined && !states.has(lane)) limits.delete(lane)
     for (const id of ['results', 'meta', 'issueHeading', 'issueNav', 'info', 'entries', 'graph', 'charterEdges', 'guestDocTitle', 'guestDocText', 'guestDocRevision'])
       el(id).replaceChildren()
@@ -666,8 +680,8 @@
       }
     }
     if (focused === document.body || (focused.isConnected && (!focusSection || !focusSection.closest('[hidden]')))) return
-    const pickIndex = focusedPick === 0 ? 0 : [...states.keys()].indexOf(focusedState) + 1
-    const replacement = focusedPick >= 0 ? el('statePicks').children[pickIndex] :
+    const replacement = focusedState !== undefined ?
+      [...el('statePicks').children].find(button => button.dataset.state === focusedState) ?? el('statePicks').firstElementChild :
       [...(focusSection?.querySelectorAll('a') ?? [])].find(anchor => anchor.getAttribute('href') === focusedLink)
     const destination = data ? replacement ?? el('panel').querySelector(':scope > section:not([hidden]) h2') : el('heading')
     destination?.focus({ preventScroll: true })

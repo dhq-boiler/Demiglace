@@ -404,9 +404,13 @@ function updateUnread(){
 }
 function updateStatePicks(selectedState){
   const box=el('statePicks')
-  const counts={'':refs.length}
-  for(const item of refs)counts[shownState(item)]=(counts[shownState(item)]||0)+1
-  for(const [state,label] of Object.entries({'':dgText('すべて'),...states})){
+  const counts={'':refs.length,unfinished:0}
+  for(const item of refs){
+    const state=shownState(item)
+    counts[state]=(counts[state]||0)+1
+    if(!isEnd(issueFlow,item.state))counts.unfinished++
+  }
+  for(const [state,label] of Object.entries({'':dgText('すべて'),...statusChoices()})){
     let pick=box.querySelector('[data-state="'+state+'"]')
     if(!pick){
       pick=button(label,()=>{

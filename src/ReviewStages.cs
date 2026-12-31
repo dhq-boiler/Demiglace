@@ -107,6 +107,7 @@ sealed partial class Store
     {
         if(!HasReviewStages(p.Id) || item.Resolution!=null || AcceptanceDependency(p.Id,item,prior)!=null)
             throw new Denied(409);
+        if(MissingAssignee(p,item))throw AssignmentBlocked();
         if(!HumanReviewer(p,item,user.Id))throw new Denied(403);
         var stage=new ReviewStage(HumanStage,Guid.NewGuid(),DateTimeOffset.UtcNow,user.Id,p.Members[user.Id].Caption());
         SetReviewLock(p.Id,item.Id,new(stage,item.Revision,sequence,TermFor(p.Id,user.Id,"approve")));
@@ -116,6 +117,7 @@ sealed partial class Store
     void StartAiReview(Project p,Issue item,ReviewRequest request)
     {
         if(!HasReviewStages(p.Id))return;
+        if(MissingAssignee(p,item))throw AssignmentBlocked();
         var stage=new ReviewStage(AiStage,request.Id,DateTimeOffset.UtcNow);
         SetReviewLock(p.Id,item.Id,new(stage,item.Revision,request.Sequence,Guid.Empty));
         StageEvent(p,item,stage,true);
@@ -181,6 +183,11 @@ sealed partial class Store
             if(!restore)explanation+=" 実装担当が失効したため、再割り当てが必要です。";
             next=next with {ReviewTransfer=null,Fields=item.Fields with {
                 Assignee=restore?handoff.Implementer:null,AgentName=restore?handoff.ImplementerAgent:null}};
+        }
+        if(MissingAssignee(p,next))
+        {
+            ReleaseReview(p,item,held,explanation+" 有効な担当者を確認してから差し戻してください。");
+            return;
         }
         if(WaitingForInitialTags(p.Id,item,next.State))
         {

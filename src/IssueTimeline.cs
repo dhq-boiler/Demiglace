@@ -207,8 +207,10 @@ sealed partial class Store
         }
         var stopped=Control(project).Stopped;
         bool transferBlocked=!IssueTransferAllowed(project,detail.Item);
+        bool assigneeBlocked=ReviewNeedsAssignee(project,detail.Item);
         return new {items=rows.OrderBy(x=>x.At).ToArray(),revision=detail.Item.Revision,entries,sequence=count,
             followup=FollowupIssueView(followup,actor),
-            governed,pending,stopped,transferBlocked,transferRestriction=AiRestriction(project,detail.Item.Id),canRequest=!transferBlocked && !stopped && grant.Allows("write") && !governed && detail.Item.State=="review" && !pending && detail.Item.ReviewStage==null};
+            governed,pending,stopped,assigneeBlocked,transferBlocked,transferRestriction=AiRestriction(project,detail.Item.Id),
+            canRequest=!assigneeBlocked && !transferBlocked && !stopped && grant.Allows("write") && !governed && detail.Item.State=="review" && !pending && detail.Item.ReviewStage==null};
     }
 }

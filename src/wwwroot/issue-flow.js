@@ -43,9 +43,10 @@ function applyIssueFlow(data,viewer){
   states=Object.fromEntries(reviewDiagram(data).nodes.map(n=>[n.id,dgState(n.label)]))
   for(const key of Object.keys(actions))if(key.startsWith('go:'))delete actions[key]
   for(const n of data.nodes)actions['go:'+n.id]=dgState(n.label)+dgText('へ')
-  options('statusFilter',states)
+  const choices=statusChoices()
+  options('statusFilter',choices)
   const mine=data.nodes.find(n=>n.approver&&n.approver===viewer)
-  el('statusFilter').value=initial&&mine&&prior==='review'?mine.id:states[prior]?prior:''
+  el('statusFilter').value=initial&&mine&&prior==='review'?mine.id:choices[prior]?prior:''
   el('statePicks').replaceChildren()
 }
 function resetIssueFlow(){

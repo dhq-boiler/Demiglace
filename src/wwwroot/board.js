@@ -4,11 +4,15 @@ const priorities = {urgent:dgText('緊急'),high:dgText('高'),normal:dgText('�
 const issueTypes = {bug:dgText('不具合'),feature:dgText('機能要求'),improvement:dgText('改善'),task:dgText('作業')}
 const actions = {authorize:dgText('承認して次へ'),step:dgText('状態変更'),recheck:dgText('要件適合チェック依頼'),rechecked:dgText('要件適合チェックの回答'),improvement:dgText('改善依頼'),workStop:dgText('作業委託を停止'),recovery:dgText('AWS試験環境'),regression:dgText('再発候補'),start:dgText('対応開始'),investigated:dgText('調査終了'),review:dgText('確認依頼'),return:dgText('差し戻し'),
   complete:dgText('確認して完了'),reopen:dgText('再開'),duplicate:dgText('重複'),unneeded:dgText('修正不要'),unreproducible:dgText('再現困難'),assigned:dgText('担当変更')}
-let boardRoles=[], kanban=false, moving, receipt=0, cursor, inboxVersion=0
+let boardRoles=[], kanban=false, moving, moveAssignment, receipt=0, cursor, inboxVersion=0
 function options(id,values){
   el(id).replaceChildren(new Option(dgText('すべて'),''),...Object.entries(values).map(([key,label])=>new Option(label,key)))
 }
-options('statusFilter',states)
+function statusChoices(){
+  const label=dgText('未完了')
+  return {unfinished:Object.values(states).includes(label)?dgText('未完了（終了状態を除く）'):label,...states}
+}
+options('statusFilter',statusChoices())
 options('priorityFilter',priorities)
 options('typeFilter',issueTypes)
 const filters = ['query','statusFilter','ownerFilter','priorityFilter','typeFilter','tagFilter']
@@ -16,7 +20,7 @@ function clearBoard(){
   inboxVersion++
   resetIssueFlow()
   boardRoles=[]
-  moving = null
+  moving = moveAssignment = null
   el('move').close()
   for(const id of ['notices','results','workflow','ownerFilter','matches']) el(id).replaceChildren()
   el('inbox').open=false
@@ -55,6 +59,7 @@ function moveButton(x,preferred){
       return
     }
     moving=x
+    moveAssignment=x.fields?{requirement:assignmentGuide?.requirement,handoffRevision:assignmentGuide?.current?.revision}:listAssignment
     el('moveHeading').textContent='#'+x.number+'　'+(x.title??x.fields.title)
     el('reason').value=''
     el('action').replaceChildren(...allowed(x.state,x.reviewTransfer,x.reviewStage).map(a=>new Option(flowCaption(x.state,a),a)))
@@ -82,6 +87,9 @@ function explain(){
   if(blocked)el('explanation').textContent=dgText('トリアージ担当者が初回のタグを保存してから、この状態に変更してください。')
   else if(gate&&!moving.fields&&moving.classified==null&&!moving.tags?.length)
     el('explanation').textContent+=' '+dgText('この状態に進むには初回のタグ付けが必要です。')
+  if(!blocked&&moveAssignment?.requirement?.enabled&&edge&&edge.to!=='open'&&!moving.reviewTransfer&&
+      (edge.to==='working'||!(moving.fields||moving).assignee))
+    el('explanation').textContent+=' '+dgText('担当者が必須です。担当表で一意に決まる場合は、状態と担当を一緒に更新します。')
   if(moving.reviewTransfer&&['return','reopen'].includes(action)){
     el('explanation').textContent+=' '+dgText('担当は次の実装責任者に戻ります。')+' '+implementerLabel(moving.reviewTransfer)
   }
@@ -96,12 +104,13 @@ el('cancelMove').onclick=()=>el('move').close()
 el('transition').onsubmit=event=>{
   event.preventDefault()
   if(el('applyMove').disabled)return
-  const x=moving, action=el('action').value
+  const x=moving, plan=moveAssignment, action=el('action').value
   const reason=el('reason').required ? el('reason').value.trim() : null
   if(reason===''){el('reason').focus();return}
   el('move').close()
   run(async()=>{
-    const next=await api(issueRoot()+'/'+x.id+'/transition','POST',{revision:x.revision,action,reason,flowRevision:issueFlow.revision,reviewId:x.reviewStage?.id})
+    const next=await api(issueRoot()+'/'+x.id+'/transition','POST',{revision:x.revision,action,reason,flowRevision:issueFlow.revision,reviewId:x.reviewStage?.id,
+      requirementRevision:plan?.requirement?.revision,handoffRevision:plan?.requirement?.enabled?plan.handoffRevision:undefined})
     await loadRefs()
     if(current?.id===x.id){
       await openReport(next.id,true,false)
@@ -203,7 +212,8 @@ async function refreshRechecks(sequence){
       if(data.canRelease)box.append(node('p',dgText('課題の状態変更から、完了または差し戻しを選べます。')))
       if(!total)return
     }else if((!eligible||!data.canRequest)&&state!=='accepted'){
-      const hint=data.transferBlocked?postScope.reason('外部AIへの送信は未承認'):data.stopped?dgText('緊急停止中のため要件適合チェックの受付を停止しています。'):
+      const hint=data.assigneeBlocked?dgText('有効な担当者を設定してからレビューを依頼してください。'):
+        data.transferBlocked?postScope.reason('外部AIへの送信は未承認'):data.stopped?dgText('緊急停止中のため要件適合チェックの受付を停止しています。'):
         data.governed?dgText('この課題は割り当て済みの司法担当が検証します。'):
         !data.canRequest?dgText('チェックの依頼には課題の編集権限が必要です。'):
         isEnd(issueFlow,current.state)?dgText('終了した課題です。チェックには確認待ちへの遷移が必要です。'):
@@ -423,7 +433,8 @@ function render(prior){
   const [q,state,owner,priority,type,tag]=filters.map(id=>el(id).value)
   const words=normalize(q.trim()).split(/\s+/)
   const shown=refs.filter(x=>{
-    if(state && state!==shownState(x) || owner && owner!==(ownerValue(x.assignee,x.agentName)||'none') ||
+    if(state==='unfinished'?isEnd(issueFlow,x.state):state&&state!==shownState(x))return false
+    if(owner && owner!==(ownerValue(x.assignee,x.agentName)||'none') ||
        priority && priority!==x.priority || type && type!==x.type) return false
     if(tag && (tag==='none'?x.tags?.length:!x.tags?.includes(tag)))return false
     const text=normalize([states[shownState(x)],x.reviewStage?.name,...(x.tags||[]).map(id=>tagMap.get(id)?.label),x.title,issueLanguage.alternate(x),x.reporter,assignmentLabel(x),
@@ -441,6 +452,7 @@ function render(prior){
   }
   if(!kanban){addCards(box,shown,dgText('一覧'),prior);return}
   for(const [key,label] of Object.entries(states)){
+    if(state==='unfinished'&&isEnd(issueFlow,key))continue
     const lane=node('section','','lane '+key)
     const issues=shown.filter(x=>shownState(x)===key)
     lane.append(node('h3',label+'　'+issues.length))

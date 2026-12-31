@@ -8,7 +8,8 @@ record ReviewResponse(Guid Reviewer, string Account, Guid Client, string Model, 
 record ReviewRequest(Guid Id, int Sequence, int Revision, int Entries, Guid Requester, string Name,
     DateTimeOffset Requested, Guid? CancelledBy=null, ReviewResponse? Response=null,ReviewLease? Lease=null,ReviewCriterion[]? Criteria=null,DateTimeOffset? CancelledAt=null,int ControlRevision=0,
     AcceptancePlan? Acceptance=null,AcceptanceResult? Result=null,
-    [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? ReturnedRevision=null);
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? ReturnedRevision=null,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] int UnassignedRevision=0);
 
 sealed partial class Store
 {
@@ -22,7 +23,7 @@ sealed partial class Store
         r.Result?.CompletedRevision==item.Revision && item.State=="done" && item.Resolution=="accepted" ? "accepted" :
         item.Revision!=r.Revision || item.State!="review" || entries!=r.Entries ? "outdated" :
         r.Response!=null ? "answered" : r.ControlRevision!=AiControl(project,item.Id).Revision ? "cancelled" :
-        !IssueTransferAllowed(project,item) ? "outdated" :
+        ReviewNeedsAssignee(project,item,r) || !IssueTransferAllowed(project,item) ? "outdated" :
         r.Acceptance!=null && !AcceptanceCurrent(project,item,r) ? "outdated" :
         r.Lease==null ? "pending" :
         r.Lease.Until>DateTimeOffset.UtcNow ? "running" : "expired";
@@ -43,14 +44,15 @@ sealed partial class Store
         var state=request==null?"none":ReviewState(project,item,entries,request);
         var held=ActiveReview(project,item);
         var stage=held?.Stage;
-        var canTake=n==total && item.State=="review" && item.Resolution==null && stage==null && waitingFor==null &&
+        var assigneeBlocked=item.State=="review" && MissingAssignee(p,item);
+        var canTake=!assigneeBlocked && n==total && item.State=="review" && item.Resolution==null && stage==null && waitingFor==null &&
             state is not ("pending" or "running") && HasReviewStages(project) && HumanReviewer(p,item,user.Id);
         return new {total,entries,request,waitingFor,legacyChecks=LegacyObservations(project,item,request),state,
             reviewStage=stage,canTake,canRelease=held!=null && CurrentReviewer(p,item,held,user.Id),
             stopped=Control(project).Stopped,automatic=AutomaticReview(project,out _),
             online=Load<RunnerHeartbeat>(RunnerRoot(project)+"/pulse")?.At>DateTimeOffset.UtcNow.AddSeconds(-100),
             revision=item.Revision,governed,eligible=item.State=="review" && !governed,
-            transferBlocked,transferRestriction=AiRestriction(project,item.Id),canRequest=stage?.Reviewer==null && !transferBlocked && grant.Allows("write") && !Control(project).Stopped,canCancel=request?.Requester==user.Id || grant.Allows("manage")};
+            assigneeBlocked,transferBlocked,transferRestriction=AiRestriction(project,item.Id),canRequest=!assigneeBlocked && stage?.Reviewer==null && !transferBlocked && grant.Allows("write") && !Control(project).Stopped,canCancel=request?.Requester==user.Id || grant.Allows("manage")};
     }
 
     public object ChangeReview(Guid project,Guid issue,Human user,ReviewCommand input)
@@ -82,10 +84,12 @@ sealed partial class Store
         {
             RequireTransfer(project,item);
             Require(project,user.Id,"write");
+            if(MissingAssignee(p,item))throw AssignmentBlocked();
             var control=AiControl(project,item.Id);
             if(pending || held!=null || control.Stopped) throw new Denied(409);
             n=checked(n+1);
-            next=new(Guid.NewGuid(),n,item.Revision,entries,user.Id,user.Name,DateTimeOffset.UtcNow,Criteria:ReviewPlan(project,item),ControlRevision:control.Revision);
+            next=new(Guid.NewGuid(),n,item.Revision,entries,user.Id,user.Name,DateTimeOffset.UtcNow,Criteria:ReviewPlan(project,item),
+                ControlRevision:control.Revision,UnassignedRevision:UnassignedRevision(project,item));
             Save(root,new IssueCount(n));
             EnqueueReview(project,issue,next);
             foreach(var (id,g) in p.Members)

@@ -133,6 +133,15 @@ const settingsDesk=(()=>{
       t('キーの発行・失効、AIと外部連携の緊急停止・再開','Issue or revoke keys and pause or resume automation'):access.clients,'REST MCP API')
     group(t('開発と運用','Development and operations'))
     destination('tagManager',t('タグとトリアージ','Tags and triage'),t('タグ管理、初回タグの担当、必須条件と自動分類','Tag names, colors, assignment and automatic triage'))
+    if(manage){
+      const open=button(t('設定する','Configure'),()=>assigneeRule(open))
+      open.type='button'
+      open.id='openAssigneeRule'
+      open.setAttribute('aria-haspopup','dialog')
+      row('agent',t('担当者の必須設定','Required assignees'),
+        t('初期状態だけ未割り当てを許可し、着手時に担当表から実装担当を選びます。','Allow unassigned issues only in the initial status. Use handoffs to assign the implementer when work starts.'),
+        open,'担当必須 未対応 トリアージ assignment triage unassigned handoff')
+    }
     if(manage)destination('charter',t('ルールとワークフロー','Rules and workflows'),
       t('プロジェクト憲章、状態遷移図、担当者の引き継ぎ、憲法','Project charter, status transitions, handoffs and constitution'))
     if(manage)destination('pulls',t('リポジトリとプルリクエスト','Repositories and pull requests'),
@@ -141,7 +150,89 @@ const settingsDesk=(()=>{
     el('poAccess').hidden=!dutyRoles.includes('po')
     filter()
   }
+  let ruleDialog
+  function closeRule(){
+    ruleDialog?.close()
+    ruleDialog?.remove()
+    ruleDialog=null
+  }
+  async function assigneeRule(opener){
+    closeRule()
+    const project=selected,session=token,path='/'+project+'/assignee-flow'
+    const dialog=ruleDialog=node('dialog')
+    dialog.id='assigneeRule'
+    dialog.setAttribute('aria-labelledby','assigneeRuleHeading')
+    const title=node('h2',t('担当者の必須設定','Required assignees'))
+    title.id='assigneeRuleHeading'
+    const status=node('p',t('設定を確認中…','Loading settings…'))
+    status.setAttribute('role','status')
+    const content=node('div'),actions=node('div','','actions')
+    const close=button(t('閉じる','Close'),()=>dialog.close())
+    actions.append(close)
+    dialog.append(title,content,status,actions)
+    dialog.onclose=()=>{
+      dialog.remove()
+      if(dialog===ruleDialog){
+        ruleDialog=null
+        if(opener.isConnected)opener.focus()
+      }
+    }
+    document.body.append(dialog)
+    dialog.showModal()
+    const active=()=>dialog.open&&ruleDialog===dialog&&project===selected&&session===token&&page==='projectSettings'
+    function fail(){
+      if(!active())return
+      content.replaceChildren()
+      status.textContent=t('設定を確認できません。権限と最新の設定を確認してください。','Unable to verify the setting. Check permissions and reload the current configuration.')
+      actions.replaceChildren(button(t('再読み込み','Reload'),()=>assigneeRule(opener)),close)
+      actions.firstChild.focus()
+    }
+    try{
+      const [data,flow]=await Promise.all([api(path),api('/'+project+'/issue-flow')])
+      if(!active())return
+      if(!data.manage||!data.requirement||flow.revision!==data.flowRevision)throw Error()
+      const initial=flow.nodes.find(x=>x.id==='open').label
+      const check=node('input')
+      check.type='checkbox'
+      check.checked=data.requirement.enabled
+      check.id='requireAssignee'
+      const label=node('label')
+      label.append(check,t('「'+initial+'」だけ未割り当てを許可','Allow unassigned issues only in “'+initial+'”'))
+      const detail=node('p',t('状態を進めるとき、担当者ワークフローからトリアージ担当や実装担当を設定します。候補が決まらない場合は変更を止めます。','When the status changes, the handoff rules identify the triager or implementer. The change stops if there is no unique assignee.'))
+      detail.id='assigneeRuleHelp'
+      check.setAttribute('aria-describedby',detail.id)
+      content.append(label,detail,node('p',t('既存の課題は次の更新から対象です。過去の完了履歴は変わりません。','Applies from the next update to existing issues. Past completions remain unchanged.')))
+      const save=button(t('保存','Save'),async()=>{
+        if(!active()||save.disabled)return
+        const enabled=check.checked
+        save.disabled=check.disabled=true
+        status.textContent=t('保存中…','Saving…')
+        try{
+          const result=await api(path+'/requirement','PUT',{enabled,revision:data.requirement.revision,
+            workflowRevision:data.current.revision,flowRevision:data.flowRevision,directory:data.directory})
+          if(!active())return
+          if(result.requirement.enabled!==enabled)throw Error()
+          closeRule()
+          opener.focus()
+          setNotice(enabled?t('初期状態を除き、担当者を必須にしました。','An assignee is now required after the initial status.'):
+            t('担当者の必須設定を解除しました。','Assignees are now optional.'))
+        }catch{fail()}
+      },'primary')
+      save.id='saveAssigneeRule'
+      const refresh=()=>{
+        const stale=data.stale&&check.checked
+        save.disabled=check.checked===data.requirement.enabled||stale
+        status.textContent=stale?t('担当者ワークフローを最新の構成で保存し直してください。','Save the handoff rules again using the current configuration.'):
+          data.requirement.enabled?t('現在の設定は有効です。','Currently enabled.'):t('現在の設定は無効です。','Currently disabled.')
+      }
+      check.onchange=refresh
+      refresh()
+      actions.prepend(save)
+      check.focus()
+    }catch{fail()}
+  }
   function reset(){
+    closeRule()
     scope=''
     search.value=''
     for(const id of controls)el('settingControls').append(el(id))

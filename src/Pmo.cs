@@ -54,7 +54,7 @@ sealed partial class Store
             Log(p.Id,null,"pmo.wait",issue,$"finding={finding} dependency={dependency}");
             return false;
         }
-        if(gate!="ready")return false;
+        if(gate!="ready" || MissingAssignee(p,item))return false;
         int revision=checked(item.Revision+1);
         var reason=$"PMO 自動完了 ／ 憲法 第{charter.Revision}版 ／ 合格判定 {finding}";
         Save(PmoKey(p.Id,issue),new PmoReceipt(revision,finding,charter.Revision,flow.Revision));
