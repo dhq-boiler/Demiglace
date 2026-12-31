@@ -34,10 +34,14 @@ static partial class InventoryChecks
         }
     }
 
+    static void MissingAzureVm(Mock mock,string vm)=>
+        mock.Page(new{error=new{code="ResourceNotFound"}},vm+"?api-version=2025-04-01",HttpStatusCode.NotFound);
+
     public static async Task Run(Action<bool,string> check)
     {
         await AzureHistoryChecks(check);
         await GoogleOperationChecks(check);
+        await RecoveryDeliveryChecks(check);
         foreach(var provider in new[]{Provider.Azure,Provider.Google})
         {
             await CreationChecks(provider,check);
@@ -59,21 +63,23 @@ static partial class InventoryChecks
                 ["dg_attempt"]=key.Id.ToString("N"),["dg_expires"]="1800"};
             var group=$"/subscriptions/{account}/resourceGroups/dg-{key.Id:N}";
             var arm="https://management.azure.com"+group+"/resources?api-version=2021-04-01";
+            var vmName=$"dg-{key.Id:N}";
             var prefix="/compute/v1/projects/"+account+"/";
             var kinds=new[]{ResourceKind.Vm,ResourceKind.Disk,ResourceKind.Address,ResourceKind.Snapshot,ResourceKind.NetworkInterface};
             string[] types=["Microsoft.Compute/virtualMachines","Microsoft.Compute/disks",
                 "Microsoft.Network/publicIPAddresses","Microsoft.Compute/snapshots","Microsoft.Network/networkInterfaces"];
             string[] collections=["instances","disks","addresses","snapshots"];
             string[] buckets=["zones/region1-a","regions/region1","regions/region1","global"];
-            string PathFor(int i)=>azure?group+"/providers/"+types[i]+"/sample":
+            string PathFor(int i)=>azure?group+"/providers/"+types[i]+"/"+(i==0?vmName:"sample"):
                 prefix+buckets[i]+"/"+collections[i]+"/sample";
             string Id(int i)=>PathFor(i)+(azure?"":"#123");
             var size=azure?5:4;
             var assigned=Enumerable.Range(0,size).Select(Id).ToArray();
+            var vm=PathFor(0);
             using var fleet=new FleetInventory(request,assigned,mock,clock);
 
             object ResourceAt(int i,string serial="123")=>azure
-                ?new{id=PathFor(i),name="sample",location="region1",type=types[i],tags=labels}
+                ?new{id=PathFor(i),name=i==0?vmName:"sample",location="region1",type=types[i],tags=labels}
                 :new{id=serial,name="sample",selfLink="https://www.googleapis.com"+PathFor(i),labels};
             string[] responseKinds=["compute#instanceAggregatedList","compute#diskAggregatedList",
                 "compute#addressAggregatedList","compute#snapshotList"];
@@ -94,6 +100,7 @@ static partial class InventoryChecks
             }
             async Task<Observation> Expect(string status,Next next,bool settled=true)
             {
+                if(azure && status is ("confirming" or "absent"))MissingAzureVm(mock,vm);
                 var result=await fleet.InspectAsync("offline",settled,default);
                 var state=new State(Dispatched:true,Authorized:true,Reclaiming:true);
                 var action=Lifecycle.Decide(plan,state,result.Inventory,clock.GetUtcNow());
@@ -141,8 +148,10 @@ static partial class InventoryChecks
             using(var restarted=new FleetInventory(request,assigned,mock,clock))
             {
                 Inventory();
+                if(azure)MissingAzureVm(mock,vm);
                 var result=await restarted.InspectAsync("offline",true,default);
-                check(result.Status=="confirming" && result.Inventory.Presence==Presence.Unknown,provider+" fresh after restart");
+                check(result.Status=="confirming" && result.Inventory.Presence==Presence.Unknown &&
+                    mock.Pages.Count==0,provider+" fresh after restart");
             }
             foreach(var name in labels.Keys.ToArray())
             {
@@ -154,6 +163,13 @@ static partial class InventoryChecks
             }
             if(azure)
             {
+                using(var unassigned=new FleetInventory(request,[],mock,clock))
+                {
+                    Inventory();
+                    var result=await unassigned.InspectAsync("offline",true,default);
+                    check(!result.Inventory.CompleteInventory && result.FirstEmpty==null && mock.Pages.Count==0,
+                        "cannot confirm absence of an unassigned VM");
+                }
                 foreach(string link in new[]{arm,arm.Replace("management.azure.com","example.invalid")+"&$skiptoken=x",
                     arm.Replace(group,group+"-other")+"&$skiptoken=x",arm+"&$filter=hidden"})
                 {
@@ -171,6 +187,36 @@ static partial class InventoryChecks
                 await Expect("incomplete",Next.Reconcile);
                 mock.Page(new{kind=Kind(0),warning=new{code="PARTIAL_SUCCESS"}});
                 await Expect("incomplete",Next.Reconcile);
+                string api="https://compute.googleapis.com"+prefix;
+                string listing=api+"aggregated/instances";
+                foreach(string link in new[]{listing.Replace(account,"other-project"),
+                    api+"aggregated/disks",listing.Replace("compute.googleapis.com","example.invalid"),
+                    listing+"#wrong",listing+"?pageToken=token#wrong"})
+                {
+                    Inventory();
+                    await Expect("confirming",Next.Reconcile);
+                    clock.Advance(30);
+                    GooglePage(0,[],"token");
+                    mock.Page(new{kind=Kind(0),selfLink=link,warning=new{code="NO_RESULTS_ON_PAGE"}},"pageToken=token");
+                    await Expect("incomplete",Next.Reconcile);
+                    Inventory();
+                    await Expect("confirming",Next.Reconcile);
+                    Inventory(0);
+                    await Expect("remaining",Next.Reclaim);
+                }
+                for(int i=0;i<4;i++)
+                {
+                    string path=(i==3?"global/":"aggregated/")+collections[i];
+                    mock.Page(new{kind=Kind(i),selfLink=(i%2==0?api:api.Replace("compute.","www."))+path+
+                        "?returnPartialSuccess=false",warning=new{code="NO_RESULTS_ON_PAGE"}},path);
+                }
+                await Expect("confirming",Next.Reconcile);
+                clock.Advance(30);
+                for(int i=0;i<3;i++)GooglePage(i,[]);
+                mock.Page(new{kind=Kind(3),selfLink=api+"global/not-snapshots",items=Array.Empty<object>()});
+                await Expect("incomplete",Next.Reconcile);
+                Inventory();
+                await Expect("confirming",Next.Reconcile);
                 GooglePage(0,[],"loop");
                 GooglePage(0,[],"loop");
                 await Expect("incomplete",Next.Reconcile);

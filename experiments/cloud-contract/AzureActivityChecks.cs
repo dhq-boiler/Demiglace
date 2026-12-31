@@ -52,14 +52,15 @@ static partial class InventoryChecks
                 var handler=new Rehearsal(key,quote,refresh,"monitored");
                 using var control=new HttpClient(handler){BaseAddress=new("https://offline.invalid")};
                 check(await journal.TryDispatchRehearsalAsync(control,refresh,default),"accepted rehearsal");
-                void Missing()=>mock.Page(new{error=new{code="ResourceNotFound"}},vm+"?",HttpStatusCode.NotFound);
+                void Missing()=>MissingAzureVm(mock,vm);
                 async Task<RecoveryResult> Probe(FleetInventory observer,CreationState expected,Next decision,string name,
-                    bool remaining=false)
+                    bool remaining=false,Action? observeVm=null)
                 {
                     object[] value=remaining?[new{id=disk,name="os",location="test",type="Microsoft.Compute/disks",
                         tags=new{dg_project=key.Project.ToString("N"),dg_attempt=key.Id.ToString("N"),
                             dg_run=key.Run.ToString("N"),dg_expires="1800"}}]:[];
                     mock.Page(new{value},group+"/resources?");
+                    if(!remaining && expected==outcome)(observeVm??Missing)();
                     var result=await observer.ReconcileAsync(Journal(),"offline",default);
                     check(result.Progress.State==expected && result.Decision==decision && mock.Pages.Count==0 &&
                         (result.Closure(clock.GetUtcNow(),100)!=null)==(decision==Next.Closed) &&
@@ -185,6 +186,26 @@ static partial class InventoryChecks
                 catch(InvalidDataException){check(true,"proof rejected in imported receipt");}
                 journal.ImportLookupHandoff(packet,pin,refresh);
                 await Probe(fleet,outcome,Next.Alert,"one empty inventory is insufficient");
+                if(outcome==CreationState.Failed)
+                {
+                    var vmResponse=new{id=vm,location=scope.Region,properties=new{provisioningState="Succeeded"}};
+                    object missingVm=new{error=new{code="ResourceNotFound"}};
+                    foreach(var (status,body) in new (HttpStatusCode,object)[]{
+                        (HttpStatusCode.OK,vmResponse),
+                        (HttpStatusCode.Forbidden,missingVm),
+                        (HttpStatusCode.TooManyRequests,missingVm),
+                        (HttpStatusCode.NotFound,new{error=new{code="ResourceGroupNotFound"}})
+                    })
+                    {
+                        clock.Advance(31);
+                        var incomplete=await Probe(fleet,outcome,Next.Alert,"VM absence unconfirmed: "+status,
+                            observeVm:()=>mock.Page(body,vm+"?api-version=2025-04-01",status));
+                        check(!incomplete.Scan.Inventory.CompleteInventory && incomplete.Scan.FirstEmpty==null,
+                            "VM lookup invalidates an empty list: "+status);
+                        var recovered=await Probe(fleet,outcome,Next.Alert,"first empty scan after "+status);
+                        check(recovered.Scan.FirstEmpty==clock.GetUtcNow(),"empty confirmation starts over: "+status);
+                    }
+                }
                 using var restarted=new FleetInventory(request,[vm,disk],mock,clock);
                 clock.Advance(31);
                 await Probe(restarted,outcome,Next.Alert,"restart requires two new observations");

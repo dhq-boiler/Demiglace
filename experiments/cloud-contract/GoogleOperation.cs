@@ -30,6 +30,13 @@ public sealed partial class FleetInventory
     static bool GoogleLink(string url,string path)=>
         url=="https://www.googleapis.com"+path || url=="https://compute.googleapis.com"+path;
 
+    static bool GoogleListMatches(JsonElement page,string path)
+    {
+        if(!page.TryGetProperty("selfLink",out _))return true;
+        string link=Field(page,"selfLink");
+        return !link.Contains('#') && GoogleLink(link.Split('?',2)[0],path);
+    }
+
     static CreationState GoogleStatus(JsonElement row)
     {
         var failed=false;
@@ -95,7 +102,7 @@ public sealed partial class FleetInventory
             using var doc=await PageAsync(uri,bearer,token,defer);
             var root=doc.RootElement;
             if(Field(root,"kind")!="compute#operationList" || root.TryGetProperty("error",out _) ||
-                root.TryGetProperty("selfLink",out _) && !GoogleLink(Field(root,"selfLink").Split('?')[0],path) ||
+                !GoogleListMatches(root,path) ||
                 root.TryGetProperty("unreachables",out var failed) && failed.GetArrayLength()!=0)
                 return null;
             bool empty=EmptyWarning(root);

@@ -6,7 +6,7 @@ static class DispatchLoopback
 {
     record Fixture(int Port,string Pin,string Token,Guid Project,Guid Attempt,Guid Quote,Guid Refresh,
         string Provider,decimal Held,Guid? Run=null,bool Monitor=false,
-        DateTimeOffset? IssuedAt=null,byte[]? Packet=null,string? Digest=null,Guid? Store=null, bool LookupOnly=false);
+        DateTimeOffset? IssuedAt=null,byte[]? Packet=null,string? Digest=null,Guid? Store=null, bool LookupOnly=false,bool WatchSilence=false);
     static TrialRequest Request(Fixture data)
     {
         var provider=data.Provider switch {"azure"=>Provider.Azure,"gcp"=>Provider.Google,_=>throw new ArgumentException()};
@@ -67,7 +67,7 @@ static class DispatchLoopback
                     else operation=journal.ImportHandoff(data.Packet!,data.Digest!,data.Refresh);
                 }
                 catch(InvalidDataException){Console.WriteLine("rejected");return;}
-                await InventoryChecks.VerifyDelivery(request,journal,operation,client);
+                await InventoryChecks.VerifyDelivery(request,journal,operation,client,data.WatchSilence);
                 Console.WriteLine("confirmed");
                 return;
             }

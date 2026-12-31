@@ -18,6 +18,8 @@ public sealed partial class FleetInventory : IDisposable
     readonly TrialRequest trial;
     readonly string account;
     readonly HashSet<string> assigned;
+    string AzureVmId=>$"/subscriptions/{account}/resourceGroups/dg-{plan.Key.Id:N}/providers/Microsoft.Compute/virtualMachines/dg-{plan.Key.Id:N}";
+    Uri AzureVmUri=>new($"https://management.azure.com{AzureVmId}?api-version=2025-04-01");
     readonly SemaphoreSlim gate=new(1);
     DateTimeOffset? firstEmpty;
     long? firstTick;
@@ -79,7 +81,16 @@ public sealed partial class FleetInventory : IDisposable
             {
                 if(string.IsNullOrWhiteSpace(accessToken))throw new InvalidDataException();
                 if(plan.Key.Scope.Provider==Provider.Azure)
+                {
                     await AzureAsync(accessToken,found,budget.Token);
+                    if(creationSettled && found.Count==0)
+                    {
+                        // The group list can lag behind the compute resource lookup.
+                        if(!assigned.Contains(AzureVmId))throw new InvalidDataException();
+                        using var vm=await ReadPage(AzureVmUri,accessToken,budget.Token,null,true);
+                        if(vm!=null)throw new InvalidDataException();
+                    }
+                }
                 else
                     await GoogleAsync(accessToken,found,budget.Token,google);
                 token.ThrowIfCancellationRequested();
@@ -214,6 +225,7 @@ public sealed partial class FleetInventory : IDisposable
                     _=>throw new InvalidDataException()
                 };
                 if(Field(root,"kind")!=expected || root.TryGetProperty("error",out _) ||
+                    !GoogleListMatches(root,path) ||
                     root.TryGetProperty("unreachables",out var errors) && errors.GetArrayLength()!=0)
                     throw new InvalidDataException();
                 bool empty=EmptyWarning(root);
@@ -259,5 +271,5 @@ public sealed partial class FleetInventory : IDisposable
         }
     }
 
-    public void Dispose(){client.Dispose();gate.Dispose();}
+    public void Dispose(){client.Dispose();gate.Dispose();deliveryGate.Dispose();}
 }

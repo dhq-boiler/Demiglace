@@ -64,9 +64,8 @@ public sealed partial class FleetInventory
         Action<AzureActivity> record,CancellationToken token)
     {
         var operation=current.Operation;
-        var name=$"dg-{plan.Key.Id:N}";
-        string vmId=$"/subscriptions/{account}/resourceGroups/{name}/providers/Microsoft.Compute/virtualMachines/{name}";
-        var uri=new Uri(operation??$"https://management.azure.com{vmId}?api-version=2025-04-01");
+        var vmId=AzureVmId;
+        var uri=operation==null?AzureVmUri:new Uri(operation);
         using var doc=await ReadPage(uri,bearer,token,defer,current.LookupOnly && assigned.Contains(vmId));
         if(doc==null)return await AzureHistory(vmId,bearer,defer,record,token);
         var row=doc.RootElement;

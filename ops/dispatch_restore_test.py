@@ -103,13 +103,14 @@ def confirm(path, binding, token, restored, handoff):
     uncertain=dict(alert,at=stamp(),remaining=["Unknown"])
     for warning in (uncertain,alert,uncertain):
         report(warning,204)
+    unregistered_empty=stamp()
     blocked=api(path)
     assert blocked["state"]=="blocked" and blocked["revision"]==rev+(not restored)
     api(path,dict(action="released",revision=blocked["revision"]),409)
     close=dict(alert,reason="closed",remaining=[],creationSettled=True,firstEmpty=first.isoformat(),
                observed=stamp(),at=stamp())
     report(close,409)
-    time.sleep(max(0,30.2-(datetime.now(timezone.utc)-datetime.fromisoformat(after_gap)).total_seconds()))
+    time.sleep(max(0,30.2-(datetime.now(timezone.utc)-datetime.fromisoformat(unregistered_empty)).total_seconds()))
     close.update(observed=stamp(),at=stamp(),elapsedSeconds=31)
     # The reported disk invalidates the first empty observation even when the second is clean.
     report(close,409)
@@ -124,10 +125,14 @@ def confirm(path, binding, token, restored, handoff):
     for bad in (dict(close,creationSettled=False),dict(close,remaining=["Address"]),
                 dict(close,firstEmpty=(datetime.fromisoformat(record["heldAt"])-timedelta(seconds=1)).isoformat())):
         report(bad,409)
+    if not restored:
+        report(dict(close,firstEmpty=unregistered_empty),409)
+        assert api(path)==blocked and api(ledger)["balance"]["reserved"]==record["heldYen"]
+        print("PASS",base["provider"],"closure cannot bypass first empty registration",flush=True)
     assert api(ledger)["busy"]
     fixture=dict(Port=port,Pin=pin,Token=token,Project=project,Attempt=record["attempt"],
                  Quote=record["quote"],**handoff,Provider=base["provider"],
-                 Held=record["heldYen"],Run=base["run"],Monitor=True)
+                 Held=record["heldYen"],Run=base["run"],Monitor=True,WatchSilence=not restored)
     for wrong in (dict(fixture,LookupOnly=not fixture.get("LookupOnly",False)),
                   dict(fixture,Digest="0"*64),dict(fixture,Run=str(uuid4())),
                   dict(fixture,Refresh=str(uuid4())),dict(fixture,Attempt=str(uuid4()))):
@@ -248,7 +253,8 @@ def main(monitored, transfer=None, lookup_only=False, retained=False):
                     assert challenge["scope"]==hold["scope"]
                     observed=dict(scope=hold["scope"],observed=datetime.now(timezone.utc).isoformat(),
                                   availableVms=1,quotaVms=quota,checks=checks)
-                    answer=api("/recovery-ready",dict(probe,challenge=challenge["challenge"],observation=observed),
+                    answer=api("/recovery-ready",dict(probe,challenge=challenge["challenge"],observation=observed,
+                                                     watchSilence=reason is None),
                                200 if reason else 204,token)
                     if reason:
                         assert answer=={"reason":reason}

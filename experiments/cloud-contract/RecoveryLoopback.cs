@@ -3,7 +3,7 @@ using System.Diagnostics;
 
 static partial class InventoryChecks
 {
-    internal static async Task VerifyDelivery(TrialRequest request,CreationJournal journal,string? reference,HttpClient monitor)
+    internal static async Task VerifyDelivery(TrialRequest request,CreationJournal journal,string? reference,HttpClient monitor,bool watchSilence)
     {
         var key=request.Plan.Key;
         var azure=key.Scope.Provider==Provider.Azure;
@@ -15,9 +15,13 @@ static partial class InventoryChecks
         using var fleet=new FleetInventory(request,azure?[vm]:[],mock,TimeProvider.System);
         using var limit=new CancellationTokenSource(TimeSpan.FromSeconds(52));
         var elapsed=Stopwatch.StartNew();
-        async Task Probe(bool expected)
+        async Task Probe(bool expected,bool settled=false)
         {
-            if(azure)mock.Page(new{value=Array.Empty<object>()},group+"/resources?");
+            if(azure)
+            {
+                mock.Page(new{value=Array.Empty<object>()},group+"/resources?");
+                if(settled)MissingAzureVm(mock,vm);
+            }
             else
             {
                 foreach(var kind in new[]{"instance","disk","address"})
@@ -25,7 +29,7 @@ static partial class InventoryChecks
                 mock.Page(new{kind="compute#snapshotList",items=Array.Empty<object>()},"global/snapshots");
             }
             bool sent=await fleet.ReconcileAndReportAsync(journal,"offline",monitor,
-                (int)elapsed.Elapsed.TotalSeconds,limit.Token);
+                (int)elapsed.Elapsed.TotalSeconds,watchSilence,limit.Token);
             if(sent!=expected || mock.Pages.Count!=0)throw new InvalidOperationException("Unexpected delivery");
         }
         var opId=Guid.NewGuid();
@@ -70,10 +74,10 @@ static partial class InventoryChecks
                 throw new InvalidOperationException("Switched VM generation");
         }
         Operation(true);
-        await Probe(false);
-        await Probe(false);
+        await Probe(false,settled:true);
+        await Probe(false,settled:true);
         await Task.Delay(TimeSpan.FromSeconds(30.2),limit.Token);
-        await Probe(true);
+        await Probe(true,settled:true);
         if(azure && reference==null)
         {
             using var held=journal.Lock();

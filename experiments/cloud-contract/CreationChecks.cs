@@ -92,6 +92,8 @@ static partial class InventoryChecks
                 async Task Expect(CreationState state,Next action,bool diskPresent=false,FleetInventory? reader=null)
                 {
                     Inventory(diskPresent);
+                    if(azure && !diskPresent && state is (CreationState.Succeeded or CreationState.Failed))
+                        MissingAzureVm(mock,vm);
                     var result=await (reader??fleet).ReconcileAsync(journal,"offline",default);
                     var report=result.Closure(time.GetUtcNow(),100);
                     if(action==Next.Closed)
@@ -182,6 +184,7 @@ static partial class InventoryChecks
                 async Task<bool> Deliver(bool disk=false)
                 {
                     Inventory(disk);
+                    if(azure && !disk)MissingAzureVm(mock,vm);
                     return await restarted.ReconcileAndReportAsync(journal,"offline",monitor,100,default);
                 }
                 foreach(var status in new[]{HttpStatusCode.ServiceUnavailable,HttpStatusCode.OK})
