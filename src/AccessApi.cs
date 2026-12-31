@@ -144,6 +144,7 @@ static partial class AccessApi
         group.MapGet("/{id:guid}/cloud/quotes/{quote:guid}/billing/{revision:int}",(HttpContext c,Guid id,Guid quote,int revision)=>
             Results.Ok(Db(c).InvoiceRevision(id,Actor(c).Id,quote,revision)));
         MapIssues(group);
+        MapOperations(group);
         MapGitHub(group);
         MapChangeRequests(group);
         MapProtection(group);

@@ -11,7 +11,7 @@ Run commands from the repository root. Start with the local stack and add only t
 | Review a change | [Pull requests](#managing-pull-requests-from-issues) · [One-issue MCP check](#check-one-issue-through-mcp) · [Review stages](#separate-ai-and-human-reviews) |
 | Connect tools | [GitHub issues](#importing-and-linking-github-issues) · [REST and MCP](#rest-and-mcp-integrations) · [Permission API](#permission-api-scope) |
 | Reproduce a bug | [Windows preflight](#preflight-checks-on-windows-devices) · [Record a sample](#recording-a-synthetic-apps-save-operation-with-windows-kit) · [Replay](#replay-queue) |
-| Operate and recover | [Storage](#startup-order-and-storage) · [Audit](#system-audit) · [Evidence](#evidence-protection) · [Recovery and tests](#shutdown-recovery-and-verification) |
+| Operate and recover | [Incidents](#responding-to-incidents) · [Storage](#startup-order-and-storage) · [Audit](#system-audit) · [Evidence](#evidence-protection) · [Recovery and tests](#shutdown-recovery-and-verification) |
 
 ## Start the stack
 
@@ -394,6 +394,20 @@ The default workflow above supports manual review. Project administrators can se
 - A human review starts when an eligible reviewer takes it. Only that reviewer can complete or return it. Releasing the review or losing the required role puts it back in the queue.
 
 For projects with public sharing controls, a product owner can select **Open external AI settings** beside a blocked check. Review the fields, select the consent checkbox and choose **Preview change**. Check the preview, confirm it and select **Approve external AI access**. This grants external AI processing for the issue across eligible workflows. It leaves the public selection unchanged. Request the check separately. [Review rules and API fields](design/issue-flow.md#レビュー中の状態を分ける) (Japanese).
+
+## Responding to incidents
+
+Project members can open **Operations → Incidents** to see the impact, response history and remaining work. You can report an incident without a monitoring service.
+
+1. Select **Report incident**. Enter the service, environment, severity and responder. Describe who is affected and which actions fail. The detection time uses your local clock. Leave the start time blank if it is unknown.
+2. Add observations such as the number of failed checks. Keep credentials, personal data and internal addresses out of the report. An existing attachment ID can point to evidence in this project. Each viewer still needs permission to download the original file.
+3. If you know the affected release, enter its exact tag. When the tag is in the project's release register at the time of reporting, the detail page links to the release issue and the release trace links back to the incident. Unmatched versions stay explicitly unlinked.
+4. Share the incident URL with your team. Any member with write access can report an incident. A responder with write access or a project manager with both manage and write permissions can update it. Use **Hand over** to change the responder, including when the previous one has lost access.
+5. Choose **Start response**, then record any mitigation. Select **Confirm recovery** when the service is working again. You can confirm recovery directly from an active response. If the problem recurs after mitigation or confirmation, choose **Record recurrence**. Each step keeps the author, time, responder and evidence in chronological order.
+
+Use **Unresolved** to find ongoing outages and **Follow-up due** to review work after recovery. Both filters work with service search and **Assigned to me**. Record **Finish follow-up** once you have checked the investigation and permanent fix. Linked development issues retain their own status.
+
+If someone updates an incident while you are editing it, keep a copy of your note and reload before retrying. After a lost connection you can safely resend an unchanged form.
 
 ## Startup Order and Storage
 

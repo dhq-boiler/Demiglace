@@ -10,6 +10,7 @@ const railItems = [
   ['chamber',dgText('要件審議'),'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3'],
   ['journal',dgText('システム監査'),'M12 2l9 4v6q-1 6-9 10-8-4-9-10V6zM8 12l3 3 5-6'],
   ['issues',dgText('課題一覧'),'M3 6l2 2 4-5M12 6h9M3 13l2 2 4-5M12 13h9M4 20h4M12 20h9'],
+  ['operations',operationsDesk.name,'M3 5h18v14H3zM3 12h5l2-4 4 8 2-4h5'],
   ['pulls',dgText('プルリクエスト'),'M6 8v8M4 6a2 2 0 1 0 4 0 2 2 0 1 0-4 0M4 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M16 18a2 2 0 1 0 4 0 2 2 0 1 0-4 0M18 16V9q0-3-3-3h-3l3-3m-3 3 3 3'],
   ['tagManager',dgText('タグ管理'),'M3 3h9l9 9-9 9-9-9zM8 8h.1'],
   ['inbox',dgText('通知'),'M3 17h18l-2-3V9a7 7 0 00-14 0v5zM10 21h4'],
@@ -103,7 +104,7 @@ function allowedPages(){
   const access=dutyAccess(dutyRoles)
   return railItems.filter(([id])=>access[id] && !el('home').hidden && (usesReader(id)||!el(id).closest('[hidden]')))
 }
-const routes={projectSettings:'settings',records:'decision-records',pulls:'pulls',specDoc:'requirements-spec',basicDoc:'basic-design',detailDoc:'detailed-design',issues:'issues',charter:'charter',decisions:'judges',chamber:'requirements',journal:'audit',tagManager:'tags',
+const routes={operations:'operations',projectSettings:'settings',records:'decision-records',pulls:'pulls',specDoc:'requirements-spec',basicDoc:'basic-design',detailDoc:'detailed-design',issues:'issues',charter:'charter',decisions:'judges',chamber:'requirements',journal:'audit',tagManager:'tags',
   inbox:'notifications',clients:'clients',devices:'devices',cloud:'cloud',trialBudget:'budget',protection:'protection',admin:'members'}
 const issueSections={reportTop:'',playback:'/playback',activity:'/recipes',comments:'/timeline'}
 let choiceDetail=null
@@ -114,6 +115,7 @@ function projectPath(id,number){
   if(id==='overview')return base
   if(issuePages.includes(id))return base+'/issues/'+(current?.number||'new')+issueSections[id]
   if(id==='records')return base+'/decision-records'+(number?'/'+number:'')
+  if(id==='operations')return base+'/operations'+(number?'/'+number:'')
   if(id==='pulls')return base+'/pulls'+(number?'/'+number:'')
   if(id==='decisions')return base+'/judges/'+(number||'')
   return base+'/'+routes[id]
@@ -192,10 +194,13 @@ function showPage(id,mode='push',focus=false,invite=false){
   if(changed && page==='playback')el('playback').querySelectorAll('video').forEach(v=>v.pause())
   if(changed&&documentPages[page])resetDocuments()
   if(changed)recordDesk.reset()
+  if(changed&&page==='operations')operationsDesk.reset()
+  const opsRoute=id==='operations'&&mode==='replace'&&route().project===selected?route().number:null
   if(changed&&page==='pulls')prDesk.leave()
   const prRoute=id==='pulls'&&mode==='replace'&&route().project===selected?route().number:null
   const recordId=id==='records'&&mode==='replace'&&route().project===selected?route().number:null
   page=id
+  if(id==='operations'&&(changed||focus||mode==='push'||!el(id).childElementCount))operationsDesk.open(opsRoute)
   if(id==='records'&&(changed||focus||mode==='push'||!el(id).childElementCount))recordDesk.open(recordId)
   if(changed)observeIssues()
   describeDuty(id)
@@ -275,7 +280,7 @@ function showPage(id,mode='push',focus=false,invite=false){
   const fragment=mode==='replace'&&(documentPages[id]||id==='charter')&&route().project===selected&&
     (passageTarget(id)||isDocumentHistory(id))?location.hash:''
   const language=new URLSearchParams(location.search).get('lang')===document.documentElement.lang?'?lang='+document.documentElement.lang:''
-  const path=projectPath(id,id==='records'?recordId:id==='pulls'?prRoute:choiceDetail?.sequence)+(inviting?'/invite':'')+language+fragment
+  const path=projectPath(id,id==='records'?recordId:id==='operations'?opsRoute:id==='pulls'?prRoute:choiceDetail?.sequence)+(inviting?'/invite':'')+language+fragment
   if(!deferredRoute&&location.pathname+location.search+location.hash!==path)history[mode+'State'](null,'',path)
   closeMenu()
   if(changed||focus)window.scrollTo(0,0)

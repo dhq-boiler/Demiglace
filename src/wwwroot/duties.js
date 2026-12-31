@@ -25,6 +25,7 @@ function dutyAccess(roles){
   if(has('audit'))views.journal=dgText('権限変更・操作履歴の閲覧と出力')
   if(roles.some(r=>['read','write','run','approve'].includes(r))){
     views.records=recordDesk.description
+    views.operations=operationsDesk.description(has('write'))
     const tasks=[has('write')&&dgText('登録・編集・タグ付け・確認依頼'),has('run')&&dgText('再現の実行・調査終了'),has('approve')&&dgText('検証・完了・差し戻し')].filter(Boolean)
     views.issues=tasks.join(' ／ ')||dgText('閲覧のみ ・ 課題と証跡を確認')
     views.reportTop=views.issues

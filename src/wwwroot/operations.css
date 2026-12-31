@@ -1,0 +1,53 @@
+#operations {--ops-bg:#fff;--ops-tint:#ecf6f2;--ops-border:var(--line);background:var(--ops-bg);border:1px solid var(--line);border-radius:15px;box-shadow:var(--shadow);min-width:0;padding:clamp(.85rem,2vw,1.6rem)}
+html[data-theme=dark] #operations {--ops-bg:#182925;--ops-tint:#233f37}
+#operations :is(h2,h3,h4,p,form) {margin:0}
+#operations #opsHeading {margin-block:0 1rem;font-size:1.4rem}
+.opsBody,.opsCard,.opsEvents {display:grid;gap:1rem;min-width:0;grid-template-columns:minmax(0,1fr)}
+.opsLine {display:flex;flex-wrap:wrap;gap:.65rem;align-items:center}
+.opsLine>:first-child {margin-inline-end:auto}
+#operations .opsLine h3 {margin-inline-end:auto}
+.opsTotals {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:.6rem}
+#operations .opsTotals button {display:flex;justify-content:space-between;text-align:left;gap:.45rem;align-items:center;min-width:0;color:var(--ink);border:1px solid var(--line);background:var(--ops-bg);border-radius:10px;padding:.75rem}
+#operations .opsTotals strong {font-size:1.35rem}
+#operations .opsTotals [aria-pressed=true] {border-color:var(--teal);background:var(--ops-tint);box-shadow:inset 0 -3px var(--teal)}
+.opsTools {display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:1rem;align-items:end}
+.opsField {display:grid;gap:.3rem;min-width:0;font-size:.9rem;font-weight:600;align-content:start}
+#operations .opsField :is(input,textarea,select) {width:100%;min-width:0;margin:0;font:inherit;font-weight:400;padding:.55rem}
+#operations .opsField textarea {min-height:6rem;resize:vertical}
+.opsCard,#operations .opsForm {border-radius:12px;border:1px solid var(--line);background:var(--ops-bg);padding:1.1rem;min-width:0}
+.opsCard .opsForm {border:0!important;padding:0!important}
+.opsForm,.opsFacts {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.opsWide {grid-column:1/-1}
+.opsForm .opsWide[role=status],.opsEmpty,.opsEvents small,.opsFacts dt,.opsIncident small {color:var(--muted);font-size:.88rem}
+.opsForm .opsLine span[role=alert]:not(:empty) {flex-basis:100%;padding-inline-start:.65rem;border-inline-start:4px solid #cb7749}
+#operations .opsIncident {display:grid;grid-template-columns:auto minmax(0,1fr) minmax(8em,23%);gap:1rem;padding:1rem .6rem;border-block-start:1px solid var(--line);color:var(--ink);text-decoration:none;align-items:start;font-weight:400}
+#operations .opsIncident:is(:hover,:focus-visible) {background:var(--ops-tint)}
+.opsIncident strong,.opsIncident span,.opsIncident small,.opsEvents small {display:block}
+.opsIncident strong {color:var(--teal);text-decoration:underline;text-underline-offset:.16em}
+.opsIncident>div:last-child {text-align:end}
+#operations .opsBadge {display:inline-block;padding:.15rem .6rem;border:1px solid var(--line);border-radius:2em;font-size:.83rem;font-weight:650}
+#operations .opsBadge.critical {background:#ffe2dc;color:#8b291e}
+#operations .opsBadge.major,#operations .opsBadge.mitigated {background:#fdf0d4;color:#745009}
+#operations .opsBadge.restored {background:#d0f3e8;color:#154e42}
+#operations .opsBadge.active {background:#dfedff;color:#214b80}
+.opsFacts {margin:0}
+.opsFacts dd {margin:0;white-space:pre-wrap}
+#operations .opsHint {border-inline-start:4px solid #ba7830;background:var(--ops-tint);padding:.6rem .8rem}
+.opsEvents {margin:0;padding:0;list-style:none;gap:0}
+.opsEvents li {border-inline-start:2px solid var(--line);position:relative;margin-inline-start:.45rem;padding:0 0 1.1rem 1.25rem}
+.opsEvents li:last-child {padding-bottom:0}
+.opsEvents li:before {content:"";width:.7rem;aspect-ratio:1;background:var(--teal);border:3px solid var(--ops-bg);border-radius:50%;position:absolute;inset:.3rem auto auto calc(-.35rem - 4px)}
+#operations .opsEvents p {white-space:pre-wrap;margin-top:.35rem}
+@media (max-width:1000px){.opsTotals {grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:640px){
+  .opsForm,.opsFacts,.opsTools {grid-template-columns:minmax(0,1fr);gap:.7rem}
+  #operations .opsIncident {grid-template-columns:auto 1fr;gap:.5rem;padding:1rem .2rem}
+  #operations .opsIncident>div:nth-child(2) {grid-column:1/-1;grid-row:2}
+  .opsCard,#operations .opsForm {padding:.8rem}
+  #operations .opsTotals button {padding:.45rem;font-size:.8rem}
+  #operations .opsTotals strong {font-size:1.15rem}
+}
+@media(prefers-reduced-motion:no-preference){
+  .opsCard,.opsIncident {animation:reveal .16s ease-out}
+  #operations .opsTotals button,#operations .opsIncident {transition:background-color .16s ease-out,border-color .16s ease-out}
+}
