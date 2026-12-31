@@ -25,7 +25,7 @@ const check='#rechecks .reviewChecks li'
 async function acquire(browser){
   const page=await view(browser,key,860,'ja')
   const box=page.locator('#issueHeading')
-  const labels=['#1　Synthetic note']
+  const labels=['#'+issue+'　Synthetic note']
   assert.equal(await box.textContent(),labels[0])
   await box.evaluate(e=>{const n=document.createElement('span');n.textContent='fake-person@example.invalid';n.id='pii';e.append(n)})
   await assert.rejects(()=>captureRegion(page,box,labels),/Unapproved/)
@@ -47,9 +47,22 @@ async function proof(browser,lang,width){
   assert.equal(await p.locator('.checkCapture canvas').count(),0)
   await toggle.press('Space')
   await box.locator('canvas').waitFor()
-  assert.match(await box.innerText(),en?/Revision 3 · Attempt 2/:/第3版 ・ 試行 2/)
-  assert.equal(await box.locator('tbody tr').count(),1)
-  assert.match(await box.innerText(),en?/Expected 1 · Actual 1/:/期待 1件　実際 1件/)
+  if(mode==='owner'){
+    assert.match(await box.innerText(),en?/Revision 5 · Attempt 1/:/第5版 ・ 試行 1/)
+    const source=JSON.parse(fs.readFileSync(imagePath,'utf8'))
+    const drawn=await box.locator('canvas').evaluate(c=>{
+      const rgb=c.getContext('2d').getImageData(0,0,c.width,c.height).data
+      const bytes=new Uint8Array(c.width*c.height)
+      for(let i=0;i<bytes.length;i++)bytes[i]=(rgb[i*4]&224)|((rgb[i*4+1]>>3)&28)|(rgb[i*4+2]>>6)
+      return {width:c.width,height:c.height,pixels:btoa(Array.from(bytes,n=>String.fromCharCode(n)).join(''))}
+    })
+    assert(drawn.width===source.width&&drawn.height===source.height&&drawn.pixels===source.pixels)
+    assert.equal(await box.locator('table').count(),0)
+  }else{
+    assert.match(await box.innerText(),en?/Revision 3 · Attempt 2/:/第3版 ・ 試行 2/)
+    assert.equal(await box.locator('tbody tr').count(),1)
+    assert.match(await box.innerText(),en?/Expected 1 · Actual 1/:/期待 1件　実際 1件/)
+  }
   assert.equal(await box.locator('canvas').getAttribute('role'),'img')
   await box.locator('button').press('Enter')
   assert(await box.locator('.original').count())
@@ -58,8 +71,15 @@ async function proof(browser,lang,width){
   const second=p.locator(check).nth(1)
   await second.locator('summary').press('Enter')
   await second.locator('button[aria-controls]').press('Enter')
-  await second.locator('.proofMismatch').waitFor()
-  assert.match(await second.innerText(),en?/Expected 1 · Actual 0/:/期待 1件　実際 0件/)
+  if(mode==='owner'){
+    await second.locator('tbody tr').waitFor()
+    assert.match(await second.innerText(),en?/Revision 5 · Attempt 1/:/第5版 ・ 試行 1/)
+    assert.match(await second.innerText(),en?/Expected 1 · Actual 1/:/期待 1件　実際 1件/)
+    assert.deepEqual(await second.locator('tbody tr td').allTextContents(),['109','synced','5','true'])
+  }else{
+    await second.locator('.proofMismatch').waitFor()
+    assert.match(await second.innerText(),en?/Expected 1 · Actual 0/:/期待 1件　実際 0件/)
+  }
   assert.match(await p.locator(check).nth(2).textContent(),en?/No screenshot/:/未取得/)
   assert.deepEqual(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true)
   if(en)assert.equal(await box.evaluate(e=>getComputedStyle(e).animationName),'none')
@@ -80,7 +100,7 @@ async function main(){
   const browser=await chromium.launch({channel:'chrome'})
   try{
     if(mode==='take')await acquire(browser)
-    else if(mode==='view'){
+    else if(mode==='view'||mode==='owner'){
       await proof(browser,'ja',1360)
       await proof(browser,'en',360)
       const p=await view(browser,reader,360,'en')

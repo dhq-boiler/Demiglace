@@ -113,11 +113,17 @@ def exercise(compose, override, url, key, call):
     publish()
     change(["file"],peer)
     assert not get(docs)["live"]
+    change([])
+    publish()
+    call(owner,project+"/members/peer","PUT",dict(roles=["read","manage","po"],sensitive=[],revision=get("members")["revision"]),204)
+    assert get(docs,user=peer)["live"]
+    change(["file"],roles=["manage","read"])
+    assert not get(docs,user=peer)["live"]
     change([],roles=["manage","read"])
     simple = post("clients",dict(name="standalone",scopes=["read"],minutes=10))["token"]
     change(["file"],roles=["manage","read"])
     tools(simple,401)
-    print("PASS G3 removal, simultaneous role, name, expiry or kind changes another manager and non-PO self edits retain revocation")
+    print("PASS G3 removal, simultaneous role, name, expiry or kind changes, another manager, PO replacement and non-PO self edits retain revocation")
 
 
 if __name__ == "__main__":

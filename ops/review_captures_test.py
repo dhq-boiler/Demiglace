@@ -1,4 +1,5 @@
 """A fixed synthetic suite attaches a masked screen crop and two constrained database checks."""
+import argparse
 from base64 import b64decode
 from copy import deepcopy
 from hashlib import sha256
@@ -17,15 +18,15 @@ from public_directory_test import compose, env, files, project_api
 from capture_rows import compare, submit
 
 
-def tables():
+def tables(number=1, revision=3):
     db=sqlite3.connect(":memory:")
     try:
         db.execute('CREATE TABLE records (number INT, state TEXT, stored TEXT, revision INT, private TEXT)')
-        db.execute('INSERT INTO records VALUES(1,"synced","true",3,"secret-canary@example.invalid")')
+        db.execute('INSERT INTO records VALUES(?,"synced","true",?,"secret-canary@example.invalid")',(number,revision))
         selected=['number','state','revision','stored']
         a=compare(db,'records','stored','true',1,selected)
         b=compare(db,'records','stored','false',1,selected)
-        assert a['rows']==[['1','synced','3','true']] and a['actual']==1
+        assert a['rows']==[[str(number),'synced',str(revision),'true']] and a['actual']==1
         assert b['actual']==0 and not b['rows'] and 'canary' not in json.dumps(a)
         db.executemany("INSERT INTO records VALUES(?,?,?,?,?)",[(n,'queued','false',1,'internal') for n in range(2,20)])
         limited=compare(db,'records','state','queued',18,['number'])
@@ -41,7 +42,7 @@ def tables():
         db.close()
 
 
-def exercise(folder):
+def exercise(folder, *, owner_file=False):
     compose('up','--build','--wait','web')
     port=compose('port','silverhamu','8443').rsplit(':',1)[1]
     tls=ssl.create_default_context(cadata=compose('exec','-T','web','cat','/vault/server.pem'))
@@ -67,17 +68,29 @@ def exercise(folder):
             api('accept?revision='+str(v+1),{},204,user)
 
     access('reader',['read'],[],reader)
-    access('publisher',['po','read'],[],po)
-    access('owner',['read','write','approve','environment','manage'],['file'])
+    roles=['read','write','approve','environment','manage']
+    if owner_file:
+        po=owner
+        roles.extend(['po','pm'])
+        access('owner',roles,[])
+        for n in range(1,109):
+            assert api('issues',dict(fields=dict(type='task',title=f'Synthetic filler {n}')))['number']==n
+    else:
+        access('publisher',['po','read'],[],po)
+        access('owner',roles,['file'])
     owner_id=api('issues')['viewer']
     posted=api('issues',dict(fields=dict(type='task',assignee=owner_id,title='Synthetic note',
         body='- [ ] Display the saved note\n- [ ] Check the missing record\n- [ ] Optional condition')))
     path='issues/'+posted['id']
     for act in ('start','review'):
+        if owner_file and act=='review':
+            for rev in (2,3):
+                posted=api(path,dict(revision=rev,fields=dict(posted['fields'],tags=None,remainingHours=rev)),method='PUT')
         posted=api(path+'/transition',dict(action=act,reason='Run checks',revision=posted['revision']))
-    assert posted['revision']==3
+    assert (posted['number'],posted['revision'])==((109,5) if owner_file else (1,3))
     state=api('guest',who=po)
-    rows=[dict(id=posted['id'],revision=posted['revision'],listed=True,body=False,history=True,comments=[],ai=True)]
+    rows=[dict(id=r['id'],revision=r['revision'],listed=r['id']==posted['id'],body=False,
+               history=r['id']==posted['id'],comments=[],ai=r['id']==posted['id']) for r in state['items']]
     preview=api('guest/preview',dict(revision=state['revision'],publishers=[],items=rows),who=po)
     api('guest/publish',dict(revision=state['revision'],preview=preview['id']),who=po)
     history=path+'/rechecks'
@@ -86,7 +99,7 @@ def exercise(folder):
         current=api(history)
         api(history,dict(action='request',sequence=current['total'],entries=current['entries'],revision=posted['revision']))
         job=api('review-runner',dict(action='claim'),who=token)
-        assert job['issue']==posted['id'] and job['revision']==3
+        assert job['issue']==posted['id'] and job['revision']==posted['revision']
         return job
 
     def ux(mode):
@@ -107,8 +120,45 @@ def exercise(folder):
                     findings=[dict(key=c['key'],status='fail' if i==1 else 'pass',evidence='Fixture reply')
                               for i,c in enumerate(job['criteria'])])
 
-    table,missing=tables()
+    table,missing=tables(posted['number'],posted['revision'])
     first=claim()
+    if owner_file:
+        assert first['sequence']==1
+        image=ux('take')
+        reply=submit_job(first,[dict(key='item-1',image=image),dict(key='item-2',table=table)])
+        reply['outcome']='pass'
+        for finding in reply['findings']:
+            finding['status']='pass'
+        for patch in (dict(revision=4),dict(sequence=2)):
+            api('review-runner',dict(reply,captures=dict(reply['captures'],**patch)),409,token)
+        api('review-runner',reply,who=token)
+        proofs=[history+'/1/proof/'+str(i)+'?requestId='+first['requestId'] for i in (0,1)]
+        for proof in proofs:
+            api(proof,status=403)
+        assert not api(history).get('captureKeys')
+        def public_issues():
+            with urlopen('https://127.0.0.1:'+port+'/public/dogfooding',context=tls,timeout=10) as response:
+                return response.read().split(b'<script id="guest-data" type="application/json">')[1].split(b'</script>')[0]
+        before=public_issues()
+        assert b'Synthetic note' in before and image['pixels'][:180].encode() not in before and b'Synthetic verification' not in before
+        access('owner',roles,['file'])
+        assert public_issues()==before
+        for i,proof in enumerate(proofs):
+            item=api(proof)
+            info=item['info']
+            assert item['status']=='available' and info['number']==109 and info['revision']==5 and info['sequence']==1
+            assert info['id']==first['requestId'] and info['key']==f'item-{i+1}'
+            assert (item['table']==table if i else item['image']==image)
+            api(proof,status=403,who=reader)
+            api(proof.replace('/1/proof/','/2/proof/'),status=404)
+            api(proof.replace(first['requestId'],str(uuid4())),status=404)
+        print('PASS G4 synthetic #109 r5 attempt 1: PO file-only grant exposed matching image and rows, rejected wrong revision, request, attempt and reader')
+        ux('owner')
+        access('owner',roles,[])
+        for proof in proofs:
+            api(proof,status=403)
+        print('PASS G5 owner viewed image and matching table in Japanese and narrow English, both inaccessible after removal')
+        return
     limit=api('protection')['policy']
     api('protection',dict(limit,quotaBytes=1,retentionSeconds=60),method='PUT')
     reply=submit_job(first,[dict(key='item-1',table=table)])
@@ -185,8 +235,11 @@ def exercise(folder):
 
 
 if __name__=='__main__':
+    parser=argparse.ArgumentParser()
+    parser.add_argument('--owner-file',action='store_true')
+    args=parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         try:
-            exercise(Path(tmp))
+            exercise(Path(tmp),owner_file=args.owner_file)
         finally:
             compose('down','-v','--rmi','local')
