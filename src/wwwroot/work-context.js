@@ -123,6 +123,12 @@ async function drawStartingBrief({base,nav,content,status,valid,back,open}){
         if(valid())await read()
       }catch(e){if(valid())fail(e)}
     }
+    if(share.claimedAt){
+      const stamp=new Date(share.claimedAt).toLocaleString(dgPreferences.locale)
+      grant.append(node('p',share.recipient+' · '+stamp+' · '+t(
+        '着手情報を取得済み。この許可で再取得はできません。',
+        'Brief claimed. This permission cannot be used again.'),'briefReceipt'))
+    }
     if(share.allowed)grant.append(node('p',t('送信先','Recipient')+' · '+share.assigned+'　'+t('期限','Until')+' · '+new Date(share.until).toLocaleString(dgPreferences.locale)))
     else if(share.digest){
       const label=node('label'),check=node('input')
@@ -133,7 +139,7 @@ async function drawStartingBrief({base,nav,content,status,valid,back,open}){
       go.id='allowStartingContext'
       check.onchange=()=>go.disabled=!check.checked
       grant.append(label,go)
-    }else grant.append(node('small',t('許可できる着手待ちがありません。担当・送信設定・安全検査を確認してください。','No eligible start. Check assignment, transfer policy and content safety.')))
+    }else if(!share.claimedAt)grant.append(node('small',t('許可できる着手待ちがありません。担当・送信設定・安全検査を確認してください。','No eligible start. Check assignment, transfer policy and content safety.')))
     if(share.canRevoke)grant.append(button(t('追加共有を取り消す','Revoke sharing'),()=>submit(null)))
   }
   function fail(e){
