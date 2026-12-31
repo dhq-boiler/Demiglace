@@ -11,7 +11,7 @@ Run commands from the repository root. Start with the local stack and add only t
 | Review a change | [Pull requests](#managing-pull-requests-from-issues) · [One-issue MCP check](#check-one-issue-through-mcp) · [Review stages](#separate-ai-and-human-reviews) |
 | Connect tools | [GitHub issues](#importing-and-linking-github-issues) · [REST and MCP](#rest-and-mcp-integrations) · [Permission API](#permission-api-scope) |
 | Reproduce a bug | [Windows preflight](#preflight-checks-on-windows-devices) · [Record a sample](#recording-a-synthetic-apps-save-operation-with-windows-kit) · [Replay](#replay-queue) |
-| Operate and recover | [Incidents](#responding-to-incidents) · [Runbooks](#reading-git-runbooks) · [Storage](#startup-order-and-storage) · [Audit](#system-audit) · [Evidence](#evidence-protection) · [Recovery and tests](#shutdown-recovery-and-verification) |
+| Operate and recover | [Incidents](#responding-to-incidents) · [Investigations and fixes](#linking-an-investigation-and-its-fixes) · [Runbooks](#reading-git-runbooks) · [Storage](#startup-order-and-storage) · [Audit](#system-audit) · [Evidence](#evidence-protection) · [Recovery and tests](#shutdown-recovery-and-verification) |
 
 ## Start the stack
 
@@ -408,6 +408,14 @@ Project members can open **Operations → Incidents** to see the impact, respons
 Use **Unresolved** to find ongoing outages and **Follow-up due** to review work after recovery. Both filters work with service search and **Assigned to me**. Record **Finish follow-up** once you have checked the investigation and permanent fix. Linked development issues retain their own status.
 
 If someone updates an incident while you are editing it, keep a copy of your note and reload before retrying. After a lost connection you can safely resend an unchanged form.
+
+### Linking an investigation and its fixes
+
+In **Operations → Incidents**, open the affected service and expand **Investigation and permanent fixes**. The responder or a project administrator with write access can create an issue or look up a number in the current project. Check the title, state and target version before linking. Choose **Investigation** for a shared cause and **Permanent fix** for each change. Record the reason and any reproduction conditions. On a public project a permitted publisher can review and publish the issue title. Reasons, conditions and operational logs stay in the project. Someone without publishing permission can only create a project issue here.
+
+From a linked issue, open **Incidents and investigation history** to see the affected versions, environments and reproduction conditions. Follow the incident number for the original response timeline and the evidence you may access. From the incident, open the issue number for the work log and detailed checks. Each card shows the current assignee, hours left, target version and the revision of the latest verdict. An **Outdated** result describes an earlier revision.
+
+A confirmed recovery can still have outstanding work. Complete each fix through the usual issue workflow. The responder can close the follow-up only when all linked issues have reached an end state. Reopening a fix puts the follow-up back on the list without reopening the service incident. Removing a link requires a reason and keeps both histories. Each side supports up to 64 active links.
 
 ## Reading Git runbooks
 

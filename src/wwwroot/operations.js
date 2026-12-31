@@ -9,7 +9,8 @@ const operationsDesk=(()=>{
     t('影響・復旧状況・残作業の確認','Review impact, recovery and outstanding work')
   const state={reported:t('検知','Detected'),active:t('対応中','Responding'),mitigated:t('暫定復旧','Mitigated'),restored:t('復旧確認済み','Recovery confirmed')}
   const severity={critical:t('重大','Critical'),major:t('高','Major'),minor:t('軽微','Minor')}
-  const actions={manual:t('手順書を参照','Cited a runbook'),detect:t('障害を検知','Detected'),respond:t('対応開始','Start response'),mitigate:t('暫定復旧','Record mitigation'),
+  const actions={'work-create':t('課題を起票','Issue created'),'work-link':t('課題を関連付け','Issue linked'),
+    'work-remove':t('課題の関連を解除','Issue unlinked'),manual:t('手順書を参照','Cited a runbook'),detect:t('障害を検知','Detected'),respond:t('対応開始','Start response'),mitigate:t('暫定復旧','Record mitigation'),
     confirm:t('復旧を確認','Confirm recovery'),relapse:t('再発','Record recurrence'),settle:t('残作業の確認を終了','Finish follow-up'),
     assign:t('担当交代','Hand over'),note:t('調査記録','Investigation note')}
   const filters={all:t('すべて','All'),active:t('未復旧','Unresolved'),pending:t('復旧後の残作業','Follow-up due'),closed:t('復旧・確認終了','Resolved')}
@@ -227,7 +228,7 @@ const operationsDesk=(()=>{
     const list=node('ol','','opsEvents')
     for(const e of data.steps){
       const item=node('li')
-      const label=['assign','note','settle','relapse'].includes(e.action)?actions[e.action]+' · '+state[e.state]:state[e.state]
+      const label=['assign','note','settle','relapse','manual','work-create','work-link','work-remove'].includes(e.action)?actions[e.action]+' · '+state[e.state]:state[e.state]
       const by=t('記録者 ','Recorded by ')+e.author
       const responsible=e.assignee===e.author?'':' · '+t('担当 ','Responder ')+e.assignee
       item.append(node('strong',label),node('small',date(e.at)+' · '+by+responsible),node('p',e.basis))

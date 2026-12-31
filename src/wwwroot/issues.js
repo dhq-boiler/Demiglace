@@ -39,6 +39,7 @@ function clearIssues(){
   resetGit()
   window.resetWorkThreads?.()
   handoffDesk.reset()
+  linkedIncidents()
   clearRecipe()
   initProtection()
   clearBoard()
@@ -361,6 +362,7 @@ async function openReport(id,keepActivity=false,scroll=true){
   current = detail?.item
   window.resetWorkThreads?.(detail?.minutes)
   handoffDesk.bind(current)
+  linkedIncidents(detail)
   issueTagRevision=detail?.tagRevision||0
   needsInitialTags=!!detail?.needsInitialTags
   initialTagJob=detail?.initialTriage

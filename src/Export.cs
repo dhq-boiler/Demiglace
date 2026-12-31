@@ -6,7 +6,8 @@ record IssueDetail(Issue Item, List<Entry> Entries, string? AssigneeName, GitHub
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     LinkedMinutes? Minutes = null,
     [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool NeedsInitialTags = false,
-    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InitialTagStatus? InitialTriage = null);
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] InitialTagStatus? InitialTriage = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] bool HasIncidents = false);
 
 static partial class AccessApi
 {

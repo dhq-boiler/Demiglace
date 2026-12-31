@@ -71,3 +71,17 @@ html[data-theme=dark] #operations {--ops-bg:#182925;--ops-tint:#233f37}
   #operations .opsTabs a {transition:border-color .16s ease-out,background-color .16s ease-out}
   #operations .opsGuide[open]>.opsBody {animation:reveal .16s ease-out}
 }
+
+.opsWorkItem {display:flex;flex-wrap:wrap;align-items:baseline;gap:.45rem .8rem;min-width:0;overflow-wrap:anywhere;padding:.8rem;border:1px solid var(--line);border-radius:.7rem}
+.opsWorkItem :is(span:not(.opsBadge),p,small) {flex-basis:100%;margin:0;white-space:pre-wrap}
+.opsWorkItem small,.opsWorkHistory small {color:var(--muted)}
+.opsWorkHistory :is(li,p,small) {display:block;overflow-wrap:anywhere}
+.opsWorkHistory li {padding:.55rem;border-inline-start:2px solid var(--line)}
+#operations .opsWork>summary,#incidentLinks>summary,.opsWorkHistory>summary {cursor:pointer;font-weight:600;min-height:2rem}
+#operations .opsWork>div,#incidentLinks>div {margin-block-start:.7rem}
+#operations .opsWorkItem button {margin-left:auto}
+#operations .opsWork form>.opsBody {display:grid;grid-template-columns:minmax(0,1fr)}
+#incidentLinks {padding:.7rem;background:var(--paper);border:1px solid var(--line);border-radius:.6rem;min-width:0}
+@media (prefers-reduced-motion:no-preference){
+  .opsWork[open]>.opsBody,#incidentLinks[open]>.opsBody,.opsWorkItem {animation:reveal .16s ease-out}
+}
