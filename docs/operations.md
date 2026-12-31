@@ -11,7 +11,7 @@ Run commands from the repository root. Start with the local stack and add only t
 | Review a change | [Pull requests](#managing-pull-requests-from-issues) · [One-issue MCP check](#check-one-issue-through-mcp) · [Review stages](#separate-ai-and-human-reviews) |
 | Connect tools | [GitHub issues](#importing-and-linking-github-issues) · [REST and MCP](#rest-and-mcp-integrations) · [Permission API](#permission-api-scope) |
 | Reproduce a bug | [Windows preflight](#preflight-checks-on-windows-devices) · [Record a sample](#recording-a-synthetic-apps-save-operation-with-windows-kit) · [Replay](#replay-queue) |
-| Operate and recover | [Incidents](#responding-to-incidents) · [Investigations and fixes](#linking-an-investigation-and-its-fixes) · [Analysis](#reviewing-evidence-and-preventing-a-recurrence) · [Runbooks](#reading-git-runbooks) · [Changes](#managing-changes-and-operational-checks) · [Storage](#startup-order-and-storage) · [Audit](#system-audit) · [Evidence](#evidence-protection) · [Recovery and tests](#shutdown-recovery-and-verification) |
+| Operate and recover | [Incidents](#responding-to-incidents) · [Monitoring](#receiving-monitoring-alerts) · [Investigations and fixes](#linking-an-investigation-and-its-fixes) · [Analysis](#reviewing-evidence-and-preventing-a-recurrence) · [Runbooks](#reading-git-runbooks) · [Changes](#managing-changes-and-operational-checks) · [Storage](#startup-order-and-storage) · [Audit](#system-audit) · [Evidence](#evidence-protection) · [Recovery and tests](#shutdown-recovery-and-verification) |
 
 ## Start the stack
 
@@ -582,3 +582,26 @@ Demiglace is available under the [MIT License](../LICENSE). Bundled software and
 - [SilverHamu](../vendor/SilverHamu.LICENSE)
 - [ponkotsu-md-editor](../src/wwwroot/ponkotsu/LICENSE.txt) and [licenses for KaTeX, Mermaid, and other dependencies](../src/wwwroot/ponkotsu/licenses)
 - [Logo fonts and their licenses](../src/wwwroot/wordmarks)
+
+## Receiving monitoring alerts
+
+Open **Operations → Monitoring**. A member with both management and write access can register a source for one service and environment, an existing responder and an HTTPS reference prefix. Use a trusted DNS host, a path ending in `/` and no credentials, query or fragment. Only register names and paths that every project reader may see. The key appears once. Save it in your secrets manager. Use **Manage source** to pause delivery, resume or replace a lost key. Replacing a key also selects the responder for new incidents. Pausing rejects requests. Replacing a key while paused leaves the source paused. Losing the issuer's rights or restoring a backup requires replacement.
+
+Use the endpoint shown with the key, `POST /api/projects/{project}/operations/alerts/{source}/events`, over HTTPS with `Authorization: Bearer <source key>` and `Content-Type: application/json`. Existing gateway and client certificate requirements still apply. Send from a trusted server without cookies, browser headers or query parameters. No collector starts on registration.
+
+```json
+{
+  "service": "Relay",
+  "environment": "production",
+  "detected": "2026-01-01T09:30:00Z",
+  "severity": "major",
+  "eventId": "evt-10",
+  "reference": "https://alerts.example.org/events/evt-10",
+  "signal": "latency",
+  "kind": "firing"
+}
+```
+
+Use a stable, non-secret occurrence ID and a signal name. Each identifier and the final reference segment must start with an ASCII letter or digit and use only letters, digits, underscores and hyphens (64 characters maximum). Keep logs and metrics in the monitor. A reader follows the link using their own access. Demiglace never requests the target. Severity is `critical`, `major` or `minor`. A request is limited to 4 KiB. Retry timeouts with exactly the same event. An identical replay returns the original result with `duplicate` set. Reusing its ID with other content returns 409.
+
+Consecutive `firing` events within five minutes on the same source and signal share an incident. An operator's recovery confirmation ends that episode. A fresh firing then opens a recurrence. Notifications over fifteen minutes late and arrivals out of order carry separate flags. Historical signals, `unavailable` (monitor could not retrieve the observation) and `recovered` never change the response or complete follow-up. Use the chronological receipt history or expand **Monitoring** on an incident to check the original time, flag, severity and reference. Older events load above the current page.

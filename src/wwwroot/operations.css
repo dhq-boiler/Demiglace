@@ -113,3 +113,14 @@ html[data-theme=dark] #operations {--ops-bg:#182925;--ops-tint:#233f37}
 @media(prefers-reduced-motion:no-preference) {
   .opsAnalysis[open]>.opsForm,.opsVote[open] .opsForm {animation:reveal .16s ease-out}
 }
+
+#operations :is(.opsSignals,.opsMonitor,.opsMonitorAdd) summary {cursor:pointer;min-height:2.4rem;font-weight:650;color:var(--teal)}
+#operations :is(.opsMonitor,.opsSecret,.opsReceipts) :is(dd,h4,p,div,a) {overflow-wrap:anywhere;min-width:0}
+#operations .opsReceipts li {gap:.5rem;padding-block:.65rem;border-radius:0;border-width:0 0 0 2px;background:transparent}
+#operations .opsReceipts li:before {top:.85rem}
+#operations :is(.opsSignals,.opsMonitorAdd) {display:block}
+#operations .opsMonitor .opsForm {padding:0;border:none}
+#operations .opsSecret input {font:1rem monospace}
+@media(prefers-reduced-motion:no-preference) {
+  .opsSecret,.opsSignals[open]>.opsBody,:is(.opsMonitor,.opsMonitorAdd) details[open]>.opsForm,.opsMonitorAdd[open]>.opsForm {animation:reveal .16s ease-out}
+}

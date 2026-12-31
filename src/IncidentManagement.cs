@@ -126,7 +126,6 @@ sealed partial class Store
     OperationsIncident NewIncident(Project project,Human user,IncidentNotice input)
     {
         var p=project.Id;
-        var g=project.Members[user.Id];
         var now=DateTimeOffset.UtcNow;
         if(input.Severity is not ("critical" or "major" or "minor") ||
             input.Detected==default || input.Detected>now.AddMinutes(1) ||
@@ -138,7 +137,7 @@ sealed partial class Store
         var item=new OperationsIncident(n,Guid.NewGuid(),OpsText(input.Service,90,true),OpsText(input.Environment,60,true),
             input.Severity,OpsText(input.Scope),OpsText(input.Impact),input.Detected.ToUniversalTime(),
             input.Occurred?.ToUniversalTime(),person.Id,person.Name,version,release,"reported",true,1,now);
-        SaveIncident(p,item,user,"detect",OpsText(input.Basis),OpsFile(p,input.Evidence,g,true));
+        SaveIncident(p,item,user,"detect",OpsText(input.Basis),input.Evidence==null?null:OpsFile(p,input.Evidence,project.Members[user.Id],true));
         Save(IncidentRoot(p),new IssueCount(n));
         var node=IndexNode(p,RefOf("incident",item.Id),release==null?null:version,$"INC-{n}");
         if(release is Guid rid)Connect(p,RefOf("release",rid),node,"incident");
@@ -182,6 +181,7 @@ static partial class AccessApi
     static void MapOperations(RouteGroupBuilder group)
     {
         var routes=group.MapGroup("/{id:guid}/operations");
+        MapMonitor(routes);
         routes.MapPost("/incidents/{number:int}/analysis",(HttpContext c,Guid id,int number,IncidentQuery input)=>
             Results.Ok(Db(c).IncidentInsights(id,Actor(c),number,input)));
         routes.MapPost("/incidents/{number:int}/analysis/decisions",(HttpContext c,Guid id,int number,PreventionVote input)=>
