@@ -104,6 +104,13 @@ const settingsDesk=(()=>{
       row(id,name,description||access[id],link,keywords)
     }
     group(t('基本情報と公開','General and visibility'))
+    if(manage){
+      const edit=button(t('表示を変更','Change display'),workspaceDisplay.open)
+      edit.type='button'
+      edit.id='openWorkspaceDisplay'
+      edit.setAttribute('aria-haspopup','dialog')
+      row('dashboard',workspaceDisplay.name,workspaceDisplay.description(),edit,workspaceDisplay.keywords)
+    }
     row('edit',t('プロジェクト名とロゴ','Name and logo'),t('プロジェクトの表示名、ロゴ、変更履歴','Project name, image and change history'),el('renameProject'))
     row('projectSettings',t('プロジェクトの公開範囲','Project visibility'),
       dutyRoles.includes('po')?t('公開する課題・本文・履歴・表示名を確認','Review the issues, descriptions, history and display names visible to guests'):
@@ -232,6 +239,7 @@ const settingsDesk=(()=>{
     }catch{fail()}
   }
   function reset(){
+    workspaceDisplay.reset()
     closeRule()
     scope=''
     search.value=''

@@ -52,6 +52,7 @@ const key=execFileSync('docker',['compose','-p',project,'exec','-T','web','dotne
       await p.keyboard.press('/')
       assert(await ring('#query'),'search input')
       if(await p.isVisible('#menuToggle'))await p.press('#menuToggle','Enter')
+      await p.press('#railNav .displayToggle','Enter')
       await p.press('#railNav .documentGroup summary','Enter')
       await p.press('#railNav a[data-page=charter]','Enter')
       await p.waitForSelector('#charterHeading')

@@ -20,6 +20,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
 
   }
   const root='/'+(await api(owner,'','POST',{name:'職務分掌テスト'})).id
+  await api(owner,root+'/workspace-display','PUT',{revision:0,level:3,extras:[]})
   const other=exec('dotnet','Demiglace.dll','user','create-admin','sys_other')
   assert((await api(other,'/catalog','GET')).some(x=>'/'+x.id===root))
   for(const path of ['/issues','/views/issues'])await api(other,root+path,'GET',undefined,404)
@@ -58,6 +59,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   const grouped=['admin','tagManager','protection','clients']
   const menu=id=>grouped.includes(id)?'projectSettings':id
   const expected=pages=>[...new Set(['projectHub','personalSettings','charter',...documents,...pages.map(menu)])].sort()
+  const issueTools=['records','operations']
   const board=['issues','inbox','clients','decisions']
   const development=[...board,'pulls']
   const screens={read:board,write:development,run:development,approve:development,environment:['devices','protection','inbox','decisions'],
@@ -81,7 +83,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
       await api(key,root+'/clients','POST',{name:'test',minutes:30,scopes:['read']},403)
     }
     await login(key,['audit','run','legislate'].includes(role)?375:1320)
-    assert.deepEqual(await links(),expected([...(['read','write','run','approve'].includes(role)?['records']:[]),...pages]),role)
+    assert.deepEqual(await links(),expected([...(['read','write','run','approve'].includes(role)?issueTools:[]),...pages]),role)
     assert(await p.isHidden('#dutyPicker'))
     assert.equal(await p.evaluate(()=>document.querySelector('#railNav [aria-current]').dataset.page),menu(pages[0]))
     await shot(role)
@@ -149,7 +151,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   await api(owner,root+'/members/worker_manager','PUT',{revision:revision++,roles:['manage','read'],sensitive:[]})
   await api(manager,root+'/accept?revision='+revision++,'POST')
   await login(manager,1360)
-  assert.deepEqual(await links(),expected(['records',...screens.manage,'pulls']))
+  assert.deepEqual(await links(),expected([...issueTools,...screens.manage,'pulls']))
   assert(await p.isHidden('#newIssue'))
   assert(await p.isHidden('#create'))
   await p.click('#railNav [data-page=projectSettings]')
@@ -198,7 +200,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   assert(await p.isHidden('#workflow button'))
   assert(await p.isHidden('#rechecks button.primary'))
   await select('approve')
-  assert.deepEqual(await links(),expected(['records',...development]))
+  assert.deepEqual(await links(),expected([...issueTools,...development]))
   assert(await p.locator('.ticket .issueLink').count()>0)
   assert.equal(await p.locator('.ticket button:not(.issueLink)').count(),0)
   await shot('focused')

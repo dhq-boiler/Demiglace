@@ -18,6 +18,7 @@ assert(Number.isInteger(port))
       await p.waitForSelector('#home:not([inert])')
       const budget=async()=>{
         if(mobile)await p.click('#menuToggle')
+        if(await p.isVisible('#railNav .displayToggle[aria-expanded=false]'))await p.click('#railNav .displayToggle')
         await p.click('#railNav a[data-page="trialBudget"]')
         await p.waitForSelector('#budgetHistory article')
       }

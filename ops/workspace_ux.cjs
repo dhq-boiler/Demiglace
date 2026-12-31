@@ -18,6 +18,9 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
     return res.json()
   }
   const root='/'+(await api('',{name:'デミグラス開発チーム'})).id
+  const display=await b.request.put(url+'/api/projects'+root+'/workspace-display',{
+    data:{revision:0,level:3,extras:[]},ignoreHTTPSErrors:true,headers:{Authorization:'Bearer '+key}})
+  assert.equal(display.status(),200)
   for(const title of ['保存時にファイル名が消える','再現手順の編集を改善','変更履歴を確認する']){
     const issue=await api(root+'/issues',{fields:{title,type:title.startsWith('保存')?'bug':title.startsWith('再現')?'improvement':'task'}})
     if(!title.startsWith('変更'))await api(root+'/issues/'+issue.id+'/transition',{revision:1,action:'start'})

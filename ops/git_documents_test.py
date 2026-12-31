@@ -75,6 +75,7 @@ def exercise(compose, repo, directory, save, config):
     owner=key("owner")
     project=call(owner,"","POST",dict(name="注文サービス"))["id"]
     base="/"+project
+    call(owner,base+"/workspace-display","PUT",dict(revision=0,level=0,extras=["documents"]))
     doc=base+"/documents"
     config["project"]=project
     file=directory/(project+".json")

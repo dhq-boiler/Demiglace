@@ -43,6 +43,7 @@ class Site:
         self.writer = account("create", "prwriter")
         self.id = self.call("", {"name": "開発チーム"})["id"]
         self.root = "/" + self.id
+        self.call(self.root + "/workspace-display", dict(revision=0, level=2, extras=[]), method="PUT")
         self.pr = self.root + "/pulls"
         self.repos = self.pr + "/repositories"
         for name, role, key in [("prreader", ["read"], self.reader), ("prwriter", ["write"], self.writer),

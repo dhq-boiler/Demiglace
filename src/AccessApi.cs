@@ -151,6 +151,7 @@ static partial class AccessApi
         MapProtection(group);
         group.MapGet("/", (HttpContext c) => Results.Ok(new {
             version=typeof(AccessApi).Assembly.GetName().Version!.ToString(3),
+            displayLevels = Store.DisplayLevels,
             desktopScope = Store.DesktopScope(Actor(c).Id),
             user = Actor(c).Name, systemAdmin=Db(c).SystemAdmin(Actor(c).Id), projects = Db(c).Projects(Actor(c).Id).ToArray()
         }));
@@ -159,6 +160,10 @@ static partial class AccessApi
             Results.Ok(Db(c).ScreenView(id,Actor(c),view,page??0)));
         group.MapPost("/", (HttpContext c, NewProject project) =>
             Results.Ok(new { id = Db(c).Create(Actor(c), project) }));
+        group.MapGet("/{id:guid}/workspace-display", (HttpContext c, Guid id) =>
+            Results.Ok(Db(c).ReadDisplay(id, Actor(c).Id)));
+        group.MapPut("/{id:guid}/workspace-display", (HttpContext c, Guid id, DisplayChange input) =>
+            Results.Ok(Db(c).ChangeDisplay(id, Actor(c).Id, input)));
         group.MapGet("/{id:guid}/timeline/members",(HttpContext c,Guid id,int? before)=>
             Results.Ok(Db(c).MemberTimeline(id,Actor(c),before)));
         group.MapGet("/{id:guid}/timeline",(HttpContext c,Guid id,int? before)=>

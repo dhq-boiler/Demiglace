@@ -140,6 +140,7 @@ def exercise_cloud_quotes(call, key, owner, port, tls):
     if os.getenv("DG_WORK_UI")=="1":
         import json, subprocess
         from pathlib import Path
+        call(owner, project + "/workspace-display", "PUT", dict(revision=0, level=0, extras=["cloud"]))
         subprocess.run(["node","ops/cloud_quote_ux.cjs"],check=True,
             env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())),
             input=json.dumps(dict(port=int(port),owner=owner,auditor=auditor)).encode())

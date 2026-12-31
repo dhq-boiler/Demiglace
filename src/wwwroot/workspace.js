@@ -150,16 +150,21 @@ function drawOverview(){
   const links=el('overviewLinks')
   links.replaceChildren()
   for(const [key,label] of allowedPages()){
-    if(['projectHub','personalSettings','reportTop'].includes(key)||settingsDesk.nested.has(key))continue
+    const integrations=key==='clients'&&workspaceDisplay.highlightKeys()
+    if(['projectHub','personalSettings','reportTop'].includes(key)||settingsDesk.nested.has(key)&&!integrations)continue
     const link=node('a','')
     link.href=projectPath(key)
     link.onclick=navigateTo(key)
-    link.append(workspaceIcon(key),node('strong',label),node('span',dutyAccess(dutyRoles)[key]))
+    const caption=integrations?(document.documentElement.lang==='en'?'AI integrations':'AI連携'):label
+    const help=integrations?(document.documentElement.lang==='en'?'Manage scoped keys for MCP and REST.':'MCP・REST で使う連携キーと権限を管理'):dutyAccess(dutyRoles)[key]
+    link.append(workspaceIcon(key),node('strong',caption),node('span',help))
     if(key==='issues'&&!usesReader(key))link.append(node('b',refs.length+dgText('件')))
     if(key==='decisions')link.append(node('b','','proposalCount'))
+    workspaceDisplay.mark(link,key)
     link.append(workspaceIcon('next'))
     links.append(link)
   }
+  workspaceDisplay.offer(links)
   documentAlerts.counts()
 }
 function updateIssueTab(id){
@@ -250,7 +255,7 @@ function showPage(id,mode='push',focus=false,invite=false){
   if(id==='comments'&&changed)loadTimeline()
   if(id!=='comments'){clearTimeout(timelineTimer);timelinePopup(false)}
   hide(el('exports'),id!=='comments')
-  for(const a of el('issueNav').children){
+  for(const a of el('issueNav').querySelectorAll('a')){
     a.dataset.target??=a.hash.slice(1)
     const dest=shortcuts[a.dataset.target]
     a.href=projectPath(dest)
@@ -258,6 +263,7 @@ function showPage(id,mode='push',focus=false,invite=false){
     a.removeAttribute('aria-current')
     if(dest===id)a.setAttribute('aria-current','page')
   }
+  workspaceDisplay.issue(list,detail)
   const target=el(inspect?'viewReader':id)
   if((changed||focus) && target.tagName==='DETAILS')target.open=true
   if(id==='activity' && (changed||focus))el('recipes').open=true
@@ -348,7 +354,7 @@ function updateNavigation(){
   if(sessionScreen.pending)return
   const nav=el('railNav')
   const visible=allowedPages()
-  const signature=visible.length?String(systemAdmin)+visible.map(([id])=>id).join()+'|'+dutyRoles.join():''
+  const signature=visible.length?String(systemAdmin)+visible.map(([id])=>id).join()+'|'+dutyRoles.join()+'|'+workspaceDisplay.signature():''
   if(nav.dataset.items!==signature){
     nav.dataset.items=signature
     nav.replaceChildren()
@@ -357,6 +363,7 @@ function updateNavigation(){
       if(settingsDesk.nested.has(id))continue
       const link=document.createElement('a')
       link.dataset.page=id
+      workspaceDisplay.mark(link,id)
       link.href=projectPath(id)
       link.append(workspaceIcon(id),id==='projectHub'?(systemAdmin?dgText('プロジェクト一覧'):dgText('参加先')):id==='issues'?issueDesk(dutyRoles).title:label)
       const action=dutyAccess(dutyRoles)[id]
@@ -378,6 +385,7 @@ function updateNavigation(){
         else documents.append(link)
       }else nav.append(link)
     }
+    workspaceDisplay.offer(nav)
   }
   if(!visible.length){
     page=''

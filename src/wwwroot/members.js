@@ -117,6 +117,7 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
   })
   if (!response.ok) {
     if(response.status!==401&&(path.includes('/notifications/read')||path.endsWith('/notifications/desktop')))throw Object.assign(new Error(),{status:response.status})
+    if(response.status!==401&&path.endsWith('/workspace-display'))throw Object.assign(new Error(),{status:response.status})
     if(response.status!==401&&path.includes('/operations/'))throw Object.assign(new Error(),{status:response.status})
     if(response.status!==401&&(path.includes('/decision-records')||path.includes('/handoffs')||path.includes('/work-context')))throw Object.assign(new Error(),{status:response.status})
     // Publication paths also match the proposal and requirements handlers below.
@@ -430,6 +431,7 @@ async function refreshProject(id,duty,strict=false){
   const landing=systemAdmin&&!id&&(!location.hash||location.hash==='#projectHub')
   selected = active.find(p=>p.id===id)?.id || (strict||landing?undefined:active[0]?.id)
   const p=active.find(x=>x.id===selected)
+  workspaceDisplay.bind(p?.workspaceDisplay,data.displayLevels)
   rememberProject(data.user,selected)
   if(p)setDuty(p.grant,selected===id?duty:'')
   desktopAlerts.bind(data.desktopScope)

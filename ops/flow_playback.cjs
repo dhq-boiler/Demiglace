@@ -24,6 +24,7 @@ const key=fs.readFileSync(0,'utf8').trim()
    await p.fill('#key',key)
    await click('#login button')
    await click('#results .ticket:first-child .issueLink')
+   await click('#issueNav .displayToggle')
    await click('#issueNav a[data-target="playVersion"]')
    if(mode==='enqueue'){
      await p.selectOption('#playMode','ai')

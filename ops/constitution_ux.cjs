@@ -39,6 +39,7 @@ const {port,key,reader,project,paging}=JSON.parse(require('node:fs').readFileSyn
    assert.equal(await nav.evaluate(a=>a.closest('.documentGroup').nextElementSibling.dataset.page),'decisions')
    assert.equal(await p.locator('#overviewLinks a[href$="/charter"]').count(),1)
    if(width<500)await p.click('#menuToggle')
+   await p.click('#railNav .displayToggle')
    await p.click('#railNav .documentGroup summary')
    await nav.click()
    if(paging)return p
@@ -179,6 +180,7 @@ const {port,key,reader,project,paging}=JSON.parse(require('node:fs').readFileSyn
    if(!process.env.DG_TEST_UUID)await p.screenshot({path:'artifacts/104-history-1360.png',animations:'disabled'})
    await p.click('#closeCharter')
    assert.match(await p.innerText('#charterTerms'),/セキュリティテスト/)
+   if(await p.isVisible('#railNav .displayToggle[aria-expanded=false]'))await p.click('#railNav .displayToggle')
    await p.click('#railNav a[data-page=decisions]')
    await p.waitForURL('**/judges/')
    await p.goBack()

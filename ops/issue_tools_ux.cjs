@@ -11,6 +11,11 @@ const {port,project,number,owner,mode}=JSON.parse(require('node:fs').readFileSyn
       await p.goto('https://127.0.0.1:'+port+'/projects/'+project+'/issues/'+number)
       await p.fill('#key',owner)
       await p.press('#key','Enter')
+      if(!mode.startsWith('inspection')){
+        const more=p.locator('#issueNav .displayToggle')
+        await more.click()
+        assert.equal(await more.getAttribute('aria-expanded'),'true')
+      }
       const panel=p.locator('#'+(mode==='inspectionFailed'?'inspection':mode)+'Panel')
       await panel.locator(':scope > summary').click()
       const click=name=>panel.getByRole('button',{name,exact:true}).click()

@@ -221,6 +221,8 @@ function showSampleGuide(step){
 async function refreshRechecks(sequence){
   clearTimeout(reviewTimer)
   const box=el('rechecks')
+  box.classList.remove('reviewHintOnly')
+  workspaceDisplay.govern(true)
   showSampleGuide(null)
   box.replaceChildren()
   box.hidden=true
@@ -229,6 +231,10 @@ async function refreshRechecks(sequence){
   const render=data=>{
     if(!current||path!==issueRoot()+'/'+current.id+'/rechecks')return
     const {request:r,state,total,eligible,entries,revision}=data
+    workspaceDisplay.govern(data.governed!==false)
+    box.classList.toggle('reviewHintOnly',state==='none'&&!r&&!total&&!eligible&&!data.sampleStep&&!data.reviewStage?.reviewer&&
+      !data.canTake&&!data.canRelease&&!data.transferBlocked&&!data.waitingFor&&!data.governed&&
+      !allowed(current.state).includes('review')&&current.state==='open')
     if(data.sampleStep&&revision===current.revision&&(!r||r.sequence===total))showSampleGuide(data.sampleStep)
     box.hidden=false
     clearTimeout(reviewTimer)

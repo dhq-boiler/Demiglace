@@ -42,6 +42,7 @@ try:
     owner=compose('exec','-T','web','dotnet','Demiglace.dll','user','create-admin','owner')
     project=call(owner,'',{'name':'Synthetic'})['id']
     base='/'+project
+    call(owner,base+'/workspace-display',dict(revision=0,level=2,extras=[]),method='PUT')
     other=compose('exec','-T','web','dotnet','Demiglace.dll','user','create','other')
     call(owner,base+'/members/other',dict(roles=['manage','read'],revision=1,sensitive=[]),204,'PUT')
     call(other,base+'/accept?revision=2',{},204)

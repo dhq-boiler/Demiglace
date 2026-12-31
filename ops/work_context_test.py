@@ -16,6 +16,7 @@ def exercise(compose, override, url, key, call):
     po = key("planner")
     reader = key("observer")
     project = call(owner, "", "POST", dict(name="Work context"))["id"]
+    call(owner, "/" + project + "/workspace-display", "PUT", dict(revision=0, level=2, extras=[]))
     other = call(owner, "", "POST", dict(name="Other context"))["id"]
     base = "/" + project
     tls = ssl.create_default_context(cadata=compose("exec", "-T", "web", "cat", "/vault/server.pem"))

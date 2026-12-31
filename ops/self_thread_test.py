@@ -32,6 +32,7 @@ def exercise_project(compose,key,call,owner):
 
 
 def exercise(folder, api, project, reader, compose):
+    api(project+"/workspace-display", "PUT", dict(revision=0, level=2, extras=[]))
     shutil.copyfile(Path(__file__).with_name("self-thread.ps1"), folder/"self-thread.ps1")
     (folder/"self-api.ps1").write_text(FIXTURE, encoding="utf8")
     subject = api(project+"/issues", "POST", dict(fields=dict(title="移行テスト")))
