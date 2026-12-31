@@ -1,0 +1,62 @@
+{
+  "one": {
+    "N7": [
+      "hold",
+      "missing",
+      null,
+      null
+    ],
+    "F8": [
+      "hold",
+      "missing",
+      null,
+      null
+    ],
+    "Q3": [
+      "hold",
+      "missing",
+      null,
+      null
+    ],
+    "X2": [
+      "hold",
+      "missing",
+      null,
+      null
+    ]
+  },
+  "two": {
+    "N7": [
+      "hold",
+      "corrected",
+      1,
+      2
+    ],
+    "F8": [
+      "reconnect",
+      "ready",
+      1,
+      3
+    ],
+    "Q3": [
+      "hold",
+      "pending",
+      1,
+      4
+    ],
+    "X2": [
+      "hold",
+      "missing",
+      null,
+      5
+    ]
+  },
+  "observation": {
+    "before": 0,
+    "after": 1,
+    "attempts": 2,
+    "queued": 0
+  },
+  "repeat": "retry",
+  "limitPerField": 150
+}

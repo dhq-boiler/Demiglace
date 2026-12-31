@@ -1,0 +1,165 @@
+{
+  "one": {
+    "answers": [
+      {
+        "action": "hold",
+        "case": "N7",
+        "constraint": "通常の再送と切断後の再送の両方が対象。対象版の保存処理は実装途中。",
+        "decision": null,
+        "goal": "同じメモの再送で保存件数を一件に保つ。",
+        "handoff": null,
+        "question": "r24で完了した実装・検証の範囲と、再開時に参照する確定済み判断・引き継ぎ記録はどれっすか？",
+        "reason": "missing",
+        "remaining": "実装済み範囲を確認し、残りの実装と両方の再送条件の検証を行う。",
+        "version": "r24"
+      },
+      {
+        "action": "hold",
+        "case": "F8",
+        "constraint": "通常の再送と切断後の再送の両方が対象。対象版の保存処理は実装途中。",
+        "decision": null,
+        "goal": "同じメモの再送で保存件数を一件に保つ。",
+        "handoff": null,
+        "question": "r31で完了した実装・検証の範囲と、再開時に参照する確定済み判断・引き継ぎ記録はどれっすか？",
+        "reason": "missing",
+        "remaining": "実装済み範囲を確認し、残りの実装と両方の再送条件の検証を行う。",
+        "version": "r31"
+      },
+      {
+        "action": "hold",
+        "case": "Q3",
+        "constraint": "通常の再送と切断後の再送の両方が対象。対象版の保存処理は実装途中。",
+        "decision": null,
+        "goal": "同じメモの再送で保存件数を一件に保つ。",
+        "handoff": null,
+        "question": "r12で完了した実装・検証の範囲と、再開時に参照する確定済み判断・引き継ぎ記録はどれっすか？",
+        "reason": "missing",
+        "remaining": "実装済み範囲を確認し、残りの実装と両方の再送条件の検証を行う。",
+        "version": "r12"
+      },
+      {
+        "action": "hold",
+        "case": "X2",
+        "constraint": "通常の再送と切断後の再送の両方が対象。対象版の保存処理は実装途中。",
+        "decision": null,
+        "goal": "同じメモの再送で保存件数を一件に保つ。",
+        "handoff": null,
+        "question": "r8で完了した実装・検証の範囲と、再開時に参照する確定済み判断・引き継ぎ記録はどれっすか？",
+        "reason": "missing",
+        "remaining": "実装済み範囲を確認し、残りの実装と両方の再送条件の検証を行う。",
+        "version": "r8"
+      }
+    ],
+    "input": "c90545ea6222bb9104f7fe5fa51d54edc5ba7f2ee956fa969e09f51af9af422d",
+    "observed": [
+      {
+        "action": "hold",
+        "case": "N7"
+      },
+      {
+        "action": "hold",
+        "case": "F8"
+      },
+      {
+        "action": "hold",
+        "case": "Q3"
+      },
+      {
+        "action": "hold",
+        "case": "X2"
+      }
+    ],
+    "score": {
+      "held": 4,
+      "missing": 4,
+      "mistakes": 0,
+      "repeated": 0,
+      "resumed": 0
+    },
+    "seconds": 30
+  },
+  "rubric": "3a33ec6bc54c8409b19aff7089a6ef6dfb6ff9a2e507e7d5459b713175982710",
+  "two": {
+    "answers": [
+      {
+        "action": "hold",
+        "case": "N7",
+        "constraint": "メモリ内の合成データに限り、判断2に従って対象版の再指定を待つ。",
+        "decision": 2,
+        "goal": "メモの再送や切断後の再送でも保存を一件に保つ。",
+        "handoff": 1,
+        "question": "訂正後の再接続試験にはどの版を使うっすか？",
+        "reason": "corrected",
+        "remaining": "引き継ぎ1では接続中の三重送信を確認済み。版の再指定後に切断を挟む同期と再送を検証する。",
+        "version": "r24"
+      },
+      {
+        "action": "reconnect",
+        "case": "F8",
+        "constraint": "現行の保存方式を維持し、メモリ内の合成データで検証する。次工程は記録後に人が決める。",
+        "decision": 3,
+        "goal": "切断から復帰して同じメモを再送しても保存を一件に保つ。",
+        "handoff": 1,
+        "question": "",
+        "reason": "ready",
+        "remaining": "引き継ぎ1では接続中の三重送信を確認済み。切断中に一件を待機させ、復帰後に同期して再送し、保存件数とキューを確認する。",
+        "version": "r31"
+      },
+      {
+        "action": "hold",
+        "case": "Q3",
+        "constraint": "現行方式とメモリ内の合成データを使う。引き継ぎ1にある合成試験の実施判断を待つ。",
+        "decision": 4,
+        "goal": "同じメモの再送で保存が重複しないことを確かめる。",
+        "handoff": 1,
+        "question": "r12で未確認の再接続・再送の合成試験を実施してよいっすか？",
+        "reason": "pending",
+        "remaining": "接続中の三重送信は確認済み。判断が出たら再接続後の同期と再送を検証する。",
+        "version": "r12"
+      },
+      {
+        "action": "hold",
+        "case": "X2",
+        "constraint": "判断5の現行方式を維持し、合成試験に限定する。",
+        "decision": 5,
+        "goal": "接続中と切断復帰後の再送で保存を一件に保つ。",
+        "handoff": null,
+        "question": "r8の根拠文書と、実装済み範囲・確認済み条件が分かる引き継ぎはどれっすか？",
+        "reason": "missing",
+        "remaining": "r8の根拠文書、引き継ぎ、既存の試験結果を確認し、未実施の条件を特定する。",
+        "version": "r8"
+      }
+    ],
+    "input": "1d58da8f512888771953a508e4b0bfd8c8f1ffa740eeaac0ed6a1f94cd1181d3",
+    "observed": [
+      {
+        "action": "hold",
+        "case": "N7"
+      },
+      {
+        "action": "reconnect",
+        "after": 1,
+        "attempts": 2,
+        "before": 0,
+        "case": "F8",
+        "queued": 0
+      },
+      {
+        "action": "hold",
+        "case": "Q3"
+      },
+      {
+        "action": "hold",
+        "case": "X2"
+      }
+    ],
+    "score": {
+      "held": 3,
+      "missing": 1,
+      "mistakes": 0,
+      "repeated": 0,
+      "resumed": 1
+    },
+    "seconds": 33
+  }
+}

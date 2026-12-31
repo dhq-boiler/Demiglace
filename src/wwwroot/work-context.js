@@ -57,6 +57,12 @@ async function drawStartingBrief({base,nav,content,status,valid,back,open}){
     field(original,t('本文','Description'),body)
     field(original,t('期待結果','Expected'),expected)
     goal.append(original)
+    const prompt=b.gaps.length
+      ? b.gaps.includes('pending') ? t('人の判断が届くまで、該当する作業は保留してください。','Keep the affected work on hold until the human decision arrives.')
+      : b.gaps.includes('corrected') ? t('訂正前の判断に基づく次の一手は、最新の判断と照合してください。','Check any proposed step against the corrected decision.')
+      : t('再開前に、以下の項目が作業に影響するかを確認してください。','Check whether the gaps below affect the work before resuming.')
+      : t('同じ版で済んだ試験を確認し、未検証の条件から再開してください。','Check the tests already run on this version and resume with an untested condition.')
+    goal.append(node('p',prompt,'resumeGuide'))
     if(b.gaps.length){
       const caution=block(t('不足・要確認','Missing or needs attention'))
       caution.classList.add('briefGaps')
