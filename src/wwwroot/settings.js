@@ -7,7 +7,7 @@ const settingsDesk=(()=>{
   const labels={
     projectSettings:projectName,personalSettings:personalName,
     projectGuide:t('基本情報、公開と権限、開発の設定','Project details, access and development'),
-    personalGuide:t('表示言語・テーマ・実行キー','Language, theme and submit key')
+    personalGuide:t('表示言語・テーマ・通知・実行キー','Language, theme, notifications and submit key')
   }
   const search=el('settingSearch')
   const groups=el('settingGroups')
@@ -148,8 +148,8 @@ const settingsDesk=(()=>{
     groups.replaceChildren()
   }
   function initPersonal(){
-    el('personalScope').textContent=t('このブラウザーに保存され、ほかのプロジェクトでも使われます。共有端末では別のアカウントにも適用されます。',
-      'Saved in this browser for all projects. Other accounts using this browser share these preferences.')
+    el('personalScope').textContent=t('このブラウザーで全プロジェクトに適用されます。表示とキーボードの設定は共有、通知はアカウントごとに保存されます。',
+      'Saved in this browser for all projects. Display and keyboard preferences are shared. Notifications are per account.')
     el('personalDisplay').textContent=t('表示','Display')
     el('personalLanguage').textContent=t('表示言語','Language')
     el('personalReload').textContent=t('切り替えるとページを再読み込みします。','Changing language reloads this page.')

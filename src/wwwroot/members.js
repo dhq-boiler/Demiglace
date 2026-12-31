@@ -67,6 +67,7 @@ function resumeSession(){
   })
 }
 function logout(expired=false){
+  desktopAlerts.reset()
   settingsDesk.reset()
   resetParticipation()
   if(!expired)rememberProject()
@@ -114,7 +115,7 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     body:JSON.stringify(body),signal:AbortSignal.timeout(10000)
   })
   if (!response.ok) {
-    if(response.status!==401&&path.includes('/notifications/read'))throw Object.assign(new Error(),{status:response.status})
+    if(response.status!==401&&(path.includes('/notifications/read')||path.endsWith('/notifications/desktop')))throw Object.assign(new Error(),{status:response.status})
     if(response.status!==401&&path.includes('/decision-records'))throw Object.assign(new Error(),{status:response.status})
     // Publication paths also match the proposal and requirements handlers below.
     if(response.status!==401 && /^\/[^/]+\/guest\/(?:documents|locales)(?:[/?]|$)/.test(path))
@@ -383,6 +384,7 @@ async function refresh(id=selected,duty=id===selected?chosenDuty:''){
   }
 }
 async function refreshProject(id,duty,strict=false){
+  desktopAlerts.reset()
   settingsDesk.reset()
   resetParticipation()
   resetProjectHistory()
@@ -425,6 +427,7 @@ async function refreshProject(id,duty,strict=false){
   const p=active.find(x=>x.id===selected)
   rememberProject(data.user,selected)
   if(p)setDuty(p.grant,selected===id?duty:'')
+  desktopAlerts.bind(data.desktopScope)
   rememberSession()
   if(!data.projects.length) el('projects').textContent = dgText('参加中のプロジェクトはありません。')
   for(const p of data.projects){
@@ -528,6 +531,7 @@ form('edit',async()=>{
 el('refresh').onclick = ()=>run(()=>refresh())
 el('sessionSignOut').onclick=el('logout').onclick=()=>{
   if(discardDraft()&&leaveBill()&&leaveDecision())run(async()=>{
+    desktopAlerts.reset()
     try {await api('/session','DELETE')}
     finally {logout()}
   })

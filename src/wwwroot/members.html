@@ -94,6 +94,19 @@
 </div>
 <fieldset><legend id="personalTheme"></legend><div id="preferenceThemes"></div></fieldset>
 </div>
+<h3 id="desktopTitle"></h3>
+<div id="desktopCard" class="preferenceCard">
+<div class="preferenceRow">
+<div><strong id="desktopLabel"></strong><small id="desktopHint"></small></div>
+<button id="desktopToggle" type="button" role="switch" aria-checked="false" aria-labelledby="desktopLabel" aria-describedby="desktopHint desktopStatus">
+<span aria-hidden="true"></span><b id="desktopValue"></b>
+</button>
+</div>
+<div class="preferenceRow">
+<small id="desktopStatus" role="status"></small>
+<button id="desktopTest" type="button" disabled></button>
+</div>
+</div>
 <h3 id="personalKeyboard"></h3>
 <div class="preferenceCard preferenceRow">
 <div><strong id="personalSubmit"></strong><small id="personalSubmitHint"></small></div>
@@ -1042,6 +1055,7 @@
 <script src="/shortcuts.js"></script>
 <script src="/participation.js"></script>
 <script src="/pulls.js"></script>
+<script src="/desktop-notifications.js"></script>
 <script src="/settings.js"></script>
 <script src="/workspace.js"></script>
 <script src="/public-directory.js"></script>

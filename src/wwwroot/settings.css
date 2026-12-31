@@ -80,3 +80,18 @@ main:has(#home:not([hidden])) #rail>.preferences{display:none}
   .themeSample{display:none}
   .themeOption:has(input:checked){outline:2px solid Highlight}
 }
+#desktopCard .preferenceRow>div,#desktopStatus{min-width:0;flex:1 1 17rem;overflow-wrap:anywhere}
+#desktopCard .preferenceRow+.preferenceRow{border-top:1px solid var(--line)}
+#desktopCard button{margin:0}
+#desktopToggle{display:flex;align-items:center;justify-content:center;gap:.55rem;min-width:7.5rem;font:inherit}
+#desktopToggle span{box-sizing:border-box;width:2.15rem;height:1.25rem;border-radius:2rem;display:flex;align-items:center;border:1px solid currentColor;padding-inline:.15rem}
+#desktopToggle span::before{content:"";border-radius:50%;background:currentColor;width:.78rem;height:.78rem}
+#desktopToggle[aria-checked=true]{background:var(--teal);color:var(--dark-surface,#fff);border-color:var(--teal)}
+#desktopToggle[aria-checked=true] span::before{transform:translateX(.9rem)}
+@media(prefers-reduced-motion:no-preference){
+  #desktopToggle span::before{transition:transform .15s ease-out}
+  #desktopToggle{transition:background-color .15s ease-out,color .15s ease-out}
+}
+@media(forced-colors:active){
+  #desktopToggle span::before{background:ButtonText;forced-color-adjust:none}
+}
