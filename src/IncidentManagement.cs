@@ -180,6 +180,12 @@ static partial class AccessApi
     static void MapOperations(RouteGroupBuilder group)
     {
         var routes=group.MapGroup("/{id:guid}/operations");
+        routes.MapGet("/manuals",(HttpContext c,Guid id,int? incident)=>Results.Ok(Db(c).ReadManuals(id,Actor(c),incident)));
+        routes.MapPost("/manuals/approve",(HttpContext c,Guid id,ManualConsent input)=>Results.Ok(Db(c).ConfirmManuals(id,Actor(c),input)));
+        routes.MapPost("/incidents/{number:int}/manuals",(HttpContext c,Guid id,int number,ManualUse input)=>
+            Results.Ok(Db(c).CiteManual(id,Actor(c),number,input)));
+        routes.MapGet("/incidents/{number:int}/manuals/{step:int}",(HttpContext c,Guid id,int number,int step)=>
+            Results.Ok(Db(c).ReadManualAt(id,Actor(c),number,step)));
         routes.MapGet("/incidents",(HttpContext c,Guid id)=>Results.Ok(Db(c).ListIncidents(id,Actor(c))));
         routes.MapPost("/incidents",(HttpContext c,Guid id,IncidentNotice input)=>Results.Ok(Db(c).OpenIncident(id,Actor(c),input)));
         routes.MapGet("/incidents/{number:int}",(HttpContext c,Guid id,int number)=>Results.Ok(Db(c).ReadIncident(id,number,Actor(c))));

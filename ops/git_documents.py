@@ -13,6 +13,7 @@ import time
 from uuid import UUID
 
 KINDS = ("requirements", "basic", "detailed")
+MANUALS = ("design", "routine", "incident", "maintenance", "infrastructure", "recovery")
 
 
 def git(repo, *args, data=None):
@@ -33,7 +34,7 @@ def valid_path(s):
     return valid_text(s, 240) and "\\" not in s and all(part not in ("", ".", "..") for part in s.split("/"))
 
 
-def chapters(repo, commit, roots):
+def chapters(repo, commit, roots, kinds=KINDS):
     listing = git(repo, "ls-tree", "-r", "-z", commit, "--", *[":(literal)"+r for r in roots])
     entries = []
     for line in listing.split(b"\0"):
@@ -67,8 +68,12 @@ def chapters(repo, commit, roots):
         length = len(body.encode("utf-16-le"))//2
         total += length
         if "\0" in body or not body.strip() or length > 48000 or total > 400000:
-            raise ValueError("各章は空でないUTF-8の48,000文字以内、3文書で400,000文字以内です。")
-        files.append(dict(kind=KINDS[index], path=path, body=body))
+            raise ValueError("各章は空でないUTF-8の48,000文字以内、全体で400,000文字以内です。")
+        if kinds == MANUALS:
+            parts = path[len(roots[index])+1:].split("/")
+            if len(parts) < 3 or not valid_text(parts[0],90) or not valid_text(parts[1],60):
+                raise ValueError("手順書は種類別のフォルダーの下にサービス/環境/章.md で配置してください。")
+        files.append(dict(kind=kinds[index], path=path, body=body))
     return files
 
 
@@ -76,9 +81,12 @@ def snapshot(config, previous=None):
     project = str(UUID(config["project"]))
     repo = Path(config["repository"]).resolve(strict=True)
     label, target, work = config["label"], config["target"], config.get("proposal")
-    roots = [config["paths"][k].rstrip("/") for k in KINDS]
-    if not valid_text(label, 80) or not all(map(valid_path, roots)) or len(set(roots)) != 3:
-        raise ValueError("表示名と、重複のない3種類の相対パスを指定してください。")
+    kinds = MANUALS if config.get("mode") == "runbooks" else KINDS
+    roots = [config["paths"][k].rstrip("/") for k in kinds]
+    if not valid_text(label, 80) or not all(map(valid_path, roots)) or len(set(roots)) != len(kinds):
+        raise ValueError("表示名と、種類別に重複のない相対パスを指定してください。")
+    if kinds == MANUALS and any(r.startswith(p+"/") for r in roots for p in roots):
+        raise ValueError("手順書の種類ごとに別のフォルダーを指定してください。")
     branches = [target] if work is None else [target, work]
     if len(set(branches)) != len(branches):
         raise ValueError("統合先と作業ブランチは別にしてください。")
@@ -121,13 +129,13 @@ def snapshot(config, previous=None):
         trees = []
         for branch in branches:
             commit = git(repo, "rev-parse", "--verify", "refs/heads/"+branch+"^{commit}").decode().strip()
-            trees.append(dict(branch=branch, commit=commit, files=chapters(repo, commit, roots)))
+            trees.append(dict(branch=branch, commit=commit, files=chapters(repo, commit, roots, kinds)))
     return dict(project=project, label=label, repository=hashlib.sha256(source.encode()).hexdigest(),
                 roots=roots, trees=trees, fetchedAt=fetched)
 
 
-def write_export(directory, result):
-    path = directory/(result["project"]+".json")
+def write_export(directory, result, manuals=False):
+    path = directory/(result["project"]+(".runbooks.json" if manuals else ".json"))
     temp = None
     try:
         with tempfile.NamedTemporaryFile("w", encoding="utf8", dir=directory, delete=False) as output:
@@ -142,13 +150,16 @@ def write_export(directory, result):
 
 def publish(config, directory, previous=None):
     project = str(UUID(config["project"]))
+    if config.get("mode", "documents") not in ("documents", "runbooks"):
+        raise ValueError("mode は documents または runbooks です。")
+    manuals = config.get("mode") == "runbooks"
     try:
         result = snapshot(config, previous)
     except Exception:
         # Never leave a previous success looking fresh after a failed fetch.
-        write_export(directory, dict(project=project, failed=True))
+        write_export(directory, dict(project=project, failed=True), manuals)
         raise
-    write_export(directory, result)
+    write_export(directory, result, manuals)
     return result
 
 

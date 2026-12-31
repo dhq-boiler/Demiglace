@@ -1,12 +1,15 @@
 'use strict'
 const operationsDesk=(()=>{
+  const panels=new Map(),extensions=[]
+  let cleanup=[]
+  function clearPanel(){for(const release of cleanup)release();cleanup=[]}
   const t=(ja,en)=>document.documentElement.lang==='en'?en:ja
   const name=t('運用管理','Operations')
   const description=write=>write?t('障害の記録・対応と復旧確認','Record, respond to and confirm incidents'):
     t('影響・復旧状況・残作業の確認','Review impact, recovery and outstanding work')
   const state={reported:t('検知','Detected'),active:t('対応中','Responding'),mitigated:t('暫定復旧','Mitigated'),restored:t('復旧確認済み','Recovery confirmed')}
   const severity={critical:t('重大','Critical'),major:t('高','Major'),minor:t('軽微','Minor')}
-  const actions={detect:t('障害を検知','Detected'),respond:t('対応開始','Start response'),mitigate:t('暫定復旧','Record mitigation'),
+  const actions={manual:t('手順書を参照','Cited a runbook'),detect:t('障害を検知','Detected'),respond:t('対応開始','Start response'),mitigate:t('暫定復旧','Record mitigation'),
     confirm:t('復旧を確認','Confirm recovery'),relapse:t('再発','Record recurrence'),settle:t('残作業の確認を終了','Finish follow-up'),
     assign:t('担当交代','Hand over'),note:t('調査記録','Investigation note')}
   const filters={all:t('すべて','All'),active:t('未復旧','Unresolved'),pending:t('復旧後の残作業','Follow-up due'),closed:t('復旧・確認終了','Resolved')}
@@ -52,6 +55,7 @@ const operationsDesk=(()=>{
   const area=()=>el('operations')
   let generation=0,project=null,filter='all',query='',owner='all'
   function reset(){
+    clearPanel()
     generation++
     project=null
     filter='all'
@@ -242,9 +246,16 @@ const operationsDesk=(()=>{
     }
     timeline.append(list)
     parent.append(header,main,timeline)
+    for(const add of extensions)add(parent,data,helpers(version))
     if(data.actions.length)respond(parent,data,version)
   }
+  function helpers(version){
+    return {t,field,facts,button,badge,date,submit,failure,issueLink,owners,valid:()=>valid(version),
+      api:(path,method='GET',data)=>api('/'+project+'/operations'+path,method,data),
+      clean:fn=>cleanup.push(fn),navigate,open,version,project}
+  }
   async function open(number){
+    clearPanel()
     const version=++generation
     project=selected
     const heading=node('h2',name)
@@ -253,8 +264,22 @@ const operationsDesk=(()=>{
     const msg=node('p',t('記録を確認中…','Loading records…'))
     msg.setAttribute('role','status')
     body.append(msg)
-    area().replaceChildren(heading,body)
+    const tabs=node('nav','','opsTabs')
+    tabs.setAttribute('aria-label',name)
+    const active=panels.has(number)?number:''
+    for(const [key,label] of [['',t('インシデント','Incidents')],...Array.from(panels,([k,v])=>[k,v.label])]){
+      const link=node('a',label)
+      link.href=projectPath('operations',key)
+      if(key===active)link.setAttribute('aria-current','page')
+      link.onclick=navigateTo('operations',link.href)
+      tabs.append(link)
+    }
+    area().replaceChildren(heading,tabs,body)
     try{
+      if(panels.has(number)){
+        await panels.get(number).load(body,helpers(version))
+        return
+      }
       const data=await api('/'+project+'/operations/incidents'+(number?'/'+number:''))
       if(!valid(version))return
       body.replaceChildren()
@@ -264,5 +289,5 @@ const operationsDesk=(()=>{
       if(valid(version))body.replaceChildren(node('p',failure(e)),button(t('再読み込み','Reload'),()=>open(number)))
     }
   }
-  return {name,description,reset,open}
+  return {name,description,reset,open,register:(key,label,load)=>panels.set(key,{label,load}),extend:add=>extensions.push(add)}
 })()
