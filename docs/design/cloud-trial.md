@@ -18,6 +18,8 @@
 
 「クラウド見積」→「Windows の公開単価・円換算」→「保存済みの料金表を確認」で、Windows 込みの通常従量料金を SKU ごとに USD / 時間の昇順で表示する。プロジェクト管理者と監査人が `GET /api/projects/{id}/cloud/rates` を利用できる。Web は外部へ問い合わせず、管理者が用意したローカルの公開情報だけを読む。確認時点で取得から15分または個別料金の終了日時の早い方を過ぎた値は過去の記録として表示する。表示中は自動更新しない。
 
+取得時刻・有効期限と単価の適用時刻には `Z` または `+09:00` などの時差を明記する。時差のない日時は実行環境によって解釈が変わるため、その事業者の料金表を無効とする。AWS の適用開始日は従来どおり日付を UTC の午前0時として扱う。AWS で有効期限を省略した場合は取得から15分とし、明記する場合もこの期限と一致させる。
+
 | 取得元 | 対象 | 参照範囲 |
 |---|---|---|
 | [AWS EC2 地域別価格表](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/region_index.json) | 東京、大阪、米国東部バージニア北部、西部オレゴン | [AWS 取得処理](../../ops/aws_rates.py) の6種類。gp3 は時間単価から除外 |
@@ -35,6 +37,8 @@ if ($LASTEXITCODE) { throw "Azure 料金取得失敗" }
 $env:DG_PUBLIC_RATES_DIR = $folder.FullName
 python -X utf8 ops/public_rates_test.py
 ```
+
+Azure では、同じ地域・製品・購入区分で有効な段階料金があれば、そのメーターを欠測として扱う。通常従量と Spot は別々に照合する。対象地域外の段階や適用前・終了済みの段階は、現在の候補に影響しない。
 
 Web 起動時は [Compose の追加設定](../../compose.public-rates.yaml) を `-f compose.yaml -f compose.public-rates.yaml` で指定する。専用フォルダに認証情報を置かない。未設定時は未取得、形式不正は当該事業者だけ表示を停止する。公開単価の円換算は下記の専用操作でのみ行う。仮単価のフォームや起動処理には自動転記しない。
 
@@ -92,6 +96,8 @@ Google の承認表・候補ファイル・API 応答で同じ JSON オブジェ
 | windows | [Windows Server ライセンス](https://cloud.google.com/products/compute/pricing/general-purpose?hl=en) | h | 表示される 2 vCPU 分。最低1分 |
 | disk | ゾーン内の標準永続ディスク | GiBy.mo | 128 GiB を 672 時間で換算 |
 | ip | 使用中の外部 IPv4 | h | 1 個 |
+
+Google Cloud の候補と保存用データには、カタログで明示された購入区分と利用区分を残す。区分が分類と矛盾する SKU は採用しない。CPU・メモリ・ディスクは対象地域を明示した SKU に限り、全地域共通の指定は Windows ライセンスと IP でのみ認める。
 
 時間単価には CPU・メモリ・Windows を含め、保存した算定根拠で内訳を確認できる。料金 ID が見つからない地域は欠測。説明、単位、地域、通貨、段階料金などが条件に合わなければ更新を中止する。
 

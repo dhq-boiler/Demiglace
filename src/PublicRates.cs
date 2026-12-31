@@ -117,6 +117,15 @@ sealed partial class Store
         }
     }
 
+    static DateTimeOffset RateInstant(JsonElement value)
+    {
+        // An implicit machine time zone could keep expired prices in a quote.
+        if(value.GetString() is not string text || !text.Contains('T') ||
+            !Regex.IsMatch(text,@"(?:Z|[+-][0-9]{2}:[0-9]{2})\z"))
+            throw new InvalidDataException();
+        return value.GetDateTimeOffset();
+    }
+
     static PublicCatalog ReadCatalog(string provider,string[] regions,string[] skus,DateTimeOffset now)
     {
         try
@@ -128,9 +137,9 @@ sealed partial class Store
             var root=json.RootElement;
             if(aws) RequireOnDemand(root,"version","retrieved","expires","areas");
             else RequireOnDemand(root,"retrieved","expires","areas");
-            var at=root.GetProperty("retrieved").GetDateTimeOffset();
+            var at=RateInstant(root.GetProperty("retrieved"));
             var expires=at.AddMinutes(15);
-            if(at>now || !aws && root.GetProperty("expires").GetDateTimeOffset()!=expires)
+            if(at>now || (root.TryGetProperty("expires",out var declared) ? RateInstant(declared)!=expires : !aws))
                 throw new InvalidDataException();
             var rows=new List<PublicMeter>();
             var seen=new HashSet<string>();
@@ -184,10 +193,14 @@ sealed partial class Store
                         throw new InvalidDataException();
                     var start=aws ? DateTimeOffset.ParseExact(meter.GetProperty("effective").GetString()??"",
                         "yyyy-MM-dd",CultureInfo.InvariantCulture,DateTimeStyles.AssumeUniversal)
-                        : meter.GetProperty("effective").GetDateTimeOffset();
+                        : RateInstant(meter.GetProperty("effective"));
                     var until=expires;
-                    if(!aws && meter.GetProperty("end").ValueKind!=JsonValueKind.Null &&
-                        meter.GetProperty("end").GetDateTimeOffset() is var end && end<until) until=end;
+                    if(meter.TryGetProperty("end",out var stop))
+                    {
+                        if(stop.ValueKind!=JsonValueKind.Null && RateInstant(stop) is var end && end<until)
+                            until=end;
+                    }
+                    else if(!aws) throw new InvalidDataException();
                     if(start>at || until<=at) throw new InvalidDataException();
                     if(extra) extras.Add(region+"/"+sku,new(amount,code!,until));
                     else rows.Add(new(region,sku,amount,code,until));

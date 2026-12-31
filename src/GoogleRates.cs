@@ -58,7 +58,7 @@ sealed partial class Store
                 !Regex.IsMatch(usd,@"\A[0-9]{1,7}(\.[0-9]{1,9})?\z") ||
                 !decimal.TryParse(usd,NumberStyles.AllowDecimalPoint,CultureInfo.InvariantCulture,out var amount) ||
                 amount is <=0 or >1000000 || meter.GetProperty("unit").GetString()!=unit ||
-                meter.GetProperty("effective").GetDateTimeOffset()>at)
+                RateInstant(meter.GetProperty("effective"))>at)
                 throw new InvalidDataException();
             var addon=new PublicAddon(amount,code,until);
             if(meters.TryGetValue(code,out var previous) && previous!=(entry.Name,addon))

@@ -51,6 +51,45 @@ def exercise(compose, base, source, clock=datetime):
     def states():
         return {entry["provider"]:entry["state"] for entry in api(path)["catalogs"]}
 
+    def check_rate_times(file, sku):
+        original=file.read_bytes()
+        provider=file.stem
+        before=states()
+        assert before[provider] in ("partial","available")
+        def check(data, expected):
+            file.write_text(json.dumps(data))
+            actual=states()
+            assert actual=={**before,provider:expected}, (provider,expected,actual)
+
+        data=json.loads(original)
+        price=data["areas"][0]["rates"][sku]
+        if provider!="gcp":
+            price["end"]=data["expires"]
+        fields=[(data,"retrieved"),(data,"expires")]
+        if provider!="aws":
+            fields.append((price,"effective"))
+        if provider!="gcp":
+            fields.append((price,"end"))
+        try:
+            for entry,key in fields:
+                valid=entry[key]
+                stamp=datetime.fromisoformat(valid)
+                entry[key]=stamp.astimezone(timezone(timedelta(hours=9))).isoformat()
+                check(data,before[provider])
+                entry[key]=stamp.astimezone(timezone.utc).replace(tzinfo=None).isoformat()
+                check(data,"invalid")
+                entry[key]=valid
+            if provider=="aws":
+                data["expires"]=data["retrieved"]
+                check(data,"invalid")
+                data["expires"]=price["end"]
+                price["end"]=data["retrieved"]
+                check(data,"invalid")
+        finally:
+            file.write_bytes(original)
+        assert states()==before
+        print("PASS",provider,"catalog times require a zone, respect expiry and isolate other providers",flush=True)
+
     try:
         api(path,user=reader,expect=403)
         server=datetime.fromisoformat(api(path)["at"])
@@ -200,6 +239,8 @@ def exercise(compose, base, source, clock=datetime):
                     meter["effective"]="2020-01-01" if file==aws else "2020-01-01T00:00:00Z"
                     meter["end"]=None
             file.write_text(json.dumps(data))
+        check_rate_times(aws,"t3.medium")
+        check_rate_times(az,"Standard_D2s_v5")
         original_azure=az.read_bytes()
         from azure_rates_test import synthetic_prices
         marked_azure=synthetic_prices(compare_spot=False)
@@ -419,6 +460,7 @@ def exercise(compose, base, source, clock=datetime):
         from gcp_rates_test import shared_sample
         (folder/"gcp.json").write_text(json.dumps(g.collect(*shared_sample())))
         assert states()["gcp"]=="available"
+        check_rate_times(folder/"gcp.json","cpu")
         approval=g.web_ids(g.approved_uses(shared_sample()[1]))
         mixed=g.collect(*shared_sample())
         approval["asia-northeast1/cpu"]="8952-5D4F-2594"
