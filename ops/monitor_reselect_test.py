@@ -1,4 +1,5 @@
 """C05: isolated, monitored reservations across three synthetic providers."""
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
@@ -61,6 +62,13 @@ def exercise():
     sample = sample_quote(start,month)
     sample["demand"]["gpu"] = False
     sample["offers"][2]["rate"]["computePerMinute"] = 30
+    gained_quota, changed_machine = (deepcopy(sample["offers"][2]) for _ in range(2))
+    gained_quota["scope"].update(id="W",sku="quota-test")
+    gained_quota["fit"]["quota"] = False
+    gained_quota["rate"]["computePerMinute"] = 17
+    changed_machine["scope"].update(id="V",sku="hardware-test")
+    changed_machine["rate"]["computePerMinute"] = 70
+    sample["offers"].extend((gained_quota,changed_machine))
 
     def candidate(provider,quote=None):
         quote = quote or api(prices,sample)
@@ -84,7 +92,20 @@ def exercise():
     initial = api(ledger,hold(first))
     assert initial["heldYen"]==15
     assert readiness() is None
-    initial_refresh=api(prices,sample)["id"]
+    original=api(prices+"/"+initial["quote"])
+    original_rows={row["id"]:row for row in original["rows"]}
+    assert original["selected"]=="Y" and original_rows["W"]["excluded"]=="capacity"
+    assert original_rows["V"].get("excluded") is None and original_rows["X"].get("excluded") is None
+    revised=deepcopy(sample)
+    revised["offers"][3]["fit"]["quota"] = True
+    revised["offers"][4]["fit"]["cpu"] *= 2
+    revised["offers"][4]["rate"]["computePerMinute"] = 18
+    refreshed=api(prices,revised)
+    refreshed_rows={row["id"]:row for row in refreshed["rows"]}
+    assert refreshed["selected"]=="Y"
+    assert refreshed_rows["W"].get("excluded") is None and refreshed_rows["V"].get("excluded") is None
+    assert [refreshed_rows[key]["totalYen"] for key in ("Y","W","V","X")]==[15,17,18,20]
+    initial_refresh=refreshed["id"]
     sample["offers"][1]["fit"]["capacity"] = False
     unchecked, _ = candidate("aws")
     unchecked["replaces"]=first["attempt"]
@@ -126,6 +147,12 @@ def exercise():
     next_quote=api(ledger+"/"+first["attempt"]+"/capacity-quote",dict(refresh=initial_refresh))
     assert readiness(auditor)["requote"]==next_quote["id"] and not readiness().get("observationId")
     assert next_quote["selected"]=="X" and next_quote["capacityBasis"]["attempt"]==first["attempt"]
+    alternate_rows={row["id"]:row for row in next_quote["rows"]}
+    assert alternate_rows["Y"]["excluded"]=="capacity"
+    assert alternate_rows["W"]["excluded"]=="initiallyIneligible" and alternate_rows["W"]["totalYen"]==17
+    assert alternate_rows["V"]["excluded"]=="machineChanged" and alternate_rows["V"]["totalYen"]==18
+    before_switch=api(ledger)
+    assert before_switch["own"]==initial and before_switch["balance"]["reserved"]==15
     print("PASS initial Azure replacement needs the monitor report, edited availability alone cannot switch",flush=True)
     def reject_stale_replacement(quote, state):
         binding, _ = candidate("aws",quote)
@@ -167,9 +194,13 @@ def exercise():
     stack.bind(name,second)
     replacement = api(ledger,hold(second))
     assert replacement["heldYen"]==20 and replacement["monitorRun"]==second["run"]
+    assert replacement["state"]=="held" and replacement["scope"]["id"]=="X"
+    after_switch=api(ledger)
+    assert after_switch["own"]==replacement and after_switch["balance"]["reserved"]==20
     assert api(ledger,hold(second))==replacement
     assert api(ledger+"/"+first["attempt"])["state"]=="void"
     assert readiness(auditor,1)["state"]=="history" and readiness() is None
+    print("PASS monitored replacement ranks candidates eligible in the initial quote with unchanged hardware",flush=True)
     def available(scope):
         return dict(scope=scope,observed=now().isoformat(),availableVms=1,quotaVms=1,
                     checks=sample_launch_checks())
@@ -190,6 +221,22 @@ def exercise():
         api(second_path+"/capacity-quote",dict(refresh=check["id"]),409)
     def unexpected():
         raise AssertionError("Sent before capacity confirmation")
+    unavailable=deepcopy(sample)
+    unavailable["offers"][2]["fit"]["capacity"]=False
+    unavailable["offers"][3]["fit"]["quota"]=True
+    unavailable["offers"][3]["rate"]["computePerMinute"]=21
+    unavailable["offers"][4]["fit"]["cpu"]*=2
+    temporary=api(prices,unavailable)
+    assert temporary["selected"]=="X"
+    try:
+        with monitored_rehearsal(dict(options,refresh=temporary["id"]),unexpected,lambda s:dict(available(s),quotaVms=0)):
+            raise AssertionError("Unexpected ready")
+    except CapacityHold as error:
+        assert str(error)=="quota"
+    exhausted=api(second_path+"/capacity-quote",dict(refresh=temporary["id"]))
+    assert exhausted.get("selected") is None and all(row["excluded"] for row in exhausted["rows"])
+    assert api(ledger)["own"]==replacement and api(ledger)["balance"]["reserved"]==20
+    print("PASS no eligible alternative preserves the current slot and budget",flush=True)
     for reason, values in (("unknown",dict(availableVms=None)),("unknown",dict(quotaVms=None)),("capacity",dict(availableVms=0)),
                            ("quota",dict(quotaVms=0))):
         try:
@@ -213,6 +260,7 @@ def exercise():
         if reason=="capacity":
             superseded=alternate
         assert alternate["selected"]=="Z" and alternate["rows"][0]["excluded"]=="capacity"
+        assert next(row for row in alternate["rows"] if row["id"]=="V").get("excluded") is None
         assert api(second_path+"/capacity-quote",quote_request)==alternate
         assert api(prices+"/"+check["id"])==check
     print("PASS unknown holds, zero availability or quota reselects GCP without duplicate or automatic dispatch",flush=True)

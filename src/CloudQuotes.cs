@@ -35,7 +35,7 @@ static class CloudPricing
     static readonly TimeSpan Freshness=TimeSpan.FromMinutes(15);
     static bool Amount(decimal? n)=>n is >=0 and <=1_000_000_000 && decimal.Round(n.Value,8)==n;
 
-    public static CloudQuote Compare(CloudInput input,DateTimeOffset now,PublicBasis? basis=null)
+    public static CloudQuote Compare(CloudInput input,DateTimeOffset now,PublicBasis? basis=null,CloudQuote? initial=null)
     {
         var d=input.Demand;
         var offers=input.Offers;
@@ -46,6 +46,8 @@ static class CloudPricing
             d.Manual!=null && !offers.Any(o=>o.Scope.Id==d.Manual)) throw new Denied(400);
         var rows=offers.Select(o=>{
             var row=Evaluate(o,input,now,basis);
+            if(row.Excluded==null && initial!=null && Store.ReplacementExclusion(initial,o) is {} reason)
+                return row with {Excluded=reason};
             // Preserve the amounts outside the requested scope so the premium is visible.
             if(row.Excluded==null && basis?.Assumptions.Selection is {} selection &&
                 selection!=o.Scope.Provider && selection!=o.Scope.Provider+"-"+o.Scope.Region) return row with {Excluded="manual"};
@@ -211,6 +213,12 @@ sealed partial class Store
             prior.Debugger==fit.Debugger && prior.Interactive==fit.Interactive;
     }
 
+    internal static string? ReplacementExclusion(CloudQuote initial,VmOffer offer)
+    {
+        if(!initial.Rows.Any(r=>r.Id==offer.Scope.Id && r.Excluded==null))return "initiallyIneligible";
+        return SameMachine(initial,offer)?null:"machineChanged";
+    }
+
     VmOffer ResolveTiming(Guid project,Guid actor,CloudDemand demand,VmOffer offer,DateTimeOffset now)
     {
         if(offer.TimingSource!="measured")
@@ -235,7 +243,8 @@ sealed partial class Store
         return offer with {Seconds=seconds};
     }
 
-    public CloudQuote Quote(Guid project,Guid actor,CloudInput input,CapacityBasis? capacity=null)
+    public CloudQuote Quote(Guid project,Guid actor,CloudInput input,
+        (CapacityBasis Basis,CloudQuote Initial)? replacement=null)
     {
         Require(project,actor,"manage");
         if(input.Demand==null || !RefToken(input.Demand.Windows) || !RefToken(input.Demand.Architecture)
@@ -247,7 +256,7 @@ sealed partial class Store
                     o.Rate.Tax,o.TimingSource}.Any(x=>!RefToken(x)))) throw new Denied(400);
         var now=DateTimeOffset.UtcNow;
         input=input with {Offers=input.Offers.Select(o=>ResolveTiming(project,actor,input.Demand,o,now)).ToArray()};
-        var result=CloudPricing.Compare(input,now);
+        var result=CloudPricing.Compare(input,now,initial:replacement?.Initial);
         if(input.Previous is Guid previous)
         {
             var prior=ReadQuote(project,actor,previous);
@@ -257,7 +266,7 @@ sealed partial class Store
                 input.Offers.Any(o=>!old.Offers.Any(p=>p.Scope==o.Scope && p.Priority==o.Priority)))
                 throw new Denied(409);
         }
-        return SaveQuote(project,actor,result with {CapacityBasis=capacity});
+        return SaveQuote(project,actor,result with {CapacityBasis=replacement?.Basis});
     }
 
     CloudQuote SaveQuote(Guid project,Guid actor,CloudQuote result)

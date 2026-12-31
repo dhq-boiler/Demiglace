@@ -1015,6 +1015,8 @@ const dgEnglish={
   "購入・再試行条件に不一致": "Purchase or retry conditions don't match",
   "必要な機能が不足": "Required features unavailable",
   "GPU 不足": "Insufficient GPU capacity",
+  "初回見積で対象外": "Ineligible in the initial estimate",
+  "初回見積から機種構成が変更されています": "Machine configuration changed since the initial estimate",
   "空き・割当枠なし": "No capacity or quota available",
   "所要時間が不明": "Duration unknown",
   "期限超過": "Time limit exceeded",

@@ -90,7 +90,9 @@ assert(Number.isInteger(port))
           }
           await output.locator('.capacityNotice').waitFor()
           assert((await output.locator('h3').innerText()).includes('AWS'))
-          assert((await output.innerText()).includes('予約先は変わりません'))
+          const comparison=await output.innerText()
+          assert(comparison.includes('予約先は変わりません'))
+          assert(comparison.includes('初回見積で対象外') && comparison.includes('初回見積から機種構成が変更されています'))
           assert.equal(await output.getByText('模擬予約する').count(),0)
         }else if(preflight==='expires'){
           assert(text.includes('割当枠の残りなし')&&await create.isEnabled())

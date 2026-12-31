@@ -3,6 +3,7 @@ const quoteProviders={aws:'AWS',azure:'Azure',gcp:'Google Cloud'}
 const quoteSamples=[['X','aws',2,10],['Y','azure',3,5],['Z','gcp',1,1]]
 const quoteReasons={local:dgText('手元での実行が必要'),manual:dgText('他社に固定しています'),scope:dgText('利用・転送条件に不一致'),
   unverified:dgText('実証未完了'),policy:dgText('購入・再試行条件に不一致'),capability:dgText('必要な機能が不足'),gpu:dgText('GPU 不足'),
+  initiallyIneligible:dgText('初回見積で対象外'),machineChanged:dgText('初回見積から機種構成が変更されています'),
   capacity:dgText('空き・割当枠なし'),timing:dgText('所要時間が不明'),deadline:dgText('期限超過'),expired:dgText('価格の有効期限外'),
   basis:dgText('為替・税区分が不一致'),price:dgText('料金情報が不足'),ledger:dgText('当月予算が不明'),busy:dgText('使用中または回収未確認'),
   monthBoundary:dgText('上限時間で翌月に入るため保留（日本時間）'),trialCap:dgText('1試行の予算超過'),monthlyCap:dgText('月予算超過')}

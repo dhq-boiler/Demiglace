@@ -134,7 +134,8 @@ sealed partial class Store
         var offers=input.Offers.Select(o=>o.Scope!=trial.Scope?o:o with {
             Fit=o.Fit with {Capacity=observed.AvailableVms>0,Quota=observed.QuotaVms>0}
         }).ToArray();
-        var result=Quote(project,actor,input with {Offers=offers},new(attempt,probe.Refresh,observed));
+        var initial=ReadQuote(project,actor,trial.InitialQuote??trial.Quote);
+        var result=Quote(project,actor,input with {Offers=offers},(new CapacityBasis(attempt,probe.Refresh,observed),initial));
         Save(ProbeKey(attempt),probe with {Requote=result.Id});
         Log(project,actor,"cloud.rehearsal.requote",attempt,result.Id.ToString("N"));
         return result;

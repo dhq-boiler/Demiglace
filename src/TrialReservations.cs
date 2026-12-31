@@ -129,14 +129,15 @@ sealed partial class Store
         return new {quote,trialState=state};
     }
 
-    static (VmOffer Offer,decimal Held) CheckRehearsalQuote(CloudQuote quote,DateTimeOffset now)
+    static (VmOffer Offer,decimal Held) CheckRehearsalQuote(CloudQuote quote,DateTimeOffset now,CloudQuote? initial=null)
     {
         var input=quote.Input;
         // Reference-only rates do not attest to a working guest, account or capacity.
         if(quote.PublicBasis!=null || quote.Selected==null || input.Demand.Count!=1 ||
             input.Ledger is not {Settled:0,Reserved:0,Pending:0} ||
             quote.At>now || now-quote.At>=TimeSpan.FromMinutes(15)) throw new Denied(409);
-        var check=CloudPricing.Compare(input,now);
+        if(quote.CapacityBasis!=null && initial==null)throw new Denied(409);
+        var check=CloudPricing.Compare(input,now,initial:quote.CapacityBasis==null?null:initial);
         if(check.Selected!=quote.Selected) throw new Denied(409);
         var offer=input.Offers.Single(o=>o.Scope.Id==quote.Selected);
         var amount=check.Rows.Single(r=>r.Id==quote.Selected).RequiredYen;
@@ -171,31 +172,29 @@ sealed partial class Store
         }
         var quote=ReadQuote(project,actor,input.Quote);
         if(quote.CapacityBasis is {} basis && input.Replaces!=basis.Attempt)throw new Denied(409);
+        if(Occupant()!=input.Replaces || Load<TrialSlot>(HoldKey(input.Quote))!=null) throw new Denied(409);
+        var prior=input.Replaces is Guid replaced?ReadRehearsal(project,actor,replaced):null;
+        var initial=prior==null?null:ReadQuote(project,actor,prior.InitialQuote??prior.Quote);
         var now=DateTimeOffset.UtcNow;
         var month=TrialMonth(now);
-        var (offer,held)=CheckRehearsalQuote(quote,now);
+        var (offer,held)=CheckRehearsalQuote(quote,now,initial);
         if(offer.Scope.Provider is "azure" or "gcp" &&
             Load<TrialRestore>(SandboxLedger+"restored") is {} restore && quote.At<=restore.At)
             throw new Denied(409);
-        if(Occupant()!=input.Replaces || Load<TrialSlot>(HoldKey(input.Quote))!=null) throw new Denied(409);
         var balance=Balance(month);
-        TrialReservation? prior=null;
-        if(input.Replaces is Guid replaced)
+        if(prior!=null)
         {
-            prior=ReadRehearsal(project,actor,replaced);
             if(prior.State!="held" || !prior.SimulationOnly || prior.MonitorRun.HasValue!=input.MonitorRun.HasValue ||
                 prior.MonitorRun.HasValue!=(quote.CapacityBasis!=null) ||
                 prior.Month!=month || prior.Deadline<=now || prior.HeldYen!=balance.Reserved ||
                 quote.Input.Previous!=prior.Quote || quote.At<prior.HeldAt || quote.Input.Demand.Manual!=null ||
                 !quote.Rows.Any(r=>r.Id==prior.Scope.Id && r.Excluded=="capacity"))
                 throw new Denied(409);
-            var original=ReadQuote(project,actor,prior.InitialQuote??prior.Quote);
-            if(!original.Rows.Any(r=>r.Id==quote.Selected && r.Excluded==null) ||
-                !SameMachine(original,offer)) throw new Denied(409);
+            if(initial==null || ReplacementExclusion(initial,offer)!=null)throw new Denied(409);
             if(prior.MonitorRun!=null)RequireCapacityObservation(prior,quote);
             now=DateTimeOffset.UtcNow;
             if(TrialMonth(now)!=month || prior.Deadline<=now)throw new Denied(409);
-            CheckRehearsalQuote(quote,now);
+            CheckRehearsalQuote(quote,now,initial);
             balance=balance with {Reserved=0};
         }
         if(balance.Reserved!=0) throw new Denied(503);
