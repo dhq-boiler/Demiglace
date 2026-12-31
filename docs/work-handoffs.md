@@ -49,3 +49,20 @@ outcome は pass、fail、untested のいずれかです。任意の from と to
 ## English
 
 Open an issue and choose **Work handoffs**. Record the result, the exact artifact version, tests, open issues and next step. Keep decisions pending human action separate from the decision record number. Search approved headings to link a document section. If you have work threads, pick only those attached to the issue. Reference the preceding handoff number to continue a branch. Use **Save private draft** to pause and **Record handoff** to append a member-only entry. Neither operation reassigns work or approves the issue.
+
+## 成果物と、その判断根拠をたどる
+
+課題の「作業の引き継ぎ」から「成果物の関連図」を開きます。中心の選択欄から、文書の章、成果物名と版、コミット、試験を選びます。たとえば再送処理の変更を確認したい場合は、該当する版を中心にします。
+
+- 左の「起点・根拠」を選ぶと、実装に使った章や判断、直前の引き継ぎを確認できます。訂正済みの判断から訂正先もたどれます。
+- 右の「影響先」から同じ版で行った試験を確認します。別の課題で同じ成果物と版を参照していれば、その課題の引き継ぎも同じ図に現れます。同じ名称でも版が違えば別々に表示します。版にコミットを指定するときは完全なハッシュを使用してください。
+- 「もう1段たどる」と「続きを表示」で周辺を開きます。関連が作られた日付と相手の種類で絞り込みます。日付は端末の現地時間で両端の日を含みます。「一覧で表示」でも同じ関係を古い順で追えます。「一つ戻る」で選択・絞り込み・表示位置を戻します。
+- 課題や判断の原本は別タブに開きます。作業スレッドはリンクをコピーできます。会話本文は読みません。プロジェクト内の閲覧権限が必要です。公開ページには表示しません。
+
+この図は記録された関係を示します。実際の依存関係がすべて自動的に検出されるわけではありません。引き継ぎで報告された試験と、独立した受入れ結果は区別してください。記録数が多いときは一部のみを表示します。目的の課題から開き直すと、その課題の引き継ぎを優先します。
+
+### Browse the artifact map
+
+Choose **Work handoffs → Artifact map**. Pick a version in **Focus**. Follow an incoming arrow to a decision or an outgoing arrow to a test. Use **Expand one level** to see more context. **List** shows the same directed links in chronological order. Filter by the linked item’s kind or the local date of the relationship. **Back one step** restores your selection, filters and position. Issue and decision links open a separate tab.
+
+An artifact is shared across issues only when both its name and version match. Use full commit hashes. A reported test is not independent acceptance. The map shows recorded relationships within the current project and excludes private drafts and restricted items.

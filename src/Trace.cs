@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 
 record TraceRef(string Type,string Id);
 record TraceNode(TraceRef Ref,string? Version=null,string? Label=null,Guid? File=null,string? Repository=null);
+record TracePresentation(string Type,string Id,string Availability,string? Reason,DateTimeOffset? At,string? Version,string? Label);
 record TraceEdge(Guid Id,TraceRef From,TraceRef To,string Relation,bool Manual,Guid? Actor,DateTimeOffset Created,
     string? Reason=null,DateTimeOffset? Removed=null,Guid? RemovedBy=null);
 record LinkInput(TraceRef From,TraceRef To,string Relation);
@@ -93,16 +94,16 @@ sealed partial class Store
         Log(p,actor.Id,"trace.unlink",id,link.Relation);
     }
 
-    object DescribeNode(Guid p,Grant grant,TraceNode node,bool delegated)
+    TracePresentation DescribeNode(Guid p,Grant grant,TraceNode node,bool delegated)
     {
         var (type,id)=node.Ref;
         var limited=grant.Allows("audit") || type=="audit_ref" ||
             (type=="requirement_version" && !grant.Allows("legislate")) ||
             (node.Repository!=null && !GitHubSettings.Read(p).Repositories.Contains(node.Repository,StringComparer.OrdinalIgnoreCase));
         if(type=="audit_ref")limited=!grant.Allows("audit");
-        object State(string availability,string? reason=null,DateTimeOffset? at=null)=>
-            new {type,id,availability,reason,at,version=availability=="restricted"?null:node.Version,
-                label=availability=="available"?node.Label:null};
+        TracePresentation State(string availability,string? reason=null,DateTimeOffset? at=null)=>
+            new(type,id,availability,reason,at,availability=="restricted"?null:node.Version,
+                availability=="available"?node.Label:null);
         if(limited)return State("restricted");
         if(node.File is Guid file)
         {

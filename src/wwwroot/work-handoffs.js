@@ -142,7 +142,13 @@ const handoffDesk=(()=>{
             valid:()=>valid()&&serial===run,back,open:load})
         })
         start.id='showStartingBrief'
-        nav.append(start)
+        const graph=action(t('成果物の関連図','Artifact map'),()=>{
+          const run=++serial
+          drawArtifacts({base:issueRoot()+'/'+item.id+'/artifacts',nav,content,status,
+            valid:()=>valid()&&serial===run,back})
+        })
+        graph.id='showArtifacts'
+        nav.append(start,graph)
         if(result.write){
           const draft=result.draft?.note
           nav.append(action(draft?t('下書きを再開','Resume draft'):t('引き継ぎを書く','Write handoff'),()=>edit(result),'primary'))
