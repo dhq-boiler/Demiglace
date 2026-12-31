@@ -87,6 +87,8 @@ static partial class AccessApi
             Results.Ok(Db(c).TransferExistingReview(id,Actor(c),issue,input)));
         routes.MapPost("/{issue:guid}/transition", (HttpContext c, Guid id, Guid issue, Transition change) =>
             Results.Ok(Db(c).Move(id, Actor(c), issue, change)));
+        group.MapGet("/{id:guid}/notifications/desktop", (HttpContext c, Guid id) =>
+            Results.Ok(Db(c).DesktopNotifications(id, Actor(c).Id)));
         group.MapGet("/{id:guid}/notifications", (HttpContext c, Guid id, int? before) =>
             Results.Ok(Db(c).Inbox(id, Actor(c).Id, before)));
         group.MapPost("/{id:guid}/notifications/read", (HttpContext c, Guid id, Receipt input) =>

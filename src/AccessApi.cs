@@ -148,6 +148,7 @@ static partial class AccessApi
         MapProtection(group);
         group.MapGet("/", (HttpContext c) => Results.Ok(new {
             version=typeof(AccessApi).Assembly.GetName().Version!.ToString(3),
+            desktopScope = Store.DesktopScope(Actor(c).Id),
             user = Actor(c).Name, systemAdmin=Db(c).SystemAdmin(Actor(c).Id), projects = Db(c).Projects(Actor(c).Id).ToArray()
         }));
         group.MapGet("/catalog",(HttpContext c)=>Results.Ok(Db(c).SystemCatalog(Actor(c).Id)));

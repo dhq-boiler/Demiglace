@@ -63,6 +63,8 @@ After signing in, open **Project settings** from the sidebar or the project dash
 
 Open **Preferences** even if you have no project selected. You can change the language, follow the system theme or choose light or dark, and select a form submission shortcut. These choices are shared by accounts using the same browser profile on this site. Switching languages reloads the page, so save any unsent changes first.
 
+Under **Notifications**, you can enable [desktop notifications](#issue-list-kanban-board-and-notifications) for your own account in this browser. Each account starts with alerts off.
+
 ## Creating and Updating Issues
 
 From a saved issue, you can download [the issue and its procedure as JSON, and the report as Markdown](recovery.md#課題を共有する場合).
@@ -377,7 +379,11 @@ In the selected project, search by number (for example, #12), title, reporter, a
 
 A person can record when an investigation ends. Projects may also configure a single transition when an assigned agent reports zero remaining effort. See [workflow options](design/issue-flow.md) (Japanese). Manual verification has its own completion record, separate from successful automatic replay or approval of a before-and-after comparison. Approval based on evidence is shown as **Approved by evidence comparison**.
 
-**Notifications** are per project and per user. Recipients include the reporter and assignee, the previous assignee on reassignment, and verifiers when verification is requested. Users with read permission also receive notifications for their own actions. Each recipient receives one notification even when holding multiple roles. Notifications are saved in the same SilverHamu transaction as the issue change and stay within Demiglace. While the page is visible and the notification panel is closed, the page fetches notifications every 30 seconds. While the panel is open, use **Latest notifications** to refresh it. **Mark all as read** applies only through the highest retrieved notification number, so later arrivals stay unread.
+**Notifications** are per project and per user. Recipients include the reporter and assignee, the previous assignee on reassignment, and verifiers when verification is requested. Users with read permission also receive notifications for their own actions. Each recipient receives one notification even when holding multiple roles. Notifications are saved in the same SilverHamu transaction as the issue change. While the page is visible and the notification panel is closed, the page fetches notifications every 30 seconds. While the panel is open, use **Latest notifications** to refresh it. **Mark all as read** applies only through the highest retrieved notification number, so later arrivals stay unread.
+
+**Desktop notifications** are optional. In **Preferences → Notifications**, turn on **Desktop notifications**, allow site notifications in your browser and select **Send test notification**. If the alert does not appear, check both browser and operating system notification settings.
+
+Keep a signed-in tab open on the project you want to follow. Demiglace checks for new unread notifications about issues, pull request reviews and document proposals every 30 seconds, even in a background tab. A sleeping tab or device can delay alerts. Closing the last tab for that project stops them. Alerts omit names, titles and message text. Selecting an alert opens the relevant item or your inbox when possible and leaves unsaved work in place. Displaying an alert does not mark it as read.
 
 ### Separate AI and human reviews
 
