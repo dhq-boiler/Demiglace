@@ -1,5 +1,8 @@
 'use strict'
 const auditNames={
+  'tags.advance.enable':document.documentElement.lang==='en'?'Enabled status change after triage':'初回分類後の自動遷移を有効化',
+  'tags.advance.disable':document.documentElement.lang==='en'?'Disabled status change after triage':'初回分類後の自動遷移を解除',
+  'tags.advance.applied':document.documentElement.lang==='en'?'Changed status after AI triage':'初回分類後に状態を自動変更',
   'ai-transfer.current':document.documentElement.lang==='en'?'Restored individual AI permissions':'外部AIの送信を従来の許可に変更',
   'ai-transfer.public':document.documentElement.lang==='en'?'Allowed eligible public issues for AI':'公開課題の外部AI送信を一括許可',
   'ai-transfer.blocked':document.documentElement.lang==='en'?'Blocked external AI transfers':'外部AIへの送信を停止',

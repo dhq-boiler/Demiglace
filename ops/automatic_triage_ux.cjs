@@ -67,6 +67,10 @@ async function main(){
     const html=await (await guest.reload()).text()
     const data=html.split('<script id="guest-data" type="application/json">')[1].split('</script>')[0]
     assert(data.includes('frontend')&&data.includes('testing'))
+    const result=JSON.parse(data).items.find(row=>row.number===1)
+    assert(!data.includes('s000000000195'))
+    assert.equal(JSON.parse(data).flow.nodes.find(n=>n.id===result.state).label,'確認済み')
+    assert.equal(result.events.filter(e=>e.kind==='step'&&e.after==='確認済み').length,1)
     assert(!['triage-test','initialTriage',issue,token,receipt].some(x=>data.includes(x)))
     console.log('PASS G1 public passkey, notice before publication, stale client rejection, idempotency and public tag projection')
     await guest.close()
@@ -87,6 +91,24 @@ async function main(){
         await fits(p)
       }
       await settings()
+      const toggle=p.locator('#triageAdvanceToggle')
+      assert.equal(await toggle.getAttribute('aria-checked'),'true')
+      assert.match(await p.innerText('#triageAdvanceTitle'),en?/initial AI triage/:/初回分類/)
+      assert.match(await p.innerText('#triageAdvanceHint'),en?/assignee/:/担当/)
+      assert.equal(await toggle.getAttribute('role'),'switch')
+      p.once('dialog',d=>d.dismiss())
+      await toggle.press('Enter')
+      await p.waitForSelector('#home:not([inert]) #triageAdvanceToggle[aria-checked="true"]')
+      for(const enabled of [false,true]){
+        p.once('dialog',d=>d.accept())
+        await toggle.press('Space')
+        await p.waitForSelector('#home:not([inert]) #triageAdvanceToggle[aria-checked="'+enabled+'"]')
+        assert(await p.locator('#autoTriageSummary').isVisible())
+        await fits(p)
+      }
+      if(!process.env.DG_TEST_UUID)await p.locator('#autoTriage').screenshot({
+        path:'artifacts/triage-advance-'+lang+'.png',animations:'disabled'})
+      console.log('PASS #195 G5',lang,width,'keyboard, cancel, off and on without replacing the runner')
       await p.goto(root+'issues/new')
       await p.waitForSelector('#tagChoices .triageHint')
       assert.match(await p.innerText('#tagChoices'),/Codex/)

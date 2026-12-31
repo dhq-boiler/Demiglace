@@ -4,14 +4,14 @@ using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 record TriageRegistration(int Revision = 0, IssueAgent? Agent = null, int Policy = 0, Guid Term = default,
-    string? Digest = null, int After = 0);
+    string? Digest = null, int After = 0, TriageAdvance? Advance = null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record TriageRegistrationEdit(string Action, [property:JsonRequired] int Revision, int Policy,
     string? Target = null, bool Consent = false);
 record TriageInbox(List<Guid> Issues);
 record InitialTagJob(Guid Request, Guid Issue, int Revision, int Registration, int Control,
     int Catalog, bool External, string State, DateTimeOffset Created, DateTimeOffset? Until = null,
-    int[]? Answer = null);
+    int[]? Answer = null, int AdvanceRevision = 0);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record TriageRunnerRequest(string Action, Guid Request = default, Guid Issue = default,
     int[]? Selection = null, string? Reason = null);
@@ -25,6 +25,8 @@ static partial class AccessApi
     {
         group.MapPost("/{id:guid}/tags/triage/automatic", (HttpContext c, Guid id, TriageRegistrationEdit input) =>
             Results.Ok(Db(c).ConfigureTriage(id, Actor(c), input)));
+        group.MapPut("/{id:guid}/tags/triage/advance", (HttpContext c, Guid id, TriageAdvanceEdit input) =>
+            Results.Ok(Db(c).ConfigureTriageAdvance(id, Actor(c), input)));
         group.MapPost("/{id:guid}/triage-runner", (HttpContext c, Guid id, TriageRunnerRequest input) =>
             Results.Ok(Db(c).RunTagTriage(id, input))).WithMetadata(new TriageRunnerEndpoint());
         issues.MapPost("/{issue:guid}/triage/requeue", (HttpContext c, Guid id, Guid issue, RetryInitialTags edit) =>
@@ -65,6 +67,7 @@ sealed partial class Store
             enabled = AuthorizedTriage(p, binding), stopped = AiControl(p.Id).Stopped,
             online = binding.Agent != null && heartbeat?.At >= DateTimeOffset.UtcNow.AddMinutes(-2),
             pending = TriageQueue(p.Id).Issues.Count,
+            advance = AdvanceStatus(p, binding, viewer),
             canEnroll = p.Members[viewer].Allows("po") && CanOwnAgent(p, viewer)
         };
     }
@@ -134,7 +137,8 @@ sealed partial class Store
         var queue = TriageQueue(p.Id);
         var reason = control.Stopped ? "stopped" : queue.Issues.Count >= MaxTriageQueue ? "full" : "queued";
         var job = new InitialTagJob(Guid.NewGuid(), item.Id, item.Revision, registration.Revision, control.Revision,
-            TagsFor(p.Id).Revision, external, reason, DateTimeOffset.UtcNow);
+            TagsFor(p.Id).Revision, external, reason, DateTimeOffset.UtcNow,
+            AdvanceRevision: registration.Advance?.Revision ?? 0);
         if (reason == "queued")
         {
             queue.Issues.Add(item.Id);
@@ -288,6 +292,7 @@ sealed partial class Store
         var owner = Load<Human>("user/" + p.Members[agent.Owner].Name) ?? throw new Denied(403);
         SetIssueTags(id, job.Issue, owner, new IssueTagEdit(current.Revision, 0, tags.Revision,
             selected.Select(i => tags.Items[i].Id).ToArray()), agent.Name);
+        AdvanceAfterTriage(p, binding, job, owner, current);
         TrackTriage(id, job with { State = "applied", Answer = selected }, agent.Owner);
         return new { job.Request, state = "applied" };
     }

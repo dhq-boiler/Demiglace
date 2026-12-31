@@ -338,6 +338,11 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 .triageHint{flex:1 0 100%;font-size:.93rem}
 #autoTriage{min-width:0;border:1px solid #879f98;border-radius:.55rem;padding:.8rem;overflow-wrap:anywhere}
 #autoTriageState{border-radius:1rem;padding:.15rem .6rem;background:#279b8019;border:1px solid #26947d;font-size:.88rem}
+#triageAdvance{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.6rem;padding-block:.8rem .35rem;margin-top:.75rem;border-top:1px solid #879f9870}
+#triageAdvance>div{flex:1 1 20rem;min-width:0}
+#triageAdvanceToggle{min-width:5.75rem;min-height:2.75rem}
+#triageAdvanceToggle[aria-checked="true"]{background:#126754;color:white;border-color:#3b957f}
+@media(prefers-reduced-motion:no-preference){#triageAdvanceToggle{transition:background-color .15s ease-out,color .15s ease-out}}
 #stopAutoTriage{margin-top:.5rem}
 #initialTagStatus{font-weight:600}
 @media(prefers-reduced-motion:no-preference){#autoTriage:not([hidden]),#initialTagStatus{animation:reveal .16s ease-out}}

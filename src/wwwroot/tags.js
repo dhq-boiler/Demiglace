@@ -178,7 +178,49 @@ const triageSettings=(()=>{
     el('triageBadge').textContent=pending?dgText('変更未保存'):on?dgText('有効'):dgText('無効')
     return pending
   }
+  const t=(ja,en)=>document.documentElement.lang==='en'?en:ja
+  const advance=el('triageAdvanceToggle')
+  function advanceStatus(automatic){
+    const rule=automatic?.advance
+    el('triageAdvance').hidden=!automatic?.registered||!rule
+    if(!automatic?.registered||!rule)return
+    const label=rule.label?dgState(rule.label):''
+    const title=t('初回分類後に状態を進める','Move after initial AI triage')
+    el('triageAdvanceTitle').textContent=label?title+' → '+label:title
+    const guide=rule.configured&&!rule.enabled?
+      t('経路が変更されたため停止中です。設定を解除し、遷移先を再確認してください。','Paused after a workflow change. Turn this off and review the destination.') :
+      !rule.target?t('初回タグが必須の状態を指定し、未対応から直接進める経路を設定してください。承認・理由・追加権限を必要とする経路や対応開始は対象外です。',
+        'Choose a status requiring initial tags and a direct path from Open. Starting work or requiring a reason, approval or additional permissions is not supported.') :
+      t('新しい課題でAIが初回タグを保存したときだけ、担当を変えずに1段進めます。保留時と手動のタグ付けでは動きません。',
+        'For new issues, move one step when AI saves the first tags. Keep the assignee. Held or manual classifications do not advance.')
+    el('triageAdvanceHint').textContent=guide+(!rule.owner&&!rule.configured&&rule.target?
+      t(' 有効化には担当AIを登録したPOの操作が必要です。',' The PO who registered the AI can enable this.'):'')
+    advance.setAttribute('aria-checked',String(rule.configured))
+    advance.textContent=rule.configured?(rule.enabled?t('有効','On'):t('停止中','Paused')):t('無効','Off')
+    advance.disabled=!rule.configured&&!rule.canEnable
+  }
+  advance.onclick=()=>run(async()=>{
+    const context=snapshot, project=selected, turn=version, rule=context?.automatic?.advance
+    if(!rule||!project||advance.disabled)return
+    if(badge())return t('先に担当と遷移先の変更を保存してください。','Save your triage settings first.')
+    const label=rule.label?dgState(rule.label):''
+    const message=rule.configured?t('初回分類後の自動遷移だけを解除しますか？','Turn off automatic status changes and keep AI triage?'):
+      t('今後の新規課題を初回タグの保存後に「'+label+'」へ進めますか？ 担当は変わりません。',
+        'Move new issues to “'+label+'” after initial AI tagging? The assignee will stay the same.')
+    if(!confirm(message))return
+    const data=await api('/'+project+'/tags/triage/advance','PUT',{
+      revision:rule.revision,registration:context.automatic.revision,policy:context.current.revision,
+      flowRevision:context.flowRevision,enabled:!rule.configured,state:rule.configured?null:rule.target
+    })
+    if(project!==selected||turn!==version||snapshot!==context)return
+    show(data)
+    status.textContent=data.automatic.advance.enabled?t('初回分類後の自動遷移を有効にしました。','Automatic status changes enabled.'):
+      t('自動遷移を解除しました。初回タグの自動分類は継続します。','Automatic status changes disabled. Initial AI tagging remains on.')
+    moveFocus(advance.disabled?el('triageReload'):advance)
+    return status.textContent
+  })
   function automatic(setting){
+    advanceStatus(setting)
     el('autoTriage').hidden=!setting
     el('stopAutoTriage').hidden=!setting?.registered
     el('autoTriageState').textContent=el('autoTriageSummary').textContent=el('autoTriageScope').textContent=''
