@@ -62,6 +62,8 @@ def excluded_purchase(description):
 MARKETS = {"asia-northeast1":"Japan","asia-northeast2":"Osaka","us-east1":"Americas","us-west1":"Americas"}
 CATEGORIES = {"cpu":("Compute","CPU"),"ram":("Compute","RAM"),"windows":("License","Google"),
               "disk":("Storage","PDStandard"),"ip":("Network","IpAddress")}
+GLOBAL_COMPONENTS = {"windows","ip"}
+GLOBAL_CATEGORIES = {CATEGORIES[component] for component in GLOBAL_COMPONENTS}
 SPOT = read_json(Path(__file__).resolve().parents[1]/"src"/"GoogleSpot.json")
 SPOT_IDS = {code for group in SPOT.values() for code in group.values()}
 
@@ -89,6 +91,13 @@ def check_product(region, component, description):
         raise ReviewError(f"Unexpected product: {region}/{component}")
 
 
+def matches_purchase(item,usage,purchase):
+    category=item["category"]
+    return category.get("usageType")==usage and all(
+        source.get("purchase",purchase)==purchase and source.get("usageType",usage)==usage
+        for source in (item,category))
+
+
 def check_category(item,component,spot):
     category=item["category"]
     family,group=CATEGORIES[component]
@@ -96,10 +105,19 @@ def check_category(item,component,spot):
     usage="Preemptible" if spot and component!="ip" else "OnDemand"
     purchase="Spot" if spot else "OnDemand"
     if (category.get("serviceDisplayName")!="Compute Engine" or category.get("resourceFamily")!=family or
-            category.get("resourceGroup")!=group or category.get("usageType")!=usage or
-            any(source.get("purchase",purchase)!=purchase or source.get("usageType",usage)!=usage
-                for source in (item,category))):
+            category.get("resourceGroup")!=group or not matches_purchase(item,usage,purchase)):
         raise ReviewError(f"Unexpected SKU category: {component}")
+
+
+def service_regions(scope):
+    if (not isinstance(scope,list) or not all(isinstance(region,str) for region in scope) or
+            len(scope)!=len(set(scope)) or "global" in scope and scope!=["global"]):
+        raise ReviewError("Ambiguous service regions")
+    return scope
+
+
+def covers_region(scope,region,component):
+    return region in scope or scope==["global"] and component in GLOBAL_COMPONENTS
 
 
 def approved_uses(approved):
@@ -134,18 +152,20 @@ def check_review(choices, wanted):
         code=item["skuId"]
         if code not in wanted:
             continue
-        if code in seen or item["category"]["usageType"]!="OnDemand":
+        if code in seen or not matches_purchase(item,"OnDemand","OnDemand"):
             raise ReviewError("Duplicate or non-OnDemand candidate")
         seen.add(code)
-        regions=item["regions"]
-        if not isinstance(regions,list) or len(set(regions))!=len(regions) or not set(regions)<=set(REGIONS):
+        regions=service_regions(item["regions"])
+        if not set(regions)<=set(REGIONS):
             raise ReviewError("Invalid candidate regions")
+        scope=service_regions(item.get("serviceRegions",regions))
         rule=PAID_TIERS.get(code)
         for region,name,desc in wanted[code]:
             check_category(item,name,False)
             if rule and (rule[0]!=name or item.get("paidFrom")!=rule[3] or desc!=rule[1]):
                 raise ReviewError(f"Tier mismatch: {region}/{name}")
-            if region not in regions or desc!=item["description"] or item["unit"]!=UNITS[name]:
+            if (region not in regions or not covers_region(scope,region,name) or
+                    desc!=item["description"] or item["unit"]!=UNITS[name]):
                 raise ReviewError(f"Candidate mismatch: {region}/{name}")
     for code,uses in wanted.items():
         if code not in seen:
@@ -206,10 +226,7 @@ def collect(rows, approved, now, *, compare_spot=False):
             raise ValueError("Ambiguous SKU")
         spot=code in SPOT_IDS
         check_category(sku,wanted[code][0][1],spot)
-        scope=sku["serviceRegions"]
-        if (not isinstance(scope,list) or not all(isinstance(s,str) for s in scope)
-                or len(scope)!=len(set(scope)) or "global" in scope and scope!=["global"]):
-            raise ReviewError("Ambiguous service regions")
+        scope=service_regions(sku["serviceRegions"])
         seen.add(code)
         info, = sku["pricingInfo"]
         start = datetime.fromisoformat(info["effectiveTime"])
@@ -231,7 +248,7 @@ def collect(rows, approved, now, *, compare_spot=False):
             raise ValueError("Out of range")
         for region,name,desc in wanted[code]:
             if (desc!=sku["description"] or expr["usageUnit"]!=UNITS[name] or
-                not (region in scope or scope==["global"])):
+                    not covers_region(scope,region,name)):
                 raise ValueError("SKU does not match review")
             target=spot_rates if spot else rates
             target[region][name]=dict(meterId=code,unit=UNITS[name],usd=format(amount,"f"),
@@ -263,11 +280,13 @@ def comparison(region, regular, spot):
 
 def candidates(rows):
     for sku in rows:
-        if sku["skuId"] in SPOT_IDS or sku["category"]["usageType"]!="OnDemand" or excluded_purchase(sku["description"]):
+        if (sku["skuId"] in SPOT_IDS or not matches_purchase(sku,"OnDemand","OnDemand") or
+                excluded_purchase(sku["description"])):
             continue
-        scope=sku["serviceRegions"]
-        if not isinstance(scope,list):
-            raise ReviewError("Invalid service regions in catalog")
+        scope=service_regions(sku["serviceRegions"])
+        category=sku["category"]
+        if scope==["global"] and (category.get("resourceFamily"),category.get("resourceGroup")) not in GLOBAL_CATEGORIES:
+            continue
         regions=[r for r in REGIONS if r in scope or scope==["global"]]
         if not regions or len(sku["pricingInfo"])!=1:
             continue
@@ -277,7 +296,8 @@ def candidates(rows):
         elif expr["usageUnit"] not in UNITS.values() or len(expr["tieredRates"])!=1:
             continue
         candidate=dict(skuId=sku["skuId"],description=sku["description"],regions=regions,
-                       unit=expr["usageUnit"],category=sku["category"])
+                       serviceRegions=scope,unit=expr["usageUnit"],category=category)
+        candidate.update({key:sku[key] for key in ("purchase","usageType") if key in sku})
         if sku["skuId"] in PAID_TIERS:
             candidate["paidFrom"]=PAID_TIERS[sku["skuId"]][3]
         yield candidate
@@ -336,10 +356,12 @@ def main():
         # The catalog can take several pages. Use the start of collection for freshness.
         if args.capture:
             wanted=approved_uses(approved)
+            selected=[item for item in pages(session,key) if item["skuId"] in wanted]
+            check_review(list(candidates(selected)),wanted)
+            collect(selected,approved,start)
             fields=("name","skuId","category","serviceRegions","description","pricingInfo")
-            rows=[{k:item[k] for k in fields} for item in pages(session,key) if item["skuId"] in wanted]
-            check_review(list(candidates(rows)),wanted)
-            collect(rows,approved,start)
+            rows=[{k:item[k] for k in fields}|{k:item[k] for k in ("purchase","usageType") if k in item}
+                  for item in selected]
             if datetime.now(timezone.utc)>=start+timedelta(minutes=15):
                 raise ValueError("Expired before capture")
             with args.capture.open("x",encoding="utf8") as out:

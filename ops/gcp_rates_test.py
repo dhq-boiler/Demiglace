@@ -175,6 +175,74 @@ class MeterTest(unittest.TestCase):
             approved[g.REGIONS[0]]["cpu"]["purchase"]="Spot"
             g.approved_uses(approved)
 
+    def test_purchase_metadata_agrees_in_collection_review_and_capture(self):
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+        rows,approved,now=sample()
+        sku=rows[2]
+        sku.update(purchase="OnDemand",usageType="OnDemand")
+        wanted=g.approved_uses(approved)
+        choices=list(g.candidates(rows))
+        self.assertEqual(choices[2]["purchase"],"OnDemand")
+        self.assertEqual(choices[2]["usageType"],"OnDemand")
+        with TemporaryDirectory() as tmp, patch.dict(os.environ,DG_GCP_CATALOG_KEY="synthetic"), \
+                patch.object(g,"pages",return_value=rows):
+            approval=Path(tmp)/"approval.json"
+            approval.write_text(json.dumps(approved))
+            output=Path(tmp)/"capture.json"
+            with patch("sys.argv",["rates","--approval",str(approval),"--capture",str(output)]):
+                g.main()
+                snapshot=g.read_json(output)
+                self.assertEqual(snapshot["rows"][2]["purchase"],"OnDemand")
+                self.assertEqual(snapshot["rows"][2]["usageType"],"OnDemand")
+                output.unlink()
+                for location,field,value in (("row","purchase","Spot"),("row","usageType","Preemptible"),
+                                             ("category","purchase","Spot"),("category","usageType",None)):
+                    with self.subTest(location=location,field=field):
+                        target=sku if location=="row" else sku["category"]
+                        previous=deepcopy(target)
+                        target[field]=value
+                        with self.assertRaises(g.ReviewError):
+                            g.collect(rows,approved,now)
+                        with self.assertRaises(g.ReviewError):
+                            g.check_review(list(g.candidates(rows)),wanted)
+                        with self.assertRaises(g.ReviewError):
+                            g.main()
+                        self.assertFalse(output.exists())
+                        target.clear()
+                        target.update(previous)
+
+        for field,value in (("purchase","Spot"),("usageType","Preemptible")):
+            with self.subTest(candidate_field=field),self.assertRaises(g.ReviewError):
+                g.check_review([*choices[:2],dict(choices[2],**{field:value}),*choices[3:]],wanted)
+
+    def test_approved_regional_rates_require_explicit_region_coverage(self):
+        rows,approved,now=sample()
+        wanted=g.approved_uses(approved)
+        valid=list(g.candidates(rows))
+        for index in (0,1,3):
+            for scope in (["global"],[g.REGIONS[1]]):
+                with self.subTest(component=index,scope=scope):
+                    wrong=deepcopy(rows)
+                    wrong[index]["serviceRegions"]=scope
+                    with self.assertRaises(ValueError):
+                        g.collect(wrong,approved,now)
+                    with self.assertRaises(g.ReviewError):
+                        g.check_review(list(g.candidates(wrong)),wanted)
+                    choices=deepcopy(valid)
+                    choices[index]["serviceRegions"]=scope
+                    with self.assertRaises(g.ReviewError):
+                        g.check_review(choices,wanted)
+
+        for index in (2,4):
+            rows[index]["serviceRegions"]=["global"]
+        choices=list(g.candidates(rows))
+        g.check_review(choices,wanted)
+        for choice in choices:
+            del choice["serviceRegions"]
+        g.check_review(choices,wanted)
+        self.assertEqual(set(g.collect(rows,approved,now)["areas"][0]["rates"]),set(g.UNITS))
+
     def test_export_only_reviewed_web_ids(self):
         from contextlib import redirect_stdout
         from io import StringIO
