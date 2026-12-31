@@ -69,7 +69,9 @@ sealed partial class Store
         var assigneeBlocked=item.State=="review" && MissingAssignee(p,item);
         var canTake=!assigneeBlocked && n==total && item.State=="review" && item.Resolution==null && stage==null && waitingFor==null &&
             state is not ("pending" or "running") && HasReviewStages(project) && HumanReviewer(p,item,user.Id);
-        return new {total,entries,request,waitingFor,sampleStep=SampleStep(project,item),legacyChecks=LegacyObservations(project,item,request),state,
+        var captureKeys=grant.CanRead("file") && request?.Response!=null
+            ? Load<CheckFile>(CaptureKey(project,issue,n))?.Keys ?? [] : null;
+        return new {total,entries,request,captureKeys,waitingFor,sampleStep=SampleStep(project,item),legacyChecks=LegacyObservations(project,item,request),state,
             reviewStage=stage,canTake,canRelease=held!=null && CurrentReviewer(p,item,held,user.Id),
             stopped=Control(project).Stopped,automatic=AutomaticReview(project,out _),
             online=Load<RunnerHeartbeat>(RunnerRoot(project)+"/pulse")?.At>DateTimeOffset.UtcNow.AddSeconds(-100),

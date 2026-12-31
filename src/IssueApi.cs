@@ -77,6 +77,12 @@ static partial class AccessApi
         MapCourt(routes);
         routes.MapGet("/{issue:guid}/rechecks",(HttpContext c,Guid id,Guid issue,int? sequence)=>
             Results.Ok(Db(c).ReviewHistory(id,issue,Actor(c),sequence)));
+        routes.MapGet("/{issue:guid}/rechecks/{sequence:int}/proof/{index:int}",
+            (HttpContext c,Guid id,Guid issue,int sequence,int index,Guid requestId)=>
+            {
+                c.Response.Headers.CacheControl="private, no-store";
+                return Results.Ok(Db(c).ReadCapture(id,issue,Actor(c).Id,sequence,index,requestId));
+            });
         routes.MapPost("/{issue:guid}/rechecks",(HttpContext c,Guid id,Guid issue,ReviewCommand input)=>
             Results.Ok(Db(c).ChangeReview(id,issue,Actor(c),input)));
         MapCycle(routes);

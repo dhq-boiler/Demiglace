@@ -45,7 +45,7 @@ sealed class ReviewBinding
     }
 }
 
-record RunnerCommand(string Action,Guid RequestId,Guid Issue,string? Outcome,string? Artifact,string? Report,ReviewFinding[]? Findings=null,CombinedAnswer? Combined=null,string? Evidence=null,string? CatalogDigest=null);
+record RunnerCommand(string Action,Guid RequestId,Guid Issue,string? Outcome,string? Artifact,string? Report,ReviewFinding[]? Findings=null,CombinedAnswer? Combined=null,string? Evidence=null,string? CatalogDigest=null,CheckPacket? Captures=null);
 record ReviewJob(Guid Issue,Guid Request);
 record ReviewLease(Guid Client,DateTimeOffset Until,bool Multiple=false,string? CombinationId=null,bool Single=false);
 record RunnerHeartbeat(DateTimeOffset At);
@@ -95,6 +95,7 @@ sealed partial class Store
             if(cmd.Action=="claim")return new {available=false};
             throw new Denied(409);
         }
+        if(cmd.Captures!=null && cmd.Action!="answer")throw new Denied(400);
         if(cmd.Action=="claim")CheckCatalogDigest(project,cmd.CatalogDigest);
         var now=DateTimeOffset.UtcNow;
         var root=RunnerRoot(project);
@@ -144,7 +145,7 @@ sealed partial class Store
             if(changed || links.Length>0 && cmd.Combined==null && cmd.Outcome!="inconclusive")
             {
                 const string reason="PRの変更または検証記録の不足により判定を保留しました。再照合してください。";
-                cmd=cmd with {Outcome="inconclusive",Combined=null,Report=reason,
+                cmd=cmd with {Outcome="inconclusive",Combined=null,Captures=null,Report=reason,
                     Findings=request.Criteria?.Select(c=>new ReviewFinding(c.Key,"inconclusive",reason)).ToArray()};
             }
             if(cmd.Report is not {Length:>0 and <=4000}) throw new Denied(400);
@@ -158,6 +159,7 @@ sealed partial class Store
             var receipt=RecordOpinion(project,item,request,actor,"demiglace-justice",claimed.Client,
                 "gpt-6.2-sol",cmd.Outcome,cmd.Artifact,cmd.Report,cmd.Findings,proof,multiple?cmd.Combined:null);
             var answered=RequestAt(key,request.Sequence);
+            if(cmd.Captures is {} captures)RecordCaptures(project,item.Id,answered,actor,captures);
             if(request.Acceptance!=null)EvaluateAcceptance(p,item,answered,cmd.Evidence);
             else FinishAiReview(p,item,answered);
             Save(root+"/cursor",new IssueCount(cursor+1));

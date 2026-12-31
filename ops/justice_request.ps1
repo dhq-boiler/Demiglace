@@ -19,6 +19,7 @@ $token=(Get-Content -LiteralPath (Join-Path $keyFolder 'runner.dpapi') -Raw).Tri
 $uri="https://demiglace.dhq-boiler.dev/api/projects/$Project/review-runner"
 $body=[Console]::In.ReadToEnd()
 $result=Invoke-RestMethod $uri -Method Post -Certificate $cert -Authentication Bearer -Token $token -MaximumRedirection 0 -TimeoutSec 18 -ContentType 'application/json' -Body $body -SkipHttpErrorCheck -StatusCodeVariable status
+if ($status -in 400,413,422) { exit 8 }
 if ($status -eq 409) { exit 9 }
 if ($status -ne 200) { exit 1 }
 $result | ConvertTo-Json -Depth 16 -Compress -EscapeHandling EscapeNonAscii

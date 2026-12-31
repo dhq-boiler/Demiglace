@@ -170,13 +170,13 @@ def save_proof(evidence,log):
     return proof
 
 
-def evaluate(root, expected, number, active, request_id=None, findings=None):
+def evaluate(root, expected, number, active, request_id=None, findings=None, captures=None):
     evidence=root.parent/'evidence'
     evidence.mkdir(exist_ok=True)
     partial=evidence/(str(uuid.UUID(request_id) if request_id else uuid.uuid4())+'.partial')
     partial.write_text(f'review={number} suite={expected} request={partial.stem}\n',encoding='ascii')
     try:
-        return evaluate_scope(root,expected,number,active,partial,findings)
+        return evaluate_scope(root,expected,number,active,partial,findings,captures)
     except Exception as exc:
         with partial.open('ab') as output:
             output.write(('\ninterrupted: '+type(exc).__name__+'\n').encode())
@@ -276,7 +276,7 @@ def cleanup_review(root,env,number):
             docker(*cleanup,'down','-v','--rmi','local',check=number in (4,88,95,97,98,99,*PROJECT_REVIEWS))
 
 
-def evaluate_scope(root, expected, number, active, partial, findings=None):
+def evaluate_scope(root, expected, number, active, partial, findings=None, captures=None):
     digest=fingerprint(root)
     if digest!=expected:
         proof=save_proof(partial.parent,partial.read_bytes()+b'fingerprint mismatch')
@@ -357,7 +357,21 @@ def evaluate_scope(root, expected, number, active, partial, findings=None):
     try:
         if not offline and number!=96:
             preflight(env,number,partial,active)
-        code,log=run(args,root,850,env,active=active,capture=partial)
+        # Capture files belong only to this fixed suite. They must never enter stdout or the model prompt.
+        with tempfile.TemporaryDirectory() as scratch:
+            dest=Path(scratch)/'captures.json'
+            if captures is not None and number in PROJECT_REVIEWS:
+                env['DG_CAPTURE_OUTPUT']=str(dest)
+            code,log=run(args,root,850,env,active=active,capture=partial)
+            if captures is not None and dest.exists():
+                if dest.is_symlink() or dest.stat().st_size>540000:
+                    raise ValueError('Invalid capture file')
+                items=json.loads(dest.read_bytes())
+                if (not isinstance(items,list) or not 1<=len(items)<=12 or
+                    len({item['key'] for item in items})!=len(items) or
+                    any(item['key'] not in markers for item in items)):
+                    raise ValueError('Unmapped captures')
+                captures.extend(items)
     finally:
         try:
             if not offline and number!=96:

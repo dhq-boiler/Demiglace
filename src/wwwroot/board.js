@@ -129,7 +129,7 @@ function statusLabel(x){
   return (states[shownState(x)]||dgText(reviewStates[shownState(x)]||x.state))+(x.resolution&&x.resolution!=='closed'?' ・ '+resolutionLabel(x):'')
 }
 let reviewTimer
-function reviewChecklist(request,legacy){
+function reviewChecklist(request,legacy,path,captureKeys){
   if(!request.criteria&&legacy?.length){
     const section=node('section','','reviewChecks')
     const list=node('ul')
@@ -160,6 +160,7 @@ function reviewChecklist(request,legacy){
     if(row){
       const evidence=document.createElement('details')
       evidence.append(node('summary',label),node('p',row.evidence))
+      if(path && criterion.key!=='assessment')reviewCapture(evidence,request,path,i,captureKeys)
       item.append(evidence)
     }else item.append(node('span',label))
     list.append(item)
@@ -301,7 +302,7 @@ async function refreshRechecks(sequence){
         const proof=document.createElement('details')
         proof.append(node('summary',dgText('要件適合チェックの報告と証拠のハッシュ')),node('p',a.report),
           node('small',dgText('成果物 SHA-256　')+a.artifact+dgText(' ／ 報告 SHA-256　')+a.digest))
-        box.append(node('strong',outcome[a.outcome]+'　'+a.account+' ／ '+a.model),reviewChecklist(r,data.legacyChecks),proof)
+        box.append(node('strong',outcome[a.outcome]+'　'+a.account+' ／ '+a.model),reviewChecklist(r,data.legacyChecks,path,data.captureKeys),proof)
       }else if(state!=='cancelled')box.append(reviewChecklist(r))
       if(r.sequence>1)add(dgText('前の依頼'),()=>refreshRechecks(r.sequence-1))
       if(r.sequence<total)add(dgText('次の依頼'),()=>refreshRechecks(r.sequence+1))
