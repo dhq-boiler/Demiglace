@@ -142,29 +142,37 @@ def inventory(lease, credentials, until, *, verify_bindings=False, verify_source
         "Snapshot": [("volume-id", disk)],
     }
     found = {}
-    with closing(recovery_client("ec2",region,credentials)) as ec2:
-        for api, field, kind, name, prefix in SOURCES:
-            method = getattr(ec2, "describe_" + api)
-            for attr, value in [("tag:Attempt", attempt), *filters[kind]]:
-                if value is None:
-                    continue
-                args = dict(Filters=[dict(Name=attr, Values=[value])])
-                if kind == "Snapshot":
-                    args["OwnerIds"] = ["self"]
-                owner = account if verify_source is not None else None
-                for item in pages(method, args, field, until, owner=owner):
-                    if verify_bindings:
-                        require_bindings(lease, kind, item)
-                    if verify_source is not None:
-                        verify_source(kind, attr, item)
-                    row = resource(item, kind, name, prefix)
-                    require(found.setdefault(row["id"], row) == row)
+    unexpected_vm = False
+    try:
+        with closing(recovery_client("ec2",region,credentials)) as ec2:
+            for api, field, kind, name, prefix in SOURCES:
+                method = getattr(ec2, "describe_" + api)
+                for attr, value in [("tag:Attempt", attempt), *filters[kind]]:
+                    if value is None:
+                        continue
+                    args = dict(Filters=[dict(Name=attr, Values=[value])])
+                    if kind == "Snapshot":
+                        args["OwnerIds"] = ["self"]
+                    owner = account if verify_source is not None else None
+                    for item in pages(method, args, field, until, owner=owner):
+                        if kind == "Vm" and valid_id(item.get(name), prefix) and item[name] != vm:
+                            unexpected_vm = True
+                        if verify_bindings:
+                            require_bindings(lease, kind, item)
+                        if verify_source is not None:
+                            verify_source(kind, attr, item)
+                        row = resource(item, kind, name, prefix)
+                        require(found.setdefault(row["id"], row) == row)
+    except Exception as error:
+        # A later query failure must not erase an already observed identity conflict.
+        if unexpected_vm:
+            raise InventoryConflict("unexpected instance") from error
+        raise
+    if unexpected_vm:
+        raise InventoryConflict("unexpected instance")
     require(monotonic() < until)
     # 空の照会結果だけでは作成直後の反映遅延と終了を区別できない。
-    # 台帳外の終了済み VM も、作成拒否や単一 VM という前提と矛盾する。
     terminated = {r["id"] for r in found.values() if r["state"] == "terminated"}
-    if terminated and terminated != {vm}:
-        raise InventoryConflict("unexpected terminated instance")
     return bool(terminated), [r for r in found.values() if r["id"] not in terminated]
 
 

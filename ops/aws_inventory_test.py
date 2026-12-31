@@ -73,7 +73,7 @@ class InventoryFixture(unittest.TestCase):
         self.ec2.assert_no_pending_responses()
         return result
 
-    def queue(self, state="running", extras=None, vm_fields=None):
+    def queue(self, state="running", extras=None, vm_fields=None, *, second_vm=None):
         self.identity()
         tag = ("tag:Attempt", self.attempt)
         for api, field, filters in [
@@ -91,6 +91,10 @@ class InventoryFixture(unittest.TestCase):
                 data = (extras or {}).get((api, name), [])
                 if api == "instances" and state:
                     data = [dict(Instances=[dict(InstanceId=self.vm, State=dict(Name=state), Tags=self.tags, **(vm_fields or {}))])]
+                if api == "instances" and name == "client-token" and second_vm is not None:
+                    self.ec2.add_response("describe_instances", dict(Reservations=data, NextToken="second"), args.copy())
+                    args["NextToken"] = "second"
+                    data = [dict(Instances=[second_vm])]
                 if name == "volume-id" and api == "volumes":
                     self.ec2.add_response("describe_volumes", dict(Volumes=[], NextToken="second"), args.copy())
                     args["NextToken"] = "second"
@@ -98,6 +102,67 @@ class InventoryFixture(unittest.TestCase):
 
 
 class InventoryTest(InventoryFixture):
+    def test_second_page_keeps_the_original_vm(self):
+        same = dict(InstanceId=self.vm, State=dict(Name="running"), Tags=self.tags)
+        self.queue(second_vm=same)
+        scan = self.scan()
+        self.assertTrue(scan["complete"])
+        self.assertFalse(scan["instanceGone"])
+        self.assertEqual([r["id"] for r in scan["resources"]], [self.vm])
+        self.assertFalse((self.folder/"inventory-conflict.json").exists())
+
+    def test_later_query_failure_does_not_hide_an_unexpected_vm(self):
+        self.identity()
+        by_tag = dict(Filters=[dict(Name="tag:Attempt", Values=[self.attempt])])
+        by_token = dict(Filters=[dict(Name="client-token", Values=[self.attempt])])
+        by_id = dict(Filters=[dict(Name="instance-id", Values=[self.vm])])
+        extra = dict(InstanceId="i-abcdef01", State=dict(Name="running"), Tags=self.tags)
+        self.ec2.add_response("describe_instances", dict(Reservations=[]), by_tag)
+        self.ec2.add_response("describe_instances", dict(Reservations=[], NextToken="second"), by_token)
+        self.ec2.add_response("describe_instances", dict(Reservations=[dict(Instances=[extra])]),
+                              dict(by_token, NextToken="second"))
+        self.ec2.add_response("describe_instances", dict(Reservations=[]), by_id)
+        self.ec2.add_client_error("describe_volumes", "RequestLimitExceeded", expected_params=by_tag)
+        with self.assertRaisesRegex(ValueError, "unexpected instance"):
+            self.scan()
+        self.ec2.assert_no_pending_responses()
+        self.assertTrue((self.folder/"inventory-conflict.json").is_file())
+
+    def test_live_vm_on_second_page_invalidates_empty_sequence_after_restart(self):
+        self.queue("terminated")
+        self.scan()
+        self.assertEqual(self.watch(), "Inspect")
+        journal = self.folder/"journal.json"
+        prior = json.loads(journal.read_bytes())
+        prior["decision"]["state"]["firstEmpty"] = (datetime.now(timezone.utc)-timedelta(seconds=40)).isoformat()
+        key = self.lease["plan"]["key"]
+        # Simulate both destinations already acknowledging these deliveries, without contacting them.
+        prior["deliveries"] = [dict(admin=True, webhook=True, body=dict(attempt=key["id"], run=key["run"],
+            region=key["scope"]["region"], reason=reason, at=prior["at"], elapsedSeconds=180,
+            remaining=["Unknown"], observed=None)) for reason in ("contradictory-inventory", "closed")]
+        self.save("journal", prior)
+
+        for state in ("pending", "running"):
+            with self.subTest(state=state):
+                extra = dict(InstanceId="i-abcdef01", State=dict(Name=state), Tags=self.tags)
+                self.queue("terminated", second_vm=extra)
+                with self.assertRaisesRegex(ValueError, "unexpected instance"):
+                    self.scan()
+                self.ec2.assert_no_pending_responses()
+                conflict_path = self.folder/"inventory-conflict.json"
+                conflict = conflict_path.read_bytes()
+                self.queue("terminated")
+                fresh = self.scan()
+                self.assertTrue(fresh["instanceGone"])
+                self.assertEqual(fresh["resources"], [])
+                self.assertEqual(conflict_path.read_bytes(), conflict)
+                self.assertEqual(self.watch(), "Inspect")
+                current = json.loads(journal.read_bytes())
+                self.assertEqual(datetime.fromisoformat(current["decision"]["state"]["firstEmpty"]),
+                                 datetime.fromisoformat(fresh["at"]))
+                self.assertEqual(current["deliveries"], prior["deliveries"])
+                self.save("journal", prior)
+
     def test_conflict_between_polls_survives_new_scan_and_watcher_restart(self):
         self.queue("terminated")
         self.scan()
