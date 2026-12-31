@@ -1,3 +1,6 @@
+mod installed;
+mod job;
+mod recovery;
 use sha2::{Digest, Sha256};
 use std::env;
 use std::fs::{self, File};
@@ -29,11 +32,14 @@ fn runner(root: &Path) -> Command {
     cmd
 }
 
-fn check_space(available: u64, archive: u64, expanded: u64) -> Result<()> {
+fn check_space(available: u64, archive: u64, expanded: u64, replay: u64) -> Result<()> {
     const MIB: u64 = 1024 * 1024;
+    if archive == 0 || expanded == 0 || replay == 0 {
+        return Err("配布サイズが不正です。".into());
+    }
     let required = archive
         .checked_add(expanded)
-        .and_then(|bytes| bytes.checked_add(1024 * MIB))
+        .and_then(|bytes| bytes.checked_add(replay))
         .ok_or("配布サイズが不正です。")?;
     if available < required {
         return Err(format!(
@@ -69,17 +75,24 @@ fn preflight(parent: &Path, system: &Path) -> Result<()> {
     {
         return Err(io::Error::last_os_error().into());
     }
-    check_space(free, SIZE.parse()?, env!("KIT_EXPANDED").parse()?)
+    check_space(
+        free,
+        SIZE.parse()?,
+        env!("KIT_EXPANDED").parse()?,
+        env!("KIT_REPLAY").parse()?,
+    )
 }
 
-fn install(source: &Path, target: &Path) -> Result<()> {
+fn install(source: &Path, target: &Path, mode: Option<&str>) -> Result<()> {
     let parent = target.parent().unwrap();
     fs::create_dir_all(parent)?;
+    let _parent = installed::pin(parent, true)?;
     let _guard = File::options()
         .write(true)
         .create(true)
         .truncate(false)
         .share_mode(0)
+        .custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT)
         .open(parent.join("kit-install.lock"))
         .map_err(|e| {
             if e.raw_os_error() == Some(32) {
@@ -91,7 +104,7 @@ fn install(source: &Path, target: &Path) -> Result<()> {
                 e
             }
         })?;
-    if target.exists() {
+    if recovery::exists(target)? {
         return Err("登録済みです。WindowsKit 内の Run.exe を使用してください。".into());
     }
     let port: u16 = fs::read_to_string(source.join("port.txt"))?
@@ -99,12 +112,26 @@ fn install(source: &Path, target: &Path) -> Result<()> {
         .parse()?;
     let server = format!("https://127.0.0.1:{port}");
     let cert = source.join("server.pem");
+    let resume = matches!(mode, Some("--resume-install" | "--confirm-install"));
+    let work = recovery::Work::open(parent, resume)?;
+    if resume {
+        work.verify_pairing(&server, &cert, mode == Some("--confirm-install"))?;
+    } else if let Err(error) = prepare(&work, parent, &server, &cert) {
+        work.discard()?;
+        return Err(error);
+    }
+    work.commit(target)?;
+    println!(
+        "登録完了。次回は {} を開いてください。",
+        target.join("Run.exe").display()
+    );
+    Ok(())
+}
+
+fn prepare(work: &recovery::Work, parent: &Path, server: &str, cert: &Path) -> Result<()> {
     let system =
         PathBuf::from(env::var_os("SystemRoot").ok_or("Windows required")?).join("System32");
     preflight(parent, &system)?;
-    let work = tempfile::Builder::new()
-        .prefix("kit-install-")
-        .tempdir_in(parent)?;
     let zip = work.path().join("kit.zip");
     let stage = work.path().join("client");
     let code = if io::stdin().is_terminal() {
@@ -146,7 +173,7 @@ fn install(source: &Path, target: &Path) -> Result<()> {
                 "*",
                 "--cacert",
             ])
-            .arg(&cert)
+            .arg(cert)
             .args(["--max-time", "180", "--max-filesize", SIZE, "--output"])
             .arg(&zip)
             .args([
@@ -181,41 +208,9 @@ fn install(source: &Path, target: &Path) -> Result<()> {
     fs::copy(cert, stage.join("server.pem"))?;
     fs::write(stage.join("server.txt"), server)?;
     fs::copy(env::current_exe()?, stage.join("Run.exe"))?;
-    send(runner(&stage).arg("pair"), &format!("{code}\n"))?;
-    fs::rename(stage, target)?;
-    work.close()?;
-    println!(
-        "登録完了。次回は {} を開いてください。",
-        target.join("Run.exe").display()
-    );
-    Ok(())
-}
-
-fn contain_playback() -> io::Result<()> {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::{JobObjects::*, Threading::GetCurrentProcess};
-    unsafe {
-        let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
-        if job.is_null() {
-            return Err(io::Error::last_os_error());
-        }
-        let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-        limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-        if SetInformationJobObject(
-            job,
-            JobObjectExtendedLimitInformation,
-            (&raw const limits).cast(),
-            std::mem::size_of_val(&limits) as u32,
-        ) == 0
-            || AssignProcessToJobObject(job, GetCurrentProcess()) == 0
-        {
-            let error = io::Error::last_os_error();
-            CloseHandle(job);
-            return Err(error);
-        }
-        // Closing the last handle here would kill the launcher itself.
-        Ok(())
-    }
+    let _verified = installed::verify(&stage, false)?;
+    work.begin_pairing()?;
+    send(runner(&stage).arg("pair"), &format!("{code}\n"))
 }
 
 fn start() -> Result<()> {
@@ -223,15 +218,44 @@ fn start() -> Result<()> {
     let source = exe.parent().unwrap();
     let target = PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA required")?)
         .join("Demiglace/WindowsKit");
-    if source != target {
-        install(source, &target)?;
-        if env::args().nth(1).as_deref() == Some("--pair-only") {
+    let mode = env::args().nth(1);
+    let installed = source == target;
+    match (installed, mode.as_deref()) {
+        (_, None)
+        | (false, Some("--pair-only" | "--resume-install" | "--confirm-install"))
+        | (true, Some("--verify-only" | "--check" | "--once")) => (),
+        (true, Some("--layout" | "--layout-once")) if env::args_os().len() == 2 => (),
+        _ => return Err("起動オプションと導入先を確認してください。".into()),
+    }
+    job::contain_children()?;
+    if !installed {
+        install(source, &target, mode.as_deref())?;
+        if mode.is_some() {
             return Ok(());
         }
     }
-    contain_playback()?;
-    println!("再生依頼を最大10分間待ちます。");
-    let result = runner(&target).status()?;
+    let _verified = installed::verify(&target, true)?;
+    let mut command = runner(&target);
+    match mode.as_deref() {
+        Some("--verify-only") => {
+            command.arg("verify");
+        }
+        Some("--check") => {
+            command.arg("check");
+        }
+        Some("--once") => {
+            command.arg("once");
+        }
+        Some("--layout") => {
+            command.arg("layout");
+        }
+        Some("--layout-once") => {
+            command.arg("layout-once");
+        }
+        None => (),
+        _ => return Err("起動オプションを確認してください。".into()),
+    }
+    let result = command.status()?;
     if result.code() == Some(20) {
         if io::stdin().is_terminal() {
             eprintln!("Enter で閉じます。");
@@ -247,11 +271,13 @@ fn start() -> Result<()> {
 
 #[test]
 fn reserve_playback_space_before_download() {
-    let exact = (1_u64 << 30) + 300;
-    assert!(check_space(exact, 100, 200).is_ok());
-    assert!(check_space(exact - 1, 100, 200).is_err());
-    assert!(check_space(u64::MAX, u64::MAX, 1).is_err());
-    assert!(check_space(u64::MAX, 0, u64::MAX).is_err());
+    let replay: u64 = env!("KIT_REPLAY").parse().unwrap();
+    let exact = replay + 300;
+    assert!(check_space(exact, 100, 200, replay).is_ok());
+    assert!(check_space(exact - 1, 100, 200, replay).is_err());
+    assert!(check_space(u64::MAX, u64::MAX, 1, replay).is_err());
+    assert!(check_space(u64::MAX, 1, 2, u64::MAX).is_err());
+    assert!(check_space(u64::MAX, 1, 2, 0).is_err());
 }
 
 fn main() {

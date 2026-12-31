@@ -14,6 +14,17 @@ from uuid import uuid4
 _create = c.WinDLL("kernel32", use_last_error=True).CreateFileW
 _create.argtypes = [w.LPCWSTR,w.DWORD,w.DWORD,w.LPVOID,w.DWORD,w.DWORD,w.HANDLE]
 _create.restype = w.HANDLE
+_free = c.WinDLL("kernel32", use_last_error=True).GetDiskFreeSpaceExW
+_free.argtypes = [w.LPCWSTR, c.POINTER(c.c_ulonglong), c.POINTER(c.c_ulonglong), c.POINTER(c.c_ulonglong)]
+_free.restype = w.BOOL
+
+
+def available_bytes(path):
+    # Total free space can exceed the caller's quota.
+    available = c.c_ulonglong()
+    if not _free(str(path), c.byref(available), None, None):
+        raise c.WinError(c.get_last_error())
+    return available.value
 
 
 def _plain(path, directory):
@@ -82,7 +93,16 @@ def recover():
         try:
             _plain(marker, False)
             with _exclusive(marker, False) as lock:
-                _remove(base/marker.stem, lock)
+                root = base/marker.stem
+                try:
+                    root.lstat()
+                except FileNotFoundError:
+                    # A crash between removal of the directory and its lease leaves only the marker.
+                    if not re.fullmatch(rb"Demiglace/trial/v1 " + marker.stem.encode() + rb" \d+ \d+ \d+\n",
+                                        lock.read(257)):
+                        continue
+                else:
+                    _remove(root, lock)
             marker.unlink(missing_ok=True)
             recovered += 1
         except (OSError, ValueError) as error:
@@ -91,6 +111,10 @@ def recover():
     if recovered:
         print("Windows Kit: 残置回収", recovered,flush=True)
     return recovered
+
+
+class CleanupPending(RuntimeError):
+    pass
 
 
 @contextmanager
@@ -105,27 +129,38 @@ def workspace(attempt=None):
             lock.write(_identity(root))
             lock.flush()
             os.fsync(lock.fileno())
+            pending = False
             try:
                 yield root, lock
+            except CleanupPending:
+                # A process may still be writing. Leave recovery to the next locked startup.
+                pending = True
+                raise
             finally:
-                _remove(root, lock)
+                if not pending:
+                    _remove(root, lock)
     finally:
         if not root.exists():
             marker.unlink(missing_ok=True)
 
 
-def run_child(lock, args, *, timeout, **options):
+def locked_process(lock, args, **options):
     # A child may outlive the runner. Keep the exclusive lease until its last handle closes.
     handle = msvcrt.get_osfhandle(lock.fileno())
     startup = subprocess.STARTUPINFO(lpAttributeList={"handle_list":[handle]})
     os.set_handle_inheritable(handle, True)
     try:
-        process = subprocess.Popen(args, startupinfo=startup, close_fds=True, **options)
+        return subprocess.Popen(args, startupinfo=startup, close_fds=True, **options)
     finally:
         os.set_handle_inheritable(handle, False)
-    with process:
+
+
+def run_child(lock, args, *, timeout, input=None, **options):
+    if input is not None:
+        options["stdin"] = subprocess.PIPE
+    with locked_process(lock, args, **options) as process:
         try:
-            stdout, _ = process.communicate(timeout=timeout)
+            stdout, _ = process.communicate(input=input, timeout=timeout)
         except BaseException:
             process.kill()
             process.wait()

@@ -60,7 +60,8 @@ public sealed partial class FleetInventory : IDisposable
         clock=time;
     }
 
-    internal async Task<InventoryResult> InspectAsync(string accessToken,bool creationSettled,CancellationToken token)
+    internal async Task<InventoryResult> InspectAsync(string accessToken,bool creationSettled,CancellationToken token,
+        GoogleOperation? google=null)
     {
         await gate.WaitAsync(token);
         try
@@ -80,7 +81,7 @@ public sealed partial class FleetInventory : IDisposable
                 if(plan.Key.Scope.Provider==Provider.Azure)
                     await AzureAsync(accessToken,found,budget.Token);
                 else
-                    await GoogleAsync(accessToken,found,budget.Token);
+                    await GoogleAsync(accessToken,found,budget.Token,google);
                 token.ThrowIfCancellationRequested();
                 if(clock.GetElapsedTime(tick)>=Interval || clock.GetUtcNow()<started)
                     throw new InvalidDataException();
@@ -106,13 +107,23 @@ public sealed partial class FleetInventory : IDisposable
         finally {gate.Release();}
     }
 
-    async Task<JsonDocument> PageAsync(Uri uri,string bearer,CancellationToken token,Action<DateTimeOffset>? defer=null)
+    async Task<JsonDocument> PageAsync(Uri uri,string bearer,CancellationToken token,Action<DateTimeOffset>? defer=null)=>
+        await ReadPage(uri,bearer,token,defer,false)??throw new InvalidDataException();
+
+    async Task<JsonDocument?> ReadPage(Uri uri,string bearer,CancellationToken token,Action<DateTimeOffset>? defer,bool probeVm)
     {
         using var req=new HttpRequestMessage(HttpMethod.Get,uri);
         req.Headers.Authorization=new AuthenticationHeaderValue("Bearer",bearer);
         using var response=await client.SendAsync(req,token);
         if(defer!=null && response.Headers.RetryAfter is {} retry)
             defer(retry.Date??clock.GetUtcNow().Add(retry.Delta??TimeSpan.Zero));
+        if(probeVm && response.StatusCode==HttpStatusCode.NotFound && response.Headers.RetryAfter==null)
+        {
+            using var error=JsonDocument.Parse(await response.Content.ReadAsByteArrayAsync(token),
+                new JsonDocumentOptions{MaxDepth=48,AllowDuplicateProperties=false});
+            if(error.RootElement.TryGetProperty("error",out var problem) &&
+                Field(problem,"code")=="ResourceNotFound")return null;
+        }
         if(response.StatusCode!=HttpStatusCode.OK)throw new InvalidDataException();
         var data=await response.Content.ReadAsByteArrayAsync(token);
         return JsonDocument.Parse(data,new JsonDocumentOptions{MaxDepth=48,AllowDuplicateProperties=false});
@@ -177,7 +188,7 @@ public sealed partial class FleetInventory : IDisposable
         return true;
     }
 
-    async Task GoogleAsync(string bearer,List<Resource> found,CancellationToken token)
+    async Task GoogleAsync(string bearer,List<Resource> found,CancellationToken token,GoogleOperation? operation)
     {
         var scope=plan.Key.Scope;
         string prefix=$"/compute/v1/projects/{account}/";
@@ -240,6 +251,8 @@ public sealed partial class FleetInventory : IDisposable
                     var serial=Field(item,"id");
                     if(!ulong.TryParse(serial,NumberStyles.None,CultureInfo.InvariantCulture,out var number) || number==0)
                         throw new InvalidDataException();
+                    if(kind==ResourceKind.Vm && operation!=null &&
+                        (name!=$"dg-{plan.Key.Id:N}" || serial!=operation.TargetId))local=false;
                     Add(found,id+"#"+serial,kind,item,"labels",local);
                 }
             }

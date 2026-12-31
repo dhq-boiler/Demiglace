@@ -1,16 +1,49 @@
 """Check reference-only meter files in an isolated local Compose project."""
+from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 import json
 import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from uuid import uuid4
 
 from aws_transfer_test import setup_project
 
 
-def exercise(compose, base, source):
+def crosses_month(now, minutes):
+    local=now.astimezone(timezone(timedelta(hours=9)))
+    return local.month!=(local+timedelta(minutes=minutes)).month
+
+
+@contextmanager
+def price_clock(base, now):
+    # Two 30-minute trials must fit in one budget month. Allow an hour for fixture setup.
+    if not crosses_month(now,120):
+        yield [], datetime
+        return
+
+    import azure_rates, gcp_rates_test
+    class PriceTime(datetime):
+        @classmethod
+        def now(cls,tz=None):
+            return super().now(tz)+timedelta(hours=2)
+
+    # Only the disposable web image reads the shifted clock. Keep the pricing rules,
+    # session expiry, TLS and host clocks intact. quote_month_test covers the cutoff.
+    source=Path(__file__).resolve().parents[1]
+    before,after=(source/"Dockerfile").read_text(encoding="utf-8").split("RUN dotnet publish src ")
+    dockerfile=before+"""RUN sed -i 's/var now=DateTimeOffset[.]UtcNow;/var now=DateTimeOffset.UtcNow.AddHours(2);/' src/PublicEstimate.cs src/PublicRates.cs
+RUN dotnet publish src """+after
+    overlay=base/"rates-clock.json"
+    build={"dockerfile_inline":dockerfile.replace("$","$$")}
+    overlay.write_text(json.dumps({"services":{"web":{"build":build}}}),encoding="utf-8")
+    with patch.object(azure_rates,"datetime",PriceTime), patch.object(gcp_rates_test,"datetime",PriceTime):
+        yield ["-f",str(overlay)], PriceTime
+
+
+def exercise(compose, base, source, clock=datetime):
     folder=base/"public"
     url,cert,web,api,project,reader,owner=setup_project(compose,base)
     path=project+"/cloud/rates"
@@ -20,6 +53,9 @@ def exercise(compose, base, source):
 
     try:
         api(path,user=reader,expect=403)
+        server=datetime.fromisoformat(api(path)["at"])
+        assert abs((server-clock.now(timezone.utc)).total_seconds())<30 and not crosses_month(server,60)
+        print("PASS pricing fixture fits a full hour in one JST month",server.isoformat(),flush=True)
         assert set(states().values())=={"unconfigured"}
         estimates=project+"/cloud/reference-quotes"
         sample=dict(minutes=30,count=2,yenPerUsd=150,taxPercent=10,awsIp=.005,awsTransfer=.1,
@@ -109,16 +145,17 @@ def exercise(compose, base, source):
         azure=json.loads(az.read_bytes())
         missing=json.loads(az.read_bytes())
         del missing["areas"][0]["rates"]["E10"]
+        missing["areas"][0]["missing"]=["E10"]
         az.write_text(json.dumps(missing))
         result=api(estimates,"POST",sample)
         assert next(r for r in result["rows"] if r["id"]=="azure-japaneast")["excluded"]=="price"
         assert api(project+"/cloud/quotes/"+saved["id"])==saved
-        azure["retrieved"]=(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat()
+        azure["retrieved"]=(clock.now(timezone.utc)+timedelta(hours=1)).isoformat()
         azure["expires"]=(datetime.fromisoformat(azure["retrieved"])+timedelta(minutes=15)).isoformat()
         az.write_text(json.dumps(azure))
         assert states()["azure"]=="invalid"
         aws_data=json.loads(aws.read_bytes())
-        aws_data["retrieved"]=(datetime.now(timezone.utc)-timedelta(minutes=20)).isoformat()
+        aws_data["retrieved"]=(clock.now(timezone.utc)-timedelta(minutes=20)).isoformat()
         aws.write_text(json.dumps(aws_data))
         assert states()==dict(aws="expired",azure="invalid",gcp="unconfigured")
         expired=api(estimates,"POST",sample)
@@ -152,7 +189,7 @@ def exercise(compose, base, source):
         assert states()["aws"]=="invalid"
         print("PASS stale, future, corrupt, oversized, meter, unit, price and provider isolation",flush=True)
         # The live snapshots expire. Keep the budget boundaries reproducible with synthetic prices.
-        now=datetime.now(timezone.utc)-timedelta(seconds=30)
+        now=clock.now(timezone.utc)-timedelta(seconds=30)
         for file in (aws,az):
             data=json.loads((source/file.name).read_bytes())
             data["retrieved"]=now.isoformat()
@@ -163,6 +200,85 @@ def exercise(compose, base, source):
                     meter["effective"]="2020-01-01" if file==aws else "2020-01-01T00:00:00Z"
                     meter["end"]=None
             file.write_text(json.dumps(data))
+        original_azure=az.read_bytes()
+        from azure_rates_test import synthetic_prices
+        marked_azure=synthetic_prices(compare_spot=False)
+        az.write_text(json.dumps(marked_azure))
+        assert states()["azure"]=="available"
+        valid_request=dict(sample,selection="azure",minutes=1,count=1)
+        prior=api(estimates,"POST",valid_request)
+        assert prior["selected"].startswith("azure-")
+        assert len([row for row in prior["rows"] if row["id"].startswith("azure-")])==4
+        partial=json.loads(json.dumps(marked_azure))
+        observed=clock.now(timezone.utc)-timedelta(minutes=1)
+        partial.update(retrieved=observed.isoformat(),expires=(observed+timedelta(minutes=15)).isoformat())
+        del partial["areas"][0]["rates"]["E10"]
+        partial["areas"][0]["missing"]=["E10"]
+        partial["areas"][1]["rates"]["IPv4"]["end"]=(observed+timedelta(seconds=20)).isoformat()
+        az.write_text(json.dumps(partial))
+        assert states()["azure"]=="partial", states()
+        by_id={r["id"]:r for r in api(estimates,"POST",valid_request)["rows"]}
+        assert by_id["azure-japaneast"]["excluded"]=="price"
+        assert by_id["azure-japanwest"]["excluded"]=="expired"
+        assert not by_id["azure-eastus"].get("excluded")
+        subprocess.run(["node","ops/public_rates_ux.cjs"],check=True,timeout=60,
+            env=dict(os.environ,NODE_PATH=str(Path("artifacts/ui/node_modules").resolve())),
+            input=json.dumps(dict(url=url.removesuffix("/api/projects"),owner=owner,azurePartial=True)).encode())
+        print("PASS missing E10 and expired IPv4 exclude only the two affected Azure regions",flush=True)
+        az.write_text(json.dumps(synthetic_prices(compare_spot=True)))
+        assert states()["azure"]=="invalid"
+        assert not api(estimates,"POST",valid_request).get("selected")
+        print("PASS all four Azure regions from collector accepted, separate Spot report refused",flush=True)
+        for level,extra in [("catalog",dict(purchase="Spot")),("catalog",dict(spotPrices=[])),
+                            ("area",dict(purchase="Reservation")),("area",dict(missing=["E10"])),
+                            ("vm",dict(purchase="Spot")),("vm",dict(meterName="D2s v5 Spot")),
+                            ("vm",dict(os="Linux")),("disk",dict(purchase="Spot")),
+                            ("ip",dict(priority="Spot")),("rate",{"Standard_D2s_v5 Spot":{}}),
+                            ("url",None),("region",None),("filter",None)]:
+            altered=json.loads(original_azure) if level=="catalog" else json.loads(json.dumps(marked_azure))
+            area=altered["areas"][0]
+            rates=area["rates"]
+            if level=="url":
+                area["urls"][0]+="&purchase=Spot"
+            elif level=="region":
+                area["urls"][1]=altered["areas"][1]["urls"][1]
+            elif level=="filter":
+                area["urls"][2]=area["urls"][1]
+            else:
+                target={"catalog":altered,"area":area,"vm":rates["Standard_D2s_v5"],
+                        "disk":rates["E10"],"ip":rates["IPv4"],"rate":rates}[level]
+                target.update(extra)
+            az.write_text(json.dumps(altered))
+            assert states()["azure"]=="invalid", (level,extra,states())
+            assert not api(path)["catalogs"][1]["rows"]
+            refused=api(estimates,"POST",valid_request)
+            assert not refused.get("selected") and refused["publicBasis"]["catalogStates"]["azure"]=="invalid"
+            assert {o["scope"]["provider"] for o in refused["input"]["offers"]}=={"aws"}
+        assert api(project+"/cloud/quotes/"+prior["id"])==prior
+        az.write_bytes(original_azure)
+        assert states()["azure"]=="available"
+        print("PASS Azure Spot, conflicting missing meters and wrong filters refused without fallback or history changes",flush=True)
+        original_aws=json.loads(aws.read_bytes())
+        marked=dict(original_aws,purchase="OnDemand")
+        aws.write_text(json.dumps(marked))
+        valid_aws=states()["aws"]
+        assert valid_aws in ("partial","available")
+        for level,extra in [("catalog",dict(purchase="Spot")),("area",dict(historicalOnly=True)),
+                            ("vm",dict(purchase="Spot")),("disk",dict(source="ec2:DescribeSpotPriceHistory")),
+                            ("vm",dict(intervals=[])),("vm",dict(MarketOption="Spot"))]:
+            altered=json.loads(json.dumps(marked))
+            region=altered["areas"][0]
+            target={"catalog":altered,"area":region,"vm":region["rates"]["m6i.large"],"disk":region["rates"]["gp3"]}[level]
+            target.update(extra)
+            aws.write_text(json.dumps(altered))
+            assert states()["aws"]=="invalid", (level,extra)
+            assert not api(path)["catalogs"][0]["rows"]
+            refused=api(estimates,"POST",dict(sample,selection="aws"))
+            assert not refused.get("selected") and refused["publicBasis"]["catalogStates"]["aws"]=="invalid"
+            assert {o["scope"]["provider"] for o in refused["input"]["offers"]}=={"azure"}
+        aws.write_text(json.dumps(original_aws))
+        assert states()["aws"]==valid_aws
+        print("PASS mixed Spot history rejected at catalog, region, instance and disk without fallback",flush=True)
         fixed=dict(sample,yenPerUsd=100,taxPercent=0,awsIp=.01,awsTransfer=0,azureTransfer=0,
                    videoStorage=0,other=3.98,usedYen=2000)
         fractional=api(estimates,"POST",dict(fixed,minutes=1,count=3,yenPerUsd=1,other=0,usedYen=0))
@@ -175,6 +291,7 @@ def exercise(compose, base, source):
         assert api(project+"/cloud/quotes/"+over["id"])==over
         print("PASS 0.16 yen quote needs three one-yen holds at monthly cap",flush=True)
         limit=api(estimates,"POST",fixed)
+        assert not crosses_month(datetime.fromisoformat(limit["at"]),fixed["minutes"]*fixed["count"])
         assert len(limit["rows"])==12 and limit["selected"]
         assert all(r["trialYen"]==500 and r["totalYen"]==1000 for r in limit["rows"])
         for change,reason in [({"other":3.98000001},"trialCap"),({"usedYen":2000.01},"monthlyCap")]:
@@ -302,6 +419,16 @@ def exercise(compose, base, source):
         from gcp_rates_test import shared_sample
         (folder/"gcp.json").write_text(json.dumps(g.collect(*shared_sample())))
         assert states()["gcp"]=="available"
+        approval=g.web_ids(g.approved_uses(shared_sample()[1]))
+        mixed=g.collect(*shared_sample())
+        approval["asia-northeast1/cpu"]="8952-5D4F-2594"
+        mixed["areas"][0]["rates"]["cpu"]["meterId"]=approval["asia-northeast1/cpu"]
+        (folder/"gcp.json").write_text(json.dumps(mixed))
+        compose("up","-d","--no-deps","--wait","web",reviewed=json.dumps(approval))
+        assert states()["gcp"]=="invalid" and states()["azure"]!="invalid"
+        assert not timed(selection="gcp",gcpTransfer=0).get("selected")
+        print("PASS Spot CPU refused even when both regional approval and regular Google rate name its ID",flush=True)
+        (folder/"gcp.json").write_text(json.dumps(g.collect(*shared_sample())))
         compose("up","-d","--no-deps","--wait","web",reviewed="")
         assert states()["gcp"]=="invalid" and states()["aws"]!="invalid"
         assert not timed(selection="gcp",gcpTransfer=0).get("selected")
@@ -323,12 +450,13 @@ if __name__=="__main__":
         ids=g.web_ids(g.approved_uses(shared_sample()[1]))
         def compose(*args,reviewed=None):
             return subprocess.check_output(["docker","compose","-p",name,"-f","compose.yaml",
-                "-f","compose.public-rates.yaml",*args],cwd=Path(__file__).resolve().parents[1],
+                "-f","compose.public-rates.yaml",*override,*args],cwd=Path(__file__).resolve().parents[1],
                 env=dict(os.environ,DEMIGLACE_PORT="0",DG_PUBLIC_RATES_DIR=str(base/"public"),
                          DG_GCP_REVIEWED_IDS=json.dumps(ids) if reviewed is None else reviewed),
                 encoding="utf8").strip()
-        try:
-            compose("up","--build","--wait","--wait-timeout","90")
-            exercise(compose,base,source)
-        finally:
-            compose("down","-v","--rmi","local")
+        with price_clock(base,datetime.now(timezone.utc)) as (override,clock):
+            try:
+                compose("up","--build","--wait","--wait-timeout","90")
+                exercise(compose,base,source,clock)
+            finally:
+                compose("down","-v","--rmi","local")

@@ -7,6 +7,9 @@ const queueLabels={investigating:dgText('AI調査中'),waiting:dgText('端末で
   collecting:dgText('回収'),cleanup:dgText('後処理'),finished:dgText('終了'),running:dgText('実行中'),unknown:dgText('未確認'),restoreFailed:dgText('初期化失敗'),
   pending:dgText('未完了'),missing:dgText('欠落'),collected:dgText('回収済み'),released:dgText('解放済み'),...verdictNames}
 let shownBatch,batchNumber
+function traceLocation(trace){
+  return dgText('{file} {line} 行').replace('{file}',trace.symbolDigest?'Original/Draft.cs':'Program.cs').replace('{line}',trace.line)
+}
 function diagnosis(agent,r){
   const panel=node('section','')
   panel.className='diagnosis'
@@ -61,7 +64,7 @@ function showQueue({batch,total=batch?.number,number=batch?.number,movies=[],wai
       ' ／ '+queueLabels[r.verdict]+dgText(' ／ 回収 ')+queueLabels[r.collection]+dgText(' ／ 後処理 ')+queueLabels[r.cleanup]),
       node('small',dgText('実行 ')+r.id+(r.deviceId?dgText(' ／ 端末 ')+r.deviceId:'')))
     if(r.trace){
-      const fact=node('p',dgText('手順1 ／ 保存時に System.InvalidOperationException ／ Program.cs ')+r.trace.line+dgText(' 行 ／ title は空文字'))
+      const fact=node('p',dgText('手順1 ／ 保存時に System.InvalidOperationException ／ ')+traceLocation(r.trace)+dgText(' ／ title は空文字'))
       fact.id='trace-'+r.id
       fact.tabIndex=-1
       box.append(fact,node('pre',r.trace.frames.join('\n')))

@@ -8,12 +8,27 @@ const actionNames={open_fixture:dgText('テストデータを開く'),show_test_
 const verdictNames={reproduced:dgText('再現'),notReproduced:dgText('今回未再現'),inconclusive:dgText('判定不能')}
 const selectors={automationId:'AutomationId',role:dgText('役割'),name:dgText('名前')}
 const canRun=()=>boardRoles.includes('run')
+const kitHints={
+  OriginalLayout:dgText('合成画面で保存失敗と発生行を確認します。専用ランナーで画面外描画を行い、デスクトップは録画しません。'),
+  FixedLayout:dgText('合成画面で「無題」の保存を確認します。専用ランナーで画面外描画を行い、デスクトップは録画しません。'),
+  Original:dgText('空のタイトルで保存に失敗する動作を再現します。'),
+  Fixed:dgText('空のタイトルを「無題」として保存できるか確認します。'),
+  OriginalTrace:dgText('空のタイトルで保存に失敗したときのメソッド名と行番号を記録します。診断対応の Windows Kit が必要です。'),
+  FixedTrace:dgText('空のタイトルが「無題」で保存され、例外が発生しないことを確認します。診断対応の Windows Kit が必要です。'),
+  Exit:dgText('保存時にアプリを異常終了させます。1回ずつ実行し、判定不能のまま終了までの映像を回収します。')
+}
+function showKitHint(){
+  el('kitHint').replaceChildren(node('span',kitHints[el('kitVariant').value]))
+}
+el('kitVariant').onchange=showKitHint
 function clearRecipe(){
   clearPlayback()
   recipeDirty=false
   evidenceOptions=[]
   book=displayed=null
   el('recipes').open=false
+  el('kitVariant').value='Original'
+  showKitHint()
   el('recipePanel').hidden=true
   for(const id of ['fixedEnv','actualEnv','recipeSteps','observations','trialHistory','recipeMeta','recipePick']) el(id).replaceChildren()
   el('recipeForm').reset()
@@ -135,13 +150,19 @@ el('recipeNew').onclick=()=>run(async()=>{
 })
 for(const id of ['fixtureRecipe','kitRecipe']) el(id).onclick=()=>run(async()=>{
   if(!leaveRecipe())return
+  const variant=id==='kitRecipe'?el('kitVariant').value:null
+  const label=variant?dgText('Windows 録画サンプル ／ ')+el('kitVariant').selectedOptions[0].textContent:el(id).textContent
   book=await api(recipePath())
   if(book.draft) throw Error(dgText('共有の手順案があります。別の課題でサンプルを開いてください。'))
   drawRecipe(null,true)
-  const template=await api(recipePath()+'/fixture'+(id==='kitRecipe'?'?kit=1':''))
+  const template=await api(recipePath()+'/fixture'+(variant?'?kit=1&variant='+encodeURIComponent(variant):''))
+  if(variant && (template.restore!=='ResetFixture / '+variant.replace(/(Trace|Layout)$/,'') ||
+      /(Trace|Layout)$/.test(variant)!==template.environment.tools.includes('Portable PDB') ||
+      variant.endsWith('Layout')!==template.environment.tools.includes('WPF Offscreen')))
+    throw Error(dgText('選択した版を取得できません。サーバの対応版を確認してください。'))
   drawRecipe({recipe:template,version:book.latest+1,digest:'',author:dgText('サンプル')},true)
   el('publishRecipe').hidden=true
-  el('recipeMeta').textContent=el(id).textContent+dgText(' ／ 手順案を保存してから確定してください。')
+  el('recipeMeta').textContent=label+dgText(' ／ 手順案を保存してから確定してください。')
   recipeDirty=true
 })
 el('recipeCopy').onclick=()=>{if(leaveRecipe()) {drawRecipe(displayed,true);recipeDirty=true}}

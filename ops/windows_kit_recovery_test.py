@@ -1,4 +1,5 @@
 """Signed dispatch recovery using a synthetic server and the current user's DPAPI."""
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -14,6 +15,7 @@ import windows_kit_runner as kit
 
 class Recovery(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.object(kit,"preflight",return_value=None))
         directory = TemporaryDirectory()
         self.addCleanup(directory.cleanup)
         profile = patch.dict(os.environ, LOCALAPPDATA=directory.name)
@@ -88,6 +90,70 @@ class Recovery(unittest.TestCase):
         self.client.send.assert_not_called()
         self.assertTrue(self.file.exists())
 
+    def test_lost_heartbeat_stops_playback_and_keeps_receipt_until_reconnected(self):
+        lease = kit.Lease(self.client,self.state)
+        lease.lease = self.data["lease"]
+        environment = dict(fixtureHash=kit.DIGEST, recording=True, buildHash="synthetic",
+                           dpi=kit.ctypes.windll.user32.GetDpiForSystem())
+        job = dict(self.status, version=dict(recipe=dict(restore="ResetFixture / Original",environment=environment)))
+        interrupted = []
+        def capture(root, attempt, lease, lock, build, variant, *, diagnostics):
+            self.assertFalse(diagnostics)
+            lease.send("restored")
+            try:
+                kit.run_capture(lock, sys.executable, "import time; time.sleep(10)", attempt,
+                                cwd=root, env=dict(os.environ), stop=lease.done, timeout=4)
+            except kit.PlaybackStopped:
+                interrupted.append(attempt)
+                raise
+
+        self.client.send.side_effect = [{}, TimeoutError("renewal"), TimeoutError("status")]
+        with patch.object(kit, "record", side_effect=capture), self.assertRaisesRegex(TimeoutError, "status"):
+            kit.execute(lease, job)
+        self.assertTrue(lease.done.is_set())
+        self.assertEqual(interrupted, [self.attempt])
+        self.assertTrue(self.file.exists())
+        self.assertEqual(list(kit.trial_base().iterdir()), [])
+        self.client.send.side_effect = [self.status, {}, dict(self.finished,state="failed")]
+        kit.reconcile(self.client,self.state)
+        self.assertFalse(self.file.exists())
+        self.assertEqual([c.args[1]["action"] for c in self.client.send.call_args_list],
+                         ["restored","heartbeat","status","status","failed","released"])
+
+    def test_open_recording_blocks_release_until_the_file_can_be_recovered(self):
+        with ExitStack() as handles:
+            with self.assertRaises(PermissionError):
+                with kit.workspace(self.attempt) as (root, _):
+                    handles.enter_context((root/"recording.tmp").open("xb"))
+            with self.assertRaisesRegex(RuntimeError, "Trial cleanup pending"):
+                kit.reconcile(self.client,self.state)
+            self.assertTrue(self.file.exists())
+            self.assertFalse(kit.cleared(self.attempt))
+            self.client.send.assert_not_called()
+        self.client.send.side_effect = [self.status, {}, dict(self.finished,state="failed")]
+        kit.reconcile(self.client,self.state)
+        self.assertTrue(kit.cleared(self.attempt))
+        self.assertFalse(self.file.exists())
+        self.assertEqual([c.args[1]["action"] for c in self.client.send.call_args_list],
+                         ["status","failed","released"])
+
+    def test_an_unconfirmed_tree_exit_blocks_release_until_recovery(self):
+        from windows_kit_workspace import CleanupPending
+        environment = dict(fixtureHash=kit.DIGEST, recording=True, buildHash="synthetic",
+                           dpi=kit.ctypes.windll.user32.GetDpiForSystem())
+        job = dict(self.status, version=dict(recipe=dict(restore="ResetFixture / Original",environment=environment)))
+        held = dict(self.status,state="blocked",run=dict(self.run_data,phase="cleanup",cleanup="failed"))
+        self.client.send.side_effect = [self.status,{},held,held,self.finished]
+        with patch.object(kit,"record",side_effect=CleanupPending()), self.assertRaises(CleanupPending):
+            kit.execute(kit.Lease(self.client,self.state),job)
+        self.assertTrue(self.file.exists())
+        self.assertFalse(kit.cleared(self.attempt))
+        kit.reconcile(self.client,self.state)
+        self.assertTrue(kit.cleared(self.attempt))
+        self.assertFalse(self.file.exists())
+        self.assertEqual([c.args[1]["action"] for c in self.client.send.call_args_list],
+                         ["status","failed","cleanupFailed","status","released"])
+
     def test_wrong_endpoint_or_batch_preserves_receipt(self):
         self.client.server = "https://other.invalid"
         with self.assertRaises(ValueError):
@@ -111,6 +177,76 @@ class Recovery(unittest.TestCase):
                 self.assertEqual([(m["action"],m["sequence"]) for m in messages],
                                  [("status",0),(action,2),("released",3)])
                 self.assertFalse(self.file.exists())
+
+    def layout_receipt(self):
+        expected = dict(sha256="a"*64, bytes=9912, durationMs=2240, stepMs=360)
+        kit.persist(self.file, dict(self.data, layoutMovie=expected), replace=True)
+        run = dict(self.run_data, phase="collecting")
+        return dict(self.status, recordingStored=True, run=run,
+                    recordingReceipt=dict(expected,run=run["id"]))
+
+    def test_receipt_mismatch_never_confirms_or_releases_a_layout(self):
+        valid = self.layout_receipt()
+        for field,wrong in dict(bytes=True,stepMs=320,durationMs=2400,sha256="b"*64,
+                                run=str(uuid4()),reason="interrupted").items():
+            with self.subTest(field=field):
+                self.client.send.reset_mock()
+                changed = dict(valid["recordingReceipt"], **{field:wrong})
+                self.client.send.side_effect = [valid,dict(valid,recordingReceipt=changed)]
+                with self.assertRaises(kit.KitReceiptError):
+                    kit.reconcile(self.client,self.state)
+                self.assertTrue(self.file.exists())
+                self.assertEqual([c.args[1]["action"] for c in self.client.send.call_args_list],
+                                 ["status","status"])
+
+    def test_collection_reply_loss_is_reconciled_without_a_second_confirmation(self):
+        valid = self.layout_receipt()
+        collected = dict(self.status,run=dict(self.run_data,phase="cleanup",collection="collected"))
+        self.client.send.side_effect = [valid,valid,TimeoutError(),collected,self.finished]
+        with self.assertRaises(TimeoutError):
+            kit.reconcile(self.client,self.state)
+        self.assertTrue(self.file.exists())
+        kit.reconcile(self.client,self.state)
+        self.assertFalse(self.file.exists())
+        calls = [c.args[1] for c in self.client.send.call_args_list]
+        self.assertEqual([c["action"] for c in calls],["status","status","collected","status","released"])
+        self.assertEqual(calls[2]["recordingDigest"],valid["recordingReceipt"]["sha256"])
+
+    def test_cancel_expiry_or_missing_movie_cannot_be_promoted_to_collected(self):
+        for state,phase,stored,expected in [("stopping","collecting",True,["stopped"]),
+                                           ("blocked","cleanup",True,[]),
+                                           ("active","collecting",False,["failed"])]:
+            with self.subTest(state=state):
+                valid = self.layout_receipt()
+                reply = dict(valid,state=state,recordingStored=stored,run=dict(valid["run"],phase=phase))
+                self.client.send.reset_mock()
+                self.client.send.side_effect = [reply]+[{}]*len(expected)+[self.finished]
+                kit.reconcile(self.client,self.state)
+                self.assertEqual([c.args[1]["action"] for c in self.client.send.call_args_list],
+                                 ["status",*expected,"released"])
+                self.assertFalse(self.file.exists())
+
+    def test_wrong_trial_after_movie_confirmation_blocks_release(self):
+        valid = self.layout_receipt()
+        other = dict(valid, run=dict(self.run_data,id=str(uuid4()),phase="cleanup",collection="collected"))
+        self.client.send.side_effect = [valid,valid,other]
+        with self.assertRaises(ValueError):
+            kit.reconcile(self.client,self.state)
+        self.assertTrue(self.file.exists())
+        self.assertEqual([c.args[1]["action"] for c in self.client.send.call_args_list],
+                         ["status","status","collected"])
+
+    def test_another_trials_release_cannot_clear_the_recovery_record(self):
+        self.run_data["phase"] = "cleanup"
+        for wrong in (dict(self.finished,batchId=str(uuid4())),
+                      dict(self.finished,run=dict(self.finished["run"],id=str(uuid4()))),
+                      dict(self.finished,run=dict(self.finished["run"],deviceId=str(uuid4())))):
+            with self.subTest(reply=wrong):
+                self.file.write_bytes(kit.protect(json.dumps(self.data).encode()))
+                self.client.send.side_effect = [self.status,wrong]
+                with self.assertRaises(ValueError):
+                    kit.reconcile(self.client,self.state)
+                self.assertTrue(self.file.exists())
 
     def test_lost_release_response_does_not_duplicate_events(self):
         self.run_data["phase"] = "cleanup"

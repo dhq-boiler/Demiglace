@@ -1,10 +1,13 @@
 """Contract boundaries for the synthetic C06 receiver, with ephemeral local peers."""
 from concurrent.futures import ThreadPoolExecutor
+import base64
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 import socket
 import subprocess
 import sys
@@ -46,9 +49,96 @@ class Boundary(unittest.TestCase):
             with self.subTest(size=len(packet)), self.assertRaises(ValueError):
                 wire.verify(packet, dict(self.expected,digest=self.digest(packet)))
 
+    def test_lookup_only_needs_a_pinned_mode_and_monitored_receipt(self):
+        row=dict(self.row,operation=None,monitorRun="c",lookupOnly=True,notBefore=None)
+        packet=json.dumps(row).encode()
+        expected=dict(self.expected,digest=self.digest(packet),lookupOnly=True)
+        self.assertEqual(wire.verify(packet,expected).hex().upper(),expected["digest"])
+        for change in (dict(lookupOnly=False),dict(lookupOnly=1),dict(monitorRun="different"),dict(operation="late"),
+                       dict(notBefore="2029-01-01"),dict(acceptedRefresh=None),dict(state="Succeeded")):
+            data=json.dumps(dict(row,**change)).encode()
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                wire.verify(data,dict(expected,digest=self.digest(data)))
+        with self.assertRaises(ValueError):
+            wire.verify(packet,dict(expected,lookupOnly=False))
+        with self.assertRaises(ValueError):
+            wire.verify(self.packet,dict(self.expected,lookupOnly=True))
+
     def test_expiry(self):
         with self.assertRaises(ValueError):
             wire.live(dict(until="2000-01-01T00:00:00+00:00"))
+
+    def retained(self):
+        self.row["monitorRun"] = self.expected["run"]
+        self.packet = json.dumps(self.row).encode()
+        self.expected["digest"] = self.digest(self.packet)
+        self.now = datetime.now(timezone.utc)
+        return dict(self.expected, lookupOnly=False, issuedAt=(self.now-timedelta(seconds=5)).isoformat(),
+                    transferUntil=(self.now+timedelta(seconds=30)).isoformat(),
+                    until=(self.now+timedelta(minutes=10)).isoformat())
+
+    def test_retained_receipt_outlives_transfer_but_not_monitor_permission(self):
+        expected = self.retained()
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            wire.store(folder, self.packet, expected)
+            with patch.object(wire, "datetime", wraps=datetime) as clock:
+                clock.now.return_value = datetime.fromisoformat(expected["transferUntil"])
+                with self.assertRaises(ValueError):
+                    wire.live(expected)
+                with self.assertRaises(ValueError):
+                    wire.store(folder, self.packet, expected)
+                result = wire.read_receipt(folder, expected)
+                self.assertEqual(base64.b64decode(result["Packet"]), self.packet)
+                clock.now.return_value = datetime.fromisoformat(expected["until"])
+                with self.assertRaises(ValueError):
+                    wire.read_receipt(folder, expected)
+
+    def test_retained_slot_cannot_be_rebound_or_replaced(self):
+        expected = self.retained()
+        digest = wire.verify(self.packet, expected)
+        self.assertNotEqual(digest, wire.verify(self.packet, self.expected))
+        with TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            wire.store(folder, self.packet, expected)
+            wire.store(folder, self.packet, dict(reversed(list(expected.items()))))
+            original, = folder.iterdir()
+            data = original.read_bytes()
+            for change in (dict(until=(self.now+timedelta(hours=6)).isoformat()),
+                           dict(issuedAt=(self.now-timedelta(minutes=2)).isoformat()),
+                           dict(transferUntil=(self.now+timedelta(minutes=2)).isoformat())):
+                alternate = dict(expected, **change)
+                self.assertNotEqual(digest, wire.verify(self.packet, alternate))
+                with self.assertRaises(ValueError):
+                    wire.read_receipt(folder, alternate)
+                with self.assertRaises(ValueError):
+                    wire.store(folder, self.packet, alternate)
+            other = self.packet+b" "
+            with self.assertRaises(ValueError):
+                wire.store(folder, other, dict(expected, digest=self.digest(other)))
+            self.assertEqual(original.read_bytes(), data)
+            for broken in (data[:10], data[:-1], self.packet, data+b"x"*wire.MAX):
+                original.write_bytes(broken)
+                with self.assertRaises(ValueError):
+                    wire.read_receipt(folder, expected)
+                with self.assertRaises(ValueError):
+                    wire.store(folder, self.packet, expected)
+                self.assertEqual(original.read_bytes(), broken)
+
+    def test_transfer_window_must_fit_monitor_window(self):
+        expected = self.retained()
+        for change in (dict(transferUntil=None), dict(transferUntil=expected["issuedAt"]),
+                       dict(transferUntil="2100-01-01T00:00:00Z"), dict(issuedAt=expected["transferUntil"]),
+                       dict(issuedAt="2020-01-01T00:00:00"), dict(until="bad")):
+            with self.subTest(change=change), self.assertRaises((ValueError,TypeError)):
+                wire.live(dict(expected, **change))
+
+    def test_retained_operation_also_needs_the_monitored_run(self):
+        expected = self.retained()
+        for bad in (None, "other", ""):
+            packet = json.dumps(dict(self.row,monitorRun=bad)).encode()
+            with self.assertRaises(ValueError):
+                wire.verify(packet,dict(expected,digest=self.digest(packet)))
 
     def test_only_matching_complete_receipt_confirms_transfer(self):
         with TemporaryDirectory() as tmp, ThreadPoolExecutor(1) as pool:
@@ -112,6 +202,40 @@ class Boundary(unittest.TestCase):
                     self.assertEqual(process.wait(timeout=5), 1)
                     self.assertEqual(process.stderr.read().strip(), b"handoff unavailable")
                     self.assertEqual(list(Path(tmp).glob("*.packet")), [])
+
+    def test_legacy_transfer_cannot_commit_to_retained_slot(self):
+        with TemporaryDirectory() as tmp, self.pipe(tmp, self.retained()) as (stream, process):
+            stream.sendall(len(self.packet).to_bytes(4,"big")+self.packet)
+            process.stdin.close()
+            self.assertEqual(process.wait(timeout=5), 1)
+            self.assertFalse((Path(tmp)/"accepted.receipt").exists())
+
+    def test_changed_transfer_approval_never_commits_even_before_ack(self):
+        expected = self.retained()
+        alternate = dict(expected,transferUntil=(self.now+timedelta(minutes=3)).isoformat())
+        legacy = dict(self.expected, until=expected["until"])
+        with TemporaryDirectory() as tmp:
+            for destination in (alternate,legacy):
+                with self.pipe(tmp,destination) as (stream,process):
+                    with self.assertRaises((EOFError,OSError)):
+                        wire.transmit(stream,self.packet,wire.verify(self.packet,expected),retained=True)
+                    self.assertEqual(process.wait(timeout=5),1)
+                    self.assertFalse((Path(tmp)/"accepted.receipt").exists())
+                    self.assertEqual(list(Path(tmp).glob("*.packet")),[])
+
+    def test_receipt_committed_before_lost_ack_survives_replacement(self):
+        expected = self.retained()
+        digest = wire.verify(self.packet, expected)
+        with TemporaryDirectory() as tmp:
+            with self.pipe(tmp,expected) as (stream,process):
+                stream.sendall(wire.RETAINED+digest+len(self.packet).to_bytes(4,"big")+self.packet)
+                self.assertEqual(process.wait(timeout=5),0)
+            with self.pipe(tmp,expected) as (stream,process):
+                wire.transmit(stream,self.packet,digest,retained=True)
+                self.assertEqual(process.wait(timeout=5),0)
+            result = wire.read_receipt(Path(tmp),expected)
+            self.assertEqual(base64.b64decode(result["Packet"]),self.packet)
+            self.assertEqual(len(list(Path(tmp).glob("*.receipt"))),1)
 
     def test_pipe_max_size_commit_then_missing_ack_is_idempotent(self):
         packet = self.packet.ljust(wire.MAX, b" ")

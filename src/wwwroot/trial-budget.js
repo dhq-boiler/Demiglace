@@ -2,8 +2,9 @@
 const trialPath=()=>'/'+selected+'/cloud/rehearsals'
 const trialLabels={held:dgText('予約中'),submitted:dgText('送信済み'),unknown:dgText('起動結果不明'),blocked:dgText('回収未確認'),
   pending:dgText('回収済み・精算待ち'),settled:dgText('精算済み'),void:dgText('取消済み')}
-let trialOperator=false,trialFrozen=false
+let trialOperator=false,trialFrozen=false,trialDeadlineTimer
 function initTrials(roles){
+  clearTimeout(trialDeadlineTimer)
   trialFrozen=false
   trialOperator=roles.includes('manage') && roles.includes('run')
   el('trialBudget').hidden=!roles.includes('manage')&&!roles.includes('audit')
@@ -39,7 +40,9 @@ function offerTrial(q,grid){
 async function loadTrials(before){
   const box=el('budgetHistory'),summary=el('trialSummary')
   const requested=performance.now()
-  const data=await api(trialPath()+'/history'+(before?'?before='+before:''))
+  const data=await api(trialPath()+'/history?withRecovery=true'+(before?'&before='+before:''))
+  const clock={asOf:Date.parse(data.asOf),received:performance.now()}
+  clearTimeout(trialDeadlineTimer)
   const {balance,month,busy,own,dispatchBlocked}=data.summary
   trialFrozen=dispatchBlocked===true
   if(page==='trialBudget')describeDuty(page)
@@ -53,7 +56,7 @@ async function loadTrials(before){
     dgText('他のプロジェクトが実行枠を使用中です。')):(balance.remaining<=0?dgText('今月の予算を使い切りました。'):dgText('実行枠は空いています。'))
   summary.replaceChildren(node('h3',month.slice(0,7)+dgText('　全プロジェクト共通 ・ 月 3,000 円')),amounts,
     node('p',reason,dispatchBlocked||busy||balance.remaining<=0?'trialStop':''))
-  const heading=node('h3',dgText('このプロジェクトの試行　')+data.total+dgText(' 件（予約が古い順）'))
+  const heading=node('h3',dgText('このプロジェクトの試行　{count} 件（予約が古い順）').replace('{count}',data.total))
   heading.tabIndex=-1
   box.replaceChildren(heading)
   if(!data.total)box.append(node('p',dgText('クラウド見積で1回分の模擬見積を作成すると、ここで予約状況を確認できます。')))
@@ -61,7 +64,7 @@ async function loadTrials(before){
   if(before)nav.append(button(dgText('最新の試行に戻る'),()=>run(()=>loadTrials())))
   if(data.next)nav.append(button(dgText('さらに前の試行'),()=>run(()=>loadTrials(data.next))))
   box.append(nav)
-  for(const item of oldestFirst(data.items))box.append(trialCard(item,before,dispatchBlocked,requested))
+  for(const item of oldestFirst(data.items))box.append(trialCard(item,before,dispatchBlocked,requested,clock))
   if(before)nextFocus=heading
 }
 function observationFacts(r){
@@ -72,10 +75,10 @@ function observationFacts(r){
     facts.append(group)
   }
   const c=r.checks||{}
-  for(const [label,value] of [[dgText('作成'),c.canCreate],[dgText('照会'),c.canInspect],[dgText('削除'),c.canDelete]])
-    add(label+dgText('権限'),value==null?dgText('未確認'):value?dgText('あり'):dgText('なし'),value!==true)
+  for(const [label,value] of [[dgText('作成権限'),c.canCreate],[dgText('照会権限'),c.canInspect],[dgText('削除権限'),c.canDelete]])
+    add(label,value==null?dgText('未確認'):value?dgText('あり'):dgText('なし'),value!==true)
   for(const [label,value] of [[dgText('空き台数'),r.availableVms],[dgText('割当枠の残り'),r.quotaVms]])
-    add(label,value==null?dgText('未確認'):value+dgText(' 台'),!(value>0))
+    add(label,value==null?dgText('未確認'):value===1?dgText('1 台'):value+dgText(' 台'),!(value>0))
   const seconds=v=>v==null?dgText('未確認'):v+dgText(' 秒')
   add(dgText('作業時間'),seconds(c.workSeconds),!(c.workSeconds>0))
   add(dgText('回収時間'),seconds(c.recoverySeconds),!(c.recoverySeconds>=r.minRecoverySeconds))
@@ -86,7 +89,7 @@ function observationReason(r){
   const c=r.checks||{}
   if(r.reason==='permission'){
     const missing=[dgText('作成'),dgText('照会'),dgText('削除')].filter((_,i)=>[c.canCreate,c.canInspect,c.canDelete][i]===false)
-    return missing.join('・')+dgText('権限なし')
+    return dgText('{actions}権限なし').replace('{actions}',missing.join('・'))
   }
   if(r.reason==='recovery-window'){
     if(c.workSeconds<1)return dgText('作業時間が不正')
@@ -147,16 +150,98 @@ function trialObservation(t,r,requested,dispatchBlocked,confirmation){
   update()
   return panel
 }
-function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterruption,readiness},before,dispatchBlocked,requested){
+function recoveryRecord(warnings){
+  const log=node('div','','recoveryLog')
+  const list=node('ol','')
+  for(const w of warnings){
+    const row=node('li','')
+    const at=node('time',quoteDate(w.at))
+    at.dateTime=w.at
+    row.append(at,node('span',dgText(w.label)))
+    list.append(row)
+  }
+  log.append(node('strong',dgText('警告の初回記録（日本時間）')),list)
+  return log
+}
+function trialTiming(t,warnings,clock,active,canAct){
+  const panel=node('div','','trialTiming')
+  const title=node('strong','')
+  title.setAttribute('role','status')
+  const hint=node('p','')
+  panel.append(title,hint)
+  const closed=Boolean(t.confirmedAt)
+  const exceeded=warnings.some(w=>w.reason==='deadline')
+  const limit=Date.parse(t.deadline)
+  if(closed){
+    panel.classList.add('recovered')
+    title.textContent=dgText('独立監視で回収確認')+(exceeded?dgText(' ・ 期限超過の記録あり'):'')
+    hint.className='trialMeta'
+    const stamp=(label,value)=>{
+      const at=node('time','')
+      at.dateTime=value
+      at.append(node('span',label),node('span',quoteDate(value)))
+      hint.append(at)
+    }
+    stamp(dgText('回収確認 '),t.confirmedAt)
+    if(t.submittedAt)stamp(dgText('回収期限 '),t.deadline)
+  }else if(active&&!t.submittedAt){
+    panel.classList.add('attention')
+    title.textContent=dgText('送信時刻が未確認')
+    hint.textContent=dgText('回収期限を確定できません。送信履歴と残存資源を確認してください。')
+  }else{
+    const deadline=node('time',(active?dgText('回収期限 '):dgText('送信期限 '))+quoteDate(t.deadline))
+    deadline.dateTime=t.deadline
+    title.after(deadline)
+    const expired=exceeded||limit<=clock.asOf
+    const needsCheck=active && (t.state==='blocked'||t.state==='unknown')
+    const update=()=>{
+      const left=limit-clock.asOf-(performance.now()-clock.received)
+      const reached=!(left>0)
+      panel.classList.toggle('attention',expired||reached||needsCheck)
+      title.textContent=expired?(active?dgText('回収期限を超過'):dgText('送信期限を超過')):
+        reached?dgText('最新の状態を確認してください'):
+        !active?dgText('送信前'):needsCheck?dgText('回収状況の確認が必要'):dgText('回収確認待ち')
+      hint.textContent=!expired && reached?
+        dgText('表示中に期限を迎えました。「最新に更新」で状態を確認してください。'):
+        active?dgText('回収を確認するまで新規予約は停止します。'):
+        expired?(canAct?dgText('予約を取り消し、新しい見積を作成してください。'):dgText('この予約は送信できません。')):''
+      hint.hidden=!hint.textContent
+      if(!expired&&!reached)trialDeadlineTimer=setTimeout(()=>{
+        if(panel.isConnected){
+          update()
+          if(!active)panel.closest('article').querySelectorAll('.beforeDispatch').forEach(b=>b.disabled=true)
+        }
+      },left+1)
+    }
+    update()
+  }
+  if(active&&warnings.length)panel.append(recoveryRecord(warnings))
+  return panel
+}
+function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterruption,readiness,recoveryWarnings},before,dispatchBlocked,requested,clock){
   const card=node('article',''),s=t.scope
-  const title=node('h4',trialLabels[t.state]+'　'+(quoteProviders[s.provider]||s.provider)+' ／ '+s.region+'　'+t.attempt.slice(0,8))
+  const title=node('h4',trialLabels[t.state]+'　'+(quoteProviders[s.provider]||s.provider)+' ／ '+s.region)
+  title.append(node('span',t.attempt.slice(0,8),'trialShortId'))
   title.tabIndex=-1
   card.dataset.attempt=t.attempt
-  card.append(title,node('p',quoteDate(t.heldAt)+dgText(' 予約 ・ 見積 ')+quoteMoney(estimate)+dgText(' ・ 確保額 ')+quoteMoney(t.heldYen)))
-  if(t.state==='settled')card.append(node('strong',dgText('模擬実績 ')+quoteMoney(t.actualYen)+dgText(' ／ 見積との差 ')+quoteMoney(t.actualYen-estimate)))
+  const amounts=node('p','','trialMeta')
+  amounts.append(node('span',quoteDate(t.heldAt)+dgText(' 予約')),node('span',dgText('見積 ')+quoteMoney(estimate)),node('span',dgText('確保額 ')+quoteMoney(t.heldYen)))
+  card.append(title,amounts)
+  if(t.state==='settled'){
+    const actual=node('strong','','trialMeta')
+    actual.append(node('span',dgText('模擬実績 ')+quoteMoney(t.actualYen)),node('span',dgText('見積との差 ')+quoteMoney(t.actualYen-estimate)))
+    card.append(actual)
+  }
   const open=(label,id)=>button(label,()=>openQuote(id,true))
+  const active=['submitted','unknown','blocked'].includes(t.state)
+  const warnings=recoveryWarnings||[]
+  const expired=!(Date.parse(t.deadline)>clock.asOf)
+  if(active||t.state==='held'||t.confirmedAt)card.append(trialTiming(t,warnings,clock,active,trialOperator&&!dispatchBlocked))
+  if(t.monitorRun&&t.submittedAt&&!recoveryWarnings)
+    card.append(node('p',dgText('この試行は監視の登録記録を参照できないため、警告履歴を照合できません。'),'trialStop'))
   const detail=node('details','')
-  detail.append(node('summary',dgText('模擬送信先と記録')),node('p',[s.account,s.region,s.sku,s.image,s.purchase].join(' ／ ')),
+  const archive=!active&&warnings.length
+  detail.append(node('summary',dgText('模擬送信先と記録')+(archive?dgText(' ・ 警告 {count} 件').replace('{count}',warnings.length):'')),node('p',[s.account,s.region,s.sku,s.image,s.purchase].join(' ／ ')),
     node('p',dgText('試行 ')+t.attempt+dgText(' ・ 版 ')+t.revision))
   if(t.replaces)detail.append(node('p',dgText('切替前の試行 ')+t.replaces))
   const quotes=node('div','','trialQuotes')
@@ -166,15 +251,12 @@ function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterrupti
     detail.append(node('p',dgText('送信記録 ')+quoteDate(t.submittedAt)+dgText('（日本時間）')))
     quotes.append(open(dgText('送信時の見積を見る'),t.refresh))
   }
+  if(archive)detail.append(recoveryRecord(warnings))
   detail.append(quotes)
   card.append(detail)
-  const active=['submitted','unknown','blocked'].includes(t.state)
-  const expired=Date.parse(t.deadline)<=Date.now()
-  if(active||t.state==='held')card.append(node('p',(expired?dgText('期限超過 ・ '):'')+
-    (active?dgText('回収期限 '):dgText('送信期限 '))+quoteDate(t.deadline)+(active?dgText(' ・ 回収を確認するまで新規予約は停止します。'):''),expired?'trialStop':''))
   if(t.state==='blocked' && lastInterruption){
     const names={Vm:'VM',Disk:dgText('ディスク'),Address:dgText('IPアドレス'),NetworkInterface:dgText('ネットワークインタフェース'),Snapshot:dgText('スナップショット'),Unknown:dgText('種類不明')}
-    const reasons={'inventory-stale':dgText('照会が60秒以上途絶'),'invalid-input':dgText('照会結果が不完全'),'contradictory-inventory':dgText('照会結果に矛盾'),'cleanup-failed':dgText('回収に失敗')}
+    const reasons={'inventory-stale':dgText('照会が60秒以上途絶'),'invalid-input':dgText('照会結果が不完全'),'contradictory-inventory':dgText('照会結果に矛盾'),'cleanup-failed':dgText('回収に失敗'),'creation-unknown':dgText('VMの起動結果が不明')}
     const cause=reasons[lastInterruption.reason]||dgText('再確認が必要')
     const kinds=(lastInterruption.remaining||[]).map(k=>names[k]).filter(Boolean)
     const warning=node('div','','trialStop trialInterruption')
@@ -185,12 +267,13 @@ function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterrupti
   const confirmation=!expired && trialOperator && confirmationTarget && (!dispatchBlocked || confirmationTarget.confirmed)
     ? open(confirmationTarget.confirmed?dgText('確認済みの再見積を開く'):dgText('模擬送信の条件を確認する'),confirmationTarget.refresh)
     : null
+  if(confirmation&&!confirmationTarget.confirmed)confirmation.classList.add('beforeDispatch')
   const sameQuote=confirmation && readiness?.refresh===confirmationTarget.refresh
   if(readiness){
     const parent=readiness.state==='history'?detail:card
     parent.append(trialObservation(t,readiness,requested,dispatchBlocked,sameQuote?confirmation:null))
   }
-  if(t.monitorRun && (active||t.confirmedAt||!readiness))card.append(node('p',t.confirmedAt?dgText('独立監視で回収確認 ・ ')+quoteDate(t.confirmedAt):
+  if(t.monitorRun && !t.confirmedAt && (active||!readiness))card.append(node('p',
     active?dgText('独立監視が30秒以上の間隔で残存資源なしを2回確認するまで、手動で実行枠を解放できません。'):
     t.state==='held'?dgText('独立監視の照会待ちです。'):dgText('独立監視付きの予約')))
   if(confirmation && !sameQuote)card.append(confirmation)
@@ -219,6 +302,7 @@ function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterrupti
       await loadTrials(before)
       nextFocus=el('budgetHistory').querySelector('[data-attempt="'+t.attempt+'"] h4')||el('trialHeading')
     })))
+    if(action==='submit')controls.lastElementChild.classList.add('beforeDispatch')
   }
   if(t.state==='held'){
     if(!expired && t.monitorRun)card.append(node('p',dgText('模擬送信は専用の実行クライアントで行います。送信前に権限、作業・回収時間、空きと割当枠を確認します。')))

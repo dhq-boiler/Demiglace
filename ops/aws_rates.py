@@ -73,13 +73,36 @@ def fetch(region, version):
             return dict(region=region, url=url, rates=select(relevant(),region,version))
 
 
+def parse_snapshot(raw):
+    def unique(fields):
+        result = dict(fields)
+        if len(result) != len(fields):
+            raise ValueError("Ambiguous AWS price file")
+        return result
+
+    return json.loads(raw, object_pairs_hook=unique)
+
+
+def require_on_demand(record, allowed):
+    # Archived bulk files predate the purchase marker. Keep their closed schema for replay.
+    if (not isinstance(record, dict) or record.keys() - allowed - {"purchase"} or
+            record.get("purchase", "OnDemand") != "OnDemand"):
+        raise ValueError("Expected an OnDemand bulk price")
+
+
 def compare(catalog, seconds=1800, gib=50):
+    require_on_demand(catalog, {"version", "retrieved", "expires", "areas"})
     if not 1 <= seconds <= 1800 or gib <= 0:
         raise ValueError("Trial duration or disk size out of range")
     billed = max(seconds,60)
     rows = []
     for area in catalog["areas"]:
+        require_on_demand(area, {"region", "url", "rates"})
         rates = area["rates"]
+        if rates.keys() - set(TYPES) - {"gp3"}:
+            raise ValueError("Unexpected AWS price series")
+        for rate in rates.values():
+            require_on_demand(rate, {"usd", "unit", "rateCode", "effective", "end", "vcpu", "memory"})
         for sku in TYPES:
             if sku in rates:
                 check_shape(sku, rates[sku])
@@ -109,7 +132,7 @@ def download():
     version, = versions
     with ThreadPoolExecutor(max_workers=2) as pool:
         areas = list(pool.map(lambda region:fetch(region,version),REGIONS))
-    return dict(version=version, retrieved=datetime.now(timezone.utc).isoformat(),areas=areas)
+    return dict(version=version, purchase="OnDemand", retrieved=datetime.now(timezone.utc).isoformat(),areas=areas)
 
 
 if __name__ == "__main__":
@@ -125,7 +148,7 @@ if __name__ == "__main__":
             json.dump(catalog,file,indent=2)
             file.write("\n")
     else:
-        catalog = json.loads(args.snapshot.read_text(encoding="utf8"))
+        catalog = parse_snapshot(args.snapshot.read_bytes())
     print("AWS",catalog["version"],"USD subtotal only, launch blocked")
     for price,region,sku,missing in compare(catalog,args.seconds,args.gib):
         print(region,sku,f"{price:.6f}" if price is not None else "missing "+",".join(missing))

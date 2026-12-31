@@ -19,7 +19,7 @@ function dgLocalizeShell(doc){
       node.data=node.data.replace(key,()=>dgText(key))
     }
   }
-  for(const attr of ['title','placeholder','alt','aria-label','aria-description']){
+  for(const attr of ['title','placeholder','alt','aria-label','aria-description','label']){
     for(const element of doc.querySelectorAll('['+attr+']')){
       element.setAttribute(attr,dgText(element.getAttribute(attr)))
     }

@@ -39,6 +39,13 @@ internal static class Program
                 Margin = new Thickness(0,16,0,18) },
             Progress, Status, buttons
         }};
+#if GUEST_DIAGNOSTICS
+        if (Environment.GetCommandLineArgs() is { Length: > 1 } args)
+        {
+            Environment.ExitCode = args is [_, "--check-layout"] ? LayoutCheck.Run(layout) : 2;
+            return;
+        }
+#endif
         new Application().Run(new Window { Title = "Demiglace  /  Replay", Width = 530, Height = 304,
             Background = Brushes.White, Content = layout, ResizeMode = ResizeMode.NoResize });
     }
@@ -83,6 +90,9 @@ internal static class Program
         }
         catch (InvalidOperationException e)
         {
+#if GUEST_DIAGNOSTICS
+            SaveObservation.Record(Guid.ParseExact(id, "N"), e);
+#endif
             Status.Text = "保存失敗  ·  " + e.Message;
             Status.Foreground = Brushes.Firebrick;
         }

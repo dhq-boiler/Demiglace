@@ -87,7 +87,8 @@ static partial class InventoryChecks
                     mock.Page(new{kind="compute#snapshotList",items=Array.Empty<object>()},"global/snapshots");
                 }
                 object Operation(string status,string link)=>new{kind="compute#operation",operationType="insert",
-                    name=op,clientOperationId=key.Id,targetLink=link,status};
+                    name=op,id="99",targetId="41",zone="https://www.googleapis.com"+prefix,
+                    selfLink="https://www.googleapis.com"+prefix+"/operations/"+op,clientOperationId=key.Id,targetLink=link,status};
                 async Task Expect(CreationState state,Next action,bool diskPresent=false,FleetInventory? reader=null)
                 {
                     Inventory(diskPresent);
@@ -119,6 +120,15 @@ static partial class InventoryChecks
                     else mock.Page(new{kind="compute#operationList",items=Array.Empty<object>()},prefix+"/operations");
                     await Expect(CreationState.Unknown,Next.Reconcile);
                     time.Advance(31);
+                    if(!azure)
+                    {
+                        mock.Page(new{kind="compute#operationList",items=new[]{Operation("DONE",target)},
+                            unreachables=new[]{"unavailable"}});
+                        await Expect(CreationState.Unknown,Next.Reconcile);
+                        mock.Page(new{kind="compute#operationList",items=new[]{Operation("DONE",target)},
+                            warning=new{code="NO_RESULTS_ON_PAGE"}});
+                        await Expect(CreationState.Unknown,Next.Reconcile);
+                    }
                     if(azure)mock.Page(new{id=vm,location=scope.Region,tags=new{},properties=new{provisioningState="Succeeded"}});
                     else mock.Page(new{kind="compute#operationList",items=new[]{Operation("DONE",target),Operation("DONE",target)}});
                     await Expect(CreationState.Unknown,Next.Reconcile,true);
@@ -154,6 +164,7 @@ static partial class InventoryChecks
                     await Expect(CreationState.Unknown,Next.Reconcile);
                     if(azure)mock.Page(new{name=opId,status="Failed"});
                     else mock.Page(new{kind="compute#operation",operationType="insert",name=op,clientOperationId=key.Id,
+                        id="99",zone="https://www.googleapis.com"+prefix,selfLink="https://www.googleapis.com"+prefix+"/operations/"+op,
                         targetLink=target,status="DONE",error=new{errors=new[]{new{code="CAPACITY"}}}});
                     await Expect(CreationState.Failed,Next.Reclaim,true);
                 }

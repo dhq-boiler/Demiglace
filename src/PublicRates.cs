@@ -66,26 +66,38 @@ sealed partial class Store
         return product+".JRTCKXETXF.6YS6EN2CT7";
     }
 
-    static (string Sku,string Meter) AzureMeter(string region,string sku)=>(region,sku) switch
+    static readonly Lazy<JsonElement> AzureReference=new(()=>
     {
-        ("japaneast","E10")=>("DZH318Z0BP88/002W","0a008d1f-1193-4120-92b4-9d1437907f87"),
-        ("japaneast","IPv4")=>("DZH318Z0BNXN/0016","9c150bf9-2bad-430e-a53c-c213804f49ef"),
-        ("japanwest","E10")=>("DZH318Z0BP88/002Q","90bbb353-c931-4061-832b-11aa2d4e1a22"),
-        ("japanwest","IPv4")=>("DZH318Z0BNXN/000B","9c150bf9-2bad-430e-a53c-c213804f49ef"),
-        ("eastus","E10")=>("DZH318Z0BP88/0013","a97f31a2-0fb1-4d64-bb43-a2399dd31f0b"),
-        ("eastus","IPv4")=>("DZH318Z0BNXN/000P","9c150bf9-2bad-430e-a53c-c213804f49ef"),
-        ("westus2","E10")=>("DZH318Z0BP88/0009","19252593-7872-4f4e-a341-7ffb3addc5e4"),
-        ("westus2","IPv4")=>("DZH318Z0BNXN/000F","9c150bf9-2bad-430e-a53c-c213804f49ef"),
-        ("japaneast","Standard_B2s")=>("DZH318Z0BQNH/00CC","f58a7340-0825-40a6-8b8e-17e9c2af05c4"),
-        ("japaneast","Standard_D2s_v5")=>("DZH318Z08M9T/00NK","907523f4-9023-54c0-a3e7-9fc0cb3d01c6"),
-        ("japanwest","Standard_B2s")=>("DZH318Z0BQNH/00BX","6c2dd7c8-d050-4ec9-a71f-d8a459341756"),
-        ("japanwest","Standard_D2s_v5")=>("DZH318Z08M9T/0114","58113947-9687-5b07-9b30-5c185d14b2fa"),
-        ("eastus","Standard_B2s")=>("DZH318Z0BQNH/004F","5fee0fab-eeea-421a-9fab-0dbe6cc780d8"),
-        ("eastus","Standard_D2s_v5")=>("DZH318Z08M9T/00MJ","d4b523b9-2068-577b-a861-be97bdc7c52d"),
-        ("westus2","Standard_B2s")=>("DZH318Z0BQNH/0031","9be75bf3-3c16-4bbc-aac0-1c91c1ac44cb"),
-        ("westus2","Standard_D2s_v5")=>("DZH318Z08M9T/0093","068f7bf3-a0b4-5474-bf0f-0ea3f41a373a"),
-        _=>throw new InvalidDataException()
-    };
+        using var data=typeof(Store).Assembly.GetManifestResourceStream("Demiglace.AzureMeters.json")
+            ?? throw new InvalidDataException();
+        using var spec=JsonDocument.Parse(data,new JsonDocumentOptions { AllowDuplicateProperties=false });
+        return spec.RootElement.Clone();
+    });
+
+    static (string Sku,string Meter) AzureMeter(string region,string sku)
+    {
+        var expected=AzureReference.Value.GetProperty("regions").GetProperty(region).GetProperty(sku);
+        return (expected.GetProperty("skuId").GetString()!,expected.GetProperty("meterId").GetString()!);
+    }
+
+    static void RequireAzureArea(JsonElement area,string region,Dictionary<string,JsonElement> prices)
+    {
+        RequireOnDemand(area,"region","urls","rates","missing");
+        var reference=AzureReference.Value;
+        var keys=reference.GetProperty("regions").GetProperty(region).EnumerateObject()
+            .Select(p=>p.Name).ToHashSet(StringComparer.Ordinal);
+        var missing=area.GetProperty("missing").EnumerateArray().Select(x=>x.GetString()).ToArray();
+        if(!keys.IsSupersetOf(prices.Keys) || missing.Length!=keys.Count-prices.Count ||
+            !keys.Except(prices.Keys).Order(StringComparer.Ordinal).SequenceEqual(missing))
+            throw new InvalidDataException();
+
+        var prefix=$"armRegionName eq '{region}' and priceType eq 'Consumption' and ";
+        var expected=reference.GetProperty("filters").EnumerateArray()
+            .Select(f=>"https://prices.azure.com/api/retail/prices?%24filter="+
+                Uri.EscapeDataString(prefix+f.GetString()).Replace("%20","+"));
+        if(!expected.SequenceEqual(area.GetProperty("urls").EnumerateArray().Select(url=>url.GetString())))
+            throw new InvalidDataException();
+    }
 
     static (int Cpu,int GiB) PublicShape(string sku)=>sku switch
     {
@@ -93,6 +105,17 @@ sealed partial class Store
         "t3.large" or "t3a.large" or "m6i.large" or "m7i.large" or "Standard_D2s_v5" or "e2-standard-2" => (2,8),
         _=>throw new InvalidDataException()
     };
+
+    static void RequireOnDemand(JsonElement entry,params string[] allowed)
+    {
+        // Historical bulk files lack a purchase marker. Only their known fields may omit it.
+        foreach(var property in entry.EnumerateObject())
+        {
+            if(property.NameEquals("purchase") ? property.Value.GetString()!="OnDemand"
+                : !allowed.Contains(property.Name,StringComparer.Ordinal))
+                throw new InvalidDataException();
+        }
+    }
 
     static PublicCatalog ReadCatalog(string provider,string[] regions,string[] skus,DateTimeOffset now)
     {
@@ -103,6 +126,8 @@ sealed partial class Store
             if(file.Length>256*1024) throw new InvalidDataException();
             using var json=JsonDocument.Parse(file,new JsonDocumentOptions { AllowDuplicateProperties=false });
             var root=json.RootElement;
+            if(aws) RequireOnDemand(root,"version","retrieved","expires","areas");
+            else RequireOnDemand(root,"retrieved","expires","areas");
             var at=root.GetProperty("retrieved").GetDateTimeOffset();
             var expires=at.AddMinutes(15);
             if(at>now || !aws && root.GetProperty("expires").GetDateTimeOffset()!=expires)
@@ -123,19 +148,16 @@ sealed partial class Store
                 }
                 if(aws)
                 {
+                    RequireOnDemand(area,"region","url","rates");
                     var version=root.GetProperty("version").GetString()??"";
                     if(!Regex.IsMatch(version,@"\A[0-9]{14}\z") || area.GetProperty("url").GetString()!=
                         $"https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/{version}/{region}/index.csv")
                         throw new InvalidDataException();
                 }
-                else
-                {
-                    var urls=area.GetProperty("urls");
-                    if(urls.GetArrayLength()!=3 || urls.EnumerateArray().Any(x=>
-                        x.GetString()?.StartsWith("https://prices.azure.com/api/retail/prices?",StringComparison.Ordinal)!=true))
-                        throw new InvalidDataException();
-                }
                 var prices=area.GetProperty("rates").EnumerateObject().ToDictionary(p=>p.Name,p=>p.Value);
+                if(!aws) RequireAzureArea(area,region,prices);
+                if(aws && prices.Keys.Any(key=>key!="gp3" && !skus.Contains(key)))
+                    throw new InvalidDataException();
                 foreach(var sku in skus.Concat(aws ? new[]{"gp3"} : new[]{"E10","IPv4"}))
                 {
                     bool extra=!skus.Contains(sku);
@@ -144,6 +166,8 @@ sealed partial class Store
                         if(!extra) rows.Add(new(region,sku,null,null,null));
                         continue;
                     }
+                    if(aws) RequireOnDemand(meter,"usd","unit","rateCode","effective","end","vcpu","memory");
+                    else RequireOnDemand(meter,"usd","unit","meterId","skuId","effective","end");
                     if(aws && !extra)
                     {
                         var shape=PublicShape(sku);
@@ -170,7 +194,9 @@ sealed partial class Store
                 }
             }
             if(seen.Count!=regions.Length) throw new InvalidDataException();
-            var state=expires<=now?"expired":rows.Any(r=>r.UsdPerHour==null || r.Until<=now)?"partial":"available";
+            var incomplete=rows.Any(r=>r.UsdPerHour==null || r.Until<=now) ||
+                provider=="azure" && (extras.Count!=regions.Length*2 || extras.Values.Any(rate=>rate.Until<=now));
+            var state=expires<=now?"expired":incomplete?"partial":"available";
             return new(provider,state,at,expires,rows.OrderBy(r=>r.Sku,StringComparer.Ordinal)
                 .ThenBy(r=>r.UsdPerHour??decimal.MaxValue).ThenBy(r=>r.Region,StringComparer.Ordinal).ToArray(),extras);
         }

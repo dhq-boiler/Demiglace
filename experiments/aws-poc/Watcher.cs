@@ -112,15 +112,9 @@ internal static partial class Watcher
         }
     }
 
-    static (Lease,Routes) Config(string directory)
+    static Routes Destinations(string directory)
     {
-        string FileAt(string name)=>Path.Combine(directory,name);
-        var lease=Read<Lease>(FileAt("lease.json"));
-        var key=lease.Plan.Key;
-        if (key.Id==Guid.Empty || key.Run==Guid.Empty || key.Scope.Region.Length>40 ||
-            !System.Text.RegularExpressions.Regex.IsMatch(key.Scope.Region,@"^[a-z]{2}(-[a-z0-9]+)+-[0-9]+\z"))
-            throw new InvalidDataException();
-        var routes=Read<Routes>(FileAt("routes.json"));
+        var routes=Read<Routes>(Path.Combine(directory,"routes.json"));
         foreach(var dest in new[]{routes.Admin,routes.Webhook})
             if (!dest.Url.IsAbsoluteUri || dest.Url.Scheme!="https" || dest.Url.UserInfo!="" ||
                 dest.Url.Fragment!="" || dest.Token.Length<32 || dest.Token.Any(char.IsWhiteSpace) ||
@@ -128,7 +122,63 @@ internal static partial class Watcher
                 throw new InvalidDataException();
         if (routes.Admin.Token==routes.Webhook.Token || routes.Admin.Url==routes.Webhook.Url)
             throw new InvalidDataException();
-        return (lease,routes);
+        return routes;
+    }
+
+    static async Task<Delivery> Deliver(Delivery item, Routes routes)
+    {
+        var admin=item.Admin ? Task.FromResult(true) : Send(routes.Admin,item.Body);
+        var webhook=item.Webhook ? Task.FromResult(true) : Send(routes.Webhook,item.Body);
+        return item with { Admin=await admin, Webhook=await webhook };
+    }
+
+    static Delivery? CreationWarning(string directory,Guid attempt,Guid run,string region)
+    {
+        var path=Path.Combine(directory,"creation-warning.json");
+        if (!File.Exists(path)) return null;
+        var item=Read<Delivery>(path);
+        var body=item.Body;
+        if (body.Attempt!=attempt || body.Run!=run || body.Region!=region ||
+            body.Reason!="creation-unknown" || body.Remaining is not ["Unknown"] ||
+            body.Observed!=null || body.FirstEmpty!=null || body.At==default ||
+            body.At>DateTimeOffset.UtcNow || body.ElapsedSeconds<0)
+            throw new InvalidDataException();
+        return item;
+    }
+
+    internal sealed record LaunchGap(Guid Attempt,Guid Run,string Region,DateTimeOffset? Submitted);
+
+    public static async Task<int> NotifyCreation(string directory)
+    {
+        var gap=JsonSerializer.Deserialize<LaunchGap>(Console.ReadLine()!,Json) ?? throw new InvalidDataException();
+        using var mutex=new FileStream(Path.Combine(directory,"watch.lock"),FileMode.OpenOrCreate,
+            FileAccess.ReadWrite,FileShare.None);
+        var now=DateTimeOffset.UtcNow;
+        if (gap.Attempt==Guid.Empty || gap.Run==Guid.Empty || gap.Submitted>now ||
+            gap.Region is not ("ap-northeast-1" or "ap-northeast-3" or "us-east-1" or "us-west-2") ||
+            File.Exists(Path.Combine(directory,"lease.json")) || File.Exists(Path.Combine(directory,"journal.json")))
+            throw new InvalidDataException();
+        var path=Path.Combine(directory,"creation-warning.json");
+        var item=CreationWarning(directory,gap.Attempt,gap.Run,gap.Region);
+        if (item==null)
+        {
+            var elapsed=(int)Math.Clamp((now-(gap.Submitted??now)).TotalSeconds,0,int.MaxValue);
+            item=new(new(gap.Attempt,gap.Run,gap.Region,"creation-unknown",now,elapsed,["Unknown"],null));
+            Save(path,item);
+        }
+        var updated=await Deliver(item,Destinations(directory));
+        if (updated!=item) Save(path,updated);
+        return updated.Admin && updated.Webhook ? 0 : 3;
+    }
+
+    static (Lease,Routes) Config(string directory)
+    {
+        var lease=Read<Lease>(Path.Combine(directory,"lease.json"));
+        var key=lease.Plan.Key;
+        if (key.Id==Guid.Empty || key.Run==Guid.Empty || key.Scope.Region.Length>40 ||
+            !System.Text.RegularExpressions.Regex.IsMatch(key.Scope.Region,@"^[a-z]{2}(-[a-z0-9]+)+-[0-9]+\z"))
+            throw new InvalidDataException();
+        return (lease,Destinations(directory));
     }
 
     public static async Task<int> Run(string directory, bool once, bool supervised)
@@ -177,6 +227,9 @@ internal static partial class Watcher
                     decision=new(new(key,true),RecoveryAction.Escalate,null,"invalid-input");
                 }
                 var deliveries=journal?.Deliveries ?? [];
+                // A lease can become available while only one route has acknowledged the earlier warning.
+                if (journal==null && CreationWarning(directory,key.Id,key.Run,key.Scope.Region) is {} warning)
+                    deliveries.Add(warning);
                 bool fresh=snapshot!=null && snapshot.Key==key && snapshot.Account==lease.Account &&
                     snapshot.Complete && snapshot.At>=lease.Submitted && snapshot.At<=now && now-snapshot.At<Recovery.Poll;
                 var baseline=journal?.InventoryBaseline ?? now;
@@ -211,9 +264,7 @@ internal static partial class Watcher
             {
                 var item=journal.Deliveries[n];
                 if(item.Admin && item.Webhook) continue;
-                var admin=item.Admin ? Task.FromResult(true) : Send(routes.Admin,item.Body);
-                var webhook=item.Webhook ? Task.FromResult(true) : Send(routes.Webhook,item.Body);
-                var updated=item with { Admin=await admin, Webhook=await webhook };
+                var updated=await Deliver(item,routes);
                 if(updated!=item)
                 {
                     journal.Deliveries[n]=updated;

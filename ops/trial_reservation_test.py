@@ -91,6 +91,18 @@ def exercise_reservations(call, owner, auditor, reader, project, other, base, po
     assert call(auditor,saved+"?withTrial=true")==dict(quote=call(owner,saved),trialState="void")
     call(reader,saved+"?withTrial=true",expect=403)
     assert first["total"]==initial+13 and len(first["items"])==12
+    assert set(first)=={"summary","items","total","next"}
+    assert all(set(row)=={"trial","estimate","synthetic","readiness","lastInterruption","confirmationTarget"}
+               for row in first["items"])
+    assert call(auditor,history+"?withRecovery=false")==first
+    detailed=call(auditor,history+"?withRecovery=true")
+    assert detailed.pop("asOf")
+    for row in detailed["items"]:
+        assert "recoveryWarnings" in row
+        del row["recoveryWarnings"]
+    assert detailed==first
+    call(reader,history+"?withRecovery=true",expect=403)
+    print("PASS trial history retains its original shape until recovery times and warnings are requested",flush=True)
     second=call(auditor,history+"?before="+str(first["next"]))
     rows=first["items"]+second["items"]
     assert [x["trial"]["attempt"] for x in rows[:13]]==cancelled[::-1]

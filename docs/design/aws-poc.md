@@ -1,5 +1,65 @@
 # AWS Windows 実証の準備
 
+## 2026-12-29 起動応答の消失と回収台帳の復元（#58 / C05・C06・F10）
+
+対象は専用の合成試行1件。[独立監視への接続と未確定時の通知](aws-recovery.md) は別プロセスで検査した。実際の送信先、常駐環境への配備、実資格と課金の許可は含めていない。
+
+1. [LaunchSubmission.OnceAsync](../../experiments/aws-poc/LaunchSubmission.cs) は事前照会を通した後、試行IDをキーに起動条件を排他的に作成する。監視側も同じ試行IDを一度だけ受け付け、保存した内容の SHA-256 を返す。受領確認後に元の条件、期限、残り時間、取消と記録を再検査し、送信関数を最大1回呼ぶ。送信後は応答の有無にかかわらず照会に移る。再起動時は手元の記録、手元の記録を失った場合は監視側の予約で再送を抑止する。監視側には重複した予約に受領確認を返さない契約が必要。
+2. [RunInstances の冪等性](https://docs.aws.amazon.com/ec2/latest/devguide/ec2-api-idempotency.html)にはゾーン単位の適用範囲がある。別ゾーンへの再送は行わない。[DescribeInstances](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeInstances.html) には反映の遅れがあるため、空の応答で予算や実行枠を解放しない。
+3. [bind_launch](../../ops/aws_launch_recovery.py) は独立に保管された試行IDとダイジェストで受領記録を照合する。回収用ロールで同じリージョンの client-token 検索を全ページ読み、該当する Windows VM が1台のときだけ検査を進める。VM とルートディスク、主ネットワークインタフェースについて各3経路の検索結果、4種の識別タグ、接続関係と起動条件を照合する。余分な資源、欠測、複数候補、公開アドレス、権限や記録の不一致があれば回収台帳を発行しない。未解決の記録はローカルに残す。独立監視から呼び出す場合は管理者と Webhook への通知を試み、失敗した宛先の記録を引き継ぐ。
+4. 監視側の確定記録と回収側の `lease.json` はそれぞれ同じディレクトリ内の一時ファイルを同期してからハードリンクで公開する。既存の記録を上書きしない。回収側の書込みに失敗した場合は監視側の確定記録を使い、別の資源を再選択しない。両保存先は専用かつ書込み主体が管理され、ハードリンクを扱えることが前提。両方の記録の喪失や同時改変、停電時のディレクトリの永続性は未検証。
+
+[送信試験](../../experiments/aws-poc/LaunchSubmissionChecks.cs)では SDK の HTTP 送信を模擬し、7条件で初回・再起動・起動側の記録喪失を検査した。[引継ぎ試験](../../ops/aws_launch_recovery_test.py)では送信プロセスの終了後に手元の起動記録を削除し、模擬応答で台帳を復元した。取消後の対象照合、模擬の終了要求1回、30秒以上離した2回の残存確認までを含む。実際の別ホストへの配備や IAM の動作はこの試験では判定しない。
+
+AWS SDK の準備とビルドは次節の手順を使う。Python 側は boto3 と botocore を導入した試験環境で、リポジトリのルートから実行する。
+
+```powershell
+python -B -X utf8 ops/aws_launch_recovery_test.py -v
+```
+
+## 2026-12-29 起動前の AWS SDK 照会（#58 / C03・C05・F10）
+
+[LaunchCatalog.DraftAsync](../../experiments/aws-poc/LaunchCatalog.cs) は試行条件、最新の条件を返す関数、一時資格を取得する関数、取消信号を受け取る。検査を通った場合だけ1台分の起動要求案を返す。VM を作成する処理や自動的に候補を変更する処理はない。前節の送信試験と[照会の合成試験](../../experiments/aws-poc/LaunchCatalogChecks.cs)では、SDK の HTTP 送信先を試験内で置き換えている。
+
+1. 資格取得前に、承認、予算、未回収資源、試行、見積、Windows 区分、購入方式、ルートディスク容量を確認する。取得元から渡された一時資格3点を同じ照会の間だけ使う。既定プロファイルや既存の AWS 設定から資格を補わない。
+2. [GetCallerIdentity](https://docs.aws.amazon.com/STS/latest/APIReference/API_GetCallerIdentity.html) のアカウント番号と ARN が試験先の `DemiglaceTrialPreflight/demiglace-trial-check` に一致するときだけ EC2 の照会を開始する。リージョンは東京、大阪、米国東部（バージニア北部）、米国西部（オレゴン）のいずれか1つに固定する。
+3. [AMI](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeImages.html)、[機種](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeInstanceTypes.html)、[ゾーンの提供状況](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeInstanceTypeOfferings.html)、[サブネット](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeSubnets.html)、[セキュリティグループ](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeSecurityGroups.html)の順に、それぞれ指定した対象だけを照会する。1件に限定したため続きのページがある応答も不一致として扱う。途中で条件に合わなくなれば後続を照会しない。
+4. 各照会前と起動案の作成直前に最新の試行条件を取り直す。権限・予算・対象の変更、欠測、取消、見積切れ、時刻の逆行、照会開始から30秒以上の経過で停止する。時刻を戻しても経過時間の上限は延長されない。[SDK の再試行](https://docs.aws.amazon.com/sdk-for-net/v3/developer-guide/retries-timeouts.html)は0回、HTTP の制限は各5秒。台帳と資格の取得元も取消信号を受け付け、同期処理で待機し続けないようにする。
+
+HTTP 送信を模擬した試験は、SDK が作った宛先、署名の対象地域・サービス、一時トークン、要求パラメータと順序を照合し、SDK が XML を解析した結果を同じ判定処理へ渡す。4地域の成功、別アカウント・別ロール、別試行条件、Spot 専用、ページ残り、予算の競合、取消、期限、取得元の失敗、通信異常を含む。資格取得元の例外本文がそのまま伝わる事例を架空のデータで再現し、固定の失敗理由に変更した。追加55項目と従来の144項目が成功。
+
+```powershell
+dotnet restore experiments/aws-poc/AwsPoc.csproj
+dotnet build experiments/aws-poc/AwsPoc.csproj -c Release --no-restore
+dotnet experiments/aws-poc/bin/Release/net10.0/AwsPoc.dll
+```
+
+**実証の境界**　[照会用の権限設定](aws-iam/preflight-policy.json)は東京の機種と提供状況だけを許可する。ここでは変更していない。実行時の資格発行、実際の台帳・料金の出典との接続、空き容量の確保、実 AMI との照合、作成・回収の実証は残る。照会結果だけでは課金を伴う起動を許可しない。起動を実装する際は改めて最新の条件を確認し、同一試行に対する起動枠を排他的に確保する。
+
+## 2026-12-28 Windows の Spot 履歴を通常料金から分離（#58 / C03）
+
+[履歴の収集と集計](../../ops/aws_spot.py) は1地域・1ゾーン・1機種・1製品区分の参考資料を返す。実証で許可する購入方式は引き続き通常従量のみ。履歴に見積有効期限を付けず、`historicalOnly=true`、`eligibleForLaunch=false`、`quoteExpires=null` を記録する。起動、予約、再試行の処理は持たない。
+
+- `Window(region, zone, sku, product, start, end)` の日時はタイムゾーン必須。対象は通常料金で調査した4地域・6機種。[AWS の製品区分](https://docs.aws.amazon.com/cli/latest/reference/ec2/describe-spot-price-history.html) の `Windows` と `Windows (Amazon VPC)` は別々に照会する。別機種や別ゾーンの行、ゾーン ID の矛盾も拒否する。
+- `collect(window, account, credentials)` は呼出元が明示的に渡す一時認証情報3点と試験アカウントを使う。STS で専用照会ロールとセッション名が一致した場合だけ EC2 を照会する。実行時の認証情報取得、操作許可、実アカウントとの接続は未実証。[既存の照会ポリシー](aws-iam/preflight-policy.json) に `ec2:DescribeSpotPriceHistory` はなく、今回は変更していない。
+- [DescribeSpotPriceHistory の仕様](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeSpotPriceHistory.html) に沿って過去90日以内を照会し、開始時刻の変更を優先する。該当行がなければ開始直前の変更を使う。開始時単価が不明、同時刻に別の単価が存在、ページ欠落・循環、100ページ超、取得に30秒以上を要した場合は集計を返さない。
+- 区間は開始を含み終了を除く。価格が適用された区間の長さで時間単価を加重平均する。例として最初の45分が毎時0.12 USD、残り15分が毎時0.24 USDなら、平均は毎時0.15 USD。単価は過去の参考値で、Windows VM の総費用・中断率・将来の価格は示さない。
+
+[通常料金の収集と再計算](../../ops/aws_rates.py) と [Web の読込](../../src/PublicRates.cs) は新しい料金表の `purchase` に `OnDemand` を使用する。指定のない旧形式にも対応する。料金表・地域・機種・ディスクの各階層で、異なる購入方式や未知のフィールド、識別子が重複する JSON は受け付けない。更新時に項目を増やす場合は両方の読込仕様を更新する。手動指定した AWS の料金表が無効でも他社へ自動で切り替えない。
+
+検証には [SDK 模擬応答](../../ops/aws_spot_test.py)、[通常料金の回帰試験](../../ops/aws_rates_test.py)、[隔離 Web の試験](../../ops/public_rates_test.py) を使う。SDK 試験は boto3・botocore 1.45.8 の Stubber で STS と EC2 を置換する。実際の問い合わせは行わない。
+
+## 2026-12-28 起動要求を作る前の照合（#58）
+
+[事前照合](../../experiments/aws-poc/LaunchCheck.cs) と [起動要求案](../../experiments/aws-poc/Ec2Probe.cs) は SDK の型を使う。照会処理を追加する前の[合成試験](../../experiments/aws-poc/LaunchChecks.cs) と既存の回収試験を合わせて144項目通過。この段階では AWS クライアントは生成せず、照会も起動も送信しなかった。
+
+1. 照会要求案の作成時と起動要求案の作成時に [試験条件](../../experiments/cloud-contract/TrialPolicy.cs) を適用する。承認対象、作成試行、通常従量の見積、予算、未回収資源を確認する。ゲストが停止しても回収期限まで計算資源を使うと仮定し、残り秒数を切り上げて VM 費用を再計算する。入力されたディスク・通信などの見積額と合わせて予約額を超えたら保留する。実際の請求上限は保証しない。
+2. AMI、機種、[提供ゾーン](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_DescribeInstanceTypeOfferings.html)、サブネット、セキュリティグループの照会要求を個別の ID・機種・場所に限定する。応答は同じアカウント・試行・接続先に属し、各照会が成功し、続きがなく各1件の場合に限る。今回は承認・見積取得以降に開始し、開始から30秒以内の照会に限定した。
+3. [AMI の属性](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_Image.html) は Amazon 公開の Windows Server 2022 English Full Base、x86_64、HVM、ENA、[Windows の課金区分](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/billing-info-fields.html) `RunInstances:0002` に限定した。ルート EBS 1枚、スナップショットあり、容量1～50 GiB、追加マッピングなしの場合に、見積と同じ50 GiBの暗号化 gp3 を指定する。期限までに非推奨となる AMI も除外する。
+4. 料金調査対象の4地域・6機種について、[機種の仕様](https://docs.aws.amazon.com/AWSEC2/latest/APIReference/API_InstanceTypeInfo.html) と [ブートモード](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ami-boot.html)、通常従量の利用可否を確認する。サブネットは対象ゾーンで利用可能な IPv4 があり、IPv6 の自動付与なし、グループは同じ所有者・VPC に限る。起動要求案にゾーンと既定のテナンシーを明記する。
+
+実接続時には信頼できる収集側でアカウント・リージョン・照会時刻と応答を結び付け、最新の承認・台帳と単価の出典を照合する必要がある。[現在の照会権限案](aws-iam/preflight-policy.json) は東京の機種・提供場所のみ。AMI、サブネット、グループの照会権限は追加していない。実際の AMI との適合、容量の確保、通信経路・送信先の制約、実機回収は未確認。#56 の回収条件を含め実証の判断は保留。
+
 ### 2026-12-28 合成セッションZIPの回収（#50）
 
 模擬S3を使う環境で `python -B -X utf8 ops/aws_transfer_test.py --session-s3-fixture` を実行。ビルド済みのFixtureとFFmpegのテストパターンを使用し、実画面の録画やAWSへの接続は行わない。試行ID・ハッシュ・DPI違いを拒否し、同じZIPの二重送信後、録画登録と条件付き削除の各応答直前に制御プロセスを強制終了。再開後に録画イベント1件、模擬バケット内0件、Web再作成後の再生・Range・権限拒否を確認した。実機でのS4U登録と実クラウドの回収は未判定。
@@ -75,7 +135,7 @@ python -X utf8 ops/aws_total_test.py
 
 [試行ごとの権限と30分回収の設計](aws-recovery.md) を参照。起動と独立監視を分離し、既存の照会権限を維持する。AWSへの適用や実際の削除は行っていない。
 
-## オフライン試験
+## 当初のオフライン試験（起動前照合の追加前）
 
 [EC2用の要求と照会変換](../../experiments/aws-poc/Ec2Probe.cs) は AWSSDK.EC2 3.7.556.5 の型だけを利用し、AWSクライアントを生成しない。起動要求の下書きは試行IDをClientTokenに指定し、台数1、パブリックIP自動付与なし、IMDSv2必須。VM・EBS・NICに案件・実行・作成試行・期限のタグを設定する。実行可能なネットワーク構成や許可検査は未実装。
 

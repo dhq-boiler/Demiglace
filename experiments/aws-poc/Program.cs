@@ -4,7 +4,7 @@ using Demiglace.AwsPoc;
 using Demiglace.Cloud;
 using State = Demiglace.Cloud.State;
 
-if (args is ["observe" or "observe-once" or "watch" or "watch-once" or "supervise" or "supervise-receipt" or "watch-child", var directory])
+if (args is ["observe" or "observe-once" or "watch" or "watch-once" or "supervise" or "supervise-receipt" or "watch-child" or "notify-creation", var directory])
 {
     try
     {
@@ -13,7 +13,8 @@ if (args is ["observe" or "observe-once" or "watch" or "watch-once" or "supervis
             // The supervisor owns the write end. Never leave an orphan holding watch.lock.
             _ = Task.Run(() => { Console.ReadLine(); Environment.Exit(2); });
         }
-        Environment.ExitCode=args[0] is "observe" or "observe-once" ? await Watcher.Observe(directory,args[0]=="observe-once")
+        Environment.ExitCode=args[0]=="notify-creation" ? await Watcher.NotifyCreation(directory)
+            : args[0] is "observe" or "observe-once" ? await Watcher.Observe(directory,args[0]=="observe-once")
             : args[0] is "supervise" or "supervise-receipt" ? await Supervisor.Run(directory,args[0]=="supervise-receipt")
             : await Watcher.Run(directory,args[0]=="watch-once",args[0]=="watch-child");
     }
@@ -48,14 +49,26 @@ if (args is ["cleanup-check",var folder,var priorAttempt])
     return;
 }
 
+if (args is ["--monitored-launch-fixture", var monitorFolder])
+{
+    await LaunchSubmissionChecks.Wire(monitorFolder);
+    return;
+}
+
+if (args is ["--lost-launch-fixture", var testFolder, var testAttempt])
+{
+    await LaunchSubmissionChecks.LostReply(testFolder,Guid.ParseExact(testAttempt,"N"));
+    return;
+}
+
 if (args.Length == 1) { FixtureCheck.Verify(args[0]); return; }
 
 var now = DateTimeOffset.UnixEpoch;
 var key = new Attempt(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),
-    new(Provider.Aws,TrialPolicy.TrialAlias,"mock-region","mock-zone"));
-var plan = new Plan(key,"mock.size",Demiglace.Cloud.Purchase.OnDemand,"ami-test","recipe","app","pdb","policy",
+    new(Provider.Aws,TrialPolicy.TrialAlias,"ap-northeast-1","ap-northeast-1a"));
+var plan = new Plan(key,"t3.medium",Demiglace.Cloud.Purchase.OnDemand,"ami-0123456789abcdef0","recipe","app","pdb","policy",
     "quote",now.AddMinutes(10),now.AddMinutes(30));
-var request = Ec2Probe.Draft(plan,"subnet-test","sg-test","/dev/sda1");
+var request = LaunchChecks.Draft(plan,now);
 var count = 0;
 void Check(bool ok,string name)
 {
@@ -74,9 +87,9 @@ Check(!request.NetworkInterfaces.Single().AssociatePublicIpAddress &&
 var rootDisk = request.BlockDeviceMappings.Single().Ebs;
 Check(rootDisk.DeleteOnTermination && rootDisk.Encrypted && rootDisk.VolumeType==VolumeType.Gp3 &&
     rootDisk.VolumeSize==50 && rootDisk.Iops==3000 && rootDisk.Throughput==125,"fixed trial disk");
-foreach (var sku in new[] { "t3.medium", "t3a.medium" })
-    Check(Ec2Probe.Draft(plan with { Sku=sku },"subnet-test","sg-test","/dev/sda1").CreditSpecification.CpuCredits=="standard",sku);
-Check(Ec2Probe.Draft(plan with { Sku="m6i.large" },"subnet-test","sg-test","/dev/sda1").CreditSpecification==null,"no credits");
+LaunchChecks.Run(plan,now,Check);
+await LaunchCatalogChecks.Run(plan,now,Check);
+await LaunchSubmissionChecks.Run(plan,now,Check);
 
 var sent = new State(Dispatched:true,Authorized:true);
 var empty = new Inventory(new(),new(),new(),new(),new(),true,false);

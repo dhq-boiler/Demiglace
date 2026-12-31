@@ -39,8 +39,9 @@ def freshness_cases():
 
 if __name__=='__main__':
     root=Path(__file__).resolve().parents[1]
-    dockerfile=(root/'Dockerfile').read_text().split('RUN dotnet publish src ')[0]
-    dockerfile+="""RUN <<'END'
+    publish='RUN dotnet publish src '
+    before,after=(root/'Dockerfile').read_text(encoding='utf-8').split(publish)
+    dockerfile=before+"""RUN <<'END'
 cat > /tmp/check <<'CS'
 if(args.Length==1 && args[0]=="month-check"){
     var options=System.Text.Json.JsonSerializerOptions.Web;
@@ -86,16 +87,11 @@ CS
 cat src/Program.cs >> /tmp/check
 mv /tmp/check src/Program.cs
 END
-RUN dotnet publish src -c Release -o /out
-FROM mcr.microsoft.com/dotnet/aspnet:10.0
-COPY --from=build /out /app
-WORKDIR /app
-USER $APP_UID
-"""
+"""+publish+after
     name='dgmonth'+uuid.uuid4().hex
     subprocess.run(['docker','build','--progress=plain','-t',name,'-f','-','.'],cwd=root,input=dockerfile.encode(),check=True)
     try:
-        subprocess.run(['docker','run','--rm','--network=none','-i',name,'dotnet','Demiglace.dll','month-check'],
+        subprocess.run(['docker','run','--rm','--network=none','-i',name,'month-check'],
                        input=json.dumps([*cases(),*freshness_cases()]).encode(),check=True)
     finally:
         subprocess.run(['docker','image','rm',name],check=True)

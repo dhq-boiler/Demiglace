@@ -19,6 +19,7 @@ static partial class InventoryChecks
             if(mode=="lost")throw new HttpRequestException("lost receipt");
             return new(HttpStatusCode.OK){Content=JsonContent.Create(new{
                 project=key.Project,attempt=mode=="foreign"?Guid.NewGuid():key.Id,quote,refresh,
+                monitorRun=mode=="foreign-run"?Guid.NewGuid():mode=="monitored"?key.Run:(Guid?)null,
                 simulationOnly=mode!="live",heldYen=500,revision=2,state="submitted",
                 scope=new{provider=key.Scope.Provider==Provider.Azure?"azure":"gcp",
                     account=key.Scope.AccountRef,region="test",sku="vm",image="windows",purchase="onDemand"}
@@ -28,7 +29,7 @@ static partial class InventoryChecks
 
     static async Task DispatchLoss(Provider provider,Action<bool,string> check)
     {
-        foreach(var mode in new[]{"normal","lost","foreign","live"})
+        foreach(var mode in new[]{"normal","monitored","foreign-run","lost","foreign","live"})
         {
             var scope=new Scope(provider,TrialPolicy.TrialAlias,"test","zone");
             var key=new Attempt(Guid.NewGuid(),Guid.NewGuid(),Guid.NewGuid(),scope);
@@ -49,7 +50,7 @@ static partial class InventoryChecks
                     try
                     {
                         bool accepted=await journal.TryDispatchRehearsalAsync(control,refresh,default);
-                        check(accepted==(round==0&&mode=="normal") && !(mode=="lost"&&round==0),"receipt binding");
+                        check(accepted==(round==0 && mode is "normal" or "monitored"),"receipt binding");
                     }
                     catch(HttpRequestException) when(mode=="lost"&&round==0){check(true,"ambiguous dispatch");}
                     try {journal.ExportHandoff();throw new Exception("Missing operation exported");}
@@ -64,7 +65,15 @@ static partial class InventoryChecks
                         catch(InvalidDataException){check(true,"recovery requires acceptance and operation");}
                     }
                     NoRecovery();
-                    journal.RecordOperation(operation);
+                    var eligible=round==0 && mode=="monitored";
+                    if(eligible)
+                        VerifyLookupHandoff(journal,request,refresh,operation,check);
+                    else
+                    {
+                        try {journal.RecoverLookupHandoff(refresh);throw new Exception("Lookup without monitored receipt");}
+                        catch(InvalidDataException){check(true,"lookup requires acceptance and monitor");}
+                        journal.RecordOperation(operation);
+                    }
                     if(round==0 && mode=="normal")
                         VerifyHandoff(journal,request,refresh,operation,op,check);
                     else
@@ -86,6 +95,6 @@ static partial class InventoryChecks
                 }
             }
         }
-        Console.WriteLine($"PASS {provider} complete local loss, response loss and mismatched receipt");
+        Console.WriteLine($"PASS {provider} complete local loss, response loss, lookup-only and mismatched receipt");
     }
 }

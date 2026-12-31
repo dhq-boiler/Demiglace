@@ -555,7 +555,24 @@
 <details id="recipes">
 <summary id="recipeSummary">再現手順の編集・手動判定</summary>
 <p>確定した版は変更できません。手動試行の記録と、端末での再生予約を選べます。</p>
-<div class="line"><button id="recipeLoad">手順を取得</button><button id="recipeNew">新しい手順案</button><button id="fixtureRecipe">保存例外のサンプル</button><button id="kitRecipe">Windows 録画サンプル</button></div>
+<div class="line"><button id="recipeLoad">手順を取得</button><button id="recipeNew">新しい手順案</button><button id="fixtureRecipe">保存例外のサンプル</button></div>
+<div id="kitSamples" hidden>
+<div class="line">
+<label>Windows 録画サンプル<select id="kitVariant" aria-describedby="kitHint">
+<optgroup label="録画">
+<option value="Original">不具合版</option><option value="Fixed">修正版</option><option value="Exit">異常終了版</option>
+</optgroup>
+<optgroup label="録画と例外の診断">
+<option value="OriginalTrace">不具合版（発生行を記録）</option><option value="FixedTrace">修正版（例外を確認）</option>
+</optgroup>
+<optgroup label="合成画面の動作確認">
+<option value="OriginalLayout">不具合版（画面外描画）</option><option value="FixedLayout">修正版（画面外描画）</option>
+</optgroup>
+</select></label>
+<button id="kitRecipe" type="button">サンプルから手順案を作成</button>
+</div>
+<small id="kitHint" role="status"></small>
+</div>
 <div id="recipePanel" hidden>
 <div class="line"><label>手順版<select id="recipePick"></select></label><button id="recipeOpen">表示</button>
 <button id="recipeCopy">この版から新しい案を作る</button></div>
@@ -699,7 +716,7 @@
 <p class="quoteNotice"><strong>シミュレーション</strong>　公開単価や仮定を使って Windows 環境を比較します。外部送信・VM 起動・課金はありません。</p>
 <details id="publicRates">
 <summary>Windows の公開単価・円換算</summary>
-<p>料金表は Windows 込みの通常従量単価（米ドル / 時間）です。円換算ではディスク・通信・税などを加算します。</p>
+<p>VM の時間単価には Windows の料金を含みます。円換算ではディスク・通信・税などを加算します。Spot は選定対象外です。</p>
 <button type="button" id="readRates">保存済みの料金表を確認</button>
 <div id="rateCatalogs" aria-live="polite"></div>
 <form id="referenceForm" hidden>

@@ -69,7 +69,7 @@ sealed partial class Store
         return new {simulationOnly=true,month,balance=Balance(month),busy=current!=null,dispatchBlocked=!DispatchMatches(),own};
     }
 
-    public object TrialHistory(Guid project,Guid actor,int? before)
+    public object TrialHistory(Guid project,Guid actor,int? before,bool withRecovery)
     {
         var summary=RehearsalBalance(project,actor);
         var key=SandboxLedger+"history/"+project;
@@ -84,12 +84,18 @@ sealed partial class Store
             var trial=ReadRehearsal(project,actor,id);
             var quote=ReadQuote(project,actor,trial.Quote);
             var estimate=quote.Rows.Single(row=>row.Id==quote.Selected).TrialYen;
-            items.Add(new {trial,estimate,synthetic=quote.Input.Offers.All(o=>o.Rate.Source=="synthetic"),
-                readiness=TrialReadiness(trial,actor),
-                lastInterruption=trial.State=="blocked" ? Load<ResidualObservation>(AttemptKey(id)+"/last-residual") : null,
-                confirmationTarget=ConfirmationTarget(trial,actor)});
+            var synthetic=quote.Input.Offers.All(o=>o.Rate.Source=="synthetic");
+            var readiness=TrialReadiness(trial,actor);
+            var lastInterruption=trial.State=="blocked" ? Load<ResidualObservation>(AttemptKey(id)+"/last-residual") : null;
+            var confirmationTarget=ConfirmationTarget(trial,actor);
+            items.Add(withRecovery
+                ? new {trial,estimate,synthetic,readiness,recoveryWarnings=RecoveryWarnings(trial),lastInterruption,confirmationTarget}
+                : new {trial,estimate,synthetic,readiness,lastInterruption,confirmationTarget});
         }
-        return new {summary,items,total,next=start>0 ? start+1 : (int?)null};
+        int? next=start>0 ? start+1 : null;
+        return withRecovery
+            ? new {summary,items,total,next,asOf=DateTimeOffset.UtcNow}
+            : new {summary,items,total,next};
     }
 
     public TrialReservation ReadRehearsal(Guid project,Guid actor,Guid attempt)
@@ -164,8 +170,7 @@ sealed partial class Store
             return previous;
         }
         var quote=ReadQuote(project,actor,input.Quote);
-        if(quote.CapacityBasis is {} basis && (input.Replaces!=basis.Attempt || basis.Observation.Checks==null ||
-            Load<MonitorResponse>(ProbeKey(basis.Attempt))?.Requote!=quote.Id))throw new Denied(409);
+        if(quote.CapacityBasis is {} basis && input.Replaces!=basis.Attempt)throw new Denied(409);
         var now=DateTimeOffset.UtcNow;
         var month=TrialMonth(now);
         var (offer,held)=CheckRehearsalQuote(quote,now);
@@ -179,7 +184,7 @@ sealed partial class Store
         {
             prior=ReadRehearsal(project,actor,replaced);
             if(prior.State!="held" || !prior.SimulationOnly || prior.MonitorRun.HasValue!=input.MonitorRun.HasValue ||
-                prior.MonitorRun!=null && quote.CapacityBasis==null ||
+                prior.MonitorRun.HasValue!=(quote.CapacityBasis!=null) ||
                 prior.Month!=month || prior.Deadline<=now || prior.HeldYen!=balance.Reserved ||
                 quote.Input.Previous!=prior.Quote || quote.At<prior.HeldAt || quote.Input.Demand.Manual!=null ||
                 !quote.Rows.Any(r=>r.Id==prior.Scope.Id && r.Excluded=="capacity"))
@@ -187,6 +192,7 @@ sealed partial class Store
             var original=ReadQuote(project,actor,prior.InitialQuote??prior.Quote);
             if(!original.Rows.Any(r=>r.Id==quote.Selected && r.Excluded==null) ||
                 !SameMachine(original,offer)) throw new Denied(409);
+            if(prior.MonitorRun!=null)RequireCapacityObservation(prior,quote);
             now=DateTimeOffset.UtcNow;
             if(TrialMonth(now)!=month || prior.Deadline<=now)throw new Denied(409);
             CheckRehearsalQuote(quote,now);

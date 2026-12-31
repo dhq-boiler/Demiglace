@@ -9,7 +9,7 @@ from pathlib import Path
 
 import requests
 
-from aws_rates import REGIONS, compare
+from aws_rates import REGIONS, compare, parse_snapshot
 
 ROOT = Path(__file__).resolve().parents[1]/"docs/design"
 PREFIX = dict(zip(REGIONS, ("APN1-", "APN3-", "", "USW2-"), strict=True))
@@ -99,7 +99,7 @@ if __name__ == "__main__":
             file.write("\n")
     else:
         catalog = json.loads(args.snapshot.read_text(encoding="utf8"))
-    ec2 = json.loads((ROOT/"aws-rates.json").read_text(encoding="utf8"))
+    ec2 = parse_snapshot((ROOT/"aws-rates.json").read_bytes())
     print("SCENARIO ONLY / launch blocked", args)
     estimates = []
     for subtotal, region, sku, missing in compare(ec2):

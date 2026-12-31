@@ -2,18 +2,25 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 
-record PairCode(string Digest,Guid Issuer,DateTimeOffset Expires,bool KitRequested=false,string? KitSigner=null);
+record PreparedKit(Guid Id,string PublicKey);
+record PairCode(string Digest,Guid Issuer,DateTimeOffset Expires,bool KitRequested=false,string? KitSigner=null,
+    PreparedKit? Prepared=null);
 record KitRevocation(string Fingerprint,Guid Actor,DateTimeOffset RevokedAt);
 record RevokeKitSigner(string Fingerprint);
 record KitRecovery(Guid Id,DateTimeOffset RestoredAt,Guid? ReviewedBy=null,DateTimeOffset? ReviewedAt=null,
     string? Signer=null,string? InventoryHash=null);
 record ConfirmKitRecovery(Guid Id,string Signer,string[] Revoked,bool CheckedExternalRecords);
 record KitRequest(Guid Project,string Code);
-record Enrollment(Guid Project,string Code,string Name,string PublicKey);
+record Enrollment(Guid Project,string Code,string Name,string PublicKey,Guid? ReservedDevice=null);
 record SignedProbe(Guid Device,string Payload,string Signature);
-record DeviceProbe(Guid Device,long Timestamp,string Product,Guid? Batch,string[] Checks,Dispatch? Command=null);
+record DeviceProbe(Guid Device,long Timestamp,string Product,Guid? Batch,string[] Checks,Dispatch? Command=null,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    Guid? EnrollmentProject=null);
 record Terminal(Guid Id,Guid Project,string Name,string PublicKey,Guid Issuer,DateTimeOffset Registered,
-    DateTimeOffset? Revoked=null,Guid? RevokedBy=null,DateTimeOffset? Seen=null,DeviceProbe? Probe=null,Investigator? Agent=null);
+    DateTimeOffset? Revoked=null,Guid? RevokedBy=null,DateTimeOffset? Seen=null,DeviceProbe? Probe=null,Investigator? Agent=null,
+    DateTimeOffset? KitSymbolsMissingAt=null,
+    [property:System.Text.Json.Serialization.JsonIgnore(Condition=System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    string? LayoutImage=null);
 record DeviceList(List<Guid> Ids);
 
 sealed partial class Store
@@ -159,18 +166,39 @@ sealed partial class Store
         return Results.File(file,"application/zip","windows-kit.zip");
     }
 
+    public object PrepareEnrollment(Enrollment request)
+    {
+        var entry=CheckPairCode(request.Project,request.Code);
+        if(!entry.KitRequested || RevokedSigner(entry.KitSigner)) throw new Denied(403);
+        if(request.Name!="Windows Kit" || request.ReservedDevice!=null ||
+            request.PublicKey is not {Length:>0 and <=256}) throw new Denied(400);
+        using var ec=PublicKey(request.PublicKey);
+        if(entry.Prepared is {} existing)
+        {
+            if(existing.PublicKey!=request.PublicKey) throw new Denied(409);
+            return new {existing.Id};
+        }
+        var prepared=new PreparedKit(Guid.NewGuid(),request.PublicKey);
+        Save(CodeKey(request.Project),entry with {Prepared=prepared});
+        Log(request.Project,entry.Issuer,"device.prepare",prepared.Id);
+        return new {prepared.Id};
+    }
+
     public object Enroll(Enrollment request)
     {
         var project=request.Project;
         var entry=CheckPairCode(project,request.Code);
         if(entry.KitRequested && RevokedSigner(entry.KitSigner)) throw new Denied(403);
+        if(request.ReservedDevice!=entry.Prepared?.Id || entry.Prepared is {} reserved &&
+            (request.Name!="Windows Kit" || reserved.PublicKey!=request.PublicKey ||
+             Load<Terminal>(TerminalKey(reserved.Id))!=null)) throw new Denied(403);
         var now=DateTimeOffset.UtcNow;
         if(string.IsNullOrWhiteSpace(request.Name) || request.Name.Length>48 || request.Name.Any(char.IsControl)
             || request.PublicKey is not {Length:>0 and <=256}) throw new Denied(400);
         using var ec=PublicKey(request.PublicKey);
         var list=Devices(project);
         if(list.Ids.Select(Device).Count(x=>x.Revoked==null)>=16) throw new Denied(409);
-        var t=new Terminal(Guid.NewGuid(),project,request.Name,request.PublicKey,entry.Issuer,now);
+        var t=new Terminal(entry.Prepared?.Id??Guid.NewGuid(),project,request.Name,request.PublicKey,entry.Issuer,now);
         list.Ids.Add(t.Id);
         Save("devices/"+project,list);
         Save(TerminalKey(t.Id),t);
@@ -192,15 +220,33 @@ sealed partial class Store
         var now=DateTimeOffset.UtcNow;
         if(probe.Device!=t.Id || probe.Timestamp<=t.Probe?.Timestamp ||
             Math.Abs((decimal)probe.Timestamp-now.ToUnixTimeMilliseconds())>60000) throw new Denied(409);
-        if(probe.Product is not ("kudaki" or "kata" or "vara" or "fixture") || probe.Checks is not {Length:<=12} ||
+        // A lost enrollment response must never trigger queue inspection or advertise a ready desktop.
+        if(probe.Product=="enrollment")
+        {
+            if(probe.EnrollmentProject!=t.Project || probe.Command!=null || probe.Batch!=null ||
+                probe.Checks is not {Length:0}) throw new Denied(403);
+            return new {t.Id,t.Project};
+        }
+        if(probe.EnrollmentProject!=null || probe.Product is not ("kudaki" or "kata" or "vara" or "fixture") || probe.Checks is not {Length:<=12} ||
             probe.Checks.Distinct().Count()!=probe.Checks.Length || probe.Checks.Except(Checks).Any())
             throw new Denied(400);
         if(probe.Command!=null)
         {
             if(probe.Product!="fixture" || probe.Batch!=null) throw new Denied(400);
             if(probe.Command.Action=="registerAI") return RegisterAgent(t,probe,now);
+            if(probe.Command.Action=="registerLayout")
+            {
+                if(probe.Command!=SaveFixture.LayoutRegistration) throw new Denied(400);
+                if(t.LayoutImage!=SaveFixture.LayoutImage)
+                    Log(t.Project,null,"device.layout",t.Id,SaveFixture.LayoutImage);
+                Save(TerminalKey(t.Id),t with {Seen=now,Probe=probe with {Command=null},LayoutImage=SaveFixture.LayoutImage});
+                return new {t.Id,image=SaveFixture.LayoutImage};
+            }
             var result=Advance(probe.Command,t);
-            Save(TerminalKey(t.Id),t with {Seen=now,Probe=probe with {Command=null}});
+            var missing=t.KitSymbolsMissingAt;
+            if(probe.Command is {Action:"claim",WindowsKit:true,ContinueBatch:null} command)
+                missing=SaveFixture.SupportsDiagnostics(command)?null:now;
+            Save(TerminalKey(t.Id),t with {Seen=now,Probe=probe with {Command=null},KitSymbolsMissingAt=missing});
             return result;
         }
         var index=SweepQueue();
@@ -278,6 +324,7 @@ static partial class AccessApi
         });
         var runner=group.MapGroup("/runner").WithMetadata(new DeviceEndpoint());
         runner.MapPost("/windows-kit",(HttpContext c,KitRequest body)=>Db(c).DownloadKit(body,c.Response));
+        runner.MapPost("/prepare-enrollment",(HttpContext c,Enrollment body)=>Results.Ok(Db(c).PrepareEnrollment(body)));
         runner.MapPost("/enroll",(HttpContext c,Enrollment body)=>Results.Ok(Db(c).Enroll(body)));
         runner.MapPost("/probe",(HttpContext c,SignedProbe body)=>Results.Ok(Db(c).Probe(body)));
     }

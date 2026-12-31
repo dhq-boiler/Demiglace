@@ -18,8 +18,13 @@ assert(Number.isInteger(port))
       await p.waitForSelector('#home:not([inert])')
       const budget=async()=>{
         if(mobile)await p.click('#menuToggle')
+        const response=p.waitForResponse(r=>r.url().endsWith('/cloud/rehearsals/history?withRecovery=true'))
         await p.click('#railNav a[data-page="trialBudget"]')
+        const data=await (await response).json()
         await p.waitForSelector('#budgetHistory article')
+        const attempts=await p.locator('#budgetHistory article').evaluateAll(rows=>rows.map(row=>row.dataset.attempt))
+        assert.deepEqual(attempts,data.items.map(item=>item.trial.attempt).reverse())
+        assert.equal(new Set(attempts).size,attempts.length)
       }
       const output=p.locator('#quoteOutput')
       if(approve){

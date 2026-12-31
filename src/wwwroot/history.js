@@ -135,7 +135,7 @@ async function inspect(picks){
     if(data.movie)panel.append(moviePanel(data.batch,data.movie))
     for(const log of data.logs)panel.append(evidencePanel(log,historyUrls))
     for(const reason of data.reasons)panel.append(node('p',reason))
-    if(data.trace)panel.append(node('pre','Program.cs '+data.trace.line+dgText(' 行\n')+data.trace.frames.join('\n')))
+    if(data.trace)panel.append(node('pre',traceLocation(data.trace)+'\n'+data.trace.frames.join('\n')))
     panels.append(panel)
   }
   if(results.length===2 && results.every(x=>x.movie?.available && x.movie.stepMs!=null)){

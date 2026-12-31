@@ -1,0 +1,6 @@
+{
+  "Japan":    { "cpu": "8952-5D4F-2594", "ram": "3A75-F417-16CD" },
+  "Osaka":    { "cpu": "E02F-9D00-B49E", "ram": "0428-415B-93BE" },
+  "Americas": { "cpu": "F179-E1EA-D97A", "ram": "9B1F-1E62-4061" },
+  "global":   { "ip": "4AF8-7C1F-39C4" }
+}

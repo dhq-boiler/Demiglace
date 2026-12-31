@@ -92,6 +92,16 @@ with workspace() as (root,lock):
             (root/"link").rmdir()
         self.assertEqual(kit.recover(),1)
 
+    def test_crash_after_removal_leaves_only_the_verified_marker_reclaimable(self):
+        root = self.abandoned()
+        (root/"capture.mp4").unlink()
+        root.rmdir()
+        other = self.base/("a"*32+".lease")
+        other.write_bytes(b"not a trial")
+        self.assertEqual(kit.recover(),1)
+        self.assertEqual(kit.recover(),0)
+        self.assertEqual(list(self.base.iterdir()), [other])
+
     def test_error_cleans_folder(self):
         with self.assertRaises(RuntimeError):
             with kit.workspace() as (root, lock):

@@ -6,10 +6,33 @@ import subprocess
 from threading import Event
 import time
 import unittest
+from unittest.mock import Mock
 
-from aws_inventory import run_inventory
-from aws_reclaim import DLL, run_dispatch
+from aws_inventory import publish, run_inventory
+from aws_reclaim import DLL, Ec2Recovery, run_dispatch
 from aws_reclaim_test import ReclaimFixture
+from aws_reclaim_witness import head
+
+
+def inventory_complete(path):
+    try:
+        data = path.read_text(encoding="utf-8")
+    except (FileNotFoundError, PermissionError):
+        # A concurrent Windows rename can briefly deny a reader even when the name exists.
+        return False
+    return json.loads(data)["complete"] is True
+
+
+class PublicationTest(unittest.TestCase):
+    def test_only_a_readable_completed_scan_is_ready(self):
+        path = Mock()
+        path.read_text.side_effect = [FileNotFoundError(), PermissionError(), '{"complete":false}',
+                                      '{"complete":true}', '{']
+        for _ in range(3):
+            self.assertFalse(inventory_complete(path))
+        self.assertTrue(inventory_complete(path))
+        with self.assertRaises(json.JSONDecodeError):
+            inventory_complete(path)
 
 
 class LoopTest(ReclaimFixture):
@@ -81,7 +104,14 @@ class LoopTest(ReclaimFixture):
                 self.stop.set()
 
     def test_live_cleanup(self):
+        self.exercise_cleanup(False)
+
+    def test_live_cleanup_with_explicit_sdk_binding(self):
+        self.exercise_cleanup(True)
+
+    def exercise_cleanup(self, sdk):
         stage = []
+        checks = []
         def prepare():
             if len(stage)==2:
                 self.queue("terminated")
@@ -91,13 +121,17 @@ class LoopTest(ReclaimFixture):
 
         def recheck():
             credentials = prepare()
+            method, params = (("terminate_instances", {"InstanceIds":[self.vm]}) if not stage else
+                              ("delete_volume", {"VolumeId":self.disk}))
+            if sdk:
+                self.ec2.add_client_error(method, "DryRunOperation", http_status_code=412,
+                                          response_meta={"RetryAttempts":0}, expected_params=dict(params,DryRun=True))
+                prepare()
+            response = dict(ResponseMetadata=dict(HTTPStatusCode=200,RetryAttempts=0))
             if not stage:
                 change = dict(InstanceId=self.vm, CurrentState=dict(Name="shutting-down"))
-                self.ec2.add_response("terminate_instances", dict(TerminatingInstances=[change]),
-                                       {"InstanceIds":[self.vm]})
-            else:
-                self.ec2.add_response("delete_volume", dict(ResponseMetadata=dict(HTTPStatusCode=200)),
-                                       {"VolumeId":self.disk})
+                response["TerminatingInstances"] = [change]
+            self.ec2.add_response(method, response, params)
             return credentials
 
         def simulate(credentials, region, method, params):
@@ -107,12 +141,22 @@ class LoopTest(ReclaimFixture):
             return response
 
         self.refresh.side_effect = recheck
-        self.send.side_effect = simulate
+        if sdk:
+            self.send = Ec2Recovery(head(self.lease,"bound"))
+            def observe(model, parsed, **kwargs):
+                method = {"TerminateInstances":"terminate_instances","DeleteVolume":"delete_volume"}[model.name]
+                if parsed.get("Error",{}).get("Code")=="DryRunOperation":
+                    checks.append(method)
+                else:
+                    stage.append(method)
+                print("SDK stub",model.name,"permission" if "Error" in parsed else "accepted",flush=True)
+            for api in ("TerminateInstances","DeleteVolume"):
+                self.client.meta.events.register("after-call.ec2."+api, observe)
+        else:
+            self.send.side_effect = simulate
         def control():
-            tmp = self.folder/"heartbeat.tmp"
-            tmp.write_text(json.dumps(dict(attempt=self.lease["plan"]["key"]["id"],
-                           heartbeat=datetime.now(timezone.utc).isoformat(), stop=True, cleanupFailed=False)))
-            tmp.replace(self.folder/"control.json")
+            publish(self.folder, dict(attempt=self.lease["plan"]["key"]["id"],
+                    heartbeat=datetime.now(timezone.utc).isoformat(), stop=True, cleanupFailed=False), "control.json")
         control()
         with ThreadPoolExecutor(2) as pool:
             dispatch = pool.submit(self.loop)
@@ -121,8 +165,10 @@ class LoopTest(ReclaimFixture):
             try:
                 self.await_start(dispatch)
                 deadline = time.monotonic()+6
-                while not ((self.folder/"scan.json").exists() and
-                           json.loads((self.folder/"scan.json").read_text())["complete"]):
+                while not inventory_complete(self.folder/"scan.json"):
+                    if scans.done():
+                        scans.result()
+                        self.fail("Inventory ended before the first completed scan")
                     self.assertLess(time.monotonic(),deadline)
                     time.sleep(.05)
                 with subprocess.Popen(["dotnet", DLL, "supervise", self.folder]) as worker:
@@ -145,6 +191,9 @@ class LoopTest(ReclaimFixture):
                 self.stop.set()
             scans.result(timeout=5)
         self.assertEqual(stage, ["terminate_instances","delete_volume"])
+        if sdk:
+            self.assertEqual(checks,stage)
+            self.assertEqual(sorted(p.name for p in self.folder.glob("*.ack")),["DeleteDisk.ack","Terminate.ack"])
         self.assertTrue(json.loads((self.folder/"pulse.json").read_text())["closed"])
         journal = json.loads((self.folder/"journal.json").read_text())
         self.assertEqual(journal["decision"]["action"], "Closed")

@@ -61,7 +61,7 @@ sealed partial class Store
     }
 
     static bool BreaksEmptySequence(RecoveryAlert alert) =>
-        alert.Reason is "invalid-input" or "inventory-stale" or "contradictory-inventory" ||
+        alert.Reason is "invalid-input" or "inventory-stale" or "contradictory-inventory" or "creation-unknown" ||
         // An unknown remainder after failed cleanup invalidates the scan. A missed heartbeat alone does not.
         (alert.Reason=="cleanup-failed" && alert.Remaining.Length!=0) ||
         alert.Remaining.Any(kind=>kind!="Unknown");
@@ -78,6 +78,7 @@ sealed partial class Store
             trial.HeldAt<=restore.At && (earliest==null || earliest<restore.At))earliest=restore.At;
         if(earliest is not {} submitted || alert.At<submitted || alert.At>DateTimeOffset.UtcNow)
             throw new Denied(409);
+        if(alert.Reason=="deadline" && alert.At<trial.Deadline)throw new Denied(409);
         // A delayed warning remains auditable but must never reclaim another trial's slot.
         if(trial.State is "pending" or "settled")return;
         if(trial.State is not ("submitted" or "unknown" or "blocked"))throw new Denied(409);

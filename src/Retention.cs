@@ -185,7 +185,7 @@ sealed class RetentionService : BackgroundService
             catch (Exception error) { Console.Error.WriteLine($"Retention retry: {error.GetType().Name}"); }
             try { using var reviews=new Store(); reviews.CheckReviewStages(); }
             catch (Exception error) { Console.Error.WriteLine($"Review retry: {error.GetType().Name}"); }
-            try { using var monitor=new Store(); monitor.CheckMonitorSilence(); }
+            try { using var monitor=new Store(); monitor.CheckMonitorTimers(); }
             catch (Exception error) { Console.Error.WriteLine($"Monitor retry: {error.GetType().Name}"); }
             finally { AccessApi.Gate.Release(); }
             await Task.Delay(5000,token);

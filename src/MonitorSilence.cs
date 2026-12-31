@@ -1,12 +1,20 @@
 record MonitorProgress(Guid Attempt,Guid Run,string Region,string Provider,DateTimeOffset Observed);
-record MonitorWatch(DateTimeOffset Last,DateTimeOffset? FirstEmpty=null)
+record MonitorDeadline(Guid Attempt,Guid Run,string Region,string Provider,Guid Refresh);
+record MonitorWatch(DateTimeOffset Last,DateTimeOffset? FirstEmpty=null,bool WaitingForFirst=false)
 {
+    // A short deadline can block the trial before the very first inventory report.
     public bool Active(string state)=>state is "submitted" or "unknown" ||
-        (state=="blocked" && FirstEmpty!=null);
+        (state=="blocked" && (WaitingForFirst || FirstEmpty!=null));
 }
 
 static partial class AccessApi
 {
+    static IResult ReceiveDeadline(HttpContext c,MonitorDeadline input)
+    {
+        var binding=AuthenticateMonitor(c,input.Attempt,input.Run,input.Region,input.Provider);
+        return Results.Ok(Db(c).ReadMonitorDeadline(binding,input.Refresh));
+    }
+
     static IResult ReceiveProgress(HttpContext c,MonitorProgress input)
     {
         var binding=AuthenticateMonitor(c,input.Attempt,input.Run,input.Region,input.Provider);
@@ -20,6 +28,15 @@ sealed partial class Store
     static string WatchKey(Guid attempt)=>AttemptKey(attempt)+"/watch";
     // Give the observer's 60-second inventory alarm priority over the fallback.
     static readonly TimeSpan SilenceLimit=TimeSpan.FromSeconds(75);
+
+    public object ReadMonitorDeadline(RecoveryBinding binding,Guid refresh)
+    {
+        var trial=Load<TrialReservation>(AttemptKey(binding.Attempt))??throw new Denied(409);
+        CheckMonitor(trial,binding);
+        if(Occupant()!=trial.Attempt || trial.Refresh!=refresh || trial.SubmittedAt==null ||
+           trial.State is not ("submitted" or "unknown" or "blocked"))throw new Denied(409);
+        return new {trial.SubmittedAt,trial.Deadline};
+    }
 
     public void RecordProgress(RecoveryBinding binding,DateTimeOffset observed)
     {
@@ -43,18 +60,28 @@ sealed partial class Store
         Save(key,new MonitorWatch(seen>watch.Last?seen:watch.Last));
     }
 
-    public void CheckMonitorSilence()
+    void RecordMonitorWarning(RecoveryBinding binding,string reason,DateTimeOffset start,DateTimeOffset now)
+    {
+        RecordRecovery(binding,new(binding.Attempt,binding.Run,binding.Region,reason,now,
+            (int)(now-start).TotalSeconds,["Unknown"],null,Provider:binding.Provider));
+    }
+
+    public void CheckMonitorTimers()
     {
         BeginAccess();
-        if(Occupant() is Guid id && Load<MonitorWatch>(WatchKey(id)) is {} watch &&
-            DateTimeOffset.UtcNow-watch.Last>=SilenceLimit &&
-            Load<TrialReservation>(AttemptKey(id)) is {SubmittedAt:{} start} trial && watch.Active(trial.State))
+        if(Occupant() is Guid id && Load<TrialReservation>(AttemptKey(id)) is
+           {SubmittedAt:{} start,MonitorRun:not null,State:"submitted" or "unknown" or "blocked"} trial)
         {
-            var binding=AccessApi.ConfiguredMonitor()??throw new Denied(409);
-            CheckMonitor(trial,binding);
             var now=DateTimeOffset.UtcNow;
-            RecordRecovery(binding,new(id,binding.Run,binding.Region,"inventory-stale",now,
-                (int)(now-start).TotalSeconds,["Unknown"],null,Provider:binding.Provider));
+            var stale=Load<MonitorWatch>(WatchKey(id)) is {} watch && watch.Active(trial.State) &&
+                now-watch.Last>=SilenceLimit;
+            if(stale || trial.Deadline<=now)
+            {
+                var binding=AccessApi.ConfiguredMonitor()??throw new Denied(409);
+                CheckMonitor(trial,binding);
+                if(trial.Deadline<=now)RecordMonitorWarning(binding,"deadline",start,now);
+                if(stale)RecordMonitorWarning(binding,"inventory-stale",start,now);
+            }
         }
         FinishAccess();
     }

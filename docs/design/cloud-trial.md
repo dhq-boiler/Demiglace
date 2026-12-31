@@ -99,6 +99,18 @@ Google の承認表・候補ファイル・API 応答で同じ JSON オブジェ
 
 2026-12-27 の合成試験は収集3件と、画面込みの公開料金試験10 PASS行。各社4地域の合成単価で転送費による最安候補の交代、欠測・期限切れ・改変時の除外、保存後の再表示を検証した。合成試算の 44.88 円は実料金ではない。記録は `artifacts/gcp-collector.log`、`artifacts/gcp-reference.log`。
 
+### Google Cloud の通常料金と Spot 参考比較（#60）
+
+通常料金は商品 ID と説明に加え、Compute Engine の商品分類、用途、地域、単位も照合する。対象は E2 の標準 CPU とメモリ、全地域で同じ Windows Server の CPU ライセンス、標準永続ディスク、標準 VM の外部 IPv4。通常料金で同じ時間単位を使う CPU、ライセンス、IP の取り違えを拒否する。従来の料金ファイルも受け付ける。新規取得分には `purchase=OnDemand` を記録する。Web は料金表、地域、個別単価で別の購入方式や未知の項目を受け付けない。通常用の承認設定に[対象の Spot 商品 ID](../../src/GoogleSpot.json) が混入した場合も Google の見積もりを止める。
+
+「公開単価の照合」で e2-standard-2 の時間単価と5費目を展開できる。合算額には CPU の料金 ID を表示しない。各費目の行にその商品の ID と単位を表示する。欠けた費目だけを欠測件数に数え、その地域の合算行を「試算不可」とする。
+
+比較専用ファイルが必要な場合は、通常用の承認表を照合した後、取得用の環境で `python -X utf8 ops/gcp_rates.py --approval approved.json --spot-report spot-comparison.json` を実行する。この操作は専用キーで公開カタログに接続する。Web のマウント外の新規ファイルを指定し、取得後にキーを外す。通常料金の更新とは別に実行する。候補の一覧、承認表、参考比較を Web に配布しない。
+
+- [E2 の Spot 商品](https://cloud.google.com/skus/sku-groups/spot-preemptible-e2-vms) は日本・大阪・米州の CPU とメモリ6種類を使う。米国東部と西部で同じ ID でも、応答の対象地域を別々に照合する。外部 IPv4 は [Spot 専用の ID](https://cloud.google.com/vpc/pricing-announce-external-ips) と商品名・分類を照合する。未確認の段階料金を自動適用しない。
+- [Windows のライセンス](https://docs.cloud.google.com/compute/docs/instances/spot) と標準永続ディスクには通常単価を使う。比較額 `oneHourUsd` は CPU 2個、メモリ 8 GiB、Windows 2 vCPU 分と外部 IPv4 1個を1時間分、ディスク 128 GiB は月額の 1/672 を小数第8位まで切り上げて加える。通常5費目と Spot 3費目のどれかが欠ければ、その地域の両合計を省き `missing` に費目を残す。
+- 出力にはライセンス、通貨、取得時刻と15分後の参照期限を記録する。試算は取得時点の内訳比較に限る。税、転送、動画保管、割込み費用、実請求と空き状況は評価しない。Spot は見積候補、予算予約、起動、自動再試行のいずれにも使わない。表の識別子は料金の真正性や実環境での利用許可を保証しない。
+
 ### 会社別の想定時間・上限と同額時の優先順
 
 公開料金の試算で、起動から回収までにかかる想定時間と上限時間を会社ごとに指定できる。すべて管理者の仮定として記録する。想定時間での推定総額を比較し、上限時間での総額を使って1試行500円と当月3,000円の両方を判定する。上限額が予算を超える候補は選定しない。完了期限は試算時点からの時間で決める。料金表の参照期限は別に扱う。
@@ -142,8 +154,20 @@ CSV 収集、保存済み JSON の再計算、Web 読込で検査する。単価
 ### Azure と Google Cloud の機種・単価照合（#51）
 
 - Azure は [Dsv5](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/dsv5-series) の Standard_D2s_v5（2 vCPU・8 GiB）を見積に使う。[Bv1](https://learn.microsoft.com/en-us/azure/virtual-machines/sizes/general-purpose/bv1-series) の Standard_B2s（2 vCPU・4 GiB）は一覧用で、8 GiB の候補に混ぜない。2026-12-28 に公開 API から再取得し、4地域の両機種について前日の保存版と SKU ID・メーター ID の組を照合した。Web は地域・機種ごとにこの組を検査する。単価は固定しない。
-- Azure が識別子を更新すると、そのままでは Azure 料金表が無効になる。`python ops/azure_rates.py --download <新規JSONパス>` で再取得し、対象地域・Windows 通常従量・機種名と両 ID を確認してから [AzureMeter](../../src/PublicRates.cs) を更新する。識別子の照合は保存ファイルの単価自体の真正性を証明しない。
+- Azure が識別子を更新すると、収集処理と Web の両方が不一致を検出する。[公開 API](https://learn.microsoft.com/ja-jp/rest/api/cost-management/retail-prices/azure-retail-prices) の応答で地域・Windows 通常従量・機種・単位と両 ID を確認し、[照合表](../../src/AzureMeters.json) の該当箇所をレビューして更新する。Web にはビルド時に埋め込むため再ビルドが必要。識別子の照合は保存ファイルの単価自体の真正性を証明しない。
 - [E2](https://docs.cloud.google.com/compute/docs/general-purpose-machines) の e2-standard-2 は見積と料金計算で同じ 2 vCPU・8 GiB の定義を使う。地域をまたいで同じ Google SKU ID を使う場合は費目と単価の一致が必要。承認表での別費目への割当も拒否する。合成データで確認し、実 SKU の承認と実機照合は未実施。
+
+### Azure の従量料金と Spot 参考値を区別する（#59）
+
+[Azure の公開料金 API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices) では、通常の従量料金と Spot の両方に `Consumption` が現れる。[Spot VM の仕様](https://learn.microsoft.com/en-us/azure/virtual-machines/spot-vms) を踏まえ、Windows 製品、ARM SKU、SKU 名、メーター名、単位、適用期間を確認する。
+
+- 従量料金の取得には上記の `--download` を使う。4地域それぞれの Windows 2機種、E10 LRS、標準固定 IPv4 の SKU ID とメーター ID を照合する。ディスクは月額、IP と VM は時間単価。収集処理は VM・ストレージ・ネットワークの応答を別々に検査する。Web は保存された3本の取得 URL と地域別の取得条件、欠測の一覧、ID の組、購入区分を読み直す。
+- 従来の保存形式は購入区分を省略できる。新規出力には `purchase=OnDemand` を含める。購入区分に別の値がある場合、未知の料金項目、別地域の ID、取得元との矛盾がある場合は Azure の料金表を無効とする。Azure を手動指定した試算で他社への切替は行わない。
+- 料金表が有効で特定地域のディスクや IP が欠測・期限切れなら、該当地域を試算から除外する。「Windows の公開単価・円換算」で Azure の費目を開くと、料金 ID と単位、欠測・期限切れを確認できる。過去の保存済み見積は読み込み直した単価で再計算しない。
+- Spot の参考比較は公開料金ディレクトリの外に `python -B -X utf8 ops/azure_rates.py --spot-report artifacts/azure-spot-example.json` で保存する。この操作は公開 API に接続する。B シリーズは除外。D2s v5 の Windows 製品で SKU 名とメーター名の双方が Spot と一致する行だけを扱う。従量の照合表と重なる ID や、地域間の Spot ID 重複は拒否する。Spot 固有の識別子は独立承認前のため、出力は参考専用。Web の従量料金表としては読めず、見積・予算予約・VM 起動には使えない。
+- 参考比較の `oneHourUsd` は VM 1時間と標準固定 IPv4 1時間に、E10 LRS 月額の 1/672 を小数第8位まで切り上げて加えた米ドル額。転送・動画保管・税・中断費用を含まない。どれか1つでも不足すれば比較額を出さず `missing` に費目を残す。実際の価格、割込み確率、空き容量や起動可否は別途確認する。
+
+ローカル試験は [収集の単体試験](../../ops/azure_rates_test.py) と [保存済み料金表・合成 HTTP 応答を使う結合試験](../../ops/public_rates_test.py) を用いる。後者は `DG_PUBLIC_RATES_DIR` に検証済みの AWS・Azure 料金ファイルが必要。署名や実際の請求内容の検証、実 VM 操作は含まない。
 
 ### 公開料金の選定範囲
 
@@ -253,6 +277,8 @@ CSV 収集、保存済み JSON の再計算、Web 読込で検査する。単価
 送信を見送る場合は HTTP 200 で理由を返し、監視の呼出側には `CapacityHold` を返す。権限不足（`permission`）、未確認（`unknown`）、時間不足や不正な秒数（`recovery-window`）では予約額を維持する。権限・時間に問題があれば、同時に空きが0台でも代替見積に進めない。監査イベント `cloud.rehearsal.monitor.<理由>` には再見積 ID、観測時刻、台数、各権限、作業・回収の秒数と上限を記録する。
 
 権限と時間が確認済みで0台を確認した場合（`capacity` または `quota`）だけ、管理・実行権限で `POST /api/projects/{id}/cloud/rehearsals/{attempt}/capacity-quote` に `refresh` を指定して代替見積を保存できる。見積の `capacityBasis` に元試行、再見積 ID、照会内容を保存し、同一応答への再要求では既存の見積を返す。新しい照会で置き換えられた見積と `checks` のない旧代替見積は閲覧専用。代替見積だけで予約変更・自動送信は行わない。
+
+予約先を切り替えるときにも、代替見積と元の監視応答を照合する。価格の有効期限が残っていても、照会の発行から15秒以上経過した場合やWebが再起動した場合は HTTP 409 で切替を拒否する。元の予約先と確保額は維持し、監査人は保存済みの見積を引き続き参照できる。切替が必要な場合は元の監視設定で再照会し、最新の観測から新しい代替見積を取得する。
 
 見積履歴では新規保存時に `monitorRequote` を記録し、「監視による再見積」と表示する。旧履歴の一覧には印が付かないが、詳細では `capacityBasis` があれば観測先、空き台数、割当枠残数、観測日時を表示する。未確認と0台を分け、通常の模擬予約ボタンを出さない。「観測対象の見積を開く」は比較の起点 `input.previous` とは別に、観測に使った `capacityBasis.refresh` を開く。
 

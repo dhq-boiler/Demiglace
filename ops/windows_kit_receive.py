@@ -12,6 +12,12 @@ from zipfile import ZipFile
 
 DIGEST = "e1c317586b073c0b6169fa1571dfe3920e0bfb7cf7630ba5727ddc3cdfebbd96"
 SIZE = 217638488
+EXPANDED = 521106791
+MIB = 1 << 20
+# Capture.cs keeps the raw frames and both PNG sets until decoding finishes.
+CAPTURE_BYTES = 256 * (1600 * 1000 * 4 + 7 * MIB) + 257 * 7 * MIB + (128 + 16) * MIB
+# The temporary archive is removed before starting the recorder.
+REPLAY_BYTES = EXPANDED + max(SIZE, CAPTURE_BYTES)
 POWERSHELL = "/mnt/c/Windows/System32/WindowsPowerShell/v1.0/powershell.exe"
 
 
@@ -21,10 +27,12 @@ def windows(command, **kwargs):
                                    stdin=subprocess.DEVNULL, timeout=100, **kwargs).decode("utf8").strip()
 
 
-def receive(stream, target):
+def receive(stream, target, *, check=None):
     digest = hashlib.sha256()
     with target.open("xb") as output:
         while chunk := stream.read(1024*1024):
+            if check:
+                check()
             if output.tell() + len(chunk) > SIZE:
                 raise ValueError("Oversized kit")
             digest.update(chunk)
@@ -33,7 +41,7 @@ def receive(stream, target):
             raise ValueError(f"Incomplete or changed kit ({output.tell()} bytes)")
 
 
-def extract(archive, root):
+def extract(archive, root, *, check=None):
     with ZipFile(archive) as package:
         names = package.namelist()
         expected = {}
@@ -45,6 +53,8 @@ def extract(archive, root):
         if sorted(names) != sorted([*expected, "SHA256SUMS"]):
             raise ValueError("Unexpected contents")
         for name, digest in expected.items():
+            if check:
+                check()
             if not re.fullmatch(r"[A-Za-z0-9_.+-]+(/[A-Za-z0-9_.+-]+)*", name) or ".." in name.split("/"):
                 raise ValueError("Invalid entry")
             path = Path(package.extract(name, root))
@@ -99,8 +109,8 @@ def replay(folder):
 
 def main():
     base = desktop()
-    if shutil.disk_usage(base).free < 1024**3:
-        raise RuntimeError("Less than 1 GiB free")
+    if shutil.disk_usage(base).free < REPLAY_BYTES:
+        raise RuntimeError(f"Replay requires {(REPLAY_BYTES + MIB - 1) // MIB} MiB free")
     print("PASS Windows desktop owner and space", flush=True)
     try:
         with tempfile.TemporaryDirectory(prefix="dg-inject-", dir=base) as tmp:
@@ -109,6 +119,8 @@ def main():
             receive(sys.stdin.buffer, archive)
             extract(archive, folder)
             archive.unlink()
+            if shutil.disk_usage(folder).free < CAPTURE_BYTES:
+                raise RuntimeError("Insufficient space for recording after extraction")
             replay(folder)
     finally:
         if 'folder' in locals() and not folder.exists():

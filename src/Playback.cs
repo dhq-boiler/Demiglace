@@ -20,6 +20,10 @@ sealed partial class Store
         if(devices.Any(t=>t.Probe?.Batch==batch.Id)) return "preflight";
         if(index.Active.Select(Batch).Any(b=>b.State!="waiting")) return "capacity";
         if(devices.All(t=>t.Seen==null || t.Seen<DateTimeOffset.UtcNow.AddMinutes(-2))) return "offline";
+        if(target!=null && devices is [{KitSymbolsMissingAt:DateTimeOffset missing}] &&
+            missing>=batch.Created && missing>DateTimeOffset.UtcNow.AddMinutes(-2) &&
+            SaveFixture.KitVariant(Published(RecipeKey(batch.Project,batch.Issue),batch.Version).Recipe)
+                is "OriginalTrace" or "FixedTrace") return "kitSymbols";
         return "runner";
     }
 
@@ -36,17 +40,23 @@ sealed partial class Store
         }
         var key=RecipeKey(project,issue);
         var target=Published(key,version.Value);
-        var kit=SaveFixture.IsKit(target.Recipe);
+        var kitVariant=SaveFixture.KitVariant(target.Recipe);
+        var kit=kitVariant!=null;
+        var offscreen=kit && SaveFixture.IsLayout(target.Recipe);
         var fixture=kit || SaveFixture.Matches(target.Recipe);
         var supportsAgent=fixture && SaveFixture.SupportsAgent(target.Recipe);
-        var sample=fixture?target.Recipe.Environment.BuildHash switch {
+        var sample=kit?kitVariant switch {
+            "OriginalLayout"=>"不具合版（画面外描画）","FixedLayout"=>"修正版（画面外描画）",
+            "OriginalTrace"=>"不具合版（発生行を記録）","FixedTrace"=>"修正版（例外を確認）",
+            "Fixed"=>"修正版","Exit"=>"異常終了版",_=>"不具合版"
+        }:fixture?target.Recipe.Environment.BuildHash switch {
             SaveFixture.Fixed=>"修正版",SaveFixture.Recurrence=>"再発版（例外後に対象アプリを終了）",_=>"不具合版"
         }:null;
         var prior=baseline is >0 && baseline<version ? Published(key,baseline.Value).Recipe : null;
         var devices=grant.Allows("run") ? Devices(project).Ids.Select(Device)
-            .Where(t=>t.Revoked==null)
+            .Where(t=>t.Revoked==null && (!offscreen || t.LayoutImage==SaveFixture.LayoutImage))
             .Select(t=>new {t.Id,t.Name,t.Seen,agent=supportsAgent?t.Agent:null}).ToArray() : [];
-        return new {latest,target,devices,fixture,kit,sample,supportsAgent,baselineHash=prior?.Environment.BuildHash,
+        return new {latest,target,devices,fixture,kit,kitVariant,offscreen,sample,supportsAgent,baselineHash=prior?.Environment.BuildHash,
             compatible=prior!=null && OnlyBuildChanged(prior,target.Recipe)};
     }
 }

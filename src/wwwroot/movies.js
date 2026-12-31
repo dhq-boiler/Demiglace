@@ -17,13 +17,14 @@ function closeMovies(box=el('batchInfo')){
 }
 function moviePanel(batch,m){
   const panel=node('section','','movie')
+  if(m.offscreen)panel.append(node('strong',dgText('画面外描画 ／ 合成画面の動画')))
   const reason=movieReasons[m.reason]
   if(!m.durationMs){
     panel.append(node('strong',reason||dgText('録画なし')))
     return panel
   }
   const state=m.deletedAt?dgText('削除済み'):m.expired?dgText('保存期限切れ'):m.deleted?dgText('削除待ち'):
-    reason?dgText('部分録画 ／ ')+reason:dgText('録画済み')
+    m.unreadable?dgText('録画の原本を確認できません'):reason?dgText('部分録画 ／ ')+reason:m.offscreen?dgText('動画保存済み'):dgText('録画済み')
   panel.append(node('strong',state))
   if(m.deletionReason)panel.append(node('p',dgText('削除理由　')+m.deletionReason))
   const protectedNow=m.protectUntil && Date.parse(m.protectUntil)>Date.now()
@@ -32,12 +33,13 @@ function moviePanel(batch,m){
     (protectedNow?dgText(' ／ 保護期限 ')+localDate(m.protectUntil):'')))
   if(m.file)panel.append(node('small',dgText('証跡 ID　')+m.file))
   if(!m.available){
-    if(!m.deleted&&!m.expired)panel.append(node('p',dgText('視聴には機密録画の閲覧許可が必要です。')))
+    if(m.unreadable)panel.append(node('p',dgText('管理者に証跡 ID を伝え、保管先の確認を依頼してください。')))
+    else if(!m.deleted&&!m.expired)panel.append(node('p',dgText('視聴には機密録画の閲覧許可が必要です。')))
     return panel
   }
   const path=queuePath()+'/'+batch+'/runs/'+m.id+'/video'
   const controls=node('div','','line')
-  const open=button(dgText('録画を見る'),()=>run(()=>panel.openRecording(true)))
+  const open=button(m.offscreen?dgText('合成動画を見る'):dgText('録画を見る'),()=>run(()=>panel.openRecording(true)))
   panel.openRecording=async autoplay=>{
     const blob=await api(path,'GET',undefined,true)
     if(!panel.isConnected)return
@@ -46,11 +48,11 @@ function moviePanel(batch,m){
     if(m.stepMs!=null)player.dataset.stepMs=m.stepMs
     player.playsInline=true
     player.muted=true
-    player.setAttribute('aria-label',dgText('再現映像（無音）'))
+    player.setAttribute('aria-label',m.offscreen?dgText('画面外描画の合成動画（無音）'):dgText('再現映像（無音）'))
     player.src=URL.createObjectURL(blob)
     const cue=node('p',dgText('操作前'))
     cue.setAttribute('aria-live','polite')
-    const close=button(dgText('録画を閉じる'),()=>{
+    const close=button(m.offscreen?dgText('合成動画を閉じる'):dgText('録画を閉じる'),()=>{
       player.pause()
       URL.revokeObjectURL(player.src)
       player.removeAttribute('src')

@@ -6,14 +6,30 @@ import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
+import windows_kit_receive as receiver
 from windows_kit_receive import receive
 from windows_kit_send import save_evidence
 
 
 class TransferTest(unittest.TestCase):
+    def test_receiver_checks_before_input_and_again_before_playback(self):
+        with (TemporaryDirectory() as temp, patch.object(receiver, "desktop", return_value=Path(temp)),
+              patch.object(receiver.shutil, "disk_usage") as space, patch.object(receiver, "replay") as play,
+              patch.object(receiver, "extract"), patch.object(receiver, "receive") as copy):
+            space.return_value.free = receiver.REPLAY_BYTES - 1
+            with self.assertRaisesRegex(RuntimeError, "requires"):
+                receiver.main()
+            copy.assert_not_called()
+            space.side_effect = [Mock(free=receiver.REPLAY_BYTES), Mock(free=receiver.CAPTURE_BYTES-1)]
+            copy.side_effect = lambda source, path: path.touch()
+            with self.assertRaisesRegex(RuntimeError, "after extraction"):
+                receiver.main()
+            play.assert_not_called()
+            self.assertEqual(list(Path(temp).iterdir()), [])
+
     def test_replay_receipts_require_distinct_attempts_and_confirmed_removal(self):
         from windows_kit_remote import receipts
         one,two = str(uuid4()),str(uuid4())

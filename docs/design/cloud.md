@@ -65,11 +65,42 @@ ControlPlane/Program.cs:442 はアセンブリ走査。WinDesktopMcp/Tools 内�
 
 [結果照会](../../experiments/cloud-contract/CreationLookup.cs) は記録済みの試行について GET だけを発行する。作成処理側は受け取った操作参照と次回照会可能時刻を `RecordOperation` で保存する。台帳には認証トークン、応答本文、エラー本文を保存しない。送信直前に停止して送信されたかどうか分からない試行も同じ扱いとする。
 
-- Azure は [Azure-AsyncOperation](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/async-operations) のうち、固定サブスクリプション、Microsoft.Compute、対象リージョン、UUID と日付版に一致する URL を扱う。参照がない場合は [VM 取得](https://learn.microsoft.com/en-us/rest/api/compute/virtual-machines/get?view=rest-compute-2025-04-01) で試行専用名 `dg-{作成試行UUIDのハイフンなし表記}`、登録済み ID、タグ、地域、provisioningState を照合する。404 は未確定。Location のみの応答や別形式の操作 URL は直接追跡しない。
+- Azure は [Azure-AsyncOperation](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/async-operations) のうち、固定サブスクリプション、Microsoft.Compute、対象リージョン、UUID と日付版に一致する URL を扱う。参照がない場合は [VM 取得](https://learn.microsoft.com/en-us/rest/api/compute/virtual-machines/get?view=rest-compute-2025-04-01) で試行専用名 `dg-{作成試行UUIDのハイフンなし表記}`、登録済み ID、タグ、地域、provisioningState を照合する。404 だけでは未確定。照会専用の監視で登録済み VM が見つからない場合の履歴照合は次節に記す。Location のみの応答や別形式の操作 URL は直接追跡しない。
 - Google Cloud は [作成要求](https://docs.cloud.google.com/compute/docs/reference/rest/v1/instances/insert) に作成試行 UUID を requestId として渡す前提。[操作名の照会](https://docs.cloud.google.com/compute/docs/reference/rest/v1/zoneOperations/get) または [ゾーン操作一覧](https://docs.cloud.google.com/compute/docs/reference/rest/v1/zoneOperations/list) で clientOperationId、insert、プロジェクト、ゾーン、試行専用 VM 名を確認する。一覧は最後まで照合し、一致なし、複数一致、途中失敗は未確定とする。DONE でもエラーがあれば失敗として扱う。予約 IP 一覧の型は [compute#addressAggregatedList](https://docs.cloud.google.com/compute/docs/reference/rest/v1/addresses/aggregatedList) と照合する。
 - 操作照会の Retry-After は次回の操作照会まで保持する。作成の成功・失敗・取消の記録が確定しても、残存資源の照会は続ける。未確定のまま期限を迎えると警告する。再起動後も確定結果は再利用し、連続空確認は最初からやり直す。
 
 [合成試験](../../experiments/cloud-contract/CreationChecks.cs) は4件の同時記録、応答消失、参照の範囲外、再照会待機、別の VM、重複した操作、残存ディスク、再読み込み、台帳破損、期限超過を含む。この試験の再起動は台帳と読取側の再生成で模擬する。
+
+#### Google Cloud の操作履歴と同名 VM の識別（#53・A09）
+
+目的は作成応答を失った試行の二重実行と、別世代の VM の回収を防ぐこと。操作名を受領した場合と、操作一覧しか使えない場合で同じ条件を適用する。[照合処理](../../experiments/cloud-contract/GoogleOperation.cs) と [合成試験](../../experiments/cloud-contract/GoogleOperationChecks.cs) の対応は以下のとおり。
+
+| 条件 | 期待する判断 |
+| --- | --- |
+| G1 作成要求と操作の対応 | プロジェクト、ゾーン、要求 ID、操作の種類・名前・自己リンク、対象 VM が一致すること。後続ページの重複や取得失敗では保留する。 |
+| G2 終了の根拠 | 成功には DONE と対象 ID が必要。明示的なエラーで終了した場合は対象未割当でも失敗として記録し、矛盾・不明な応答は保留する。 |
+| G3 監視の再開 | 操作 ID・名前・割当済みの対象 ID を保存する。再起動後も別の操作への差し替えと再送を認めない。 |
+| G4 資源の世代 | 操作の対象 ID と一致しない同名 VM は警告。残存ディスクも別に照合する。 |
+| G5 予約の保全 | 旧台帳に成否しかなければ再照会。完了の根拠と連続した完全な空確認がそろうまで精算に進めない。 |
+
+再現には Release ビルド後に `python -B -X utf8 ops/dispatch_restore_test.py --lookup-only --retained` を使う。操作履歴の保存期限を越えた照会や権限不足では確定できない。実プロジェクトでの応答の形、残存物と請求の照合は別途必要。
+
+#### Azure の操作履歴による作成結果の照合（#52・A09）
+
+[作成結果の照会](../../experiments/cloud-contract/CreationLookup.cs) で監視担当が照会専用の台帳を保持し、事前に割り当てた VM の取得に対して Azure が HTTP 404 と `ResourceNotFound` を返す場合に限り、[履歴照合](../../experiments/cloud-contract/AzureActivity.cs) を行う。送信元の受付結果が分からない場合、認可エラー、グループ自体の欠落、応答形式が不明な場合は履歴で代替しない。
+
+[Activity Logs の一覧 API](https://learn.microsoft.com/en-us/rest/api/monitor/activity-logs/list?view=rest-monitor-2015-04-01) を参照し、対象のサブスクリプションと VM の資源 ID、試行期限の30分前から照会時点までに範囲を絞る。継続先は同じ HTTPS のホストとパスに限定し、変更された検索条件、重複した継続先、64ページまたは2,048行を超える結果、途中のエラーを拒否する。
+
+[管理イベントの項目](https://learn.microsoft.com/en-us/azure/azure-monitor/platform/activity-log-schema#administrative-category) を使い、次の合成試験条件で照合する。
+
+- 作成側が試行 UUID をクライアント要求 ID として送る想定。対象 VM への PUT による書き込みで、開始と終了の双方に同じ要求 ID、操作 ID、相関 ID があり、イベント ID は別々であることを確認する。開始が試行期限内で、終了は開始以降かつ照会時点以前であることも求める。
+- 開始だけなら処理中。全ページを確認して成功・失敗・取消のいずれかを示す終了と一対になる場合だけ結果を確定する。開始と終了の掲載順は問わない。別の書き込み、要求 ID 欠落、重複、履歴なし、受付のみは確定に使わない。期限超過時は監視を続けて警告する。
+- 照合した ID・発生時刻・結果だけを監視側の台帳に保持する。応答本文や IP アドレス、認証情報は残さない。引き継ぎデータにあらかじめ判定結果が含まれていたら拒否する。
+- 作成が失敗してもディスク等の残存資源を検査する。完全な空確認が30秒以上離れて2回そろうまで回収済みとしない。監視再起動後は空確認を取り直す。作成要求の再送、削除要求、費用枠の直接解放はこの照合の対象外。
+
+[合成試験](../../experiments/cloud-contract/AzureActivityChecks.cs) は `dotnet run --project experiments/cloud-contract -c Release --no-restore` で実行する。続けて `python -B -X utf8 ops/dispatch_restore_test.py --lookup-only --retained` で送信台帳を失った後と復元後の照会、残存報告、精算待ちへの遷移をローカルで検査する。実試行の申請や認証は行わない。
+
+実環境で要求 ID が両イベントに残るか、処理中のステータスやページ継続の形式、履歴の反映遅延、監視者の閲覧権限は未確認。必要な項目が取得できなければ保留する。Windows 実機での操作・回収、同名再作成の識別と実費確認は引き続き必要。
 
 #### 送信記録の保全と強制終了
 
@@ -137,7 +168,7 @@ Azure・Google Cloud の合成試行では、[管理側の予約](../../src/Tria
 
 #### 作成側から独立監視への引き継ぎ
 
-[引き継ぎ処理](../../experiments/cloud-contract/MonitorHandoff.cs) は作成側の模擬受付が成功し、再見積 ID と操作参照を記録した時点で使う。受付不明、操作参照なし、すでに照会結果がある記録からは送信用データを作らない。引き継ぎ内容には試行、実行、元見積、再見積、対象環境、費用枠、操作参照を含む。運用者キーや監視用トークンは含めない。
+[通常の引き継ぎ処理](../../experiments/cloud-contract/MonitorHandoff.cs) は作成側の模擬受付が成功し、再見積 ID と操作参照を記録した時点で使う。引き継ぎ内容には試行、実行、元見積、再見積、対象環境、費用枠、操作参照を含む。運用者キーや監視用トークンは含めない。操作参照を失った場合は、下記の照会専用の条件を満たすときに限り復旧できる。
 
 1. [試験用の親プロセス](../../ops/handoff_supervisor.py) はプロジェクト・試行・実行・元見積・再見積・会社・予約額・基準日時・保存先 ID だけを記録し、別ディレクトリに SHA-256 を保存する。作成側は Web の応答を照合し、受付済みの再見積 ID と合成操作参照を専用の送信台帳に書き込む。
 2. 親プロセスが終了した場合、保存先 ID と独立監視の設定を使って復旧する。新しいプロセスの `--recover-handoff` は運用者の認証情報を使わず、既存台帳と照合記録を読み直す。要求全体、元見積、受付済みの再見積、操作参照が揃った場合だけ引き継ぎ用バイト列を出力する。送信意図だけの記録や受付応答消失時は再送せず要確認とする。
@@ -148,6 +179,24 @@ Azure・Google Cloud の合成試行では、[管理側の予約](../../src/Tria
 
 [単体試験](../../experiments/cloud-contract/HandoffChecks.cs) と隔離試験は同じ端末の保護された保存領域を前提とする。ダイジェストは送信者の認証を保証しない。保存先 ID や監視設定を含む全面消失、電源断、別ホスト間での認証済み転送、実クラウドの操作応答・回収、常駐監視と設定更新は未検証。
 
+#### C06　作成応答を失った後の照会専用の引き継ぎ（#56）
+
+Web の受付とクラウド事業者の作成操作は別々に確認する。監視に引き継ぐときは、送信側を停止させて台帳と別領域の照合記録を保全する。
+
+| 保全された記録 | 選べる処理 |
+|---|---|
+| Web の受付結果が不明、試行・再見積・監視実行 ID が不一致、台帳の欠損・破損 | 作成の再送と引き継ぎを禁止し、費用枠を保持したまま要確認 |
+| 受付済みで操作参照が記録済み、まだ照会前 | 通常経路で記録済みの操作参照を引き継ぐ |
+| Web 応答の `monitorRun` が実行 ID と一致し、受付済みで操作参照も照会結果も待機期限も未記録 | `RecoverLookupHandoff` で照会専用に固定する。旧形式で監視実行 ID の照合記録がなければ保留する |
+
+照会専用への切替と操作参照の保存は同じ試行のロックで直列化する。切替後は遅着した操作参照の書き込みを拒否する。受信側は独立して指定した `lookupOnly` と記録上の区分、監視実行 ID、受付済みの再見積 ID を確認し、`ImportLookupHandoff` で送信済みの台帳を作る。再受信時は監視側の待機期限や確定状態を巻き戻さない。通常経路との相互代用はできない。
+
+- Azure は専用サブスクリプション、試行別グループ、決定済みの VM 資源 ID と所有タグを確認する。対象 VM の 404 単独や所有不明の応答では作成結果を確定しない。対象 VM の不在時には上記 #52 の条件で操作履歴も確認する。
+- Google Cloud は専用プロジェクトとゾーンの操作一覧を最後まで照会し、作成試行 UUID と対象 VM の両方に一致する一意の作成操作を確認する。該当なし、重複、取得不能範囲、空を示す警告と項目の併存では保留する。
+- 作成結果の確定後、完全な残存照会で30秒以上離れた空確認が2回そろうまで精算待ちに進めない。これらの照会は再作成、資源削除、予算の手動解放を許可しない。
+
+Release ビルド後に `python -X utf8 ops/dispatch_restore_test.py --lookup-only --transport` で Azure と Google Cloud の模擬受付直後に親を停止し、相互認証で引き継ぐ。送信前の暗号化バックアップを隔離復元した後も再送拒否と空確認を検査する。事業者の応答は合成で、Web、SilverHamu、プロセス停止、バックアップ、転送にはローカルの実装を使う。台帳のコピーを検査するときは `ops/handoff_recovery_test.py <保存先ID> --lookup-only` を使う。
+
 #### C06 相互認証による台帳の引き継ぎ
 
 `python -X utf8 ops/dispatch_restore_test.py --transport` は上記の親停止・復元試験に[転送試験](../../ops/handoff_transport_test.py)を加える。Release 版の Contract.dll、Python の cryptography、ローカルの python:3.12-slim-bookworm イメージが必要。試験用の送受信コンテナを専用の内部ネットワークに置き、ホストのポートは公開しない。外部クラウドに接続しない。
@@ -157,7 +206,41 @@ Azure・Google Cloud の合成試行では、[管理側の予約](../../src/Tria
 3. 受信側は同一ディレクトリ内に一時保存し、同期後にハードリンクで確定する。既存の同名ファイルが異なる場合は上書きしない。保存確認はデータの受領だけを表し、資源の回収完了や再送信の許可を意味しない。
 4. 受信コンテナを強制再起動し、保管した台帳を再検査する。復元した内容を上位プロセス経由で C# 監視処理に渡す。監視処理は要求全体と操作参照を再照合し、従来の2回の空確認を行う。Web 復元後も別の受信コンテナで同じ手順を実施する。
 
-`python -X utf8 ops/handoff_boundary_test.py -v` は項目不一致、期限、重複フィールド、サイズ超過、同時保存、破損時の上書き拒否、応答消失・部分応答・異なる受領ダイジェストで成功としないことを検査する。受信領域は試験用コンテナの書込み層にあり、コンテナの削除、物理ホストの喪失や電源断からの復旧は対象外。運用には独立した設定配布、証明書の保管・失効、別マシンでの常駐と回収の実証が必要。
+`python -X utf8 ops/handoff_boundary_test.py -v` は項目不一致、期限、重複フィールド、サイズ超過、同時保存、破損時の上書き拒否、応答消失・部分応答・異なる受領ダイジェストで成功としないことを検査する。`--transport` の受信領域は試験用コンテナの書込み層にあり、コンテナの削除、物理ホストの喪失や電源断からの復旧は対象外。運用には独立した設定配布、証明書の保管・失効、別マシンでの常駐と回収の実証が必要。
+
+#### C06　送信元と受信コンテナを失った場合の復旧（#56）
+
+[転送処理](../../ops/handoff_transport.py) は、試行専用の受領領域を別途確保し、信頼した設定に `transferUntil` を指定したときに受領記録を残す。送受信側で同じ試行・実行・見積・再見積・対象範囲・区分・台帳ダイジェスト・時刻を固定する。操作参照の有無にかかわらず、台帳に記録された監視実行 ID の一致が必要。
+
+| 時間帯 | 新規受信・再送の受領 | 保存した台帳の読出し |
+|---|---|---|
+| `issuedAt` より前 | 拒否 | 拒否 |
+| `issuedAt` 以上、`transferUntil` 未満 | 許可。同じ内容の再送は1件に集約 | 許可 |
+| `transferUntil` 以上、監視権限の `until` 未満 | 拒否 | 許可 |
+| `until` 以降 | 拒否 | 拒否 |
+
+- `issuedAt < transferUntil <= until` が条件。転送の先頭と受領確認に、形式識別子と設定全体から計算した照合値を使う。異なる条件や従来の形式を保存前に拒否する。設定の照合値は、相互 TLS の相手確認や設定原本の保護を代替しない。
+- 専用ディレクトリに `accepted.receipt` を1件だけ確定する。異なる台帳、破損した既存ファイルは上書きしない。読出しには、独立に保管した元の設定と受領記録を使う。期限の書き換え、欠損、改変、監視権限の期限切れで復旧できない場合は、費用枠を保持して運用者が確認する。再作成や手動解放には進まない。
+- [ローカル試験](../../ops/handoff_retained_test.py) では試行ごとに Docker の名前付きボリュームを確保する。受信コンテナはネットワークなし、UID 1654、読み取り専用ルートで、短期の相互認証鍵はコンテナ内の共有メモリに置く。受信後に送信元の台帳と照合ファイル、両端の試験用鍵、受信コンテナを撤去する。後続のコンテナは認証鍵を受け取らず、ボリュームを読み取り専用で使用する。
+
+Release ビルド後に次の2通りを実行する。前者は操作参照あり、後者は操作応答の喪失を想定する。
+
+```powershell
+python -B -X utf8 ops/dispatch_restore_test.py --retained
+python -B -X utf8 ops/dispatch_restore_test.py --retained --lookup-only
+```
+
+模擬受付前に取得した Web と SilverHamu のバックアップを復元し、転送期限（試験では45秒）を過ぎた後に別の読出しプロセスから同じ台帳を取得する。監視側で作成結果と残存資源を改めて照会する。受領記録だけで費用枠を解放しない。試験用ボリュームは終了時に撤去する。同一 Docker ホストの保持領域と管理側の照合設定が残ることが前提で、ホストの喪失、電源断、実クラウドの回収は未検証。
+
+[保存中断の試験](../../ops/handoff_storage_test.py) は確定する瞬間の前後で子プロセスを終了させる。同期済みでも未確定の一時ファイルは読出し対象にしない。確定後に応答が届かなかった場合、同じ設定で読み戻し、同じ台帳の再受信でも確定済みの1件を維持する。中断で残る一時ファイルも台帳と同じ保護対象とし、試験では専用領域ごと撤去する。
+
+受領記録を個別に読み出す場合は、実行中の監視処理だけに次のコマンドの標準出力を渡す。設定と受領領域は読み取り専用とし、台帳原本や操作参照はログに出さない。
+
+```text
+python -I -B handoff_transport.py read --config <照合設定のディレクトリ> --inbox <試行専用の受領領域>
+```
+
+照合設定は管理側で保管した `expected.json`。項目は `project`、`attempt`、`run`、`provider`、`region`、`quote`、`refresh`、`lookupOnly`、`digest`、`issuedAt`、`transferUntil`、`until`。時刻はタイムゾーン付きの ISO 8601 形式を使う。項目の並びは問わない。原本が失われた場合は受領側のファイルから再構成しない。
 
 #### C06 ポートを公開しない転送
 

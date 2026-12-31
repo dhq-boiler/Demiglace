@@ -22,7 +22,7 @@ function fillDevices(id=''){
   const ai=el('playMode').value==='ai'
   const devices=playConfig.devices.filter(d=>!ai||d.agent)
   picker.replaceChildren()
-  if(!ai)picker.add(new Option(playConfig.kit?dgText('録画用の端末を選択'):dgText('対応端末に自動割当'),''))
+  if(!ai)picker.add(new Option(playConfig.offscreen?dgText('画面外描画の端末を選択'):playConfig.kit?dgText('録画用の端末を選択'):dgText('対応端末に自動割当'),''))
   for(const d of devices)picker.add(new Option(d.name+' · '+d.id.slice(0,8),d.id))
   if(id && devices.some(d=>d.id===id))picker.value=id
   if(!picker.length)picker.add(new Option(dgText('登録AIのある端末なし'),''))
@@ -47,8 +47,12 @@ function updateControls(){
       dgText('ビルドだけを変更した確定版を選んでください。手順やテスト条件の変更は比較できません。')):dgText('AIへの送信なし。')
   const seen=d?(d.seen?dgText('最終通信 ')+localDate(d.seen):dgText('通信未確認')):devices.length?dgText('端末指定なし'):dgText('端末登録待ち')
   el('capability').textContent=r.environment.process+dgText(' ／ 必要な能力 ')+r.capabilities+' ／ '+seen
-  el('agentNote').textContent=(playConfig.kit?dgText('指定端末で合成アプリの保存操作を実行し、結果と対象窓の無音MP4を返します。Windows Kit 専用ランナーが必要です。'):fixture?dgText('保存テストの')+playConfig.sample+dgText('を操作し、判定・取得できたスタック')+(r.environment.recording?dgText('・対象窓の無音MP4'):'')+dgText('をサーバに返します。'):
-    dgText('Windows端末では事前検査まで。ビルドとデータのハッシュを端末に渡し、検査結果を受け取ります。自動操作・録画は未対応です。'))+note
+  const capture=playConfig.offscreen?(devices.length?dgText('合成画像を無音MP4に変換します。'):dgText('専用ランナーを登録して端末一覧を更新してください。')):
+    dgText('指定端末で対象ウィンドウだけを無音MP4に録画します。')
+  const kitNote=playConfig.kit?dgText('Windows Kit ／ {sample}。{hint}{capture}')
+    .replace('{sample}',dgText(playConfig.sample)).replace('{hint}',kitHints[playConfig.kitVariant||'Original']).replace('{capture}',capture):null
+  el('agentNote').textContent=(kitNote||(fixture?dgText('保存テストの')+dgText(playConfig.sample)+dgText('を操作し、判定・取得できたスタック')+(r.environment.recording?dgText('・対象窓の無音MP4'):'')+dgText('をサーバに返します。'):
+    dgText('Windows端末では事前検査まで。ビルドとデータのハッシュを端末に渡し、検査結果を受け取ります。自動操作・録画は未対応です。')))+note
   el('enqueue').textContent=ai?dgText('▶ 再生してAIで調査'):verify?dgText('▶ 修正を検証'):dgText('▶ 再生を予約')
   el('enqueue').disabled=!!((playConfig.kit&&!d)||(ai&&!agent)||(verify&&!compatible)||(activeBatch(shownBatch)&&shownBatch.actor===el('user').textContent))
   el('repeatBatch').hidden=!canRun()||!shownBatch||!!activeBatch(shownBatch)
@@ -69,7 +73,7 @@ async function openPlayback(version){
     if(n<target.version)el('baseline').add(new Option(dgText('確定版 ')+n,n))
   }
   el('playVersion').value=target.version
-  el('playBuild').textContent=dgText('ビルド ')+r.environment.buildHash.slice(0,12)
+  el('playBuild').textContent=(config.kit?dgText(config.sample)+' ／ ':'')+dgText('ビルド ')+r.environment.buildHash.slice(0,12)
   el('playBuild').title=r.environment.buildHash
   el('queueEntry').hidden=el('enqueue').hidden=el('refreshAgents').hidden=el('scopeBox').hidden=!canRun()
   el('playMode').value='play'
@@ -154,11 +158,12 @@ function trackBatch(batch,active,waitingFor){
   const reason={
     registration:dgText('Windows端末の登録を待っています。'),
     preflight:dgText('端末の事前検査を受信しました。自動実行には未対応です。'),
+    kitSymbols:dgText('指定端末で診断用シンボルを確認できません。診断対応の Windows Kit を起動してください。別の端末を使う場合は予約を取り消して選び直してください。'),
     capacity:dgText('同時実行枠の解放を待っています。'),
     offline:dgText('直近2分に端末からの応答がありません。ランナーを確認してください。')
   }
   const detail={
-    waiting:reason[waitingFor]||(playConfig.kit?dgText('指定した端末で windows-kit ランナーを起動してください。'):playConfig.fixture?dgText('対応端末の取得待ちです。指定先で save-demo が待機中か確認してください。'):
+    waiting:reason[waitingFor]||(playConfig.offscreen?dgText('指定した端末の画面外描画ランナーが予約を取得するまでお待ちください。'):playConfig.kit?dgText('指定した端末で')+playConfig.sample+dgText('に対応した Windows Kit ランナーを起動してください。'):playConfig.fixture?dgText('対応端末の取得待ちです。指定先で save-demo が待機中か確認してください。'):
       dgText('事前検査のみ対応しています。検査後も自動実行待ちのままです。')),
     preparing:dgText('初期状態を復元しています。'),
     playing:r.steps.length===1?dgText('手順 1 / 1　')+actionNames[step.action]+' ／ '+step.target:dgText('全 ')+r.steps.length+dgText(' 手順 ／ 現在の番号は未報告です。'),

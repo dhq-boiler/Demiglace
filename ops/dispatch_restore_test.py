@@ -1,6 +1,7 @@
 """Run the real rehearsal client against two disposable local stacks."""
 import argparse
 import base64
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -127,7 +128,8 @@ def confirm(path, binding, token, restored, handoff):
     fixture=dict(Port=port,Pin=pin,Token=token,Project=project,Attempt=record["attempt"],
                  Quote=record["quote"],**handoff,Provider=base["provider"],
                  Held=record["heldYen"],Run=base["run"],Monitor=True)
-    for wrong in (dict(fixture,Digest="0"*64),dict(fixture,Run=str(uuid4())),
+    for wrong in (dict(fixture,LookupOnly=not fixture.get("LookupOnly",False)),
+                  dict(fixture,Digest="0"*64),dict(fixture,Run=str(uuid4())),
                   dict(fixture,Refresh=str(uuid4())),dict(fixture,Attempt=str(uuid4()))):
         refused=subprocess.run(["dotnet","experiments/cloud-contract/bin/Release/net10.0/Contract.dll",
                                "--dispatch-loopback"],input=json.dumps(wrong)+"\n",
@@ -187,7 +189,7 @@ def reserve(provider, monitor=None, monitor_token=None):
     return hold, fresh, spare
 
 
-def main(monitored, transfer=None):
+def main(monitored, transfer=None, lookup_only=False, retained=False):
     global owner, project, root, ledger
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
@@ -213,7 +215,8 @@ def main(monitored, transfer=None):
                          until=(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat())
         hold,fresh,spare = reserve(provider,monitor,token if monitor else None)
         path = ledger+"/"+hold["attempt"]
-        with tempfile.TemporaryDirectory() as temp, private_store() as store:
+        with tempfile.TemporaryDirectory() as temp, ExitStack() as receivers, ExitStack() as sender:
+            store = sender.enter_context(private_store())
             archive = Path(temp)/"held.dgb"
             key = secrets.token_bytes(32)
             backup.create(argparse.Namespace(project=source,archive=archive),key)
@@ -252,14 +255,36 @@ def main(monitored, transfer=None):
                         client(provider,hold,fresh,"refused")
                         assert api(path)["state"]=="held"
                 print("PASS",provider,"dispatch denied without readiness, permissions, recovery time or quota",flush=True)
-                interrupt(dict(request,Store=store),"committed")
+                interrupt(dict(request,Store=store),"accepted" if lookup_only else "committed")
                 del request
-                assert recover(store,dict(monitor,run=str(uuid4()))) is None
-                handoff=recover(store,monitor)
+                binding=dict(monitor,lookupOnly=lookup_only)
+                assert recover(store,dict(binding,run=str(uuid4()))) is None
+                assert recover(store,dict(binding,lookupOnly=not lookup_only)) is None
+                handoff=recover(store,binding)
+                if lookup_only:
+                    progress=json.loads(base64.b64decode(handoff["Packet"],validate=True))
+                    assert progress["lookupOnly"] and progress["monitorRun"]==monitor["run"]
+                    assert progress["operation"] is None and progress["notBefore"] is None
+                    assert recover(store,binding)==handoff
+                    assert api(ledger)["busy"] and api(ledger)["balance"]["reserved"]==hold["heldYen"]
+                    print("PASS",provider,"accepted receipt, operation lost, lookup-only replay preserves hold",flush=True)
                 assert handoff and owner.encode() not in base64.b64decode(handoff["Packet"])
-                if transfer:
-                    handoff=transfer(monitor,handoff)
-                print("PASS",provider,"interrupted supervisor, partial refused and committed recovered",flush=True)
+                if retained:
+                    import handoff_retained_test as retained_test
+                    from handoff_supervisor import roots
+                    volume = receivers.enter_context(retained_test.volume())
+                    policy_path = Path(temp)/"monitor-policy.json"
+                    retained_test.retain(volume,policy_path,binding,handoff)
+                    del handoff
+                    if lookup_only:
+                        del progress
+                    sender.close()
+                    assert all(not p.exists() for p in roots(store)) and recover(store,binding) is None
+                    handoff = retained_test.read_back(volume,policy_path.read_bytes())
+                    print("PASS",provider,"dispatch journal and proof removed, read without sender",flush=True)
+                elif transfer:
+                    handoff=transfer(binding,handoff)
+                print("PASS",provider,"interrupted supervisor, partial and wrong handoff mode refused",flush=True)
             else:
                 client(provider,hold,fresh,"accepted")
             client(provider,hold,fresh,"refused")
@@ -297,10 +322,15 @@ def main(monitored, transfer=None):
                            for x in api(root+"/journal",actor=auditor)["rows"])==1
                 if monitor:
                     bind(target,monitor)
-                    restored_packet=recover(store,monitor)
-                    if transfer:
-                        restored_packet=transfer(monitor,restored_packet)
+                    if retained:
+                        assert recover(store,binding) is None
+                        restored_packet=retained_test.after_restore(volume,policy_path)
+                    else:
+                        restored_packet=recover(store,binding)
+                        if transfer:
+                            restored_packet=transfer(binding,restored_packet)
                     confirm(path,monitor,token,True,restored_packet)
+                    del restored_packet
                 else:
                     assert api(path,dict(action="released",revision=2))["state"]=="pending"
                 api(ledger,dict(attempt=str(uuid4()),quote=spare),409)
@@ -317,20 +347,22 @@ if __name__=="__main__":
     try:
         parser=argparse.ArgumentParser()
         parser.add_argument("--monitored",action="store_true")
+        parser.add_argument("--lookup-only",action="store_true",help="Stop after monitored acceptance before an operation ID is recorded")
         mode=parser.add_mutually_exclusive_group()
         mode.add_argument("--transport",action="store_true")
+        mode.add_argument("--retained",action="store_true",help="Replace the receiver and discard the dispatch journal before monitoring")
         mode.add_argument("--peer",choices=["local","ssh","wsl"])
         args=parser.parse_args()
         if args.peer:
             from functools import partial
             from handoff_peer_test import runtime, transport
             with runtime(args.peer) as image:
-                main(True,partial(transport,args.peer,image))
+                main(True,partial(transport,args.peer,image),args.lookup_only)
         elif args.transport:
             from handoff_transport_test import transfer
-            main(True,transfer)
+            main(True,transfer,args.lookup_only)
         else:
-            main(args.monitored)
+            main(args.monitored or args.lookup_only or args.retained,lookup_only=args.lookup_only,retained=args.retained)
     finally:
         compose(source,"down","-v","--rmi","local")
 

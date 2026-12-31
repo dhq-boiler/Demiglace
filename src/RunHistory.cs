@@ -63,7 +63,7 @@ sealed partial class Store
         return new {
             batch=batch?.Id,side.Trace,side.Reasons,
             logs=files.Values.Where(e=>e.Kind=="log" && e.RunId==pick.Id).Select(e=>new {e.Id,e.Text,e.Kind}),
-            movie=run==null?null:MovieInfo(project,grant,run,recipe.Environment.Recording==true),
+            movie=run==null?null:MovieInfo(project,grant,run,recipe),
             observations=side.Input?.Observations.Select(o=>new {
                 o.Step,o.Start,o.End,o.Actual,o.Matches,o.Ready,
                 evidence=o.Evidence is Guid id && files.TryGetValue(id,out var e)?new {e.Id,e.Text,e.Kind}:null,

@@ -20,7 +20,7 @@ const auditNames={
   'recipe.draft':dgText('手順案保存'),'recipe.publish':dgText('手順確定'),'recipe.manual':dgText('手動判定'),'queue.submit':dgText('再生予約'),'queue.cancel':dgText('取消要求'),
   'ai.register':dgText('AI登録'),'ai.unregister':dgText('AI解除'),'ai.observe':dgText('AIに観測を提供'),'ai.result':dgText('AI応答'),
   'run.investigating':dgText('AI調査開始'),'run.investigated':dgText('AI調査終了'),'run.claim':dgText('端末が取得'),'run.restored':dgText('初期化完了'),'run.played':dgText('操作完了'),'run.diagnosed':dgText('診断完了'),'run.collected':dgText('回収完了'),
-  'run.released':dgText('解放確認'),'run.failed':dgText('実行失敗'),'device.code':dgText('登録コード発行'),'device.kit.request':dgText('Windows Kit 配布受付'),'device.enroll':dgText('端末登録'),'device.revoke':dgText('端末解除'),
+  'run.released':dgText('解放確認'),'run.failed':dgText('実行失敗'),'device.code':dgText('登録コード発行'),'device.kit.request':dgText('Windows Kit 配布受付'),'device.layout':dgText('画面外描画の実行環境を登録'),'device.enroll':dgText('端末登録'),'device.revoke':dgText('端末解除'),
   'video.seal':dgText('録画保存'),'run.recording':dgText('録画結果受領'),'file.create':dgText('添付保存'),'file.read':dgText('添付読取'),'file.delete':dgText('添付削除'),'policy.change':dgText('保護設定変更')}
 let journalPage
 const journalPath=()=>'/'+selected+'/journal'

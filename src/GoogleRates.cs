@@ -4,6 +4,15 @@ using System.Text.RegularExpressions;
 
 sealed partial class Store
 {
+    static readonly Lazy<HashSet<string>> GoogleSpotIds=new(()=>
+    {
+        using var data=typeof(Store).Assembly.GetManifestResourceStream("Demiglace.GoogleSpot.json")
+            ?? throw new InvalidDataException();
+        using var table=JsonDocument.Parse(data,new JsonDocumentOptions { AllowDuplicateProperties=false });
+        return table.RootElement.EnumerateObject().SelectMany(area=>area.Value.EnumerateObject())
+            .Select(field=>field.Value.GetString()!).ToHashSet(StringComparer.Ordinal);
+    });
+
     static Dictionary<string,string> ReviewedGoogleIds(string[] regions)
     {
         // Never take the approval list from the same file as the current prices.
@@ -18,7 +27,7 @@ sealed partial class Store
         foreach(var component in components)
         {
             var code=ids[region+"/"+component];
-            if(!Regex.IsMatch(code,@"\A[A-Z0-9]{4}(-[A-Z0-9]{4}){2}\z") ||
+            if(GoogleSpotIds.Value.Contains(code) || !Regex.IsMatch(code,@"\A[A-Z0-9]{4}(-[A-Z0-9]{4}){2}\z") ||
                 uses.TryGetValue(code,out var previous) && previous!=component)
                 throw new InvalidDataException();
             uses[code]=component;
@@ -31,6 +40,7 @@ sealed partial class Store
         Dictionary<string,(string Component,PublicAddon Rate)> meters)
     {
         const string source="https://cloudbilling.googleapis.com/v1/services/6F81-5844-456A/skus";
+        RequireOnDemand(area,"region","url","rates");
         if(area.GetProperty("url").GetString()!=source) throw new InvalidDataException();
         var prices=new Dictionary<string,PublicAddon>();
         var ids=new HashSet<string>();
@@ -41,6 +51,7 @@ sealed partial class Store
                 _=>throw new InvalidDataException()
             };
             var meter=entry.Value;
+            RequireOnDemand(meter,"meterId","usd","unit","effective");
             var code=meter.GetProperty("meterId").GetString()??"";
             var usd=meter.GetProperty("usd").GetString()??"";
             if(code!=approved[region+"/"+entry.Name] || !ids.Add(code) ||

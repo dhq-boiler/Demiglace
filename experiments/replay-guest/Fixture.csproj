@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>false</SelfContained>
+    <DebugType>portable</DebugType>
+    <Deterministic>true</Deterministic>
+    <PathMap>$([System.IO.Path]::GetFullPath('$(MSBuildProjectDirectory)/..'))=/fixture</PathMap>
+    <EnableSourceLink>false</EnableSourceLink>
+    <EmbedUntrackedSources>false</EmbedUntrackedSources>
+    <DefineConstants>$(DefineConstants);GUEST_DIAGNOSTICS</DefineConstants>
+    <Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../replay-poc/Fixture/Program.cs;../replay-poc/Original/Draft.cs;../replay-poc/Fixed/Draft.cs;../replay-poc/Regression/Draft.cs" />
+  </ItemGroup>
+  <Target Name="UseInstalledWindowsPacks" BeforeTargets="ProcessFrameworkReferences" Condition="'$(WindowsPackVersion)' != ''">
+    <ItemGroup>
+      <KnownFrameworkReference Update="Microsoft.WindowsDesktop.App;Microsoft.WindowsDesktop.App.WPF;Microsoft.WindowsDesktop.App.WindowsForms"
+                               TargetingPackVersion="$(WindowsPackVersion)" />
+      <KnownAppHostPack Update="Microsoft.NETCore.App" AppHostPackVersion="$(WindowsPackVersion)" />
+    </ItemGroup>
+  </Target>
+</Project>

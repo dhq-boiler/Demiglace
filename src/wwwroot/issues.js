@@ -67,7 +67,7 @@ async function initIssues(roles){
   el('statusFilter').value=desk.state
   el('pullQueue').hidden=!writable&&!roles.includes('approve')
   if(writable)await initGit()
-  el('kitRecipe').hidden=el('fixtureRecipe').hidden=el('recipeNew').hidden=!writable
+  el('kitSamples').hidden=el('fixtureRecipe').hidden=el('recipeNew').hidden=!writable
   for(const id of ['newIssue','quickSave','saveIssue']) el(id).hidden = !writable
   el('fields').disabled = !writable
   if(!el('issues').hidden){ await loadRefs(); await loadInbox() }

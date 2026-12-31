@@ -5,7 +5,7 @@ from decimal import Decimal
 from pathlib import Path
 import unittest
 
-from aws_rates import compare, select
+from aws_rates import compare, parse_snapshot, select
 
 
 def sample(*changes):
@@ -28,7 +28,8 @@ def sample(*changes):
 
 class Rates(unittest.TestCase):
     def test_only_standard_windows(self):
-        for key,value in [("TermType","Reserved"),("Tenancy","Dedicated"),("Operating System","Linux"),
+        for key,value in [("TermType","Reserved"),("TermType","Spot"),("MarketOption","Spot"),
+                          ("Tenancy","Dedicated"),("Operating System","Linux"),
                           ("operation","RunInstances:0800"),("operation","RunInstances:0002:box"),
                           ("Pre Installed S/W","SQL Ent"),("CapacityStatus","UnusedCapacityReservation"),
                           ("Region Code","other"),("Location Type","AWS Local Zone"),("Currency","JPY")]:
@@ -64,8 +65,28 @@ class Rates(unittest.TestCase):
             with self.assertRaises(ValueError):
                 compare(catalog,seconds)
 
+    def test_mixed_spot_history_never_changes_an_on_demand_estimate(self):
+        raw = (Path(__file__).resolve().parents[1]/"docs/design/aws-rates.json").read_bytes()
+        legacy = json.loads(raw)
+        self.assertEqual(compare(legacy),compare(dict(legacy,purchase="OnDemand")))
+        for level, fields in [("catalog",dict(purchase="Spot")), ("area",dict(historicalOnly=True)),
+                              ("vm",dict(purchase="Spot")), ("disk",dict(source="ec2:DescribeSpotPriceHistory")),
+                              ("vm",dict(intervals=[])), ("vm",dict(MarketOption="Spot"))]:
+            with self.subTest(level=level,fields=fields), self.assertRaises(ValueError):
+                data = json.loads(raw)
+                area = data["areas"][0]
+                target = {"catalog":data,"area":area,"vm":area["rates"]["m6i.large"],"disk":area["rates"]["gp3"]}
+                target[level].update(fields)
+                compare(data)
+
+    def test_conflicting_purchase_markers_cannot_be_overwritten_by_the_json_parser(self):
+        for body in (b'{"purchase":"Spot","purchase":"OnDemand","areas":[]}',
+                     b'{"areas":[{"rates":{"gp3":{"purchase":"Spot","purchase":"OnDemand"}}}]}'):
+            with self.subTest(body=body), self.assertRaisesRegex(ValueError,"Ambiguous"):
+                parse_snapshot(body)
+
     def test_archived_rates(self):
-        data = json.loads((Path(__file__).resolve().parents[1]/"docs/design/aws-rates.json").read_text())
+        data = parse_snapshot((Path(__file__).resolve().parents[1]/"docs/design/aws-rates.json").read_bytes())
         rows = compare(data)
         self.assertEqual(len(rows),24)
         self.assertEqual({r[1:3] for r in rows if r[0]==rows[0][0]},

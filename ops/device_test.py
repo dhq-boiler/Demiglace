@@ -5,7 +5,7 @@ from cryptography.hazmat.primitives import hashes,serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 
 
-def enroll(call,owner,root):
+def enroll(call,owner,root,*,check_unreserved=False):
     path=root+"/devices"
     code=call(owner,path+"/code","POST")["code"]
     project,secret=code.split(".")
@@ -13,6 +13,9 @@ def enroll(call,owner,root):
     public=key.public_key().public_bytes(serialization.Encoding.DER,
                                         serialization.PublicFormat.SubjectPublicKeyInfo)
     body=dict(project=project,code=secret,name="検査機",publicKey=base64.b64encode(public).decode())
+    if check_unreserved:
+        call(None,"/runner/prepare-enrollment","POST",dict(body,name="Windows Kit"),403)
+        call(None,"/runner/enroll","POST",dict(body,reservedDevice=project),403)
     terminal=call(None,"/runner/enroll","POST",body)
     call(None,"/runner/enroll","POST",body,403)
     device=terminal["id"]
@@ -30,7 +33,7 @@ def exercise_devices(call,owner,guest,root,queue,version):
     call(guest,path+"/code","POST",expect=403)
     call(guest,path,expect=403)
     old=call(owner,path+"/code","POST")["code"].split(".")
-    device,signed=enroll(call,owner,root)
+    device,signed=enroll(call,owner,root,check_unreserved=True)
     call(None,"/runner/enroll","POST",dict(project=old[0],code=old[1],name="old",publicKey="bad"),403)
     call(guest,path+"/"+device,"DELETE",expect=403)
     def probe(msg,expect=200):

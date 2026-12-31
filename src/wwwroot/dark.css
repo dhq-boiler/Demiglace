@@ -266,14 +266,16 @@
     #cloud :is(fieldset, article, #quoteArchive, #quoteOutput), #publicRates {
       background: var(--dark-surface);
     }
-    .trialObservation { background: var(--dark-raised); }
+    .trialObservation, #budgetHistory details .recoveryLog { background: var(--dark-raised); }
+    .trialTiming { background: var(--dark-info-bg); border-color: var(--dark-info); color: var(--dark-info); }
+    .trialTiming.recovered { background: var(--dark-positive-bg); border-color: var(--teal); color: var(--teal); }
     .trialTotals div:first-child, #cloud .quoteNotice, #cloud article.quoteBest,
     #quoteForm button[type="reset"]:hover, #referenceSelection:has(option:checked:not([value=""])) {
       background: var(--dark-positive-bg);
       color: var(--teal);
     }
     #cloud .priceDeadline { color: var(--teal); }
-    #trialBudget .trialStop, .trialObservation.attention, #cloud .priceDeadline.expired,
+    #trialBudget .trialStop, .trialTiming.attention, .trialObservation.attention, #cloud .priceDeadline.expired,
     .capacityNotice, #cloud .billing .overEstimate, #cloud .scopeDifference {
       background: var(--dark-warning-bg);
       border-color: var(--dark-warning);

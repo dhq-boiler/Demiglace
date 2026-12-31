@@ -41,23 +41,38 @@ class Runner:
         with self.http.open(req,timeout=10) as response:
             return json.load(response)
 
-    def enroll(self,name,code):
+    def enroll(self,name,code,*,before_enroll=None):
         project,secret=code.strip().split(".")
         key=ec.generate_private_key(ec.SECP256R1())
         public=key.public_key().public_bytes(serialization.Encoding.DER,
                                             serialization.PublicFormat.SubjectPublicKeyInfo)
         body=dict(project=str(uuid.UUID(project)),code=secret,name=name,publicKey=encoded(public))
-        terminal=self.send("enroll",body)
         private=key.private_bytes(serialization.Encoding.DER,serialization.PrivateFormat.PKCS8,
                                   serialization.NoEncryption())
+        if before_enroll is not None:
+            prepared=self.send("prepare-enrollment",body)
+            device=str(uuid.UUID(prepared["id"]))
+            body["reservedDevice"]=device
+            before_enroll(dict(server=self.server,device=device,project=body["project"],key=encoded(private)))
+        terminal=self.send("enroll",body)
+        if before_enroll is not None and terminal["id"]!=device:
+            raise ValueError("Enrollment response mismatch")
         return dict(server=self.server,device=terminal["id"],key=encoded(private))
+
+    def confirm_enrollment(self,state):
+        result=self.send("probe",self.sign(state,"enrollment",[]))
+        if result!={"id":state["device"],"project":state["project"]}:
+            raise ValueError("Enrollment confirmation mismatch")
 
     def sign(self,state,product,checks,batch=None,command=None):
         if state["server"]!=self.server:
             raise ValueError("Server mismatch")
         key=serialization.load_der_private_key(base64.b64decode(state["key"]),password=None)
-        payload=json.dumps(dict(device=state["device"],timestamp=time.time_ns()//1000000,
-                                product=product,checks=checks,batch=batch,command=command),separators=(",",":"))
+        fields=dict(device=state["device"],timestamp=time.time_ns()//1000000,
+                    product=product,checks=checks,batch=batch,command=command)
+        if product=="enrollment":
+            fields["enrollmentProject"]=str(uuid.UUID(state["project"]))
+        payload=json.dumps(fields,separators=(",",":"))
         signature=key.sign(payload.encode(),ec.ECDSA(hashes.SHA256()))
         return dict(device=state["device"],payload=payload,signature=encoded(signature))
 

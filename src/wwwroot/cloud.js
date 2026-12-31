@@ -157,7 +157,7 @@ function capacityNotice({observation,refresh}){
   const reasons=[]
   if(availableVms===0)reasons.push(dgText('空き不足'))
   if(quotaVms===0)reasons.push(dgText('割当枠不足'))
-  const count=n=>n==null?dgText('未確認'):n+dgText(' 台')
+  const count=n=>n==null?dgText('未確認'):n===1?dgText('1 台'):n+dgText(' 台')
   const box=node('div','','capacityNotice')
   const region=scope.region==='test'?dgText('仮想地域'):scope.region
   box.append(node('strong',quoteProviders[scope.provider]+' ／ '+region+dgText(' の')+reasons.join('・')+dgText('で再見積')),
@@ -424,6 +424,36 @@ el('quoteForm').onsubmit=e=>{
     return dgText('模擬見積を保存しました。')
   })
 }
+function publicRateGroups(catalog){
+  const groups=new Map()
+  for(const {sku,region,usdPerHour,until,reference} of catalog.rows){
+    if(!groups.has(sku))groups.set(sku,[])
+    const combined=catalog.provider==='gcp'
+    groups.get(sku).push({region,amount:usdPerHour,unit:dgText(' USD / 時間'),until,combined,reference:combined?null:reference})
+  }
+  const components={
+    azure:[['E10',dgText('E10 LRS ディスク'),dgText(' USD / 月')],['IPv4',dgText('標準固定 IPv4'),dgText(' USD / 時間')]],
+    gcp:[['cpu','CPU',dgText(' USD / vCPU 時間')],['ram',dgText('メモリ'),dgText(' USD / GiB 時間')],['windows',dgText('Windows ライセンス'),dgText(' USD / vCPU 時間')],
+         ['disk',dgText('標準永続ディスク'),dgText(' USD / GiB 月')],['ip',dgText('外部 IPv4'),dgText(' USD / 時間')]]
+  }
+  if(components[catalog.provider] && catalog.rows.length){
+    const regions=[...new Set(catalog.rows.map(r=>r.region))].sort()
+    for(const [key,label,unit] of components[catalog.provider]){
+      const rates=regions.map(region=>{
+        const rate=catalog.extras?.[region+'/'+key]
+        return {region,amount:rate?.usd,unit,until:rate?.until,reference:rate?.reference}
+      })
+      groups.set(label,rates.sort((a,b)=>(a.amount??Infinity)-(b.amount??Infinity)))
+    }
+  }
+  return groups
+}
+function rateWarnings(rows,at){
+  const missing=rows.filter(r=>r.amount==null).length
+  const expired=rows.filter(r=>r.until && Date.parse(r.until)<=at).length
+  return [missing?dgText('欠測 {count} 件').replace('{count}',missing):'',
+    expired?dgText('期限切れ {count} 件').replace('{count}',expired):''].filter(Boolean).join(' ・ ')
+}
 el('readRates').onclick=()=>run(async()=>{
   const box=el('rateCatalogs')
   box.replaceChildren()
@@ -436,25 +466,32 @@ el('readRates').onclick=()=>run(async()=>{
   const grid=node('div','','quoteGrid')
   for(const c of data.catalogs){
     const card=node('article','')
-    const missing=c.rows.filter(r=>r.usdPerHour==null).length
-    const expired=c.rows.filter(r=>r.until && Date.parse(r.until)<=Date.parse(data.at)).length
-    const detail=[missing?dgText('欠測 ')+missing+dgText(' 件'):'',expired?dgText('期限切れ ')+expired+dgText(' 件'):''].filter(Boolean)
-    card.append(node('h4',quoteProviders[c.provider]),node('strong',detail.join(' ・ ')||states[c.state]))
+    const groups=publicRateGroups(c)
+    const at=Date.parse(data.at)
+    const detail=rateWarnings([...groups.values()].flat().filter(r=>!r.combined),at)
+    card.append(node('h4',quoteProviders[c.provider]),node('strong',detail||states[c.state]))
     if(c.retrieved)card.append(node('p',dgText('取得 ')+quoteDate(c.retrieved)),node('p',dgText('参照期限 ')+quoteDate(c.expires)))
-    const groups=new Map()
-    for(const r of c.rows){
-      if(!groups.has(r.sku)){
-        const group=node('details','')
-        group.append(node('summary',r.sku))
-        groups.set(r.sku,group)
-        card.append(group)
+    if(c.provider==='gcp' && c.rows.length)
+      card.append(node('p',dgText('VM 単価は 2 vCPU・メモリ 8 GiB・Windows 2 vCPU 分の合計です。ディスクと外部 IPv4 は別途加算します。')))
+    for(const [label,rows] of groups){
+      const group=node('details','')
+      const warning=c.state==='partial'?(rows[0]?.combined?dgText('一部試算不可'):rateWarnings(rows,at)):''
+      const summary=node('summary',warning?label+'　'+warning:label)
+      // Native focus scrolling can leave just the edge of a summary in view.
+      summary.onfocus=()=>requestAnimationFrame(()=>{
+        if(document.activeElement===summary && summary.matches(':focus-visible'))
+          summary.scrollIntoView({block:'nearest',behavior:'instant'})
+      })
+      group.append(summary)
+      for(const r of rows){
+        const amount=r.amount==null?(r.combined?dgText('試算不可'):dgText('欠測')):r.amount+r.unit
+        const line=node('div','','rateLine')
+        line.append(node('span',r.region),node('b',amount))
+        if(!r.combined && r.until && Date.parse(r.until)<=at)line.append(node('small',dgText('期限切れ')))
+        if(r.reference)line.append(node('small',dgText('料金 ID　')+r.reference))
+        group.append(line)
       }
-      const amount=r.usdPerHour==null?dgText('欠測'):r.usdPerHour+' USD'
-      const line=node('div','','rateLine')
-      line.append(node('span',r.region),node('b',amount))
-      if(r.until && Date.parse(r.until)<=Date.parse(data.at))line.append(node('small',dgText('期限切れ')))
-      if(r.reference)line.append(node('small',dgText('料金 ID　')+r.reference))
-      groups.get(r.sku).append(line)
+      card.append(group)
     }
     grid.append(card)
   }

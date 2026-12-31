@@ -58,6 +58,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   const grouped=['admin','tagManager','protection','clients']
   const menu=id=>grouped.includes(id)?'projectSettings':id
   const expected=pages=>[...new Set(['projectHub','personalSettings','charter',...documents,...pages.map(menu)])].sort()
+  const issueTools=['records','operations']
   const board=['issues','inbox','clients','decisions']
   const development=[...board,'pulls']
   const screens={read:board,write:development,run:development,approve:development,environment:['devices','protection','inbox','decisions'],
@@ -70,6 +71,19 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
     await api(key,'/catalog','GET',undefined,403)
     await api(key,'','POST',{name:'権限外'},403)
     await api(key,root+'/views/admin','GET',undefined,role==='audit'?200:403)
+    const history=root+'/cloud/rehearsals/history'
+    if(role==='audit'||role==='manage'){
+      const summary=await api(key,history,'GET')
+      const withRecovery=await api(key,history+'?withRecovery=true','GET')
+      assert(!Object.hasOwn(summary,'asOf'),role)
+      assert(Number.isFinite(Date.parse(withRecovery.asOf)),role)
+      assert.equal(withRecovery.summary.simulationOnly,true,role)
+      assert.deepEqual(summary.items,[],role)
+      assert.deepEqual(withRecovery.items,summary.items,role)
+    }else{
+      await api(key,history,'GET',undefined,403)
+      await api(key,history+'?withRecovery=true','GET',undefined,403)
+    }
     if(role==='audit'){
       const clients=await api(key,root+'/views/clients','GET')
       assert.equal(clients.items[0].name,'fixture')
@@ -81,7 +95,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
       await api(key,root+'/clients','POST',{name:'test',minutes:30,scopes:['read']},403)
     }
     await login(key,['audit','run','legislate'].includes(role)?375:1320)
-    assert.deepEqual(await links(),expected([...(['read','write','run','approve'].includes(role)?['records']:[]),...pages]),role)
+    assert.deepEqual(await links(),expected([...(['read','write','run','approve'].includes(role)?issueTools:[]),...pages]),role)
     assert(await p.isHidden('#dutyPicker'))
     assert.equal(await p.evaluate(()=>document.querySelector('#railNav [aria-current]').dataset.page),menu(pages[0]))
     await shot(role)
@@ -149,7 +163,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   await api(owner,root+'/members/worker_manager','PUT',{revision:revision++,roles:['manage','read'],sensitive:[]})
   await api(manager,root+'/accept?revision='+revision++,'POST')
   await login(manager,1360)
-  assert.deepEqual(await links(),expected(['records',...screens.manage,'pulls']))
+  assert.deepEqual(await links(),expected([...issueTools,...screens.manage,'pulls']))
   assert(await p.isHidden('#newIssue'))
   assert(await p.isHidden('#create'))
   await p.click('#railNav [data-page=projectSettings]')
@@ -198,7 +212,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
   assert(await p.isHidden('#workflow button'))
   assert(await p.isHidden('#rechecks button.primary'))
   await select('approve')
-  assert.deepEqual(await links(),expected(['records',...development]))
+  assert.deepEqual(await links(),expected([...issueTools,...development]))
   assert(await p.locator('.ticket .issueLink').count()>0)
   assert.equal(await p.locator('.ticket button:not(.issueLink)').count(),0)
   await shot('focused')

@@ -1,7 +1,53 @@
 const {chromium}=require('playwright-core')
 const assert=require('node:assert/strict')
-const {url,owner,google}=JSON.parse(require('fs').readFileSync(0,'utf8'))
+const {url,owner,google,azurePartial,googlePartial}=JSON.parse(require('fs').readFileSync(0,'utf8'))
 assert.equal(new URL(url).hostname,'127.0.0.1')
+async function checkEnglishRates(browser){
+  const p=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width:1360,height:950}})
+  p.setDefaultTimeout(9000)
+  const errors=[]
+  p.on('pageerror',e=>errors.push(e.message))
+  await p.addInitScript(()=>{
+    localStorage.setItem('demiglace.language','en')
+    localStorage.setItem('demiglace.theme','dark')
+  })
+  await p.goto(url+'/members.html#issues')
+  await p.fill('#key',owner)
+  await p.press('#key','Enter')
+  await p.waitForSelector('#home:not([inert])')
+  assert.deepEqual(await p.locator('#kitVariant optgroup').evaluateAll(xs=>xs.map(x=>x.label)),
+    ['Recording','Recording and exception diagnostics','Offscreen rendering'])
+  await p.click('#railNav a[data-page="cloud"]')
+  await p.click('#publicRates>summary')
+  await p.click('#readRates')
+  const card=p.locator('#rateCatalogs article').filter({has:p.getByRole('heading',{name:'Google Cloud',exact:true})})
+  await card.waitFor()
+  assert.match(await card.innerText(),/Disk and external IPv4 charges are separate/)
+  assert.equal(await card.locator('strong').innerText(),'1 missing')
+  assert.doesNotMatch(await card.textContent(),/[ぁ-んア-ヶ一-鿿]/)
+  for(const width of [1360,375]){
+    await p.setViewportSize({width,height:width===375?790:950})
+    await p.emulateMedia({reducedMotion:width===375?'reduce':'no-preference'})
+    for(const [label,unit] of [['e2-standard-2','hour'],['CPU','vCPU-hour'],['Memory','GiB-hour'],
+        ['Windows license','vCPU-hour'],['Standard persistent disk','GiB-month'],['External IPv4','hour']]){
+      const group=card.locator('details').filter({has:p.locator('summary').filter({hasText:label})})
+      await group.locator('summary').press('Enter')
+      const amount=group.locator('.rateLine').filter({hasText:'us-west1'}).locator('b')
+      assert((await amount.innerText()).endsWith(' USD per '+unit))
+      assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      if(label==='Windows license'){
+        await p.setViewportSize({width,height:Math.ceil((await card.boundingBox()).height)+240})
+        await card.evaluate(x=>x.scrollIntoView({block:'center',behavior:'instant'}))
+        await card.screenshot({path:'artifacts/60-google-en-'+width+'.png',animations:'disabled'})
+      }
+      await group.locator('summary').press('Space')
+    }
+  }
+  assert.deepEqual(errors,[])
+  await p.close()
+  console.log('PASS English rate units, Windows sample groups, narrow and wide dark layouts')
+}
+
 ;(async()=>{
  const b=await chromium.launch({channel:'chrome'})
  try{
@@ -23,6 +69,107 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
     if(missing)assert(status.includes('欠測 '+missing+' 件'))
     assert.equal(status.includes('期限切れ'),expired>0)
   }
+  if(google || googlePartial){
+    const card=p.locator('#rateCatalogs article').filter({has:p.getByRole('heading',{name:'Google Cloud',exact:true})})
+    assert.equal(await card.locator('strong').textContent(),googlePartial?'欠測 1 件':'取得済み')
+    assert((await card.innerText()).includes('ディスクと外部 IPv4 は別途加算'))
+    assert.equal(await card.locator('summary').count(),6)
+    for(const width of [1360,375]){
+      await p.setViewportSize({width,height:width===375?760:950})
+      await p.emulateMedia({reducedMotion:width===375?'reduce':'no-preference'})
+      const first=card.locator('summary').first()
+      await first.focus()
+      for(const [name,amount,code] of [
+        ['e2-standard-2','0.172 USD / 時間',null],['CPU','0.02 USD / vCPU 時間',0],
+        ['メモリ','0.005 USD / GiB 時間',1],['Windows ライセンス','0.046 USD / vCPU 時間',2],
+        ['標準永続ディスク','0.0525 USD / GiB 月',3],['外部 IPv4','0.01 USD / 時間',4]
+      ]){
+        const group=card.locator('details').filter({has:p.locator('summary').filter({hasText:name})})
+        const summary=group.locator('summary')
+        if(code!==null){
+          await p.keyboard.press('Tab')
+          assert(await summary.evaluate(e=>document.activeElement===e))
+          await p.waitForFunction(el=>{
+            const b=el.getBoundingClientRect()
+            return [b.top+1,b.bottom-1].every(y=>el.contains(document.elementFromPoint(b.x+b.width/2,y)))
+          },await summary.elementHandle(),{timeout:1800})
+        }
+        await summary.press('Enter')
+        const lines=group.locator('.rateLine')
+        assert.equal(await lines.count(),4)
+        const west=lines.filter({hasText:'us-west1'})
+        assert.equal(await west.locator('b').innerText(),amount)
+        assert.equal(await west.evaluate(e=>getComputedStyle(e).animationName),width===375?'none':'reveal')
+        if(code===null)assert.equal(await lines.locator('small').count(),0)
+        else assert.equal(await west.locator('small').innerText(),'料金 ID　TEST-0003-000'+code)
+        if(googlePartial && (code===2 || code===null)){
+          const expected=code===null?'試算不可':'欠測'
+          assert.equal(await lines.filter({hasText:'asia-northeast1'}).locator('b').innerText(),expected)
+          assert((await summary.innerText()).includes(expected))
+        }
+        assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+        await summary.press('Space')
+        assert.equal(await card.locator('details[open]').count(),0)
+      }
+      if(googlePartial){
+        await card.locator('summary').filter({hasText:'Windows ライセンス'}).press('Enter')
+        await p.setViewportSize({width,height:Math.ceil((await card.boundingBox()).height)+240})
+        await card.evaluate(c=>c.scrollIntoView({block:'center',behavior:'instant'}))
+        await card.screenshot({path:'artifacts/60-google-'+width+'.png',animations:'disabled'})
+        await card.locator('details[open] summary').press('Enter')
+      }
+    }
+    console.log('PASS Google Windows, CPU, RAM, disk and IPv4 units, IDs, keyboard and reduced motion, partial='+!!googlePartial)
+    if(googlePartial){
+      await checkEnglishRates(b)
+      return
+    }
+  }
+  if(azurePartial){
+    const card=p.locator('#rateCatalogs article').filter({has:p.getByRole('heading',{name:'Azure',exact:true})})
+    assert.equal(await card.locator('strong').textContent(),'欠測 1 件 ・ 期限切れ 1 件')
+    for(const width of [1360,375]){
+      await p.setViewportSize({width,height:width===375?760:950})
+      await p.emulateMedia({reducedMotion:width===375?'reduce':'no-preference'})
+      const uncovered=element=>{
+        const box=element.getBoundingClientRect()
+        return [box.top+1,box.bottom-1].every(y=>element.contains(document.elementFromPoint(box.x+box.width/2,y)))
+      }
+      await card.locator('summary').filter({hasText:'Standard_D2s_v5'}).focus()
+      for(const [name,region,reason,amount] of [['E10 LRS','japaneast','欠測','6.72 USD / 月'],
+                                               ['固定 IPv4','japanwest','期限切れ','0.01 USD / 時間']]){
+        const group=card.locator('details').filter({has:p.locator('summary').filter({hasText:name})})
+        const summary=group.locator('summary')
+        assert((await summary.textContent()).includes(reason))
+        await p.keyboard.press('Tab')
+        assert(await summary.evaluate(e=>document.activeElement===e))
+        await p.waitForFunction(uncovered,await summary.elementHandle(),{timeout:1500}).catch(async error=>{
+          console.error(width,name,await summary.evaluate(e=>({top:e.getBoundingClientRect().top,
+            bottom:e.getBoundingClientRect().bottom,keyboard:e.matches(':focus-visible'),height:innerHeight})))
+          throw error
+        })
+        await summary.press('Enter')
+        const affected=group.locator('.rateLine').filter({hasText:region})
+        await affected.waitFor({state:'visible'})
+        assert((await affected.innerText()).includes(reason))
+        assert((await group.locator('.rateLine').filter({hasText:'eastus'}).innerText()).includes(amount))
+        assert.equal(await affected.evaluate(line=>getComputedStyle(line).animationName),width===375?'none':'reveal')
+        await summary.press('Space')
+        await summary.press('Enter')
+        assert(await affected.isVisible())
+      }
+      assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      // The full card exceeds the usable mobile height below the sticky navigation.
+      await p.setViewportSize({width,height:Math.ceil((await card.boundingBox()).height)+220})
+      await card.evaluate(c=>c.scrollIntoView({block:'center',behavior:'instant'}))
+      assert(await card.locator('h4').evaluate(uncovered))
+      await card.screenshot({path:'artifacts/59-azure-'+width+'.png',animations:'disabled'})
+      for(const summary of (await card.locator('details[open] summary').all()).reverse())await summary.press('Enter')
+      assert.equal(await card.locator('details[open]').count(),0)
+    }
+    console.log('PASS Azure storage and IP status, units, keyboard toggles, desktop and reduced motion mobile')
+    return
+  }
   await p.locator('#rateCatalogs summary').filter({hasText:'Standard_D2s_v5'}).click()
   for(const width of [1360,375]){
     await p.setViewportSize({width,height:950})
@@ -36,6 +183,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
     azureTransfer:.2,videoStorage:.01,other:.02,usedYen:0,count:2})){
     await p.fill('#referenceForm [name='+field+']',String(value))
   }
+  let savedAt
   if(google)await p.fill('[name=gcpTransfer]','0')
   await p.click('#referenceForm button')
   await p.waitForSelector('#quoteOutput article')
@@ -163,7 +311,11 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
     await p.fill('[name=gcpTransfer]','0')
     await select.selectOption('azure-japanwest')
     await p.fill('[name=azureTransfer]','.2')
-    await p.click('#referenceForm button')
+    const [saved]=await Promise.all([
+      p.waitForResponse(r=>r.url().endsWith('/cloud/reference-quotes') && r.request().method()==='POST'),
+      p.click('#referenceForm button')
+    ])
+    savedAt=Date.parse((await saved.json()).at)
     await p.locator('#quoteOutput .quoteBest h4').filter({hasText:'japanwest'}).waitFor()
     assert((await p.textContent('#quoteOutput .scopeDifference')).includes('Google Cloud'))
     assert(!(await p.innerText('#quoteOutput')).includes('比較上の最安'))
@@ -180,7 +332,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
   const expiry=p.locator('#quoteOutput .priceDeadline')
   if(google){
     assert((await expiry.innerText()).includes('単価・為替の期限'))
-    await p.clock.setFixedTime(new Date(Date.now()+16*60000))
+    await p.clock.setFixedTime(new Date(savedAt+16*60000))
   }
   await p.reload()
   await p.click('#quoteHistory')

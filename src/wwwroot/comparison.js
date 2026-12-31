@@ -123,7 +123,7 @@ function sidePanel(side,s,i){
     panel.append(evidence)
   }
   else if(step?.evidenceRequired)panel.append(node('p',dgText('必須証跡なし')))
-  if(!i && s.trace)panel.append(node('pre','Program.cs '+s.trace.line+dgText(' 行\n')+s.trace.frames.join('\n')))
+  if(!i && s.trace)panel.append(node('pre',traceLocation(s.trace)+'\n'+s.trace.frames.join('\n')))
   return panel
 }
 function renderComparison(data){
