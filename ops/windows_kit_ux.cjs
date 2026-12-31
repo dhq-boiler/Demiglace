@@ -17,6 +17,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
     await p.fill('#key',key)
     await p.press('#key','Enter')
     await p.waitForSelector('#home:not([inert])')
+    await p.click('#railNav .displayToggle')
     if(starter){
       await p.click('#railNav a[data-page="devices"]')
       await p.click('#issueCode')

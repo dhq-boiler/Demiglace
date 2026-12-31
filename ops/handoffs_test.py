@@ -25,6 +25,7 @@ def thread(api, issue, source=None):
 def exercise(compose, override, url, key, call):
     owner = key("owner")
     p = call(owner, "", "POST", dict(name="Handoff notes"))["id"]
+    call(owner, "/" + p + "/workspace-display", "PUT", dict(revision=0, level=2, extras=[]))
     other = "/" + call(owner, "", "POST", dict(name="Other sample"))["id"]
 
     def api(path, method="GET", body=None, status=200, user=owner):

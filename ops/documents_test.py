@@ -14,6 +14,7 @@ from document_impact import KINDS,analyze
 
 def exercise_documents(call,key,owner,port,tls):
     project="/"+call(owner,"","POST",{"name":"文書承認試験"})["id"]
+    call(owner,project+"/workspace-display","PUT",dict(revision=0,level=2,extras=[]))
     other="/"+call(owner,"","POST",{"name":"別の文書"})["id"]
     url=project+"/documents"
     member,pm,po,both,audit,analyst=[key("docs_"+s) for s in ("member","pm","po","both","audit","analyst")]

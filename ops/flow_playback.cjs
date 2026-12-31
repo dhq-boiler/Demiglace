@@ -26,6 +26,7 @@ const key=fs.readFileSync(0,'utf8').trim()
    if(mode==='guest-trace')await p.locator('#results .issueLink').filter({hasText:'録画 Original'}).click()
    else await click('#results .ticket:first-child .issueLink')
    await idle()
+   await click('#issueNav .displayToggle')
    await click('#issueNav a[data-target="playVersion"]')
    if(mode==='enqueue'){
      await p.selectOption('#playMode','ai')

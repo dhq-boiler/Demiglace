@@ -77,6 +77,7 @@ def exercise(compose,port,folder):
             "import ssl,http.client; c=http.client.HTTPSConnection('127.0.0.1',timeout=5,context=ssl.create_default_context(cafile='/tls/cert.pem'));"
             "c.request('GET','"+path+"');print(c.getresponse().read().decode())"))
     p="/"+call("",dict(name="GitHub"))["id"]
+    call(p+"/workspace-display",dict(revision=0,level=0,extras=["pulls"]),method="PUT")
     git=p+"/github"
     issue="https://github.com/demo/test/issues/"
     post=dict(url=issue+"1")

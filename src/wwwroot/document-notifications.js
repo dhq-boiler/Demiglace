@@ -98,6 +98,7 @@ const documentAlerts=(()=>{
     if(badge)badge.title=failed?failure:t('未読 '+unread+'件',unread+' unread')
     text(el('bell'),failed?failure:dgText('通知　未読 ')+unread+dgText(' 件'))
     el('readAll').disabled=failed||unread===0
+    workspaceDisplay.pending(failed||total>0)
     const pending=el('railNav').querySelector('.decisionBadge')
     text(pending,failed?'?':total?String(total):'')
     if(pending)pending.title=failed?failure:summary

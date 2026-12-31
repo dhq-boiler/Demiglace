@@ -121,6 +121,7 @@ sealed partial class Store
             var p = Load<Project>($"project/{id}");
             if (p != null && p.Members.TryGetValue(user, out var g) && g.Current)
                 yield return new { id, p.Name, p.Revision, hasLogo=!g.Pending && p.HasLogo, grant = g,
+                    workspaceDisplay=g.Pending ? null : DisplayAt(id),
                     visibility=!g.Pending && IsGuestProject(id) && GuestLive(p,GuestAt(id))?"public":"private" };
         }
     }
@@ -141,6 +142,7 @@ sealed partial class Store
         if (string.IsNullOrWhiteSpace(input.Name) || input.Name.Length > 80) throw new Denied(400);
         var p = new Project(Guid.NewGuid(), input.Name.Trim(), 0, []);
         Record(p, actor.Id, actor.Id, "create", new Grant(actor.Name, Roles, [], null, false));
+        Save($"workspace-display/{p.Id}", new WorkspaceDisplay(0, 0, []));
         return p.Id;
     }
 

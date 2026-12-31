@@ -135,7 +135,7 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--teal);outline-of
   #rail .brand img{width:1.6rem}
   #menuToggle{display:block}
   #railNav,.account,#rail .statusLink{display:none}
-  #rail:has([aria-expanded=true]) :is(#railNav,.account,.statusLink){display:flex}
+  #rail:has(#menuToggle[aria-expanded=true]) :is(#railNav,.account,.statusLink){display:flex}
   #railNav{width:100%;flex-wrap:wrap;gap:.2rem}
   #railNav a{width:calc(50% - .12rem);padding:.65rem .4rem;font-size:.85rem;margin:0!important}
   #railNav .documentGroup{width:100%}

@@ -18,6 +18,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
     if(res.status()!==204)return res.json()
   }
   const root='/'+(await api(owner,'','POST',{name:'議決テスト'})).id
+  await api(owner,root+'/workspace-display','PUT',{revision:0,level:3,extras:[]})
   await api(owner,root+'/members/speaker','PUT',{revision:1,roles:['manage','legislate'],sensitive:[]})
   await api(owner,root+'/members/voter','PUT',{revision:2,roles:['legislate'],sensitive:[]})
   await api(second,root+'/accept?revision=3','POST')

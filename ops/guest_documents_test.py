@@ -29,6 +29,7 @@ def exercise(temp):
             call(user,base+'/accept?revision='+str(n+1),'POST',expect=204)
         return base
     base=project('Public docs')
+    call(owner,base+'/workspace-display','PUT',dict(revision=0,level=3,extras=[]))
     alt=project('Another')
     path=base+'/guest/documents'
     url='https://127.0.0.1:'+port

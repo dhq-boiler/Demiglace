@@ -101,6 +101,7 @@ const {port,key,approve,listing,flex,titles,timeline}=JSON.parse(require('node:f
     console.log('PASS named approval in browser, inbox filter and next step')
     return
   }
+  await p.click('#railNav .displayToggle')
   await p.click('#railNav .documentGroup summary')
   await p.click('#railNav a[data-page="charter"]')
   await p.click('#configureFlow')

@@ -20,6 +20,7 @@ const exec=(...args)=>execFileSync('docker',['compose','-p',project,'exec','-T',
 
   }
   const root='/'+(await api(owner,'','POST',{name:'職務分掌テスト'})).id
+  await api(owner,root+'/workspace-display','PUT',{revision:0,level:3,extras:[]})
   const other=exec('dotnet','Demiglace.dll','user','create-admin','sys_other')
   assert((await api(other,'/catalog','GET')).some(x=>'/'+x.id===root))
   for(const path of ['/issues','/views/issues'])await api(other,root+path,'GET',undefined,404)

@@ -61,6 +61,12 @@ The creator receives all six operational roles defined in the [permissions matri
 
 After signing in, open **Project settings** from the sidebar or the project dashboard. Search by the task you want to perform, such as “triage”, “translations” or “GitHub”. The page shows the controls available to your current role. Use **Members** for invitations, **AI agents** for agent permissions and **Integration keys** for issuing or revoking keys. A product owner can change public access under **Project visibility** on a project configured for public access. Existing links to individual settings pages still work.
 
+New projects start in **Light**. Use the issue board, comment on tickets, or open **AI integrations** from the dashboard to manage MCP and REST keys. **More features** expands the current tab until you collapse it, reload, or switch projects. Pending decisions still appear, and existing links still work.
+
+Project administrators can choose **Project settings → Feature visibility → Change display**. Select any preset, then use **Show additional features** to add individual tools. For example, a small team can keep Light and add development documents. **Independent verification** adds requirements checks and replay. **Team development** adds documents, decision records, pull requests, and operations. **Governance and audit** shows every feature available to the current role. Projects created before this setting was introduced keep that full view.
+
+Save to change the default for everyone in the project. Other members see the change the next time they open it. Permissions, review rules, AI transfer settings, and public pages stay the same.
+
 Open **Preferences** even if you have no project selected. You can change the language, follow the system theme or choose light or dark, and select a form submission shortcut. These choices are shared by accounts using the same browser profile on this site. Switching languages reloads the page, so save any unsent changes first.
 
 Under **Notifications**, you can enable [desktop notifications](#issue-list-kanban-board-and-notifications) for your own account in this browser. Each account starts with alerts off.

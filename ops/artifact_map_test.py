@@ -9,6 +9,7 @@ from handoffs_test import thread
 def exercise(compose, override, url, key, call):
     owner, reader = key("owner"), key("viewer")
     project = call(owner, "", "POST", {"name":"Artifact map"})["id"]
+    call(owner, "/" + project + "/workspace-display", "PUT", dict(revision=0, level=2, extras=[]))
     other = call(owner, "", "POST", {"name":"Independent"})["id"]
 
     def api(path, method="GET", data=None, code=200, actor=owner):

@@ -1,5 +1,6 @@
 'use strict'
 const auditNames={
+  'project.display':document.documentElement.lang==='en'?'Changed feature visibility':'機能の表示レベルを変更',
   'tags.advance.enable':document.documentElement.lang==='en'?'Enabled status change after triage':'初回分類後の自動遷移を有効化',
   'tags.advance.disable':document.documentElement.lang==='en'?'Disabled status change after triage':'初回分類後の自動遷移を解除',
   'tags.advance.applied':document.documentElement.lang==='en'?'Changed status after AI triage':'初回分類後に状態を自動変更',

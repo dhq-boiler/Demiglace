@@ -17,6 +17,7 @@ async function checkEnglishRates(browser){
   await p.waitForSelector('#home:not([inert])')
   assert.deepEqual(await p.locator('#kitVariant optgroup').evaluateAll(xs=>xs.map(x=>x.label)),
     ['Recording','Recording and exception diagnostics','Offscreen rendering'])
+  await p.click('#railNav .displayToggle')
   await p.click('#railNav a[data-page="cloud"]')
   await p.click('#publicRates>summary')
   await p.click('#readRates')
@@ -58,6 +59,7 @@ async function checkEnglishRates(browser){
   await p.fill('#key',owner)
   await p.press('#key','Enter')
   await p.waitForSelector('#home:not([inert])')
+  await p.click('#railNav .displayToggle')
   await p.click('#railNav a[data-page="cloud"]')
   await p.click('#publicRates>summary')
   await p.click('#readRates')

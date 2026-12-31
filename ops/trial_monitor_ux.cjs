@@ -14,6 +14,7 @@ const {url,owner,confirmed,rollback,timing,creationGap}=JSON.parse(require('fs')
    await page.waitForSelector('#home:not([inert])')
    if(timing){
      await page.click('#menuToggle')
+     await page.click('#railNav .displayToggle')
      await page.click('#railNav a[data-page="cloud"]')
      await page.click('#quoteHistory')
      await page.locator('#quoteArchive button').last().click()
@@ -36,6 +37,7 @@ const {url,owner,confirmed,rollback,timing,creationGap}=JSON.parse(require('fs')
      return
    }
    await page.click('#menuToggle')
+   await page.click('#railNav .displayToggle')
    await page.click('#railNav a[data-page="trialBudget"]')
    const history=page.locator('#budgetHistory article')
    await history.waitFor()
