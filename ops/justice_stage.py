@@ -41,6 +41,8 @@ def stage(target):
                  'docs/starting-brief.md',
                  'ops/handoffs_ux.cjs',
                  'docs/work-handoffs.md',
+                 'ops/first_use.py','ops/first_use_report.py','ops/first_use_ux.cjs',
+                 'docs/first-use.md','docs/first-use-task.md',
                  'ops/demo.py',
                  'ops/demo_ux.cjs',
                  'docs/local-demo.md',

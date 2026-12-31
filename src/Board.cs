@@ -136,7 +136,7 @@ sealed partial class Store
             _ => throw new Denied(409)
         };
         // The sample teaches a second review. Closing from the list must not bypass the missing case.
-        if(flow.End(state) && NotesSample(old) &&
+        if(flow.End(state) && LocalReviewSample(old) &&
            (change.Action!="complete" || SampleStep(project,old)!="ready"))throw new Denied(409);
         var reason = change.Reason?.Trim();
         if (reason?.Length > 500 || ((edge?.RequireReason==true || state == "done" || change.Action is "return" or "authorize") &&

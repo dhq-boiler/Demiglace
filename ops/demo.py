@@ -42,10 +42,12 @@ class NoRedirect(HTTPRedirectHandler):
 
 
 class Sandbox:
-    def __init__(self, folder, name=None):
+    def __init__(self, folder, name=None, *, study=False):
+        prefix = 'dgstudy' if study else 'dgnotes'
+        self.profile = 'first-use-v1' if study else 'notes-v1'
         stamp = hashlib.sha256(str(ROOT).encode()).hexdigest()[:20]
-        self.name = name or 'dgnotes' + stamp
-        require(re.fullmatch(r'dgnotes[a-f0-9]{20}|dgtest[a-f0-9]{32}', self.name), 'Invalid sample ID')
+        self.name = name or prefix + stamp
+        require(re.fullmatch(prefix + r'[a-f0-9]{20}|dgtest[a-f0-9]{32}', self.name), 'Invalid sample ID')
         self.env = {k: v for k, v in os.environ.items()
                     if not k.upper().startswith(('COMPOSE_', 'DG_', 'DEMIGLACE_'))}
         self.env.update(DEMIGLACE_PORT='0', COMPOSE_DISABLE_ENV_FILE='1', COMPOSE_PROJECT_NAME=self.name)
@@ -61,7 +63,7 @@ class Sandbox:
         override = Path(folder) / 'sample.json'
         stamp = dict(labels={STAMP: self.name})
         services = {k: dict(**stamp, restart='no') for k in ('init', 'silverhamu', 'web', 'worker')}
-        services['web']['environment'] = {'DG_LOCAL_SAMPLE': 'notes-v1'}
+        services['web']['environment'] = {'DG_LOCAL_SAMPLE': self.profile}
         # Internal networks cannot publish a port on every Docker engine. Only the TCP relay
         # joins the edge network. It has neither database volumes nor the HTTPS private key.
         relay = ('pid /tmp/nginx.pid; error_log stderr; events {} stream { server { listen 8443; '
@@ -111,7 +113,7 @@ class Sandbox:
                 and set(services['relay']['networks']) == {'edge', 'default'}
                 and not services['relay'].get('volumes') and len(services['relay']['ports']) == 1
                 and services['web']['network_mode'] == 'service:silverhamu'
-                and services['web']['environment'] == {'DG_LOCAL_SAMPLE': 'notes-v1'}, 'Unexpected Web settings')
+                and services['web']['environment'] == {'DG_LOCAL_SAMPLE': self.profile}, 'Unexpected Web settings')
 
     def owned(self):
         found = False
@@ -208,14 +210,15 @@ def observations(lang, reconnect):
             'The simulated phone stayed online. No reconnect evidence.']
 
 
-class Notes:
+class ReviewSample:
     def __init__(self, box, lang, steps=False):
+        require(box.profile == self.profile and lang in self.checks, 'Unexpected sample profile')
         self.box = box
         self.info = box.saved()
         if not self.info:
             self.info = {'lang': lang, 'box': box.name, 'steps': steps}
             self.setup()
-        require(self.info['box'] == box.name and self.info['lang'] in CHECKS, 'Unknown sample')
+        require(self.info['box'] == box.name and self.info['lang'] in self.checks, 'Unknown sample')
         self.id = str(UUID(self.info['issue']))
         self.path = '/issues/' + self.id
         self.link = box.site + '/projects/' + str(UUID(self.info['project'])) + '/issues/1'
@@ -230,32 +233,29 @@ class Notes:
         for who in ('alex', 'developer', 'reviewer'):
             op = 'create-admin' if who == 'alex' else 'create'
             self.info[who] = self.box.compose('exec', '-T', 'web', 'dotnet', 'Demiglace.dll', 'user', op, who)
-        project = self.box.request(self.info['alex'], '/api/projects', {'name': 'Notes · Local sample'})
+        project = self.box.request(self.info['alex'], '/api/projects', {'name': self.project_name})
         self.info['project'] = project['id']
         for who, role in [('developer', 'write'), ('reviewer', 'approve')]:
             rev = self.box.request(self.info['alex'], '/api/projects')['projects'][0]['revision']
             self.api('/members/' + who, dict(roles=[role], revision=rev, sensitive=[]), method='PUT', status=204)
             self.api('/accept?revision=' + str(rev+1), method='POST', who=who, status=204)
-        for who, name, permission in [('developer', 'notes-builder', 'builder'), ('reviewer', 'notes-check', 'judge')]:
+        for who, name, permission in [('developer', self.builder, 'builder'), ('reviewer', self.reviewer, 'judge')]:
             directory = self.api('/issue-agents')
             actor = next(row for row in directory['owners'] if row['account'] == who)
             self.api('/issue-agents', dict(revision=directory['revision'], owner=actor['id'], name=name,
                                            permissions=[permission]), method='PUT')
             if who == 'developer':
                 implementer = actor['id']
-        title = ('【サンプル】保存を再試行するとメモが重複する' if lang == 'ja'
-                 else '[Sample] Retrying Save creates a duplicate note')
-        body = ('ローカル演習。端末が保存を再試行しても、同じメモを二重に記録しない。' if lang == 'ja'
-                else 'Local exercise. A phone retries Save after a timeout. Keep one copy per request.')
-        fields = dict(title=title, type='bug', priority='high', assignee=implementer, agentName='notes-builder',
-                      body=body + '\n\n' + '\n'.join('- [ ] ' + line for line in CHECKS[lang]))
+        title, body = self.content(lang)
+        fields = dict(title=title, type='bug', priority='high', assignee=implementer, agentName=self.builder,
+                      body=body + '\n\n' + '\n'.join('- [ ] ' + line for line in self.checks[lang]))
         created = self.api('/issues', {'fields': fields})
         require(created['number'] == 1, 'Expected an empty sample')
         self.info.update(issue=created['id'], body=fields['body'], implementer=implementer)
         self.box.save(self.info)
 
-    def review(self, reconnect):
-        agent = 'notes-check'
+    def review(self, follow_up):
+        agent = self.reviewer
         client = self.api('/clients', dict(name=agent, agentName=agent, minutes=15,
                                             scopes=['govern'], model='local-sample', issue=self.id), who='reviewer')
 
@@ -268,17 +268,13 @@ class Notes:
 
         try:
             basis = json.loads(tool('get_recheck'))
-            require([c['label'] for c in basis['criteria']] == CHECKS[self.lang], 'Edited sample checklist')
-            facts = observations(self.lang, reconnect)
-            findings = [dict(key=c['key'], status='pass' if i < 2 or reconnect else 'inconclusive', evidence=facts[i])
-                        for i, c in enumerate(basis['criteria'])]
+            require([c['label'] for c in basis['criteria']] == self.checks[self.lang], 'Edited sample checklist')
+            results, report = self.verify(follow_up)
+            findings = [dict(key=c['key'], status=status, evidence=detail)
+                        for c, (status, detail) in zip(basis['criteria'], results, strict=True)]
+            outcome = 'pass' if all(x['status'] == 'pass' for x in findings) else 'inconclusive'
             digest = hashlib.sha256(json.dumps(findings, sort_keys=True).encode()).hexdigest()
-            if self.lang == 'ja':
-                report = 'サンプル検証。' + ('全3件を確認。判断は利用者に委ねます。' if reconnect else '再接続時の試験が必要です。')
-            else:
-                report = 'Sample review. ' + ('All three cases checked. You decide.' if reconnect
-                                               else 'Please send this back for a reconnect test.')
-            tool('answer_recheck', requestId=basis['id'], outcome='pass' if reconnect else 'inconclusive',
+            tool('answer_recheck', requestId=basis['id'], outcome=outcome,
                  artifact=digest, report=report, findings=findings)
         finally:
             self.api('/clients/' + str(UUID(client['client']['id'])), method='DELETE', who='reviewer', status=204)
@@ -292,7 +288,7 @@ class Notes:
             expected = {1: 'open', 2: 'working', 3: 'working', 4: 'review',
                         5: 'working', 6: 'working', 7: 'review', 8: 'done'}
             require(item['state'] == expected.get(rev) and fields['body'] == self.info['body']
-                    and fields['assignee'] == self.info['implementer'] and fields.get('agentName') == 'notes-builder'
+                    and fields['assignee'] == self.info['implementer'] and fields.get('agentName') == self.builder
                     and result['entries'] == int(rev >= 3) + int(rev >= 6) and result['revision'] == rev,
                     'Sample changed. Inspect it or reset to replay')
             if rev == 8:
@@ -303,12 +299,7 @@ class Notes:
                 if staged and rev in (3, 6):
                     return 'reported'
             elif rev in (2, 5):
-                if self.lang == 'ja':
-                    text = ('サンプル実装報告。依頼IDで二重保存を防止。オンラインの2件を確認。' if rev == 2 else
-                            'サンプル再提出。オフラインの保留分を再接続後に送る試験を追加。')
-                else:
-                    text = ('Sample fix. Deduplicate by request ID. Two online cases tested.' if rev == 2 else
-                            'Sample update. Added a reconnect test that flushes the offline queue.')
+                text = self.progress_text(rev == 5)
                 self.api(self.path + '/progress', dict(revision=rev, text=text, remainingHours=0), who='developer')
             else:
                 previous = int(rev == 7)
@@ -322,6 +313,40 @@ class Notes:
                             'Unexpected review state')
                     return 'pass' if rev == 7 else 'missing'
         raise DemoError('Unexpected sample step')
+
+
+class Notes(ReviewSample):
+    profile = 'notes-v1'
+    project_name = 'Notes · Local sample'
+    builder = 'notes-builder'
+    reviewer = 'notes-check'
+    checks = CHECKS
+
+    def content(self, lang):
+        title = ('【サンプル】保存を再試行するとメモが重複する' if lang == 'ja'
+                 else '[Sample] Retrying Save creates a duplicate note')
+        body = ('ローカル演習。端末が保存を再試行しても、同じメモを二重に記録しない。' if lang == 'ja'
+                else 'Local exercise. A phone retries Save after a timeout. Keep one copy per request.')
+        return title, body
+
+    def progress_text(self, follow_up):
+        if self.lang == 'ja':
+            text = ('サンプル実装報告。依頼IDで二重保存を防止。オンラインの2件を確認。' if not follow_up else
+                    'サンプル再提出。オフラインの保留分を再接続後に送る試験を追加。')
+        else:
+            text = ('Sample fix. Deduplicate by request ID. Two online cases tested.' if not follow_up else
+                    'Sample update. Added a reconnect test that flushes the offline queue.')
+        return text
+
+    def verify(self, reconnect):
+        facts = observations(self.lang, reconnect)
+        if self.lang == 'ja':
+            report = 'サンプル検証。' + ('全3件を確認。判断は利用者に委ねます。' if reconnect else '再接続時の試験が必要です。')
+        else:
+            report = 'Sample review. ' + ('All three cases checked. You decide.' if reconnect
+                                           else 'Please send this back for a reconnect test.')
+        return [('pass' if i < 2 or reconnect else 'inconclusive', fact)
+                for i, fact in enumerate(facts)], report
 
 
 def main(factory=Sandbox):

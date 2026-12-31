@@ -28,12 +28,12 @@ sealed partial class Store
         r.Lease==null ? "pending" :
         r.Lease.Until>DateTimeOffset.UtcNow ? "running" : "expired";
 
-    static bool NotesSample(Issue item) => item.Number==1 &&
-        Environment.GetEnvironmentVariable("DG_LOCAL_SAMPLE")=="notes-v1";
+    static bool LocalReviewSample(Issue item) => item.Number==1 &&
+        Environment.GetEnvironmentVariable("DG_LOCAL_SAMPLE") is "notes-v1" or "first-use-v1";
 
     string? SampleStep(Guid project,Issue item)
     {
-        if(!NotesSample(item))return null;
+        if(!LocalReviewSample(item))return null;
         if(item.State=="done")return "finished";
         if(item.State=="open")return "opened";
         var root=ReviewRoot(project,item.Id);
@@ -71,7 +71,10 @@ sealed partial class Store
             state is not ("pending" or "running") && HasReviewStages(project) && HumanReviewer(p,item,user.Id);
         var captureKeys=grant.CanRead("file") && request?.Response!=null
             ? Load<CheckFile>(CaptureKey(project,issue,n))?.Keys ?? [] : null;
-        return new {total,entries,request,captureKeys,waitingFor,sampleStep=SampleStep(project,item),legacyChecks=LegacyObservations(project,item,request),state,
+        // The study must keep the completion guard without giving away the decision.
+        var sampleStep = Environment.GetEnvironmentVariable("DG_LOCAL_SAMPLE") == "notes-v1"
+            ? SampleStep(project,item) : null;
+        return new {total,entries,request,captureKeys,waitingFor,sampleStep,legacyChecks=LegacyObservations(project,item,request),state,
             reviewStage=stage,canTake,canRelease=held!=null && CurrentReviewer(p,item,held,user.Id),
             stopped=Control(project).Stopped,automatic=AutomaticReview(project,out _),
             online=Load<RunnerHeartbeat>(RunnerRoot(project)+"/pulse")?.At>DateTimeOffset.UtcNow.AddSeconds(-100),
