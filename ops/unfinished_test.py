@@ -10,6 +10,11 @@ from uuid import UUID, uuid4
 from access_test import project_api
 
 
+def browser_test(script, **fixture):
+    env = dict(os.environ, NODE_PATH=str(Path("artifacts/ui/node_modules").resolve()))
+    subprocess.run(["node", "ops/" + script], env=env, check=True, timeout=120, input=json.dumps(fixture).encode())
+
+
 def run_fixture(exercise):
     name = "dgtest" + UUID(os.environ["DG_TEST_UUID"]).hex if "DG_TEST_UUID" in os.environ else "dgtickets" + uuid4().hex
     env = dict(os.environ, DEMIGLACE_PORT="0")
@@ -54,9 +59,11 @@ def exercise(compose, override, url, key, call):
     flow = api("/issue-flow", "PUT", flow)
     tag = api("/tags", "POST", dict(revision=0, label="Frontend", color="#23a799"))["items"][0]["id"]
 
-    def add(title, *actions, tagged=True):
+    uid = api("/issues")["viewer"]
+
+    def add(title, *actions, tagged=True, assignee=None):
         issue = api("/issues", "POST", dict(fields=dict(title=title, priority="high" if tagged else "normal",
-            type="bug" if tagged else "task", tags=[tag] if tagged else [])))
+            type="bug" if tagged else "task", tags=[tag] if tagged else [], assignee=assignee)))
         for action in actions:
             issue = api("/issues/" + issue["id"] + "/transition", "POST",
                         dict(action=action, reason="Fixture", revision=issue["revision"], flowRevision=flow["revision"]))
@@ -65,14 +72,13 @@ def exercise(compose, override, url, key, call):
     hidden = add("Internal only", tagged=False)
     add("Alpha backlog", tagged=False)
     add("Alpha build", "start")
-    add("Beta delivery", "start", "review")
+    add("Beta delivery", "start", "review", assignee=uid)
     add("Routing", "go:" + custom, tagged=False)
     add("Alpha released", "start", "review", "complete")
     add("Alpha obsolete", "go:" + retired)
     reopen = add("Alpha archived", "go:" + closed)
     override.write_text(json.dumps(dict(services=dict(web=dict(environment=dict(DG_PUBLIC_DOGFOODING_PROJECT=project))))))
     compose("up", "--no-build", "--no-deps", "--wait", "web")
-    uid = api("/issues")["viewer"]
     state = api("/guest")
     rows = [dict(id=x["id"], revision=x["revision"], listed=x["id"] != hidden["id"],
                  body=False, history=False, comments=[], ai=False) for x in state["items"]]
@@ -80,9 +86,8 @@ def exercise(compose, override, url, key, call):
     api("/guest/publish", "POST", dict(revision=state["revision"], preview=preview["id"]))
     assert "Internal only" not in preview["html"]
     print("PASS G1 independent final states, same-name active status, private issue excluded")
-    subprocess.run(["node", "ops/unfinished_ux.cjs"], check=True, timeout=120, input=json.dumps(dict(
-        url=url, project=project, key=owner, tag=tag, flow=flow["revision"],
-        reopen=reopen["id"], closed=closed, revision=reopen["revision"])).encode())
+    browser_test("unfinished_ux.cjs", url=url, project=project, key=owner, member=uid, tag=tag,
+                 flow=flow["revision"], reopen=reopen["id"], closed=closed, revision=reopen["revision"])
 
 
 if __name__ == "__main__":

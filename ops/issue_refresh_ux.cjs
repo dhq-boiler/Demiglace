@@ -1,0 +1,138 @@
+'use strict'
+const assert=require('node:assert/strict')
+const {chromium}=require('playwright-core')
+const {url,project,key,targets,tag,catalogRevision,flow}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+assert.equal(new URL(url).hostname,'127.0.0.1')
+const base=url+'/projects/'+project+'/issues'
+const api=url+'/api/projects/'+project
+const rows='#results .ticket'
+const title='#report [name=title]'
+const body='#report [name=body]'
+
+;(async()=>{
+  const browser=await chromium.launch({channel:'chrome'})
+  try{
+    for(const [index,width,lang,theme,reducedMotion] of [[0,1360,'ja','light','no-preference'],[1,360,'en','dark','reduce']]){
+      const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:860},reducedMotion})
+      ctx.setDefaultTimeout(12000)
+      await ctx.addInitScript(([language,color])=>{
+        localStorage.setItem('demiglace.language',language)
+        localStorage.setItem('demiglace.theme',color)
+      },[lang,theme])
+      const page=await ctx.newPage(), id=targets[index], path=api+'/issues/'+id
+      const card=rows+'[data-issue="'+id+'"]'
+      const errors=[],reads=[]
+      page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
+      page.on('request',r=>reads.push(r.url().split('?')[0]))
+      const update=async(suffix,data,method='POST')=>{
+        const r=await ctx.request.fetch(path+suffix,{method,data,headers:{Authorization:'Bearer '+key}})
+        assert.equal(r.status(),200,method+' '+suffix)
+        return r.json()
+      }
+      const ready=()=>page.waitForSelector('#home:not([inert]) #issues')
+      const list=async()=>{
+        await page.locator('#railNav a[data-page="issues"]').evaluate(a=>a.click())
+        await ready()
+        assert.equal(page.url(),base)
+      }
+      const detail=async()=>{
+        await page.locator(card+' .issueLink').press('Enter')
+        await page.waitForSelector('#home:not([inert])')
+        assert.equal(await page.isVisible('#message.error'),false,await page.innerText('#message'))
+        await page.waitForSelector('#home:not([inert]) #reportTop')
+        assert.equal(page.url(),base+'/'+(42+index))
+      }
+      const refresh=async(keyboard=false)=>{
+        const old=await page.evaluate(()=>history.length)
+        reads.length=0
+        if(keyboard)await page.press('#loadIssues','Enter')
+        else await page.click('#loadIssues')
+        await page.waitForSelector('#home:not([inert])')
+        assert.equal(page.url(),base,'manual refresh must stay in the issue list')
+        assert.equal(await page.evaluate(()=>history.length),old)
+        assert(reads.includes(api+'/issues')&&reads.includes(api+'/notifications'))
+        assert(!reads.includes(path),'refresh must not fetch hidden detail')
+        assert.equal(await page.isVisible('#reportTop'),false)
+        assert.equal(await page.isVisible('#message.error'),false)
+      }
+      await page.goto(base)
+      await page.fill('#key',key)
+      await page.press('#key','Enter')
+      await ready()
+      assert.equal(await page.isVisible('#message.error'),false)
+      assert.equal(await page.locator(rows).count(),40)
+      await refresh(true)
+      await detail()
+      await list()
+      await refresh()
+      console.log('PASS G1',width,'unselected and unchanged, latest issue list and inbox, no navigation')
+      await update('/tags',{revision:1,tagRevision:0,catalogRevision,tags:[tag]},'PUT')
+      await page.waitForSelector(card+' .tagChip')
+      await refresh()
+      await detail()
+      await list()
+      await update('/transition',{revision:1,action:'start',flowRevision:flow})
+      await page.waitForSelector(card+'[data-state=working]')
+      await refresh(true)
+      console.log('PASS G2',width,'live tag-only and state changes followed by manual refresh')
+      await page.press('#statePicks [data-state=unfinished]','Enter')
+      await page.selectOption('#ownerFilter','none')
+      await page.selectOption('#priorityFilter','high')
+      await page.selectOption('#typeFilter','task')
+      await page.fill('#query','Tracked')
+      await page.locator('#results > button').click()
+      const order=()=>page.locator(rows).evaluateAll(cards=>cards.map(c=>c.dataset.issue))
+      const initial=await order()
+      assert.equal(initial.length,43)
+      await page.evaluate(()=>Promise.all(document.getAnimations().filter(a=>a.effect?.getTiming().iterations!==Infinity)
+        .map(a=>a.finished.catch(()=>{}))))
+      await page.locator(rows).nth(40).evaluate(el=>el.scrollIntoView({block:'center',behavior:'instant'}))
+      const top=await page.evaluate(()=>scrollY)
+      assert(top>0)
+      await page.locator('#loadIssues').evaluate(b=>b.click())
+      await ready()
+      assert.deepEqual(await order(),initial)
+      assert.equal(await page.evaluate(()=>document.activeElement.closest('.ticket')?.dataset.issue),initial[40])
+      const result=await page.evaluate(()=>({top:scrollY,focus:document.activeElement.id||document.activeElement.tagName}))
+      assert(Math.abs(result.top-top)<3,'keep position within expanded list '+JSON.stringify({top,result}))
+      await page.selectOption('#tagFilter',tag)
+      await page.press('#boardView','Enter')
+      await refresh()
+      assert(await page.isVisible('#results.kanban'))
+      assert(await page.isVisible(card))
+      assert.deepEqual(await Promise.all(['query','statusFilter','ownerFilter','priorityFilter','typeFilter','tagFilter']
+        .map(n=>page.inputValue('#'+n))),['Tracked','unfinished','none','high','task',tag])
+      console.log('PASS G3',width,'43 cards, order, position, filters and board retained')
+      await page.press('#listView','Enter')
+      await detail()
+      await page.fill(title,'Unsaved local title')
+      await list()
+      const original=await (await ctx.request.get(path,{headers:{Authorization:'Bearer '+key}})).json()
+      await update('',{revision:2,tagRevision:1,fields:{...original.item.fields,body:'New text by another editor'}},'PUT')
+      await refresh()
+      assert.equal(await page.inputValue(title),'Unsaved local title')
+      assert.equal(await page.inputValue(body),'Original content')
+      page.once('dialog',d=>d.dismiss())
+      await page.click(card+' .issueLink')
+      await ready()
+      assert.equal(await page.inputValue(title),'Unsaved local title')
+      page.once('dialog',d=>d.accept())
+      await detail()
+      assert.equal(await page.inputValue(body),'New text by another editor')
+      console.log('PASS G4',width,'preserve draft, cancel discard and explicitly open latest detail')
+      await list()
+      await page.route('**/issues?page=**',r=>r.fulfill({status:503,body:''}),{times:1})
+      await page.click('#loadIssues')
+      await page.waitForSelector('#message.error')
+      assert.equal(page.url(),base)
+      await ready()
+      await refresh(true)
+      assert.equal(await page.inputValue('#tagFilter'),tag)
+      assert.equal(await page.evaluate(()=>document.activeElement.id),'loadIssues')
+      assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+      assert.deepEqual(errors,[])
+      console.log('PASS G5',width,lang,theme,reducedMotion,'failure, keyboard retry, no overflow')
+      await ctx.close()
+    }
+  }finally{await browser.close()}
+})().catch(e=>{console.error(e);process.exitCode=1})

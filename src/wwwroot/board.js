@@ -357,7 +357,7 @@ function card(x){
   return item
 }
 function rememberBoard(){
-  const results=el('results'),focus=document.activeElement
+  const results=el('results'),focus=document.activeElement,scrolled=scrollY>0
   const positions=new Map()
   for(const card of results.querySelectorAll('.ticket')){
     const {top,bottom}=card.getBoundingClientRect()
@@ -378,7 +378,7 @@ function rememberBoard(){
     for(const [id,top] of positions){
       const card=results.querySelector('[data-issue="'+id+'"]')
       if(card){
-        if(scrollY>0)window.scrollBy(0,card.getBoundingClientRect().top-top)
+        if(scrolled)window.scrollBy(0,card.getBoundingClientRect().top-top)
         break
       }
     }
@@ -426,7 +426,7 @@ function drawBoard(prior){
   options('ownerFilter',owners)
   if(chosen && Object.hasOwn(owners,chosen)) el('ownerFilter').value=chosen
   render(prior)
-  prior?.restore()
+  prior?.restore?.()
 }
 const normalize=s=>s.normalize('NFKC').toLowerCase()
 function render(prior){
