@@ -64,6 +64,14 @@ Run `docker compose stop` to pause the stack and `docker compose up -d --wait` t
 - **Sharing a project?** [Link pull requests](docs/operations.md#managing-pull-requests-from-issues) and [distinguish AI reviews from human reviews](docs/operations.md#separate-ai-and-human-reviews).
 - **Need a record of decisions?** [Inspect the audit trail](docs/operations.md#system-audit) and [manage evidence](docs/operations.md#evidence-protection).
 
+## Why we build Demiglace
+
+We build Demiglace to support the people who make software for others. When a bug returns, the next developer can see what the team tried, why it chose a fix, and how it checked the result. That leaves more time to listen to users and improve the software they rely on.
+
+The people who maintain Demiglace deserve that time, too. Before adding a feature, we ask who saves time and who takes on more work. If keeping it running would overburden one person, we change its scope or priority.
+
+We credit contributors for code, testing, documentation, and maintenance in the way they prefer. We'd love to hear what Demiglace helped you do. Feedback, thanks, and patches are always optional.
+
 [Design notes](docs/design/README.md) and [evaluation limits](docs/release-decision.md) are available in Japanese.
 
 [MIT License](LICENSE) · [Third-party licenses](docs/operations.md#license)

@@ -1,0 +1,131 @@
+{
+  "history": [
+    {
+      "revision": 4,
+      "sha256": "e3e5559915a1b7a5c31f7cf9ec7adc4f00aecd92599960b9e27ae89874456926",
+      "paragraphs": [
+        "52f6078275380b8d907067facd474a32e0eed885fb52058df6c462322990facb",
+        "87366cb22cc6688ff3d75c1e85f84994d6e5028fc9f67a68238a846dc1a77a6f",
+        "d29901a81f72a6ca45263b0e2afe3a0685e4a7e0dc0925201ec517cce69b1ebd"
+      ],
+      "remainder": "57c0380ed19321a70d801359c80a8f0970614148a10f53ede31154fcf452f6e7",
+      "settings": {
+        "quorum": 2,
+        "requiredYes": 1,
+        "separateAuthor": false,
+        "autoComplete": true,
+        "pmoAcceptance": true,
+        "policy": {
+          "revision": 1,
+          "mandatory": [
+            "accessibility",
+            "device",
+            "security",
+            "system",
+            "ux"
+          ]
+        }
+      }
+    },
+    {
+      "revision": 5,
+      "sha256": "c7780b45597513fed240adb821dd75bb349e48aee4d56e2eb3009be57265a3aa",
+      "paragraphs": [
+        "52f6078275380b8d907067facd474a32e0eed885fb52058df6c462322990facb",
+        "87366cb22cc6688ff3d75c1e85f84994d6e5028fc9f67a68238a846dc1a77a6f",
+        "4837da8deed289603be83e58e1d6c6bd47f3ad8b18a6ac958794794a1a752f88",
+        "383dfea69d700bad15d8a155969fde85c7cc09fcc898620d69b469dde6c9ed49",
+        "d29901a81f72a6ca45263b0e2afe3a0685e4a7e0dc0925201ec517cce69b1ebd",
+        "6250ef65ad6f669a0208512204b6e5ab60e0fe346c39f6660094198cb6b22d6e",
+        "0d195dcf8ed5102ed1821075ed751949db4830f692123b6e949211681fa51407",
+        "f6da3e4078d2e5e2fd9076f2103d74127b3607cec23348d41291da7485b91aef"
+      ],
+      "remainder": "57c0380ed19321a70d801359c80a8f0970614148a10f53ede31154fcf452f6e7",
+      "settings": {
+        "quorum": 2,
+        "requiredYes": 1,
+        "separateAuthor": false,
+        "autoComplete": true,
+        "pmoAcceptance": true,
+        "policy": {
+          "revision": 1,
+          "mandatory": [
+            "accessibility",
+            "device",
+            "security",
+            "system",
+            "ux"
+          ]
+        }
+      }
+    },
+    {
+      "revision": 6,
+      "sha256": "844e195d5109e90cd4b15c36a0126525cdfe7036f43628a33534c437d906a76b",
+      "paragraphs": [
+        "52f6078275380b8d907067facd474a32e0eed885fb52058df6c462322990facb",
+        "87366cb22cc6688ff3d75c1e85f84994d6e5028fc9f67a68238a846dc1a77a6f",
+        "4837da8deed289603be83e58e1d6c6bd47f3ad8b18a6ac958794794a1a752f88",
+        "383dfea69d700bad15d8a155969fde85c7cc09fcc898620d69b469dde6c9ed49",
+        "d29901a81f72a6ca45263b0e2afe3a0685e4a7e0dc0925201ec517cce69b1ebd",
+        "6250ef65ad6f669a0208512204b6e5ab60e0fe346c39f6660094198cb6b22d6e",
+        "0d195dcf8ed5102ed1821075ed751949db4830f692123b6e949211681fa51407",
+        "f6da3e4078d2e5e2fd9076f2103d74127b3607cec23348d41291da7485b91aef"
+      ],
+      "remainder": "10321843b43e13949b2089370270a6dd4cfcc82db695fc2d1f6aed2099301fde",
+      "settings": {
+        "quorum": 2,
+        "requiredYes": 1,
+        "separateAuthor": false,
+        "autoComplete": true,
+        "pmoAcceptance": true,
+        "policy": {
+          "revision": 1,
+          "mandatory": [
+            "accessibility",
+            "device",
+            "security",
+            "system",
+            "ux"
+          ]
+        }
+      }
+    },
+    {
+      "revision": 7,
+      "sha256": "c3beb750a3990c2192d1086333779284f5aa4e189893a50e54ffac7d2792420f",
+      "paragraphs": [
+        "96890f75bd69091695c568cc76004c659f3afb1e10c4845849493e5685b9ba5a",
+        "87366cb22cc6688ff3d75c1e85f84994d6e5028fc9f67a68238a846dc1a77a6f",
+        "4837da8deed289603be83e58e1d6c6bd47f3ad8b18a6ac958794794a1a752f88",
+        "383dfea69d700bad15d8a155969fde85c7cc09fcc898620d69b469dde6c9ed49",
+        "d29901a81f72a6ca45263b0e2afe3a0685e4a7e0dc0925201ec517cce69b1ebd",
+        "6250ef65ad6f669a0208512204b6e5ab60e0fe346c39f6660094198cb6b22d6e",
+        "0d195dcf8ed5102ed1821075ed751949db4830f692123b6e949211681fa51407",
+        "f6da3e4078d2e5e2fd9076f2103d74127b3607cec23348d41291da7485b91aef"
+      ],
+      "remainder": "10321843b43e13949b2089370270a6dd4cfcc82db695fc2d1f6aed2099301fde",
+      "settings": {
+        "quorum": 2,
+        "requiredYes": 1,
+        "separateAuthor": false,
+        "autoComplete": true,
+        "pmoAcceptance": true,
+        "policy": {
+          "revision": 1,
+          "mandatory": [
+            "accessibility",
+            "device",
+            "security",
+            "system",
+            "ux"
+          ]
+        }
+      }
+    }
+  ],
+  "published": {
+    "revision": 7,
+    "sha256": "c3beb750a3990c2192d1086333779284f5aa4e189893a50e54ffac7d2792420f"
+  }
+}
