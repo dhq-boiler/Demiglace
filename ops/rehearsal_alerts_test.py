@@ -1,17 +1,18 @@
 """A recovery warning survives losing both Web and SilverHamu during a local rehearsal."""
+import hashlib
 import json
 from pathlib import Path
 import secrets
 from tempfile import TemporaryDirectory
 import time
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import uuid4
 
 from aws_watch_test import webhook
 import dispatch_restore_test as stack
-from rehearsal_alerts import (SCOPE, alert_relay, arm, check_deadline, check_silence, deliver,
-                              identity, initialize, load_schedule, transaction, warn)
+from rehearsal_alerts import (SCOPE, Undelivered, alert_relay, arm, check_deadline, check_silence,
+                              deliver, forward, identity, initialize, load_schedule, transaction, warn)
 from rehearsal_monitor import monitored_rehearsal
 
 
@@ -85,13 +86,18 @@ def outage(config, submit, capacity, project, root, path, ledger, held):
 
 
 class Delivery(unittest.TestCase):
+    admin_certificate = b"synthetic admin certificate"
+    hook_certificate = b"synthetic webhook certificate"
+
     def setUp(self):
         folder = TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.path = Path(folder.name) / "alarms.db"
         self.admin = dict(attempt=str(uuid4()), run=str(uuid4()), refresh=str(uuid4()), region="test", provider="gcp",
-                          port=10001, pin="1"*64, token=secrets.token_hex(32))
-        self.hook = dict(port=10002, pin="2"*64, token=secrets.token_hex(32))
+                          port=10001, pin=hashlib.sha256(self.admin_certificate).hexdigest(),
+                          token=secrets.token_hex(32))
+        self.hook = dict(port=10002, pin=hashlib.sha256(self.hook_certificate).hexdigest(),
+                         token=secrets.token_hex(32))
         self.binding = identity(self.admin, self.hook)
         initialize(self.path, self.binding)
         self.body = dict(reason="cleanup-failed", at="2026-12-28T10:00:00+00:00",
@@ -179,6 +185,63 @@ class Delivery(unittest.TestCase):
                 for channel in ("admin","hook"):
                     deliver(self.admin,self.path,self.hook,channel)
             self.assertEqual([c.args[2]["remaining"] for c in post.call_args_list], [["Vm"],["Disk"]])
+
+    def test_admin_conflict_keeps_the_warning_and_delivers_the_later_alarm_once(self):
+        arm(self.path)
+        warn(self.path, self.body)
+        with patch("rehearsal_alerts.pinned_post", side_effect=ConnectionRefusedError):
+            self.assertFalse(deliver(self.admin, self.path, self.hook, "admin"))
+        initialize(self.path, self.binding)
+        warn(self.path, dict(self.body, at="2026-12-28T10:00:02+00:00",
+                             reason="inventory-stale", remaining=["Unknown"]))
+        connection = Mock()
+        connection.sock.getpeercert.return_value = self.admin_certificate
+
+        def response():
+            reason = json.loads(connection.request.call_args.args[2])["reason"]
+            return Mock(status=409 if reason == "cleanup-failed" else 204)
+
+        connection.getresponse.side_effect = response
+        with patch("rehearsal_alerts.http.client.HTTPSConnection", return_value=connection):
+            self.assertFalse(deliver(self.admin, self.path, self.hook, "admin"))
+            initialize(self.path, self.binding)
+            self.assertFalse(deliver(self.admin, self.path, self.hook, "admin"))
+        reasons = [json.loads(request.args[2])["reason"] for request in connection.request.call_args_list]
+        self.assertEqual(reasons, ["cleanup-failed", "inventory-stale", "cleanup-failed"])
+        with transaction(self.path) as db:
+            self.assertCountEqual(db.execute("SELECT reason,admin FROM alarm").fetchall(),
+                                  [("cleanup-failed", 0), ("inventory-stale", 1)])
+        post = Mock()
+        for route, body in (("recovery-progress", {"observed": self.body["at"]}),
+                            ("recovery-alerts", {"reason": "closed"})):
+            with self.subTest(route=route):
+                with patch("rehearsal_alerts.time.monotonic", side_effect=[0, 6]):
+                    with self.assertRaises(Undelivered):
+                        forward(self.path, post, route, body)
+        post.assert_not_called()
+        with transaction(self.path) as db:
+            self.assertEqual(db.execute("SELECT closed FROM trial").fetchone(), (0,))
+
+    def test_admin_unavailable_and_webhook_conflicts_stop_the_current_pass(self):
+        arm(self.path)
+        warn(self.path, self.body)
+        warn(self.path, dict(self.body, at="2026-12-28T10:00:02+00:00",
+                             reason="inventory-stale", remaining=["Unknown"]))
+        for channel, certificate, status in (("admin", self.admin_certificate, 403),
+                                             ("admin", self.admin_certificate, 503),
+                                             ("hook", self.hook_certificate, 409)):
+            with self.subTest(channel=channel, status=status):
+                connection = Mock()
+                connection.sock.getpeercert.return_value = certificate
+                connection.getresponse.return_value.status = status
+                with patch("rehearsal_alerts.http.client.HTTPSConnection", return_value=connection):
+                    self.assertFalse(deliver(self.admin, self.path, self.hook, channel))
+                connection.request.assert_called_once()
+        with patch("rehearsal_alerts.pinned_post", side_effect=ConnectionRefusedError) as post:
+            self.assertFalse(deliver(self.admin, self.path, self.hook, "admin"))
+            post.assert_called_once()
+        with transaction(self.path) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM alarm WHERE admin=0 AND hook=0").fetchone(), (2,))
 
     def test_silence_only_warns_after_submission_and_never_queues_a_release(self):
         with transaction(self.path) as db:

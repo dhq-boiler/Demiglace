@@ -26,6 +26,12 @@ class Undelivered(RuntimeError):
     pass
 
 
+class RequestRejected(ValueError):
+    def __init__(self, status):
+        super().__init__("Monitor request rejected")
+        self.status = status
+
+
 def pinned_post(dest, path, data, key=None, *, challenge=False):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
@@ -49,7 +55,7 @@ def pinned_post(dest, path, data, key=None, *, challenge=False):
             reply = json.load(response)
             return reply if challenge else reply["reason"]
         if response.status != 204 or challenge:
-            raise ValueError("Monitor request rejected")
+            raise RequestRejected(response.status)
     finally:
         connection.close()
 
@@ -215,6 +221,7 @@ def deliver(config, path, hook, channel):
     payload = "latest" if admin else "initial"
     with transaction(path) as db:
         rows = db.execute(f"SELECT reason,{payload} FROM alarm WHERE {channel}=0").fetchall()
+    all_delivered = True
     for reason, raw in rows:
         body = checked(json.loads(raw))
         if reason != body["reason"]:
@@ -225,11 +232,17 @@ def deliver(config, path, hook, channel):
             else:
                 key = UUID(scope["attempt"]).hex + "-" + reason
                 pinned_post(hook, "/recovery", {**scope, **body}, key)
+        except RequestRejected as exc:
+            if not admin or exc.status != 409:
+                return False
+            # Restored Web can reject a pre-restore warning without rejecting later observations.
+            all_delivered = False
+            continue
         except (OSError, http.client.HTTPException, ValueError):
             return False
         with transaction(path) as db:
             db.execute(f"UPDATE alarm SET {channel}=1 WHERE reason=? AND {payload}=?", (reason, raw))
-    return True
+    return all_delivered
 
 
 def serve(config, path, hook):
