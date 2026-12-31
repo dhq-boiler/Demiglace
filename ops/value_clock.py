@@ -1,11 +1,17 @@
 """Record real operator time, keeping the solution and the other arm out of the prompt."""
 import argparse
-import csv
 import json
+import os
+import stat
+import tempfile
 import time
+from decimal import DecimalException
 from pathlib import Path
 
-from value_time import DOCS, evaluate
+from value_time import (
+    ARMS, DOCS, RESULT_FIELDS, InputError, evaluate, load_csv, load_manifest,
+    score_exit_code, unique_object, validate_result,
+)
 
 REPORTS = {
     "save": "2文書を編集してタブを切り替え、保存した文書と未保存表示を確認する。",
@@ -31,7 +37,7 @@ def measure(report, ask=input, now=time.monotonic):
     elapsed = 0
     while True:
         command = ask("p 休止 / y 証拠取得 / n 未再現 / i 判定不能 > ").strip().lower()
-        if command not in ("p","y","n","i"):
+        if command not in ("p", "y", "n", "i"):
             continue
         elapsed += now() - start
         if command != "p":
@@ -39,52 +45,119 @@ def measure(report, ask=input, now=time.monotonic):
         ask("休止中　Enterで再開 ")
         start = now()
     evidence = ""
-    while command=="y" and not evidence:
+    while command == "y" and not evidence:
         evidence = ask("証跡の参照先（秘密値や個人名は除く）> ").strip()
-    return dict(status={"y":"reproduced","n":"notReproduced","i":"inconclusive"}[command],
-                active_seconds=f"{elapsed:.3f}",evidence=evidence)
+    return dict(status={"y": "reproduced", "n": "notReproduced", "i": "inconclusive"}[command],
+                active_seconds=f"{elapsed:.3f}", evidence=evidence)
 
 
-def session(folder, operator):
-    manifest = [json.loads(x) for x in (DOCS/"acceptance-value.jsonl").read_text(encoding="utf8").splitlines()]
-    with (DOCS/"acceptance-time.csv").open(encoding="utf-8-sig",newline="") as f:
-        rows = list(csv.DictReader(f))
+def load_assignments(docs):
+    manifest = load_manifest(docs)
+    rows = load_csv(docs / "acceptance-time.csv")
     cases = [r["case"] for r in manifest]
-    if cases!=list(REPORTS) or len(rows)!=2*len(cases):
-        raise ValueError("Unexpected case list")
+    if cases != list(REPORTS) or len(rows) != 2 * len(cases):
+        raise InputError("事例一覧と計測票が一致しません")
+    assignments = []
     for index, item in enumerate(manifest):
-        pair = rows[2*index:2*index+2]
-        if {r["arm"] for r in pair}!={"usual","demiglace"} or any(
-                r["case"]!=item["case"] or r["status"]!="pending" for r in pair):
-            raise ValueError("Invalid template")
+        pair = rows[2 * index:2 * index + 2]
+        expected_order = ARMS if index % 2 == 0 else ARMS[::-1]
+        if tuple(row["arm"] for row in pair) != expected_order or any(
+                row["case"] != item["case"] or row["status"] != "pending"
+                or row["active_seconds"] or row["evidence"] for row in pair):
+            raise InputError(f"計測票の{index + 1}組目の割り当てが不正です")
         for who, row in zip("AB", pair):
-            path = folder/f"{who}-{index+1:02}.json"
-            expected = dict(case=item["case"],arm=row["arm"],version=item["versions"][0],operator=who)
-            if path.exists():
-                if operator=="score":
-                    data = json.loads(path.read_text(encoding="utf8"))
-                    if any(data[k]!=v for k,v in expected.items()):
-                        raise ValueError(path)
-                    for k in ("status","active_seconds","evidence"):
-                        row[k] = data[k]
-            elif operator==who:
-                print(f"{index+1}/{len(cases)}　{row['arm']}")
-                result = measure(f"{item['repo']} {expected['version']}\n{REPORTS[item['case']]}")
-                folder.mkdir(parents=True,exist_ok=True)
-                with path.open("x",encoding="utf8") as f:
-                    json.dump(dict(expected,**result),f,ensure_ascii=False)
-                print("記録済み",path)
-                return 0
-    if operator!="score":
-        print("担当分は記録済み")
+            filename = f"{who}-{index + 1:02}.json"
+            expected = dict(case=item["case"], arm=row["arm"], version=item["versions"][0], operator=who)
+            assignments.append((filename, expected, item["repo"], row))
+    return assignments, cases
+
+
+def read_record(path, expected):
+    try:
+        mode = path.lstat().st_mode
+    except FileNotFoundError:
+        return None
+    try:
+        if not stat.S_ISREG(mode):
+            raise InputError("通常のファイルが必要です")
+        data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique_object)
+        if not isinstance(data, dict) or data.keys() != (expected.keys() | set(RESULT_FIELDS)):
+            raise InputError("記録項目が一致しません")
+        if any(data[field] != value for field, value in expected.items()):
+            raise InputError("担当・事例・方式・対象版が割り当てと一致しません")
+        elapsed = data["active_seconds"]
+        if data["status"] == "pending" or not isinstance(elapsed, str) or not elapsed.strip():
+            raise InputError("完了済みの計測記録が必要です")
+        validate_result(data)
+        return {field: data[field] for field in RESULT_FIELDS}
+    except InputError as error:
+        raise InputError(f"{path.name}: {error}") from None
+    except (ValueError, OSError, RecursionError):
+        raise InputError(f"{path.name}: JSONの記録を読み込めません") from None
+
+
+def write_record(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    file = tempfile.NamedTemporaryFile(
+            mode="w", encoding="utf-8", dir=path.parent, prefix=f".{path.stem}-", suffix=".tmp",
+            delete=False)
+    temporary = Path(file.name)
+    try:
+        with file:
+            json.dump(data, file, ensure_ascii=False)
+            file.flush()
+            os.fsync(file.fileno())
+        # POSIX の rename は既存の宛先を上書きする。
+        if os.name == "nt":
+            os.rename(temporary, path)
+        else:
+            os.link(temporary, path)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+def session(folder, operator, docs=DOCS):
+    try:
+        assignments, cases = load_assignments(docs)
+        if operator == "score":
+            expected_names = {filename for filename, _, _, _ in assignments}
+            if any(path.name not in expected_names for path in folder.glob("*")
+                   if path.suffix.lower() == ".json"):
+                raise InputError("集計フォルダーに割り当て外のJSONがあります")
+            for filename, expected, _, row in assignments:
+                data = read_record(folder / filename, expected)
+                if data is not None:
+                    row.update(data)
+            return score_exit_code(evaluate([row for _, _, _, row in assignments], cases))
+
+        missing = []
+        for filename, expected, repo, _ in assignments:
+            if expected["operator"] == operator and read_record(folder / filename, expected) is None:
+                missing.append((filename, expected, repo))
+        if not missing:
+            print("担当分は記録済み")
+            return 0
+        filename, expected, repo = missing[0]
+        print(f"{int(filename[2:4])}/{len(cases)}　{expected['arm']}")
+        result = measure(f"{repo} {expected['version']}\n{REPORTS[expected['case']]}")
+        validate_result(result)
+        write_record(folder / filename, dict(expected, **result))
+        print("記録済み", filename)
         return 0
-    result = evaluate(rows,cases)
-    return 2 if result is None else 0 if result else 1
+    except (EOFError, KeyboardInterrupt):
+        print("計測を中断しました。担当のコマンドで再開できます")
+    except FileExistsError:
+        print("保存先は記録済みです。担当のコマンドで状態を再確認してください")
+    except InputError as error:
+        print(f"未判定　{error}")
+    except (OSError, DecimalException):
+        print("未判定　記録の読み書きまたは集計に失敗しました")
+    return 2
 
 
 if __name__=="__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("operator",choices=["A","B","score"])
-    parser.add_argument("--folder",type=Path,default=DOCS.parent/"artifacts/value-time")
+    parser.add_argument("operator", choices=["A", "B", "score"])
+    parser.add_argument("--folder", type=Path, default=DOCS.parent / "artifacts/value-time")
     args = parser.parse_args()
-    raise SystemExit(session(args.folder,args.operator))
+    raise SystemExit(session(args.folder, args.operator))
