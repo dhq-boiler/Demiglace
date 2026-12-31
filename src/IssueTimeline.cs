@@ -9,7 +9,8 @@ record TimelineEvent(DateTimeOffset At,string Kind,string? Actor,string Text,
     FieldChange[]? Changes=null,bool CanCancel=false,PullHistoryRow? PullHistory=null,bool StateChanged=false,
     IssueTagDelta? TagDelta=null,
     [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] DecisionPointer? Record=null,
-    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? AiCompletionRevision=null);
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? AiCompletionRevision=null,
+    [property: JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] int? Handoff=null);
 
 sealed partial class Store
 {
@@ -32,6 +33,7 @@ sealed partial class Store
         var followup=FollowupForIssue(project,issue);
         var rows=new List<TimelineEvent>();
         AppendDecisionRecords(project,issue,rows);
+        AppendHandoffs(project,issue,rows);
         var visiblePulls=AppendPullHistory(project,detail.GitHub,grant,rows);
         var marks=PrByIssue(project,issue)+"/marks";
         int markCount=PrVisible(grant)?Count(marks):0;

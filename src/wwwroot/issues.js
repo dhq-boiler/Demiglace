@@ -38,6 +38,7 @@ function clearIssues(){
   resetWork()
   resetGit()
   window.resetWorkThreads?.()
+  handoffDesk.reset()
   clearRecipe()
   initProtection()
   clearBoard()
@@ -176,7 +177,7 @@ function timelineRow(event,files){
   const when=node('time',new Date(event.at).toLocaleString(dgPreferences.locale))
   when.dateTime=event.at
   const header=node('div','','line')
-  const action=event.record?recordDesk.label(event.kind):eventLabels[event.kind]||actions[event.kind]||event.kind
+  const action=event.handoff?handoffDesk.caption:event.record?recordDesk.label(event.kind):eventLabels[event.kind]||actions[event.kind]||event.kind
   header.append(node('strong',event.stateChanged?eventLabels.step:action))
   if(event.stateChanged&&event.kind!=='step')header.append(node('span',action))
   if(event.aiCompletionRevision){
@@ -188,6 +189,7 @@ function timelineRow(event,files){
   if(event.kind==='comment')postScope.badge(header,event.entry?.id)
   item.append(header)
   if(event.record){recordDesk.pointer(item,event.record);return item}
+  if(event.handoff){handoffDesk.pointer(item,event);return item}
   if(event.kind==='comment'&&event.entry?.markdown){
     const host=node('div',event.text,'commentView')
     host.comment={host,text:event.text,files}
@@ -358,6 +360,7 @@ async function openReport(id,keepActivity=false,scroll=true){
   if(detail && current?.id===id && current.revision!==detail.item.revision)clearPreview()
   current = detail?.item
   window.resetWorkThreads?.(detail?.minutes)
+  handoffDesk.bind(current)
   issueTagRevision=detail?.tagRevision||0
   needsInitialTags=!!detail?.needsInitialTags
   initialTagJob=detail?.initialTriage
