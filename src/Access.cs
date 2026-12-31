@@ -156,6 +156,14 @@ sealed partial class Store
         before.Sensitive.ToHashSet().SetEquals(after.Sensitive) &&
         before.Roles.Append("pm").ToHashSet().SetEquals(after.Roles);
 
+    // A manager reading their own project's files does not delegate that access to clients.
+    static bool AddsOnlyFileToActingOwner(Grant? before,Grant? after) =>
+        before!=null && after!=null && before.Allows("po") && before.Allows("manage") &&
+        before.Allows("read") && after.Allows("read") && before.Name==after.Name &&
+        before.DisplayName==after.DisplayName && before.Until==after.Until &&
+        before.Roles.ToHashSet().SetEquals(after.Roles) && !before.Sensitive.Contains("file") &&
+        before.Sensitive.Append("file").ToHashSet().SetEquals(after.Sensitive);
+
     void Record(Project p, Guid actor, Guid target, string action, Grant? next)
     {
         var actorName=p.Members.GetValueOrDefault(actor)?.Name??next?.Name;
@@ -181,11 +189,12 @@ sealed partial class Store
         if(p.Revision>0 && action!="display-name")
         {
             if(action=="invite")SupersedeParticipation(p.Id,target);
-            var keepOwner=action=="change" && AddsOnlyPmToOwner(previous,next);
+            var fileOnly=action=="change" && actor==target && AddsOnlyFileToActingOwner(previous,next);
+            var keepOwner=fileOnly || action=="change" && AddsOnlyPmToOwner(previous,next);
             if(!keepOwner && (previous?.Allows("po")==true || next?.Allows("po")==true))
                 Save(DocumentTerm(p.Id,target,"access-owner"),new GuidRef(Guid.NewGuid()));
             if(Load<GuidRef>(JoinStamp(p.Id,target))!=null)Save(JoinStamp(p.Id,target),new GuidRef(Guid.Empty));
-            InvalidateClients(p.Id,target,actor);
+            if(!fileOnly)InvalidateClients(p.Id,target,actor);
             if(!keepOwner)
             {
                 RetireTagTriager(p.Id,actor,target,keepHuman:previous?.Allows("write")==true && next?.Allows("write")==true);
