@@ -11,7 +11,7 @@ Run commands from the repository root. Start with the local stack and add only t
 | Review a change | [Pull requests](#managing-pull-requests-from-issues) · [One-issue MCP check](#check-one-issue-through-mcp) · [Review stages](#separate-ai-and-human-reviews) |
 | Connect tools | [GitHub issues](#importing-and-linking-github-issues) · [REST and MCP](#rest-and-mcp-integrations) · [Permission API](#permission-api-scope) |
 | Reproduce a bug | [Windows preflight](#preflight-checks-on-windows-devices) · [Record a sample](#recording-a-synthetic-apps-save-operation-with-windows-kit) · [Replay](#replay-queue) |
-| Operate and recover | [Incidents](#responding-to-incidents) · [Storage](#startup-order-and-storage) · [Audit](#system-audit) · [Evidence](#evidence-protection) · [Recovery and tests](#shutdown-recovery-and-verification) |
+| Operate and recover | [Incidents](#responding-to-incidents) · [Runbooks](#reading-git-runbooks) · [Storage](#startup-order-and-storage) · [Audit](#system-audit) · [Evidence](#evidence-protection) · [Recovery and tests](#shutdown-recovery-and-verification) |
 
 ## Start the stack
 
@@ -408,6 +408,40 @@ Project members can open **Operations → Incidents** to see the impact, respons
 Use **Unresolved** to find ongoing outages and **Follow-up due** to review work after recovery. Both filters work with service search and **Assigned to me**. Record **Finish follow-up** once you have checked the investigation and permanent fix. Linked development issues retain their own status.
 
 If someone updates an incident while you are editing it, keep a copy of your note and reload before retrying. After a lost connection you can safely resend an unchanged form.
+
+## Reading Git runbooks
+
+Open **Operations → Runbooks** to look up a service and environment. Markdown lives in Git. Demiglace stores the approved edition for outages and keeps the chapter that an operator used. The editor, merge and branch permissions stay in Git.
+
+Create a separate configuration file for [the read-only exporter](../ops/git_documents.py). The six entries select operations design, routine tasks, incident response, maintenance, infrastructure and disaster recovery.
+
+```json
+{
+  "mode": "runbooks",
+  "project": "<project UUID>",
+  "repository": "/srv/repository",
+  "label": "Operations",
+  "remote": "origin",
+  "target": "main",
+  "proposal": "manual-update",
+  "paths": {
+    "design": "manuals/design",
+    "routine": "manuals/routine",
+    "incident": "manuals/incidents",
+    "maintenance": "manuals/maintenance",
+    "infrastructure": "manuals/infrastructure",
+    "recovery": "manuals/recovery"
+  }
+}
+```
+
+1. Use separate roots. Place each chapter under `<service>/<environment>/`, for example `manuals/recovery/Order/prod/restore.md`. You can supply 1–96 chapters in total. Include a single line such as `Versions: v1.0, v1.1` within the first 12 lines to specify exact versions. An unspecified or ambiguous version gives **Applicability unknown**. Only export content suitable for project readers. Keep credentials out of the files.
+2. Omit `remote` for a local repository and `proposal` when no candidate branch exists. Run `python ops/git_documents.py runbooks.json /path/to/export`. Mount the export directory read-only with the [Git document Compose override](../compose.git-documents.yaml). The file named `<project UUID>.runbooks.json` is separate from the development documents. An operator may add `--interval 300` to refresh the export every five minutes.
+3. Compare the working branch and the target in **Runbooks**. After merging in Git, the PM and PO with project read access must each check all chapters and approve the same target commit. Review again if the source, configuration, commit, or role term changes. A fetch failure or a snapshot older than 15 minutes activates the saved copy, including its original fetch time. A proposal is never used as recovery guidance.
+4. Open the latest development document proposal and select **Check operations impact in runbooks**. The local impact assistant looks for changes to backup, restore, monitoring, rollback and communications in the reason and changed lines. Expand each topic to review the matched terms, candidate chapters and why they matter. You can also inspect topics for which a match is missing. Unsafe inputs are excluded.
+5. From an incident, open **Recovery guidance and approved runbooks**. The recovery assistant looks up approved chapters for the exact service and environment. Review the affected version, quote and prerequisites. Choose **Record this reference in the incident history** to save a citation. Reopen a citation after another merge to see the original commit, path and text.
+
+Both assistants use local term matching and TF-IDF similarity. They can miss relevant text or suggest an unrelated chapter. The operator verifies the guidance and decides how to respond. No data is sent to an external model and no Git write or recovery command is executed. Project AI suspension leaves approved chapters and citations readable.
 
 ## Startup Order and Storage
 

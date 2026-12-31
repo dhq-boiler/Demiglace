@@ -233,6 +233,12 @@ function changeView(data){
   head.append(node('h3',dgText('発議 ')+c.number+'　'+documentTitles[c.origin]),node('strong',state,'docState'))
   panel.append(head,node('p',c.reason,'docReason'),node('small',c.authorName+dgText(' が発議　')+localDate(c.created)))
   if(c.followup?.state)panel.append(decisionFollowups.render(c.followup,{cancel:true}))
+  if(c.number===data.latest&&['pending','approved'].includes(c.status)&&dutyAccess(dutyRoles).operations){
+    const link=node('a',document.documentElement.lang==='en'?'Check operations impact in runbooks':'手順書で運用への影響を確認')
+    link.href=projectPath('operations','manuals')
+    link.onclick=navigateTo('operations',link.href)
+    panel.append(link)
+  }
   if(c.git)gitBooks.review(panel,data)
   attachExplanation(panel,before,c.changes,dgText('発議 ')+c.number+dgText(' の要求対応表'),c.number)
   if(c.closureReason)panel.append(node('p',c.closedBy+'（'+c.closedRole.toUpperCase()+dgText('）が却下　')+c.closureReason,'docAlert'))

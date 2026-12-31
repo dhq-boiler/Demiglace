@@ -21,17 +21,19 @@ sealed partial class Store
     static bool IncludesPath(string root,string path)=>path==root || path.StartsWith(root+"/",StringComparison.Ordinal);
 
     // Only the operator's project-specific export is visible. No URLs, commands or local paths come from the browser.
-    static GitFeed? ReadGit(Guid project)
+    static GitFeed? ReadGit(Guid project,bool manuals=false)
     {
         try
         {
-            var file=new FileInfo($"/git-documents/{project}.json");
+            var kinds=manuals?ManualKinds:DocumentKinds;
+            var suffix=manuals?".runbooks":"";
+            var file=new FileInfo($"/git-documents/{project}{suffix}.json");
             if(!file.Exists || file.Length>6_000_000 || file.LinkTarget!=null)return null;
             using var input=file.Open(FileMode.Open,FileAccess.Read,FileShare.Read|FileShare.Delete);
             var feed=JsonSerializer.Deserialize<GitFeed>(input,GitJson);
             if(feed==null || feed.Project!=project || !GitText(feed.Label,80) ||
                 !GitText(feed.Repository,64) || !Regex.IsMatch(feed.Repository,@"\A[a-f0-9]{64}\z") ||
-                feed.Roots is not {Length:3} || !feed.Roots.All(GitPath) || feed.Roots.Distinct().Count()!=3 ||
+                feed.Roots?.Length!=kinds.Length || !feed.Roots.All(GitPath) || feed.Roots.Distinct().Count()!=kinds.Length ||
                 feed.Trees is not {Length:1 or 2} || feed.FetchedAt>DateTimeOffset.UtcNow.AddMinutes(1))return null;
             var branches=new HashSet<string>();
             foreach(var tree in feed.Trees)
@@ -47,7 +49,7 @@ sealed partial class Store
                         !paths.Add(f.Path) || !Filled(f.Body,48000) || f.Body.Contains('\0') ||
                         (total+=f.Body.Length)>400000)return null;
                     var root=feed.Roots.Where(r=>IncludesPath(r,f.Path)).MaxBy(r=>r.Length);
-                    if(root==null || Array.IndexOf(feed.Roots,root)!=Array.IndexOf(DocumentKinds,f.Kind))return null;
+                    if(root==null || Array.IndexOf(feed.Roots,root)!=Array.IndexOf(kinds,f.Kind))return null;
                 }
             }
             return feed;
