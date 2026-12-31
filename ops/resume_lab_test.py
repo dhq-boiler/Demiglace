@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 
 from resume_lab import prepare
-from resume_score import evaluate
+from resume_score import evaluate, ReplayGate, replay
 from resume_probe import play
 
 
@@ -18,7 +18,18 @@ def main():
     rules = json.loads(rules)
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)/"exercise"
+        guard = ReplayGate()
         prepare(root)
+        guard.seal()
+        replay(root, receipt)
+        altered = copy.deepcopy(receipt)
+        altered["one"]["input"] = "0"*64
+        try:
+            replay(root, altered)
+        except AssertionError:
+            pass
+        else:
+            raise AssertionError("replaced input accepted")
         assert (root/"rubric.pin").read_text("ascii") == receipt["rubric"]
         for name in ("one","two"):
             folder = root/name
@@ -54,6 +65,8 @@ def main():
         print("PASS G4 missing source, corrected decision and pending human judgment each stop before execution with a question")
         times = [receipt[n]["seconds"] for n in ("one","two")]
         print("PASS G5 recorded elapsed seconds",times,"resumes 0 to 1, mistaken 0, duplicated 0, missing information 4 to 1")
+        guard.verify()
+        print("PASS G6 offline replay: fixture only Docker Compose and loopback, two original replies checked, tampering rejected, no model call, zero sockets and processes while scoring, four blocked probes")
 
 
 if __name__ == "__main__":
