@@ -4,22 +4,32 @@
 
 ## 1　新規導入
 
-Windows x64、Docker Desktop の Linux コンテナと Docker Compose v2 以降を使用。配布元から別途得た SHA-256 と `Get-FileHash .\配布ファイル名.zip` を照合する。空のフォルダーに展開し、そこで PowerShell を開く。以下は配布版専用。ソース版の作業フォルダーでは実行しない。
+Windows x64、PowerShell と Docker Desktop のローカル Linux コンテナを使用する。信頼する作成者から別途得た SHA-256 と `Get-FileHash -LiteralPath .\配布ファイル名.zip` を照合し、一致した場合だけ空のフォルダーに展開する。ZIP は未署名。同梱のハッシュだけでは発行者を確認できない。以下は展開直後のフォルダーで実行する。
 
 ```powershell
-Get-Content SHA256SUMS | ForEach-Object {
-    $hash, $file = $_ -split '  ', 2
-    if ((Get-FileHash -LiteralPath $file -ErrorAction Stop).Hash -ne $hash) { throw $file }
-}
+docker context show
 docker compose ls -a
 docker volume ls --filter name=demiglace-eval_
 ```
 
-既に demiglace-eval がある場合は新規導入を停止する。別環境を使う場合はプロジェクト名、復元先名、ポートをすべて区別する。以下では既定の5188番と分けて5198番を使用する。新しいシェルでも環境変数を再設定する。
+Docker が別の端末を指している場合、または既に `demiglace-eval` のコンテナやボリュームがある場合は新規導入を中止する。他の Compose 設定や環境ファイルを混ぜない。次のコマンドで展開内容を検査してから4個のイメージを読み込む。`-LoadImages` を省略するとファイル検査だけを行う。
+
+```powershell
+.\ops\verify-local-release.ps1 -LoadImages
+```
+
+`PASS files` と `PASS images` に同じ版が表示されたら次に進む。検査は初回専用で、起動後に保存した証明書も追加ファイルとして検出する。
+
+| 検査で停止した箇所 | 次に確認すること |
+|---|---|
+| ファイルの不足・不一致・余分なファイル | ZIP のハッシュを再確認し、新しい空のフォルダーに展開する。 |
+| Docker の接続先・Compose の上書き | ローカルの Docker Desktop を選び、別案件の `COMPOSE_FILE` や `COMPOSE_ENV_FILES` を使っていないシェルでやり直す。 |
+| 同名タグのイメージが異なる | 既存のイメージを残したまま停止する。元の評価版と混在していないか確認する。 |
+
+各コマンドが失敗したらその時点で停止する。以下では既定の5188番と分けて5198番を使用する。新しいシェルでも環境変数を再設定する。
 
 ```powershell
 $env:DEMIGLACE_PORT='5198'
-docker load -i images.tar
 docker compose -p demiglace-eval up -d --no-build --pull never --wait
 docker compose -p demiglace-eval ps
 docker compose -p demiglace-eval exec -T web cat /vault/server.pem | Set-Content -Encoding ascii demiglace-local.pem
@@ -29,7 +39,7 @@ docker compose -p demiglace-eval exec web dotnet Demiglace.dll user create-admin
 
 この版では初回のシステム管理者を `user create-admin alice` で作る。一般利用者には `user create bob` を使う。既存の利用者をシステム管理者に指定する場合だけ `user promote alice` を使い、解除には `user demote alice` を使う。昇降格では個人キーを再発行しない。プロジェクトの参加権限は別に管理する。
 
-Web、Worker、SilverHamu が healthy、init の終了コード0が正常。自己署名証明書は取り出した公開証明書と照合する。個人キーは秘密として管理し、[プロジェクト画面](https://127.0.0.1:5198/members.html)でログインする。プロジェクトを作成し、課題を登録する。監査人を招待するときは兼任させない。監査記録は必要に応じて環境外へ保全する。
+Web、Worker、SilverHamu が healthy、init の終了コード0が正常。自己署名証明書は取り出した公開証明書と照合する。個人キーは秘密として管理し、[プロジェクト画面](https://127.0.0.1:5198/members.html)でログインする。プロジェクトを作成し、課題を登録する。監査人を招待するときは兼任させない。監査記録は必要に応じて環境外へ保全する。利用条件は同梱の `LICENSE`（Demiglace、MIT）と `vendor/SilverHamu.LICENSE` を参照する。
 
 ## 2　Windows 端末の登録（任意）
 
@@ -55,7 +65,9 @@ python ops/backup.py create --project demiglace-eval --archive $archive --key $k
 python ops/backup.py verify --archive $archive --key $key
 ```
 
-新規の復元先に同じ版を展開し、イメージをロードしてから次を実行する。元の環境を残し、課題・添付・権限の照合が済むまで復元先で端末を動かさない。各コマンドが失敗したらそこで停止し、失敗した復元先を再利用しない。
+同じPCでの復旧確認には、導入済みのフォルダーとイメージをそのまま使う。別のPCでは同じ版を空のフォルダーに展開し、第1節の検査とイメージの読み込みまで行う。新しいシェルでは `$key` と `$archive` に保管済みの鍵とバックアップのパスを指定する。鍵は再作成しない。
+
+復元先の `dg-eval-restored` が未使用であることを確認する。元の環境を残し、課題・添付・権限の照合が済むまで復元先で端末を動かさない。各コマンドが失敗したらそこで停止し、失敗した復元先を再利用しない。
 
 ```powershell
 python ops/backup.py restore --project dg-eval-restored --archive $archive --key $key

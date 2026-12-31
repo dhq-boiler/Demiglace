@@ -13,6 +13,7 @@ VOLUMES = ("database", "attachments", "evidence", "vault")
 HEADER = b"DEMI-SNAPSHOT-1\n"
 CHUNK = 1024*1024
 LIMIT = 60 * 1024**3
+LOCAL_IMAGE = None
 
 
 def run(*cmd):
@@ -21,6 +22,8 @@ def run(*cmd):
 
 def helper(engine, project, mode):
     cmd = [engine, "run", "--rm", "-i", "--network", "none"]
+    if LOCAL_IMAGE:
+        cmd.append("--pull=never")
     if 'DG_REVIEW_LABEL' in os.environ and project.startswith('dgtest'):
         cmd.extend(['--label',os.environ['DG_REVIEW_LABEL']])
     for name in VOLUMES:
@@ -29,7 +32,7 @@ def helper(engine, project, mode):
     if mode == "pack":
         cmd.extend(["-v", f"{project}_dispatch_log:/dispatch-log:ro"])
     script = (ROOT/"ops/volume_archive.py").read_text(encoding="utf-8")
-    image = ("localhost/" if engine == "podman" else "") + "python:3.12-slim-bookworm"
+    image = LOCAL_IMAGE or ("localhost/" if engine == "podman" else "") + "python:3.12-slim-bookworm"
     return [*cmd, image, "python", "-c", script, mode]
 
 
@@ -41,7 +44,7 @@ def create(args, key):
         raise ValueError("Start the source stack before backup")
     for name in VOLUMES:
         run("docker", "volume", "inspect", f"{project}_{name}")
-    run("docker", "image", "inspect", "python:3.12-slim-bookworm")
+    run("docker", "image", "inspect", LOCAL_IMAGE or "python:3.12-slim-bookworm")
     # Older Compose releases only support health waits on up. Check before stopping writers.
     resume = [*compose, "start"]
     if "--wait-timeout" not in run(*resume, "--help"):
@@ -109,6 +112,8 @@ def restore(args, key):
     with args.archive.open("rb") as stream:
         # Authenticate the complete snapshot before creating any destination volumes.
         decrypt(stream, key)
+        if LOCAL_IMAGE:
+            run(engine, "image", "inspect", LOCAL_IMAGE)
         names = run(engine, "volume", "ls", "--format", "{{.Name}}").splitlines()
         if any(n.startswith(project+"_") for n in names) or run(
                 engine,"ps","-aq","--filter","label=com.docker.compose.project="+project):

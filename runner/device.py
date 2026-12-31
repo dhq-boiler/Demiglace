@@ -86,7 +86,10 @@ class Runner:
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action",choices=["pair","probe","save-demo","windows-kit","register-ai","remove-ai"])
+    actions = ["pair", "probe", "save-demo", "register-ai", "remove-ai"]
+    if (Path(__file__).resolve().parents[1]/"ops/windows_kit_runner.py").is_file():
+        actions.append("windows-kit")
+    parser.add_argument("action", choices=actions)
     parser.add_argument("--server",default="https://127.0.0.1:5188")
     parser.add_argument("--cert",type=Path,required=True)
     parser.add_argument("--model")
