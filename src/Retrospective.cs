@@ -28,6 +28,28 @@ sealed partial class Store
         r.Lease==null ? "pending" :
         r.Lease.Until>DateTimeOffset.UtcNow ? "running" : "expired";
 
+    static bool NotesSample(Issue item) => item.Number==1 &&
+        Environment.GetEnvironmentVariable("DG_LOCAL_SAMPLE")=="notes-v1";
+
+    string? SampleStep(Guid project,Issue item)
+    {
+        if(!NotesSample(item))return null;
+        if(item.State=="done")return "finished";
+        if(item.State=="open")return "opened";
+        var root=ReviewRoot(project,item.Id);
+        int total=Count(root);
+        if(item.State=="working")return total==0?"opened":"retry";
+        if(total==0)return "submitted";
+        var latest=RequestAt(root,total);
+        var state=ReviewState(project,item,Count($"entries/{project}/{item.Id}"),latest);
+        if(state is "pending" or "outdated")return "submitted";
+        if(state=="answered" && latest.Response is {Outcome:"inconclusive"})return "missing";
+        if(state=="answered" && total==2 && RequestAt(root,1).Response?.Outcome=="inconclusive" &&
+           latest.Response is {Outcome:"pass",Findings:{Length:3} findings} &&
+           findings.All(row=>row.Status=="pass" && !string.IsNullOrWhiteSpace(row.Evidence)))return "ready";
+        return "changed";
+    }
+
     public object ReviewHistory(Guid project,Guid issue,Human user,int? sequence=null)
     {
         var p=Require(project,user.Id,"read");
@@ -47,7 +69,7 @@ sealed partial class Store
         var assigneeBlocked=item.State=="review" && MissingAssignee(p,item);
         var canTake=!assigneeBlocked && n==total && item.State=="review" && item.Resolution==null && stage==null && waitingFor==null &&
             state is not ("pending" or "running") && HasReviewStages(project) && HumanReviewer(p,item,user.Id);
-        return new {total,entries,request,waitingFor,legacyChecks=LegacyObservations(project,item,request),state,
+        return new {total,entries,request,waitingFor,sampleStep=SampleStep(project,item),legacyChecks=LegacyObservations(project,item,request),state,
             reviewStage=stage,canTake,canRelease=held!=null && CurrentReviewer(p,item,held,user.Id),
             stopped=Control(project).Stopped,automatic=AutomaticReview(project,out _),
             online=Load<RunnerHeartbeat>(RunnerRoot(project)+"/pulse")?.At>DateTimeOffset.UtcNow.AddSeconds(-100),

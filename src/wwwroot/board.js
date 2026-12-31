@@ -170,15 +170,65 @@ function reviewChecklist(request,legacy){
   return section
 }
 
+function sampleDecision(step){
+  const action=step==='ready'?'complete':'return'
+  if(!['ready','missing'].includes(step)||!allowed(current.state,current.reviewTransfer,current.reviewStage).includes(action))return
+  const move=moveButton(current,action)
+  move.textContent=action==='return'?dgText('理由を添えて差し戻す'):dgText('受け入れを判断')
+  move.setAttribute('aria-label',move.textContent)
+  move.className='primary'
+  return move
+}
+function showSampleGuide(step){
+  const guide=el('sampleGuide')
+  guide.hidden=true
+  guide.replaceChildren()
+  if(!step||!current)return
+  const steps={
+    opened:[dgText('1 / 4　起票'),dgText('3項目を読んで、端末で実装報告に進んでください。')],
+    submitted:[dgText('2 / 4　実装報告'),dgText('タイムラインで実装報告を確認し、端末から別の担当に検証を依頼してください。')],
+    missing:[dgText('3 / 4　再接続の証拠が不足'),dgText('2件は充足。3件目の根拠を開き、足りない試験を理由に書いて差し戻してください。')],
+    retry:[dgText('3 / 4　差し戻し済み'),dgText('端末で次のコマンドを実行して、このページを再読み込みしてください。')],
+    ready:[dgText('4 / 4　受け入れ判断'),dgText('全3件に根拠が揃いました。再接続の結果を読み、受け入れる場合は理由を添えて完了してください。')],
+    finished:[dgText('4 / 4　演習完了'),dgText('タイムラインで最初の未確認から完了までを振り返れます。')],
+    changed:[dgText('演習の手順を確認'),dgText('演習と異なる状態です。復旧手順を参照してください。')]
+  }
+  const [label,hint]=steps[step]||steps.changed
+  const controls=node('div','','line')
+  guide.append(node('small',dgText('ローカル演習 · メモの重複保存')),node('strong',label),node('p',hint),controls,
+    node('small',dgText('合成データと別アカウントの検証スクリプトを使用。外部AIには接続しません。')))
+  if(['opened','submitted','retry'].includes(step))controls.append(node('code','python ops/demo.py next'))
+  if(step==='changed')controls.append(node('code','docs/local-demo.md'))
+  if(step==='missing'||step==='ready'){
+    const read=button(dgText('根拠を読む'),()=>{
+      showPage('reportTop')
+      moveFocus(el('rechecks'))
+    })
+    read.type='button'
+    controls.append(read)
+    const move=sampleDecision(step)
+    if(move)controls.append(move)
+  }
+  const history=node('a',dgText('タイムライン'))
+  history.href=projectPath('comments')
+  history.onclick=e=>{e.preventDefault();showPage('comments');moveFocus(el('comments'))}
+  controls.append(history)
+  guide.dataset.step=step
+  guide.hidden=false
+}
+
 async function refreshRechecks(sequence){
   clearTimeout(reviewTimer)
   const box=el('rechecks')
+  showSampleGuide(null)
   box.replaceChildren()
   box.hidden=true
   if(!current)return
   const path=issueRoot()+'/'+current.id+'/rechecks'
   const render=data=>{
+    if(!current||path!==issueRoot()+'/'+current.id+'/rechecks')return
     const {request:r,state,total,eligible,entries,revision}=data
+    if(data.sampleStep&&revision===current.revision&&(!r||r.sequence===total))showSampleGuide(data.sampleStep)
     box.hidden=false
     clearTimeout(reviewTimer)
     const labels={returned:dgText('理由付きで差し戻しました'),none:dgText('未依頼'),pending:data.automatic?dgText('自動チェック待ち'):dgText('回答待ち'),running:dgText('独立したAIが検証中'),expired:dgText('時間切れ・再依頼可能'),answered:dgText('回答あり'),outdated:dgText('旧版・条件変更あり'),cancelled:dgText('取消済み'),accepted:dgText('PMO受入れ完了')}
@@ -222,7 +272,7 @@ async function refreshRechecks(sequence){
       const explanation=node('p',hint)
       box.append(explanation)
       if(data.transferBlocked)postScope.reviewPermission(explanation,false,data.transferRestriction)
-      if(!data.governed&&writable&&data.canRequest&&allowed(current.state).includes('review')){
+      if(!data.sampleStep&&!data.governed&&writable&&data.canRequest&&allowed(current.state).includes('review')){
         const prepare=moveButton(current,'review')
         prepare.textContent=states.review+dgText('に進む')
         prepare.setAttribute('aria-label',prepare.textContent)
@@ -298,7 +348,11 @@ async function refreshRechecks(sequence){
           return dgText('担当者への引き渡し用に、本文と認証情報を含まない依頼票を保存しました。')
         })
         if(data.canCancel && (writable || boardRoles.includes('manage')))add(dgText('依頼を取り消す'),()=>change('cancel'))
-      }else if(writable && data.canRequest)add(r?.acceptance?dgText('参考チェックを依頼'):total?dgText('要件適合チェックを再依頼'):dgText('要件適合チェックを依頼'),()=>change('request'),data.waitingFor?'':'primary')
+      }else if(!data.sampleStep&&writable && data.canRequest)add(r?.acceptance?dgText('参考チェックを依頼'):total?dgText('要件適合チェックを再依頼'):dgText('要件適合チェックを依頼'),()=>change('request'),data.waitingFor?'':'primary')
+    }
+    if(data.sampleStep&&r?.sequence===total&&revision===current.revision){
+      const decision=sampleDecision(data.sampleStep)
+      if(decision)box.append(decision)
     }
     if(data.waitingFor)box.append(controls)
     else if(data.automatic&&!data.stopped)box.append(node('p',data.online?dgText('検証AI 接続中。依頼順にこのPCでテストとCodexの検証を実行し、結果を自動登録します。'):dgText('検証AIの接続待ち。実行PCのログオン後に自動で処理します。')))
