@@ -267,7 +267,8 @@ const operationsDesk=(()=>{
     body.append(msg)
     const tabs=node('nav','','opsTabs')
     tabs.setAttribute('aria-label',name)
-    const active=panels.has(number)?number:''
+    const tab=String(number||'').split('-')
+    const active=panels.has(tab[0])?tab[0]:''
     for(const [key,label] of [['',t('インシデント','Incidents')],...Array.from(panels,([k,v])=>[k,v.label])]){
       const link=node('a',label)
       link.href=projectPath('operations',key)
@@ -277,8 +278,8 @@ const operationsDesk=(()=>{
     }
     area().replaceChildren(heading,tabs,body)
     try{
-      if(panels.has(number)){
-        await panels.get(number).load(body,helpers(version))
+      if(active){
+        await panels.get(active).load(body,helpers(version),Number(tab[1])||null)
         return
       }
       const data=await api('/'+project+'/operations/incidents'+(number?'/'+number:''))

@@ -11,7 +11,7 @@ Run commands from the repository root. Start with the local stack and add only t
 | Review a change | [Pull requests](#managing-pull-requests-from-issues) · [One-issue MCP check](#check-one-issue-through-mcp) · [Review stages](#separate-ai-and-human-reviews) |
 | Connect tools | [GitHub issues](#importing-and-linking-github-issues) · [REST and MCP](#rest-and-mcp-integrations) · [Permission API](#permission-api-scope) |
 | Reproduce a bug | [Windows preflight](#preflight-checks-on-windows-devices) · [Record a sample](#recording-a-synthetic-apps-save-operation-with-windows-kit) · [Replay](#replay-queue) |
-| Operate and recover | [Incidents](#responding-to-incidents) · [Investigations and fixes](#linking-an-investigation-and-its-fixes) · [Runbooks](#reading-git-runbooks) · [Storage](#startup-order-and-storage) · [Audit](#system-audit) · [Evidence](#evidence-protection) · [Recovery and tests](#shutdown-recovery-and-verification) |
+| Operate and recover | [Incidents](#responding-to-incidents) · [Investigations and fixes](#linking-an-investigation-and-its-fixes) · [Runbooks](#reading-git-runbooks) · [Changes](#managing-changes-and-operational-checks) · [Storage](#startup-order-and-storage) · [Audit](#system-audit) · [Evidence](#evidence-protection) · [Recovery and tests](#shutdown-recovery-and-verification) |
 
 ## Start the stack
 
@@ -416,6 +416,17 @@ In **Operations → Incidents**, open the affected service and expand **Investig
 From a linked issue, open **Incidents and investigation history** to see the affected versions, environments and reproduction conditions. Follow the incident number for the original response timeline and the evidence you may access. From the incident, open the issue number for the work log and detailed checks. Each card shows the current assignee, hours left, target version and the revision of the latest verdict. An **Outdated** result describes an earlier revision.
 
 A confirmed recovery can still have outstanding work. Complete each fix through the usual issue workflow. The responder can close the follow-up only when all linked issues have reached an end state. Reopening a fix puts the follow-up back on the list without reopening the service incident. Removing a link requires a reason and keeps both histories. Each side supports up to 64 active links.
+
+## Managing changes and operational checks
+
+Open **Operations → Changes → Request change**. Enter a service, environment, version and issue number. **Check issue, release and CI** retrieves the current issue revision. If there is a matching release in the project ledger, select a successful CI run for its exact artifact. This lookup respects repository access. For an unregistered version, include verification evidence directly in the request.
+
+1. Assign a responder, choose the planned local time and describe the change and its effect. Add verification results, notification teams, rollback conditions, rollback steps and the checks to perform after rollout. The local release assistant lists gaps that prevent approval. It checks the records, while a person evaluates the evidence.
+2. To reuse a code explanation, supply the current approved document proposal number and the answer number. Check the cited source, lines, example, test and limitations against the target build. The link identifies the explanation chosen by the requester. It does not verify that the excerpt came from that build. No code is sent to a model during this lookup.
+3. A member with approval rights records change approval. A member with environment access and project read access then records the go decision. A new issue revision, a change to the version, a loss of the approval or a membership update after the go decision requires a fresh check. Revise and resubmit to start a new edition. Existing entries stay in the history.
+4. The responder or an administrator with write access records the result of an operation performed separately. Record the actual version, any failed application or rollback and a separate operations check of the observed version. A deferral leaves a dated record. Each action requires a reason. These records do not deploy code, contact teams or operate infrastructure.
+
+Follow the issue number for development work. Related incidents share the service and environment and either the version or the linked issue. Investigate the cause separately. From the incident, expand **Changes for the same version** for the reverse lookup.
 
 ## Reading Git runbooks
 

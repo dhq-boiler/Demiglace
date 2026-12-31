@@ -85,3 +85,21 @@ html[data-theme=dark] #operations {--ops-bg:#182925;--ops-tint:#233f37}
 @media (prefers-reduced-motion:no-preference){
   .opsWork[open]>.opsBody,#incidentLinks[open]>.opsBody,.opsWorkItem {animation:reveal .16s ease-out}
 }
+
+#operations :is(.opsCard,.opsDecisions,.opsChangeCard,.opsForm,.opsLine) {overflow-wrap:anywhere}
+#operations .opsChangeCard .opsBadge {justify-self:end;text-align:center}
+#operations :is(.opsDecisions,.opsReleaseRefs) summary {cursor:pointer;min-height:2.5rem;font-weight:600}
+#operations .opsReadiness {background:var(--ops-tint)}
+#operations .opsCard ul {padding-inline-start:1.5rem;margin:0}
+#operations .opsCard code {white-space:pre-wrap;overflow-wrap:anywhere}
+#operations .opsDecision .opsLine {grid-column:1/-1}
+@media (max-width:640px){
+  #operations .opsChangeCard {grid-template-columns:auto minmax(0,1fr);gap:.6rem}
+  #operations .opsChangeCard .opsBadge {grid-column:1/-1;justify-self:start}
+}
+@media (prefers-reduced-motion:no-preference){
+  .opsChange,.opsDecision,.opsReleaseRefs[open]>.opsBody,.opsDecisions details[open]>.opsFacts {animation:reveal .16s ease-out}
+}
+@media(max-width:900px){
+  #operations :is(a,button,summary,h2,h3,h4,input,select,textarea,details,section) {scroll-margin-block:5rem 1.5rem}
+}

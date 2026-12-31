@@ -181,6 +181,15 @@ static partial class AccessApi
     static void MapOperations(RouteGroupBuilder group)
     {
         var routes=group.MapGroup("/{id:guid}/operations");
+        routes.MapGet("/changes",(HttpContext c,Guid id)=>Results.Ok(Db(c).DeploymentList(id,Actor(c))));
+        routes.MapGet("/changes/source/{issue:int}",(HttpContext c,Guid id,int issue,string? version)=>
+            Results.Ok(Db(c).DeploymentSources(id,Actor(c),issue,version)));
+        routes.MapGet("/changes/{number:int}",(HttpContext c,Guid id,int number)=>
+            Results.Ok(Db(c).DeploymentDetail(id,Actor(c),number)));
+        routes.MapPost("/changes",(HttpContext c,Guid id,OpsDeploymentInput input)=>
+            Results.Ok(Db(c).RecordDeployment(id,Actor(c),0,input)));
+        routes.MapPost("/changes/{number:int:min(1)}",(HttpContext c,Guid id,int number,OpsDeploymentInput input)=>
+            Results.Ok(Db(c).RecordDeployment(id,Actor(c),number,input)));
         routes.MapGet("/incidents/{number:int}/work",(HttpContext c,Guid id,int number,int? lookup)=>
             Results.Ok(Db(c).IncidentWork(id,Actor(c),number,lookup)));
         routes.MapPost("/incidents/{number:int}/work",(HttpContext c,Guid id,int number,WorkConnection input)=>
