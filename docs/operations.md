@@ -11,7 +11,7 @@ Run commands from the repository root. Start with the local stack and add only t
 | Review a change | [Pull requests](#managing-pull-requests-from-issues) · [One-issue MCP check](#check-one-issue-through-mcp) · [Review stages](#separate-ai-and-human-reviews) |
 | Connect tools | [GitHub issues](#importing-and-linking-github-issues) · [REST and MCP](#rest-and-mcp-integrations) · [Permission API](#permission-api-scope) |
 | Reproduce a bug | [Windows preflight](#preflight-checks-on-windows-devices) · [Record a sample](#recording-a-synthetic-apps-save-operation-with-windows-kit) · [Replay](#replay-queue) |
-| Operate and recover | [Incidents](#responding-to-incidents) · [Monitoring](#receiving-monitoring-alerts) · [Investigations and fixes](#linking-an-investigation-and-its-fixes) · [Analysis](#reviewing-evidence-and-preventing-a-recurrence) · [Runbooks](#reading-git-runbooks) · [Changes](#managing-changes-and-operational-checks) · [Storage](#startup-order-and-storage) · [Audit](#system-audit) · [Evidence](#evidence-protection) · [Recovery and tests](#shutdown-recovery-and-verification) |
+| Operate and recover | [Incidents](#responding-to-incidents) · [Monitoring](#receiving-monitoring-alerts) · [Services and SLA](#services-and-sla) · [Investigations and fixes](#linking-an-investigation-and-its-fixes) · [Analysis](#reviewing-evidence-and-preventing-a-recurrence) · [Runbooks](#reading-git-runbooks) · [Changes](#managing-changes-and-operational-checks) · [Storage](#startup-order-and-storage) · [Audit](#system-audit) · [Evidence](#evidence-protection) · [Recovery and tests](#shutdown-recovery-and-verification) |
 
 ## Start the stack
 
@@ -605,3 +605,25 @@ Use the endpoint shown with the key, `POST /api/projects/{project}/operations/al
 Use a stable, non-secret occurrence ID and a signal name. Each identifier and the final reference segment must start with an ASCII letter or digit and use only letters, digits, underscores and hyphens (64 characters maximum). Keep logs and metrics in the monitor. A reader follows the link using their own access. Demiglace never requests the target. Severity is `critical`, `major` or `minor`. A request is limited to 4 KiB. Retry timeouts with exactly the same event. An identical replay returns the original result with `duplicate` set. Reusing its ID with other content returns 409.
 
 Consecutive `firing` events within five minutes on the same source and signal share an incident. An operator's recovery confirmation ends that episode. A fresh firing then opens a recurrence. Notifications over fifteen minutes late and arrivals out of order carry separate flags. Historical signals, `unavailable` (monitor could not retrieve the observation) and `recovered` never change the response or complete follow-up. Use the chronological receipt history or expand **Monitoring** on an incident to check the original time, flag, severity and reference. Older events load above the current page.
+
+## Services and SLA
+
+Open **Operations → Services & SLA** as a project member. Select a team, then choose **My recurring tasks** or **Needs attention**. Unresolved incidents, unassigned work, overdue deadlines, failed or missed tasks and SLA alerts bring a service to the top of the list. Refresh the page to recalculate time-dependent values. The summary counts an incident once if either target needs attention. It covers unresolved incidents and detections from the last 30 days. Open a service for its full history.
+
+### Record a service configuration
+
+Members with both project management and write access can register and revise configurations. Use the exact service and environment labels used by the incident and monitoring forms. This pair stays fixed. For each service record its team, running version, component names and versions, and a reason for the change. For instance, enter `worker = v3` on one line and `data schema = v7` on the next. Select the existing services it depends on. Each change creates a revision effective at the time of saving. Add a trusted HTTPS link such as `https://inventory.example.org/assets/relay-prod` if an external configuration register is authoritative. Members open it with their own access. Keep credentials and signed links in your secrets manager.
+
+Open **Configuration and SLA at incident time** on an incident to see the configuration effective at occurrence, falling back to detection when the start time is unknown. A missing record stays unknown. The view shows the components, direct dependencies and potentially affected services, including indirect dependencies. A path through a service indicates a possible impact. Check the actual symptoms. Follow **Open current configuration and tasks** to compare the service today. Later revisions never replace the historical view.
+
+### Read the time targets
+
+Enter targets in seconds from detection to the first response and the first confirmed recovery. Select a daily interval by whole UTC hour. The start is inclusive and the end is exclusive. For continuous measurement select 0 to 24 and **Daily**. For business hours use **Mon–Fri** and set the hours in UTC. An optional dated exclusion takes a start, an end and a reason. Enter exclusion times in the browser's local time zone. Only the overlap with the measurement window is excluded.
+
+The app compares elapsed time before rounding up the displayed seconds. Meeting the exact target counts as **Met**. An outstanding response is pending or overdue. A recorded result is met or exceeded. No applicable configuration or inconsistent times produce **Not measurable**. A recurrence on the same incident keeps its first milestones. A new incident has its own clock.
+
+### Manage recurring work
+
+Use **Add recurring task** to set a procedure, success conditions, an assignee, a first deadline in local time and an interval in elapsed hours. To replace a schedule, stop it with a reason and create a new one. Previous outcomes remain available. Demiglace tracks these operations without running them.
+
+An assignee or manager records a success or failure with a result and either observed evidence or an accessible attachment ID. The evidence file, result and supporting text are hidden if the file cannot be read. A manager can hand off an open cycle. When a deadline has passed, record a late result or mark the cycle missed with a reason. Each entry resolves one cycle. Future deadlines stay anchored to the original schedule. Multiple overdue cycles remain visible until individually accounted for.
