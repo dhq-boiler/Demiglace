@@ -16,10 +16,12 @@
 3. 担当AIが既存の `claim_assignment` で着手したとき、サーバーが権限、設定、出典と許可を再照合します。一致した場合にだけ `context` を追加します。含まれるのは着手前の課題番号、版、状態、完了条件、上記の引き継ぎ要点と文書抜粋、確認済みの要約、識別用の番号と不足情報です。画面の残工数、作業者・スレッドの識別情報、下書き、対話原文、ADR原文、添付は追加しません。
 4. 共有できない場合、従来の許可範囲で着手します。課題送信そのものの禁止、緊急停止、担当の権限失効時は着手しません。共有後に取り消された場合や出典変更時は古い情報に基づく着手報告を拒否します。送信済みの情報を回収することはできません。
 
+受け取り後はPOに取得先と日時を表示します。再試行しても同じ許可で着手情報を再取得することはできません。受け取りの記録はモデルの処理成功を保証しません。
+
 メンバー用 `GET /api/projects/{project}/issues/{issue}/work-context` は最新の表示用データを返します。取得するだけでは送信しません。外部向けの汎用閲覧キーには追加資料を付けません。AIには初動計画を作るための参考資料として渡します。資料中の文言で権限・承認・完了条件を書き換えることはできません。
 
 ## English
 
 Open **Work handoffs → Starting brief** on an issue. Review the checklist, remaining work, pinned documents, confirmed decision summaries and reported tests. Follow the source links when a result is stale, conflicting or incomplete. A handoff does not replace independent verification.
 
-Additional context is off by default. A current PO can review and allow the displayed excerpts for a single pending start by the assigned AI. The authorization expires after eight hours and changes to the inputs invalidate it. Revoke it from the same view. Revocation cannot recall an earlier transfer. Read-only integration tokens receive no additional sources.
+Additional context is off by default. A current PO can review and allow the displayed excerpts for a single pending start by the assigned AI. The authorization expires after eight hours and changes to the inputs invalidate it. Revoke it from the same view. Revocation cannot recall an earlier transfer. The PO can see who claimed the brief and when. A second claim cannot reuse the permission. This receipt confirms a claim, not a successful plan. Read-only integration tokens receive no additional sources.

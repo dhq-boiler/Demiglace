@@ -8,7 +8,8 @@ record StartingResult(int Number,int IssueVersion,int? Previous,string Artifact,
     bool Older,bool Conflict);
 record StartingBrief(int Number,int Revision,string State,string[] Conditions,StartingResult[] Handoffs,
     StartingDecision[] Decisions,string[] Gaps);
-record StartingShare(int Version,Guid Actor,Guid Term,string? Digest,DateTimeOffset Until);
+record StartingShare(int Version,Guid Actor,Guid Term,string? Digest,DateTimeOffset Until,
+    DateTimeOffset? ClaimedAt=null,string? Recipient=null);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record StartingEdit(int Version,string? Digest,bool Confirmed);
 
@@ -140,18 +141,28 @@ sealed partial class Store
                 $"v{share.Version} issue v{item.Revision} {edit.Digest}");
         }
         return new {brief,item.Fields.Title,item.Fields.Body,item.Fields.Expected,item.Fields.RemainingHours,
-            share=owner?new {share.Version,share.Until,allowed=StartingValid(p,share,digest),digest,
+            share=owner?new {share.Version,share.Until,share.ClaimedAt,share.Recipient,
+                allowed=share.ClaimedAt==null && StartingValid(p,share,digest),digest,
                 assigned=job?.Target.Name,canRevoke=share.Digest!=null}:null};
     }
 
-    (StartingBrief? Data,string? Pin) AssignmentBrief(Project p,Issue item,AssignmentJob job)
+    (StartingBrief? Data,string? Pin) AssignmentBrief(Project p,Issue item,AssignmentJob job,bool claim=false)
     {
         var share=StartingPermission(p.Id,item.Id);
         if(share.Digest==null || !DocumentReviewer(p,job.Target.Owner,"read") ||
             !IssueTransferAllowed(p.Id,item) || AiControl(p.Id,item.Id).Stopped)return (null,null);
         var brief=StartBrief(p.Id,item);
         var digest=StartingDigest(p,item,job,brief);
-        return StartingValid(p,share,digest) && SafeStart(brief,item)?(brief,digest):(null,null);
+        if(!StartingValid(p,share,digest) || !SafeStart(brief,item))return (null,null);
+        if(claim)
+        {
+            // Retain the digest so that a later report can still be checked after one delivery.
+            if(share.ClaimedAt!=null)return (null,null);
+            var receipt=share with {ClaimedAt=DateTimeOffset.UtcNow,Recipient=job.Target.Name};
+            Save(StartingPath(p.Id,item.Id),receipt);
+            Log(p.Id,job.Target.Owner,"context.claimed",item.Id,$"v{share.Version} issue v{item.Revision} {job.Target.Name}");
+        }
+        return (brief,digest);
     }
 }
 

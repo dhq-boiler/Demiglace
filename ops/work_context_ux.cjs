@@ -1,12 +1,12 @@
 'use strict'
 const assert=require('node:assert/strict')
 const {chromium}=require('playwright-core')
-const {url,project,issue,planner,reader}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+const {url,project,issue,planner,reader,receipt}=JSON.parse(require('node:fs').readFileSync(0,'utf8'))
 assert.equal(new URL(url).hostname,'127.0.0.1')
 ;(async()=>{
   const browser=await chromium.launch({channel:'chrome'})
   try{
-    for(const [lang,theme,width,key] of [['en','dark',360,reader],['ja','light',1360,planner]]){
+    for(const [lang,theme,width,key] of [['en','dark',360,receipt?planner:reader],['ja','light',1360,planner]]){
       const ctx=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width,height:825},reducedMotion:width===360?'reduce':'no-preference'})
       await ctx.addInitScript(([lang,theme])=>{
         localStorage.setItem('demiglace.language',lang)
@@ -28,6 +28,16 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
       await start()
       const pane=page.locator('dialog.handoffDesk')
       const text=await pane.innerText()
+      if(receipt){
+        const msg=await pane.locator('.briefReceipt').innerText()
+        assert.match(msg,/plan-dev/)
+        assert.match(msg,lang==='en'?/cannot be used again/:/再取得はできません/)
+        assert.equal(await pane.locator('#allowStartingContext').count(),0)
+        assert(await pane.evaluate(x=>x.scrollWidth<=x.clientWidth+1))
+        assert.deepEqual(errors,[])
+        await ctx.close()
+        continue
+      }
       assert.match(text,/Keep the local store/)
       assert.match(text,/Only one record after reconnect/)
       assert.match(text,/Do not create duplicate/)

@@ -1,6 +1,7 @@
 """A fresh assignment gets only the current, authorized brief. The model is a local stub."""
 import json
 from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
 import ssl
 from unittest.mock import patch
 from urllib.request import Request, urlopen
@@ -130,10 +131,21 @@ def exercise(compose, override, url, key, call):
     browser_test("work_context_ux.cjs", url=url, project=project, planner=po, reader=reader, issue=first["number"])
     assert brief(first)["share"]["allowed"]
     approve(first, info, status=409)
-    job = agent("claim")
-    assert job["available"] and job["context"] == packet and not agent("claim")["available"]
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        pair = list(pool.map(agent, ["claim", "claim"]))
+    job, = [x for x in pair if x["available"]]
+    assert job["context"] == packet and pair.count({"available":False}) == 1
+    assert agent("claim") == {"available":False}
+    receipt = brief(first)["share"]
+    assert not receipt["allowed"] and not receipt["digest"] and receipt["claimedAt"]
+    assert receipt["recipient"] == target["name"] and not brief(first, reader).get("share")
+    current = brief(first)
+    current["share"]["digest"] = info["share"]["digest"]
+    approve(first, current, status=409)
+    calls = []
     from assignment_agent import draft
     def mock(args, **kw):
+        calls.append(args)
         prompt = kw["input"].decode()
         assert "Keep the local store" in prompt and "Test offline" in prompt
         assert all(x not in prompt for x in [uid, token, job["issue"], "NEVER-COPY", "SYNTHETIC-PRIVATE-ORIGINAL"])
@@ -142,7 +154,13 @@ def exercise(compose, override, url, key, call):
             verification="One note", questions="None")), encoding="utf8")
     with patch("assignment_agent.subprocess.run", side_effect=mock):
         report = draft(job, "local-stub")
+    assert len(calls) == 1
     agent("report", report)
+    agent("report", report, 409)
+    assert agent("claim") == {"available":False}
+    assert receipt == brief(first)["share"]
+    browser_test("work_context_ux.cjs", url=url, project=project, planner=po, issue=first["number"], receipt=True)
+    print("PASS G4 one PO authorization: two competing claims delivered one brief, one unavailable; both retries before and after report unavailable; one planner call, duplicate report rejected, receipt unchanged")
     print("PASS G4 only the assigned AI receives one approved snapshot via the actual claim and isolated planning input")
     second = task()
     old = record(second, "Discard this summary")
