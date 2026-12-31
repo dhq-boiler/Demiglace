@@ -61,6 +61,7 @@ sealed partial class Store
             "inventory-stale"=>"残存資源の照会が60秒以上途絶",
             "heartbeat"=>"管理処理の応答なし",
             "cleanup-failed"=>"回収に失敗",
+            "resources-present" when rehearsal=>"残存資源を検出",
             "creation-unknown"=>"VMの起動結果が不明。再送せず監視記録と残存資源を確認してください",
             "vm-held"=>"VM終了の送信を保留。台帳・保管庫・資源を照合してください",
             "vm-unknown"=>"VM終了の受付結果が不明。再送せず操作履歴を確認してください",
@@ -105,6 +106,9 @@ sealed partial class Store
             alert.Observed!=null || alert.FirstEmpty!=null || alert.CreationSettled))throw new Denied(400);
         if(alert.ElapsedSeconds<0 || alert.At==default || alert.Remaining is not {Length:<=6} ||
            alert.Remaining.Any(x=>x is not ("Vm" or "Disk" or "NetworkInterface" or "Address" or "Snapshot" or "Unknown")))
+            throw new Denied(400);
+        if(alert.Reason=="resources-present" &&
+            (target.Provider is not ("azure" or "gcp") || !alert.Remaining.Any(kind=>kind!="Unknown")))
             throw new Denied(400);
         var key=target.RehearsalQuote is Guid quote
             ? RecoveryPrefix(project,target.Issue,alert.Attempt,target.Run,quote)+"/"+alert.Reason

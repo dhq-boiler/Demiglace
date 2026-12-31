@@ -109,6 +109,23 @@ except ReportedStop:
 
 
 class InventoryContinuity(unittest.TestCase):
+    def test_residual_observation_and_unknown_inventory_are_distinct(self):
+        for provider,reason in (("aws","cleanup-failed"),("azure","resources-present"),("gcp","resources-present")):
+            with self.subTest(provider=provider):
+                scope = dict(attempt="trial",run="run",region="test",provider=provider)
+                clean = dict(scope,complete=True,creationSettled=True,remaining=[])
+                alerts = []
+                output = StringIO()
+                unknown = "cleanup-failed" if provider=="aws" else "invalid-input"
+                with patch("rehearsal_monitor.time.monotonic",return_value=0) as clock, redirect_stdout(output):
+                    def inventory():
+                        for tick,remaining in [(0,[]),(30,["Disk"]),(31,["Unknown"]),(32,[]),(61,[]),(62,[])]:
+                            clock.return_value = tick
+                            yield json.dumps(dict(clean,remaining=remaining))
+                    observe_inventory(scope,inventory(),lambda _,a:alerts.append(a))
+                self.assertEqual([(a["reason"],a["remaining"],a["elapsedSeconds"]) for a in alerts],
+                                 [(reason,["Disk"],30),(unknown,["Unknown"],31),("closed",[],62)])
+
     def test_invalid_scan_cannot_confirm_or_forward_untrusted_values(self):
         scope = dict(attempt="trial",run="run",region="test",provider="azure")
         clean = dict(scope,complete=True,creationSettled=True,remaining=[])

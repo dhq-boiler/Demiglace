@@ -42,11 +42,13 @@ public sealed partial class FleetInventory
             {
                 if(reportedFirstEmpty!=null)
                 {
-                    var incomplete=!scan.Inventory.CompleteInventory || !scan.Inventory.CreationSettled;
-                    string[] remaining=incomplete?["Unknown"]:scan.Inventory.Resources
+                    var complete=scan.Inventory.CompleteInventory && scan.Inventory.CreationSettled;
+                    string[] remaining=complete?scan.Inventory.Resources
                         .Select(resource=>resource.Kind==ResourceKind.Other?"Unknown":resource.Kind.ToString())
-                        .Distinct().ToArray();
-                    pendingInvalidation=(incomplete?"invalid-input":"cleanup-failed",remaining,clock.GetUtcNow());
+                        .Distinct().ToArray():[];
+                    var present=remaining.Any(kind=>kind!="Unknown");
+                    pendingInvalidation=(present?"resources-present":"invalid-input",
+                        present?remaining:["Unknown"],clock.GetUtcNow());
                     await InvalidateEmptyAsync(monitor,elapsedSeconds,token);
                 }
                 return false;

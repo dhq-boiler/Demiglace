@@ -671,8 +671,8 @@ monitor.run(json.loads(sys.stdin.readline()),sys.stdin)
         def interruption():
             return api(ledger+"/history",actor=auditor)["items"][0]["lastInterruption"]
         disk=interruption()
-        assert disk["remaining"]==["Disk"] and disk["reason"]=="cleanup-failed"
-        screen(auditor=auditor,trial=api(path),warning="ディスク")
+        assert disk["remaining"]==["Disk"] and disk["reason"]=="resources-present"
+        screen(auditor=auditor,trial=api(path),warning="残存資源を検出")
         api(path,dict(action="released",revision=3),409)
         assert scan(inventory)=="observing"
         assert scan(dict(inventory,complete=False))=="uncertain"
@@ -695,7 +695,8 @@ monitor.run(json.loads(sys.stdin.readline()),sys.stdin)
     assert archived["trial"]["attempt"] == final["attempt"]
     assert previous["recoveryWarnings"] == initial["recoveryWarnings"] == []
     reasons = [w["reason"] for w in archived["recoveryWarnings"]]
-    assert reasons.count("cleanup-failed") == reasons.count("invalid-input") == 1
+    assert reasons.count("resources-present") == reasons.count("invalid-input") == 1
+    assert "cleanup-failed" not in reasons
     assert len(reasons) == len(set(reasons)) and "closed" not in reasons
     print("PASS warnings preserved once per reason and isolated from both superseded reservations")
     for item in history["items"]:

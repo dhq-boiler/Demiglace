@@ -7,13 +7,16 @@ assert(Number.isInteger(port))
   try{
     for(const width of (held||preflight==='expires')?[1360]:[1360,375]){
       const mobile=width===375
+      const resourceWarning=warning==='残存資源を検出'
+      const english=resourceWarning&&mobile
       const p=await browser.newPage({ignoreHTTPSErrors:true,viewport:{width,height:900},
         reducedMotion:mobile?'reduce':'no-preference'})
       p.setDefaultTimeout(9000)
       const errors=[]
       p.on('pageerror',e=>errors.push(e.message))
+      if(english)await p.addInitScript(()=>localStorage.setItem('demiglace.language','en'))
       await p.goto('https://127.0.0.1:'+port+'/members.html#issues')
-      await p.fill('#key',mobile&&!approve?auditor:owner)
+      await p.fill('#key',mobile&&!approve&&!resourceWarning?auditor:owner)
       await p.press('#key','Enter')
       await p.waitForSelector('#home:not([inert])')
       const budget=async()=>{
@@ -113,10 +116,27 @@ assert(Number.isInteger(port))
       if(warning){
         await budget()
         const text=await row.locator('.trialInterruption').innerText()
-        assert(text.includes(warning)&&text.includes('日本時間'))
-        if(warning!=='ディスク')assert(!text.includes('ディスク'))
+        const expected=english?'Remaining resources detected':warning
+        assert(text.includes(expected)&&text.includes(english?'(JST)':'日本時間'))
+        if(resourceWarning){
+          assert(text.includes(english?'Disk':'ディスク'))
+          assert(!text.includes(english?'Cleanup failed':'回収に失敗'))
+        }else assert(!text.includes('ディスク'))
         assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
-        await row.screenshot({path:'artifacts/57-interruption-'+width+'.png',animations:'disabled'})
+        const capture=resourceWarning?'65-resources-':'57-interruption-'
+        await row.screenshot({path:'artifacts/'+capture+width+'.png',animations:'disabled'})
+        if(resourceWarning){
+          if(mobile)await p.click('#menuToggle')
+          await p.click('#railNav a[data-page="inbox"]')
+          const notice=p.locator('#notices').getByText(expected,{exact:false})
+          await notice.waitFor()
+          const message=await notice.innerText()
+          assert(message.includes(english?'Cloud test environment':'クラウド試験環境'))
+          assert(message.includes(english?' / Attempt ':' ／ 試行 '))
+          assert(!message.includes('AWS'))
+          assert(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+          await notice.screenshot({path:'artifacts/65-notice-'+width+'.png',animations:'disabled'})
+        }
         console.log('PASS latest monitoring interruption',warning,width)
         await p.close()
         continue

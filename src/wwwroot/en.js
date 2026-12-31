@@ -3293,6 +3293,8 @@ const dgEnglish={
   "照会結果が不完全": "Incomplete query result",
   "照会結果に矛盾": "Inconsistent query result",
   "回収に失敗": "Cleanup failed",
+  "残存資源を検出": "Remaining resources detected",
+  "クラウド試験環境": "Cloud test environment",
   "再確認が必要": "Recheck required",
   "空確認をやり直す理由　": "Reason for repeating the empty-resource check　",
   " ／ 報告された資源　": " / Reported resources　",

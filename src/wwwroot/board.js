@@ -528,6 +528,15 @@ function switchView(next){
 }
 el('listView').onclick=()=>switchView(false)
 el('boardView').onclick=()=>switchView(true)
+function noticeMessage(n){
+  if(n.action!=='recovery')return [n.action.startsWith('go:')?dgText('状態変更'):actions[n.action],n.by]
+  const parts=n.by.split(' ／ ')
+  const provider=parts[1]
+  if(provider!=='azure'&&provider!=='gcp')return [actions.recovery,n.by]
+  parts[0]=dgText(parts[0])
+  const by=parts.join(' ／ ').replace(' ／ 試行 ',dgText(' ／ 試行 '))
+  return [dgText('クラウド試験環境'),by]
+}
 async function loadInbox(before){
   const version=++inboxVersion
   const data=await api('/'+selected+'/notifications'+(before?'?before='+before:''))
@@ -546,7 +555,8 @@ async function loadInbox(before){
         dutyAccess(dutyRoles).pulls?prDesk.link(n.version,dgText('PR を開く')):detailButton(x))
       continue
     }
-    row('notices',(seq>data.seen?dgText('未読　'):'')+(n.action.startsWith('go:')?dgText('状態変更'):actions[n.action])+(n.version?dgText(' ／ 手順 v')+n.version:'')+' ／ '+n.by+' ／ '+new Date(n.at).toLocaleString(dgPreferences.locale),detailButton(x))
+    const [action,by]=noticeMessage(n)
+    row('notices',(seq>data.seen?dgText('未読　'):'')+action+(n.version?dgText(' ／ 手順 v')+n.version:'')+' ／ '+by+' ／ '+new Date(n.at).toLocaleString(dgPreferences.locale),detailButton(x))
   }
   if(!data.total) list.textContent=documentAlerts.noIssues
 }

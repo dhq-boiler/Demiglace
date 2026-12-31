@@ -61,22 +61,24 @@ sealed partial class Store
     }
 
     static bool BreaksEmptySequence(RecoveryAlert alert) =>
-        alert.Reason is "invalid-input" or "inventory-stale" or "contradictory-inventory" or "creation-unknown" ||
+        alert.Reason is "invalid-input" or "inventory-stale" or "contradictory-inventory" or "creation-unknown" or "resources-present" ||
         // An unknown remainder after failed cleanup invalidates the scan. A missed heartbeat alone does not.
         (alert.Reason=="cleanup-failed" && alert.Remaining.Length!=0) ||
         alert.Remaining.Any(kind=>kind!="Unknown");
 
     const int EmptyScanIntervalSeconds=30;
+    static readonly TimeSpan ClosureFreshness=TimeSpan.FromSeconds(30);
 
     void ApplyMonitor(RecoveryBinding target,RecoveryAlert alert)
     {
         var trial=Load<TrialReservation>(AttemptKey(target.Attempt))??throw new Denied(409);
         CheckMonitor(trial,target);
+        var now=DateTimeOffset.UtcNow;
         var earliest=trial.SubmittedAt;
         // A held backup may have no dispatch time. Pre-restore scans cannot close the restored slot.
         if(target.Provider!="aws" && Load<TrialRestore>(SandboxLedger+"restored") is {} restore &&
             trial.HeldAt<=restore.At && (earliest==null || earliest<restore.At))earliest=restore.At;
-        if(earliest is not {} submitted || alert.At<submitted || alert.At>DateTimeOffset.UtcNow)
+        if(earliest is not {} submitted || alert.At<submitted || alert.At>now)
             throw new Denied(409);
         if(alert.Reason=="deadline" && alert.At<trial.Deadline)throw new Denied(409);
         // A delayed warning remains auditable but must never reclaim another trial's slot.
@@ -90,12 +92,13 @@ sealed partial class Store
             // The periodic sweep may not have run yet after a restart.
             if(Load<MonitorWatch>(WatchKey(trial.Attempt)) is {} watch &&
                (watch.FirstEmpty==null || watch.FirstEmpty!=alert.FirstEmpty || alert.Observed<watch.Last ||
-                DateTimeOffset.UtcNow-watch.Last>=SilenceLimit))throw new Denied(409);
+                now-watch.Last>=SilenceLimit))throw new Denied(409);
             if((target.Provider!="aws" && !alert.CreationSettled) ||
                 alert.Remaining.Length!=0 || alert.FirstEmpty is not {} first || first<submitted ||
                 last!=null && first<=last.At ||
                 alert.Observed is not {} observed || observed-first<TimeSpan.FromSeconds(EmptyScanIntervalSeconds) ||
-                observed>alert.At || alert.At-observed>=TimeSpan.FromSeconds(30))throw new Denied(409);
+                observed>alert.At || alert.At-observed>=ClosureFreshness ||
+                (target.Provider!="aws" && now-observed>=ClosureFreshness))throw new Denied(409);
             Save(BalanceKey(trial.Month),ReleaseTrial(trial,Balance(trial.Month)));
             next=next with {State="pending",ConfirmedAt=observed};
         }

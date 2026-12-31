@@ -236,7 +236,15 @@ def observe_inventory(scope, scans, post, progress=None):
             print("uncertain",flush=True)
         elif remaining:
             first = None
-            post("recovery-alerts",dict(report,reason="cleanup-failed",remaining=remaining))
+            if scope.get("provider") in ("azure","gcp"):
+                if all(kind=="Unknown" for kind in remaining):
+                    post("recovery-alerts",dict(report,reason="invalid-input",remaining=["Unknown"]))
+                    print("uncertain",flush=True)
+                    continue
+                reason = "resources-present"
+            else:
+                reason = "cleanup-failed"
+            post("recovery-alerts",dict(report,reason=reason,remaining=remaining))
             print("blocked",flush=True)
         elif stale:
             # A scan at the warning timestamp cannot also start the new clean sequence.

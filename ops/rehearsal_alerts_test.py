@@ -34,6 +34,7 @@ def wait_for_schedule(config):
 def outage(config, submit, capacity, project, root, path, ledger, held):
     assert project == stack.source and project.startswith("dgdispatch")
     scope = {k:config[k] for k in SCOPE}
+    reason = "resources-present" if scope["provider"] in ("azure","gcp") else "cleanup-failed"
     empty = dict(scope, complete=True, creationSettled=True, remaining=[])
     before = stack.api(root+"/notifications")["total"]
     secret = secrets.token_hex(32)
@@ -44,7 +45,7 @@ def outage(config, submit, capacity, project, root, path, ledger, held):
             with alert_relay(config, folder, dest) as routed:
                 def delivered():
                     with transaction(routed["outbox"]) as db:
-                        return db.execute("SELECT admin,hook FROM alarm WHERE reason='cleanup-failed'").fetchone()
+                        return db.execute("SELECT admin,hook FROM alarm WHERE reason=?", (reason,)).fetchone()
                 with monitored_rehearsal(routed, submit, capacity) as (scan, state):
                     assert state == "unknown" and scan(empty) == "observing"
                     wait_for_schedule(routed)
@@ -54,10 +55,10 @@ def outage(config, submit, capacity, project, root, path, ledger, held):
                     wait_for(lambda: hook.events)
                     assert delivered() == (0,0)
                     key, alarm = hook.events[0]
-                    assert key == scope["attempt"].replace("-","")+"-cleanup-failed"
+                    assert key == scope["attempt"].replace("-","")+"-"+reason
                     assert set(alarm) == set(scope) | {"reason","remaining","at","elapsedSeconds"}
                     assert all(alarm[k] == v for k,v in scope.items())
-                    assert alarm["remaining"] == ["Disk"] and alarm["reason"] == "cleanup-failed"
+                    assert alarm["remaining"] == ["Disk"] and alarm["reason"] == reason
                     hook.status = 204
                     wait_for(lambda: delivered() == (0,1))
                     assert len(hook.events) >= 2 and all(pair == (key,alarm) for pair in hook.events)
@@ -102,6 +103,20 @@ class Delivery(unittest.TestCase):
         initialize(self.path, self.binding)
         self.body = dict(reason="cleanup-failed", at="2026-12-28T10:00:00+00:00",
                          remaining=["Disk"], elapsedSeconds=5)
+
+    def test_resource_presence_requires_a_known_kind_before_delivery(self):
+        arm(self.path)
+        for remaining in ([],["Unknown"],["private-id"],[{}]):
+            with self.subTest(remaining=remaining),self.assertRaises(ValueError):
+                warn(self.path,dict(self.body,reason="resources-present",remaining=remaining))
+        with transaction(self.path) as db:
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM alarm").fetchone(),(0,))
+        event = dict(self.body,reason="resources-present",remaining=["Disk","Unknown"])
+        warn(self.path,event)
+        with patch("rehearsal_alerts.pinned_post") as post:
+            self.assertTrue(deliver(self.admin,self.path,self.hook,"admin"))
+            post.assert_called_once_with(self.admin,"/api/projects/recovery-alerts",
+                {**{k:self.admin[k] for k in SCOPE},**event})
 
     def test_restarted_relay_uses_only_accepted_deadline_despite_recent_progress(self):
         times = dict(submittedAt="1970-01-01T00:01:40+00:00", deadline="1970-01-01T00:02:14+00:00")

@@ -17,7 +17,7 @@ from uuid import UUID
 
 
 RESOURCE_KINDS = frozenset(("Vm", "Disk", "NetworkInterface", "Address", "Snapshot", "Unknown"))
-WARNINGS = frozenset(("cleanup-failed", "invalid-input", "inventory-stale", "monitor-unreachable",
+WARNINGS = frozenset(("cleanup-failed", "resources-present", "invalid-input", "inventory-stale", "monitor-unreachable",
                       "monitor-stopped", "deadline", "deadline-unavailable"))
 SCOPE = ("attempt", "run", "region", "provider")
 
@@ -109,7 +109,9 @@ def checked(body):
     reason = body["reason"]
     remaining = body["remaining"]
     if (reason not in WARNINGS or type(remaining) is not list or not 1 <= len(remaining) <= 6 or
-            not all(x in RESOURCE_KINDS for x in remaining) or type(body["elapsedSeconds"]) is not int or
+            not all(isinstance(x,str) and x in RESOURCE_KINDS for x in remaining) or
+            reason=="resources-present" and all(x=="Unknown" for x in remaining) or
+            type(body["elapsedSeconds"]) is not int or
             not 0 <= body["elapsedSeconds"] <= 2147483647 or
             datetime.fromisoformat(body["at"]).tzinfo is None):
         raise ValueError("Invalid warning")

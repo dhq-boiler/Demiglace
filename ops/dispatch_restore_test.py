@@ -76,7 +76,7 @@ def bind(stack, binding):
                    input=json.dumps(binding),text=True,check=True)
 
 
-def confirm(path, binding, token, restored, handoff):
+def confirm(path, binding, token, restored, handoff, *, late_closure=False):
     def stamp():
         return datetime.now(timezone.utc).isoformat()
     def report(data, status):
@@ -85,12 +85,19 @@ def confirm(path, binding, token, restored, handoff):
     first=datetime.now(timezone.utc)
     rev=record["revision"]
     base={k:binding[k] for k in ("provider","attempt","run","region")}
-    alert=dict(base,reason="cleanup-failed",remaining=["Disk"],elapsedSeconds=0,at=stamp(),observed=None)
+    alert=dict(base,reason="resources-present",remaining=["Disk"],elapsedSeconds=0,at=stamp(),observed=None)
     report(dict(alert,provider="azure" if base["provider"]=="gcp" else "gcp"),403)
     report(dict(alert,run=str(uuid4())),403)
     report({k:v for k,v in alert.items() if k!="provider"},403)
+    for remaining in ([],["Unknown"],["private-id"]):
+        report(dict(alert,remaining=remaining),400)
+    assert api(path)==record and api(ledger)["balance"]["reserved"]==record["heldYen"]
     report(alert,204)
     report(alert,204)
+    history=api(ledger+"/history?withRecovery=true")["items"][0]
+    assert history["lastInterruption"]["reason"]=="resources-present"
+    assert history["lastInterruption"]["remaining"]==["Disk"]
+    assert [w["reason"] for w in history["recoveryWarnings"]].count("resources-present")==1
     gap=dict(alert,reason="invalid-input",remaining=["Unknown"],at=stamp())
     report(gap,204)
     after_disk=stamp()
@@ -100,7 +107,7 @@ def confirm(path, binding, token, restored, handoff):
         report(warning,204)
     after_gap=stamp()
     time.sleep(.02)
-    uncertain=dict(alert,at=stamp(),remaining=["Unknown"])
+    uncertain=dict(alert,reason="cleanup-failed",at=stamp(),remaining=["Unknown"])
     for warning in (uncertain,alert,uncertain):
         report(warning,204)
     unregistered_empty=stamp()
@@ -129,7 +136,23 @@ def confirm(path, binding, token, restored, handoff):
         report(dict(close,firstEmpty=unregistered_empty),409)
         assert api(path)==blocked and api(ledger)["balance"]["reserved"]==record["heldYen"]
         print("PASS",base["provider"],"closure cannot bypass first empty registration",flush=True)
-    assert api(ledger)["busy"]
+    before=api(ledger)
+    assert before["busy"] and before["balance"]["reserved"]==record["heldYen"]
+    if late_closure:
+        clean=datetime.now(timezone.utc)
+        if not restored:
+            api("/recovery-progress",dict(base,observed=clean.isoformat()),204,token)
+        observed=clean+timedelta(seconds=30)
+        delayed=dict(close,firstEmpty=clean.isoformat(),observed=observed.isoformat(),at=observed.isoformat())
+        # Stay within the watch window so delivery age alone determines whether this proof can release funds.
+        time.sleep(max(0,(observed+timedelta(seconds=30.2)-datetime.now(timezone.utc)).total_seconds()))
+        received=datetime.now(timezone.utc)
+        assert received-observed>=timedelta(seconds=30)
+        assert restored or received-clean<timedelta(seconds=72), "Missed the watch window for the delayed closure test"
+        report(delayed,409)
+        assert api(path)==blocked and api(ledger)==before
+        print("PASS",base["provider"],"late closure preserves the slot and balance",restored,flush=True)
+        report(dict(gap,at=stamp()),204)
     fixture=dict(Port=port,Pin=pin,Token=token,Project=project,Attempt=record["attempt"],
                  Quote=record["quote"],**handoff,Provider=base["provider"],
                  Held=record["heldYen"],Run=base["run"],Monitor=True,WatchSilence=not restored)
@@ -151,10 +174,16 @@ def confirm(path, binding, token, restored, handoff):
     assert confirmed["state"]=="pending" and confirmed["confirmedAt"]
     assert datetime.fromisoformat(confirmed["confirmedAt"])>datetime.fromisoformat(close["observed"])
     report(close,204)
+    if late_closure:
+        report(delayed,204)
     assert api(path)==confirmed
     print("PASS",base["provider"],"C# inventory to HTTPS closure, restored",restored,flush=True)
     result=api(path)
-    assert result["state"]=="pending" and not api(ledger)["busy"]
+    after=api(ledger)
+    assert result["state"]=="pending" and not after["busy"]
+    assert after["balance"]==dict(before["balance"],reserved=0,
+                                 pending=before["balance"]["pending"]+record["heldYen"],
+                                 remaining=before["balance"]["remaining"])
     print("PASS",base["provider"],"monitor identity, uncertain creation, manual denial, two scans, restored",restored,flush=True)
     return result["revision"]
 
@@ -194,7 +223,7 @@ def reserve(provider, monitor=None, monitor_token=None):
     return hold, fresh, spare
 
 
-def main(monitored, transfer=None, lookup_only=False, retained=False):
+def main(monitored, transfer=None, lookup_only=False, retained=False, *, late_closure=False):
     global owner, project, root, ledger
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
@@ -297,7 +326,7 @@ def main(monitored, transfer=None, lookup_only=False, retained=False):
             assert api(path)["state"]=="submitted"
             print("PASS",provider,"real client, fresh directories, duplicate refused",flush=True)
             if monitor:
-                revision=confirm(path,monitor,token,False,handoff)
+                revision=confirm(path,monitor,token,False,handoff,late_closure=late_closure)
                 del handoff
             else:
                 revision=api(path,dict(action="released",revision=2))["revision"]
@@ -335,7 +364,7 @@ def main(monitored, transfer=None, lookup_only=False, retained=False):
                         restored_packet=recover(store,binding)
                         if transfer:
                             restored_packet=transfer(binding,restored_packet)
-                    confirm(path,monitor,token,True,restored_packet)
+                    confirm(path,monitor,token,True,restored_packet,late_closure=late_closure)
                     del restored_packet
                 else:
                     assert api(path,dict(action="released",revision=2))["state"]=="pending"
@@ -354,6 +383,7 @@ if __name__=="__main__":
         parser=argparse.ArgumentParser()
         parser.add_argument("--monitored",action="store_true")
         parser.add_argument("--lookup-only",action="store_true",help="Stop after monitored acceptance before an operation ID is recorded")
+        parser.add_argument("--late-closure",action="store_true",help="Verify expired closure delivery before and after restore")
         mode=parser.add_mutually_exclusive_group()
         mode.add_argument("--transport",action="store_true")
         mode.add_argument("--retained",action="store_true",help="Replace the receiver and discard the dispatch journal before monitoring")
@@ -363,12 +393,13 @@ if __name__=="__main__":
             from functools import partial
             from handoff_peer_test import runtime, transport
             with runtime(args.peer) as image:
-                main(True,partial(transport,args.peer,image),args.lookup_only)
+                main(True,partial(transport,args.peer,image),args.lookup_only,late_closure=args.late_closure)
         elif args.transport:
             from handoff_transport_test import transfer
-            main(True,transfer,args.lookup_only)
+            main(True,transfer,args.lookup_only,late_closure=args.late_closure)
         else:
-            main(args.monitored or args.lookup_only or args.retained,lookup_only=args.lookup_only,retained=args.retained)
+            main(args.monitored or args.lookup_only or args.retained or args.late_closure,
+                 lookup_only=args.lookup_only,retained=args.retained,late_closure=args.late_closure)
     finally:
         compose(source,"down","-v","--rmi","local")
 

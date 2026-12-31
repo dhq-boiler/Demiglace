@@ -36,6 +36,8 @@ static partial class InventoryChecks
             }
             if(route!="/api/projects/recovery-alerts")throw new InvalidDataException("Wrong monitor route");
             var reason=body.GetProperty("reason").GetString()!;
+            if(reason=="resources-present" && body.GetProperty("remaining").Deserialize<string[]>() is not ["Disk"])
+                throw new InvalidDataException("Missing residual disk evidence");
             Reports.Add((reason,observed));
             if(reason=="closed")
             {
@@ -147,7 +149,7 @@ static partial class InventoryChecks
                 await Probe("first complete empty is sent as progress");
                 check(handler.FirstEmpty==clock.GetUtcNow(),"Web receives the local first empty timestamp");
                 await Probe("remaining disk invalidates the pair","disk");
-                check(handler.Reports[^1].Reason=="cleanup-failed" && handler.FirstEmpty==null,"Web clears its first scan after disk");
+                check(handler.Reports[^1].Reason=="resources-present" && handler.FirstEmpty==null,"Web clears its first scan after disk");
                 await Probe("empty after disk starts a new pair",advance:31);
                 await Probe("incomplete inventory invalidates the pair","incomplete");
                 check(handler.Reports[^1].Reason=="invalid-input" && handler.FirstEmpty==null,"Web clears first scan after incomplete inventory");
