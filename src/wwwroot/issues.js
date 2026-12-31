@@ -110,7 +110,7 @@ async function checkIssues(){
       el('viewPage').textContent=readerPage||data.more?(readerPage+1)+dgText(' ページ'):''
       listStamp=data.listStamp
       reloadList=false
-    }else await loadRefs(valid)
+    }else await loadRefs({live:valid})
   }catch{
     if(valid()){
       issueLanguage.unavailable()
@@ -124,7 +124,7 @@ for(const event of ['online','pageshow'])window.addEventListener(event,()=>obser
 document.addEventListener('visibilitychange',()=>observeIssues())
 window.addEventListener('pagehide',()=>{clearTimeout(watchTimer);watchController?.abort()})
 
-async function loadRefs(live){
+async function loadRefs({live,counts}={}){
   const generation=++listGeneration,root=issueRoot(),session=token
   const currentPage=()=>generation===listGeneration&&session===token&&issueRoot()===root&&
     (!live||(live()&&!busy&&!document.querySelector('dialog[open]')))
@@ -144,7 +144,7 @@ async function loadRefs(live){
     Object.assign(titles,data.translatedTitles)
     if(!data.more) break
   }
-  const restore=live&&rememberBoard()
+  const restore=counts?{counts}:live&&rememberBoard()
   if(!live||first.flow.revision!==issueFlow.revision||first.flow.reviewStages?.revision!==issueFlow.reviewStages?.revision)
     applyIssueFlow(first.flow,first.viewer)
   listAssignment={requirement:first.requirement,handoffRevision:first.handoffRevision}
@@ -415,18 +415,23 @@ async function openReport(id,keepActivity=false,scroll=true){
     moveFocus(id?el('issueHeading'):fields.namedItem('title'))
   }
 }
-el('loadIssues').onclick = ()=>run(async()=>{
-  await loadRefs()
-  await loadInbox()
-  if(!refs.length) return dgText('まだ課題がありません。')
-  if(current){
-    const ref=refs.find(x=>x.id===current.id)
-    if(ref?.revision!==current.revision || (ref?.tagRevision||0)!==issueTagRevision){
-      if(dirty) return dgText('編集中の課題に新しい版があります。入力を控えてから詳細を開き直してください。')
-      await openReport(current.id,true)
+el('loadIssues').onclick = async()=>{
+  // The list is inert during run(), so a replaced card cannot regain focus until it finishes.
+  const board=rememberBoard(),project=selected
+  let refreshed=false
+  await run(async()=>{
+    await loadRefs({counts:board.counts})
+    await loadInbox()
+    refreshed=true
+    if(!refs.length)return dgText('まだ課題がありません。')
+    if(current&&dirty){
+      const ref=refs.find(x=>x.id===current.id)
+      if(ref?.revision!==current.revision || (ref?.tagRevision||0)!==issueTagRevision)
+        return dgText('編集中の課題に新しい版があります。入力を控えてから詳細を開き直してください。')
     }
-  }
-})
+  })
+  if(refreshed&&page==='issues'&&project===selected)board.restore()
+}
 el('newIssue').onclick = ()=>run(async()=>{if(discardDraft()){await loadRefs();await openReport()}})
 form('report',async()=>{
   const images=await markdownImages()
