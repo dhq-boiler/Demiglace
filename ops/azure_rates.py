@@ -73,6 +73,7 @@ def select(page,region,now,*,spot=False):
             or not isinstance(page.get("Items"),list) or page["Count"]!=len(page["Items"])):
         raise ValueError("Incomplete Azure meter page")
     rates = {}
+    tiered = set()
     signatures = SPOT if spot else STANDARD
     purchase, priority = ("Spot","Spot") if spot else ("OnDemand","Regular")
     for row in page["Items"]:
@@ -84,7 +85,7 @@ def select(page,region,now,*,spot=False):
         name = signatures[actual]
         vm = name.startswith("Standard_")
         if (row.get("armRegionName")!=region or row.get("currencyCode")!="USD" or
-                row.get("type")!="Consumption" or row.get("tierMinimumUnits")!=0 or
+                row.get("type")!="Consumption" or
                 row.get("armSkuName")!=(name if vm else "") or
                 vm and row.get("isPrimaryMeterRegion") is not True):
             continue
@@ -92,11 +93,17 @@ def select(page,region,now,*,spot=False):
         end = instant(row["effectiveEndDate"]) if row.get("effectiveEndDate") is not None else None
         if start>now or end and end<=now:
             continue
-        if (isinstance(row["tierMinimumUnits"],bool) or row.get("purchase",purchase)!=purchase or
-                row.get("priority",priority)!=priority or
+        if (row.get("purchase",purchase)!=purchase or row.get("priority",priority)!=priority or
                 row.get("reservationTerm") or row.get("priceType","Consumption")!="Consumption"):
             raise ValueError("Inconsistent Azure purchase type")
         validate_identity(row,region,name,spot)
+        tier = row.get("tierMinimumUnits")
+        if (type(tier) not in (int,Decimal) or isinstance(tier,Decimal) and not tier.is_finite() or tier<0):
+            raise ValueError("Invalid Azure tier minimum")
+        if tier>0:
+            # A flat estimate cannot use the entry tier when later usage could cost more.
+            tiered.add(name)
+            continue
         try:
             price = Decimal(str(row.get("retailPrice")))
             unit_price = Decimal(str(row.get("unitPrice")))
@@ -108,7 +115,7 @@ def select(page,region,now,*,spot=False):
         rates[name] = dict(usd=format(price,"f"),unit=actual[-1],meterId=row["meterId"],
                            skuId=row["skuId"],effective=start.isoformat(),
                            end=end.isoformat() if end else None,purchase=purchase)
-    return rates
+    return {name:rate for name,rate in rates.items() if name not in tiered}
 
 
 def fetch(region,now,*,compare_spot=False):

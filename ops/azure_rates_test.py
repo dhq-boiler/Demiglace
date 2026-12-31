@@ -93,6 +93,38 @@ class AzureRates(unittest.TestCase):
             with self.subTest(field=field):
                 self.assertEqual(select(page(dict(VM,**{field:value})),"japaneast",NOW),{})
 
+    def test_active_additional_tier_disqualifies_flat_price_in_either_order(self):
+        entry = dict(VM,tierMinimumUnits=Decimal("0.0"),retailPrice=".01",unitPrice=".01")
+        additional = dict(VM,tierMinimumUnits=1,effectiveStartDate=NOW.isoformat())
+        self.assertEqual(select(page(entry),"japaneast",NOW)[azure.VM]["usd"],"0.01")
+        for rows in ((entry,additional),(additional,entry),(additional,)):
+            with self.subTest(rows=rows):
+                self.assertEqual(select(page(*rows),"japaneast",NOW),{})
+
+    def test_unrelated_or_inactive_tier_keeps_flat_price(self):
+        additional = dict(VM,tierMinimumUnits=1)
+        for change in (dict(armRegionName="japanwest"),dict(armSkuName="Standard_D2_v5"),
+                       dict(effectiveStartDate="2027-01-01T00:00:00Z"),
+                       dict(effectiveEndDate=NOW.isoformat())):
+            with self.subTest(change=change):
+                rates=select(page(VM,dict(additional,**change)),"japaneast",NOW)
+                self.assertEqual(rates[azure.VM]["usd"],"0.216")
+        b_series = dict(VM,**azure.REFERENCE["regions"]["japaneast"]["Standard_B2s"],
+                        armSkuName="Standard_B2s",productName="Virtual Machines BS Series Windows",
+                        skuName="B2s",meterName="B2s")
+        rates=select(page(b_series,VM,dict(b_series,tierMinimumUnits=1)),"japaneast",NOW)
+        self.assertEqual(set(rates),{azure.VM})
+
+    def test_malformed_tier_minimum_is_not_a_flat_rate(self):
+        without_minimum = dict(VM)
+        del without_minimum["tierMinimumUnits"]
+        malformed = [without_minimum]
+        malformed.extend(dict(VM,tierMinimumUnits=value) for value in (
+            None,True,False,"0",-1,Decimal("NaN"),Decimal("Infinity"),[]))
+        for row in malformed:
+            with self.subTest(row=row),self.assertRaises(ValueError):
+                select(page(VM,row),"japaneast",NOW)
+
     def test_spot_requires_matching_windows_names_and_cannot_overlap_regular_ids(self):
         self.assertEqual(select(page(VM,SPOT),"japaneast",NOW,spot=True)[azure.VM]["purchase"],"Spot")
         self.assertEqual(select(page(SPOT),"japaneast",NOW),{})
@@ -130,6 +162,30 @@ class AzureRates(unittest.TestCase):
             for area in synthetic_prices(compare_spot=True,transform=omit)["comparisons"]:
                 self.assertEqual(area["missing"],[name])
                 self.assertNotIn("oneHourUsd",area)
+
+    def test_tiered_spot_and_addons_are_missing_without_reusing_entry_prices(self):
+        for meter_name,report_component,catalog_component in (
+            ("D2s v5 Spot","spot",None),
+            ("E10 LRS Disk","disk","E10"),
+            ("Standard IPv4 Static Public IP","ip","IPv4"),
+        ):
+            def add_tier(response,rows):
+                extra=[dict(row,tierMinimumUnits=1,retailPrice="3",unitPrice="3")
+                       for row in rows if row["meterName"]==meter_name and row["armRegionName"]=="japaneast"]
+                response._content=json.dumps(page(*rows,*extra)).encode()
+
+            with self.subTest(meter=meter_name):
+                report=synthetic_prices(compare_spot=True,transform=add_tier)
+                east=next(area for area in report["comparisons"] if area["region"]=="japaneast")
+                self.assertEqual(east["missing"],[report_component])
+                self.assertNotIn("oneHourUsd",east)
+                self.assertTrue(all("oneHourUsd" in area for area in report["comparisons"] if area is not east))
+                regular=synthetic_prices(compare_spot=False,transform=add_tier)
+                east=next(area for area in regular["areas"] if area["region"]=="japaneast")
+                self.assertEqual(east["missing"],[catalog_component] if catalog_component else [])
+                self.assertIn(azure.VM,east["rates"])
+                if catalog_component:
+                    self.assertNotIn(catalog_component,east["rates"])
 
     def test_mixed_endpoints_bad_status_and_duplicate_fields_never_produce_a_catalog(self):
         def inconsistent(response,rows):
