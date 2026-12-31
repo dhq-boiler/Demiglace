@@ -136,6 +136,7 @@ sealed partial class Store
     public void ResetClients()
     {
         BeginAccess();
+        Save(MonitorEpoch,new GuidRef(Guid.NewGuid()));
         foreach(var key in Keys("client").ToArray())
             Invalidate(Load<ClientKey>(key)!,null);
         FinishAccess();

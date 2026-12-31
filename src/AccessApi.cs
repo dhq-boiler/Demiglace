@@ -30,7 +30,8 @@ static partial class AccessApi
                         using var db = new Store();
                         db.BeginAccess();
                         c.Items[typeof(Store)] = db;
-                        if(c.GetEndpoint()?.Metadata.GetMetadata<AutoTranslationEndpoint>()!=null) db.AuthenticateAutoTranslator(c);
+                        if(c.GetEndpoint()?.Metadata.GetMetadata<AlertEndpoint>()!=null) db.AuthenticateMonitor(c);
+                        else if(c.GetEndpoint()?.Metadata.GetMetadata<AutoTranslationEndpoint>()!=null) db.AuthenticateAutoTranslator(c);
                         else if(c.GetEndpoint()?.Metadata.GetMetadata<TriageRunnerEndpoint>()!=null) db.AuthenticateTriageRunner(c);
                         else if(c.GetEndpoint()?.Metadata.GetMetadata<FollowupRunnerEndpoint>()!=null) db.AuthenticateFollowupRunner(c);
                         else if(c.GetEndpoint()?.Metadata.GetMetadata<ReviewRunnerEndpoint>()!=null) AuthenticateRunner(c);

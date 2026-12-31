@@ -77,6 +77,7 @@ sealed partial class Store
                 if(FollowupRegistration(project).Builder?.Owner==old.Id)RetireFollowups(project,null);
                 ClearDocumentNotifications(project,old.Id);
                 Save(DocumentTerm(project,old.Id,"approve"),new GuidRef(Guid.NewGuid()));
+                Save(DocumentTerm(project,old.Id,"monitor"),new GuidRef(Guid.NewGuid()));
                 if(!IsGuestProject(project))continue;
                 ResetLimitedProjectRead(project,old.Id);
                 Save(DocumentTerm(project,old.Id,"access-owner"),new GuidRef(Guid.NewGuid()));
@@ -163,6 +164,8 @@ sealed partial class Store
         if((previous?.Allows("legislate")==true)!=(next?.Allows("legislate")==true))
             ResetElector(p.Id,target);
         UpdateDocumentTerms(p.Id,target,previous,next);
+        if(CanIssueMonitor(previous)!=CanIssueMonitor(next))
+            Save(DocumentTerm(p.Id,target,"monitor"),new GuidRef(Guid.NewGuid()));
         var index = Index(target);
         if (next is null)
         {

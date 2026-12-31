@@ -100,7 +100,7 @@ app.Use(async (context,next) =>
     if ((HttpMethods.IsGet(request.Method)||HttpMethods.IsHead(request.Method)) &&
         request.Path.StartsWithSegments("/projects") &&
         System.Text.RegularExpressions.Regex.IsMatch(request.Path.Value!,
-            @"^/projects(?:/preferences|/[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}(?:/(?:issues(?:/(?:new|[1-9][0-9]{0,9})(?:/(?:playback|recipes|timeline))?)?|pulls(?:/[1-9][0-9]{0,9})?|operations(?:/(?:manuals|changes(?:-[1-9][0-9]{0,9})?|[1-9][0-9]{0,9}))?|charter|requirements-spec|basic-design|detailed-design|decision-records(?:/[1-9][0-9]{0,9})?|judges(?:/[1-9][0-9]{0,39})?|requirements|audit|tags|notifications|settings|clients|devices|cloud|budget|protection|members(?:/invite)?))?)?/?$"))
+            @"^/projects(?:/preferences|/[a-fA-F0-9]{8}(?:-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}(?:/(?:issues(?:/(?:new|[1-9][0-9]{0,9})(?:/(?:playback|recipes|timeline))?)?|pulls(?:/[1-9][0-9]{0,9})?|operations(?:/(?:manuals|alerts|changes(?:-[1-9][0-9]{0,9})?|[1-9][0-9]{0,9}))?|charter|requirements-spec|basic-design|detailed-design|decision-records(?:/[1-9][0-9]{0,9})?|judges(?:/[1-9][0-9]{0,39})?|requirements|audit|tags|notifications|settings|clients|devices|cloud|budget|protection|members(?:/invite)?))?)?/?$"))
         request.Path="/members.html";
     await next();
 });
