@@ -9,7 +9,7 @@ sealed partial class Store
         i.Fields.Milestone, i.ReporterName, i.Resolution,
         EstimateHours:i.Fields.EstimateHours, RemainingHours:i.Fields.RemainingHours, Tags:i.Fields.Tags, AgentName:i.Fields.AgentName,ReviewTransfer:i.ReviewTransfer);
 
-    Issue PersistIssue(Project p, Human? actor, Issue? old, Issue item, string action, string? reason = null, int? aiCompletionRevision=null,Guid? reviewId=null)
+    Issue PersistIssue(Project p, Human? actor, Issue? old, Issue item, string action, string? reason = null, int? aiCompletionRevision=null,Guid? reviewId=null,string? triageAgent=null)
     {
         var project = p.Id;
         var finished=FinishStage(project,old,reviewId);
@@ -52,7 +52,7 @@ sealed partial class Store
             action=="reopen" && old?.State!="done"?node.Label:null;
         var delta = TagDelta(beforeTags, item.Fields.Tags ?? [], project);
         Save($"versions/{project}/{item.Id}/{item.Revision}",
-            new TimelineVersion(item,actor?.Id??Guid.Empty,at,action,reason,step,definition.Revision,delta,aiCompletionRevision,finished?.State));
+            new TimelineVersion(item,actor?.Id??Guid.Empty,at,action,reason,step,definition.Revision,delta,aiCompletionRevision,finished?.State,triageAgent));
         if(aiCompletionRevision is int rule)
             Log(project,actor?.Id,"issue.auto-transition",item.Id,$"v{item.Revision} {old!.State} -> {item.State} flow={definition.Revision} rule={rule}");
         if (delta != null) PublishTagChange(project, item.Id, new(item.Revision, null), at, delta);
@@ -70,7 +70,7 @@ sealed partial class Store
         if (action.StartsWith("go:",StringComparison.Ordinal) || action is "authorize" or "assigned" or "investigated" or "review" or "return" or "complete" or "reopen"
             or "duplicate" or "unneeded" or "unreproducible")
         {
-            var notice = new Notice(item.Id, item.Number, item.Revision, action, actor?.Name??"PMO", at);
+            var notice = new Notice(item.Id, item.Number, item.Revision, action, triageAgent==null?actor?.Name??"PMO":"AI "+triageAgent, at);
             var recipient=node.Approver;
             foreach (var (user, grant) in p.Members)
             {
@@ -95,7 +95,7 @@ sealed partial class Store
     public Issue Move(Guid project, Human actor, Guid id, Transition change,bool compared=false)
         => MoveCore(project,actor,id,change,compared,null);
 
-    Issue MoveCore(Guid project, Human actor, Guid id, Transition change,bool compared,ClientKey? session,int? aiCompletionRevision=null)
+    Issue MoveCore(Guid project, Human actor, Guid id, Transition change,bool compared,ClientKey? session,int? aiCompletionRevision=null,string? triageAgent=null)
     {
         var permission = change.Action switch
         {
@@ -139,7 +139,7 @@ sealed partial class Store
         var next = old with { State=state, Resolution=state == "done" ? (compared?"verified":change.Action) : flow.End(state)?"closed":null,
             Reason=flow.End(state) || change.Action == "return" ? reason : null, Revision=old.Revision+1 };
         next=TransferOnTransition(p,actor,old,next);
-        var saved=PersistIssue(p, actor, old, next, change.Action, reason, aiCompletionRevision, reviewId);
+        var saved=PersistIssue(p, actor, old, next, change.Action, reason, aiCompletionRevision, reviewId, triageAgent);
         if(saved.State=="review" && old.State!="review" &&
            (saved.ReviewTransfer==null || Handoffs(project).StartReview))StartRegisteredAcceptance(p,saved);
         if(old.Resolution==null && saved.Resolution!=null)ResumePmo(p,id);

@@ -2,7 +2,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 
 record TimelineVersion(Issue item,Guid Id,DateTimeOffset At,string action,string? reason,string? Step=null,int FlowRevision=0,
-    IssueTagDelta? TagDelta=null, int? AiCompletionRevision=null,string? ReviewFrom=null);
+    IssueTagDelta? TagDelta=null, int? AiCompletionRevision=null,string? ReviewFrom=null,string? TriageAgent=null);
 record FieldChange(string Field,JsonElement? Before,JsonElement? After);
 record TimelineEvent(DateTimeOffset At,string Kind,string? Actor,string Text,
     Entry? Entry=null,int? Sequence=null,string? Destination=null,string? DecisionNumber=null,
@@ -89,7 +89,8 @@ sealed partial class Store
             if(version.item.ReviewTransfer is {} handoff && previous?.AgentName!=PmoAgent)
                 text+=" ／ 実装責任者 "+(handoff.ImplementerAgent??handoff.ImplementerName)+$" ／ 担当ルール 第{handoff.WorkflowRevision}版";
             if(!string.IsNullOrWhiteSpace(version.reason)) text+=" ／ "+version.reason;
-            var by=followup!=null && n<=(followup.StartedRevision??1) ? $"AI {followup.Guard.Route.Builder.Name}" :
+            var by=version.TriageAgent is {} triager?$"AI {triager} ({Name(version.Id)})":
+                followup!=null && n<=(followup.StartedRevision??1) ? $"AI {followup.Guard.Route.Builder.Name}" :
                 version.Id==Guid.Empty && kind=="complete"?"PMO":
                 version.Id==Guid.Empty && version.ReviewFrom==AiStage?"司法AI":Name(version.Id);
             rows.Add(new(version.At,kind,by,text,Changes:

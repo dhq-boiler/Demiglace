@@ -102,10 +102,11 @@ def exercise(folder, ui):
         return api("/issue-agents", "PUT", dict(revision=api("/issue-agents")["revision"],
                    name="triage-test", owner=uid, permissions=["read"], remove=remove))
 
-    def configure(targets):
+    def configure(targets, state=None):
         info = api(policy)
         return api(policy, "PUT", dict(revision=info["current"]["revision"], enabled=True, targets=targets,
-                   projectRevision=info["projectRevision"], directory=info["directory"]))
+                   projectRevision=info["projectRevision"], directory=info["directory"],
+                   state=state, flowRevision=info["flowRevision"]))
 
     def create(title, body="検索結果の表示順", kind="task"):
         item = api("/issues", "POST", dict(fields=dict(title=title, body=body, type=kind, priority="normal",
@@ -241,11 +242,108 @@ def exercise(folder, ui):
     work("answer", 401, **ticket(job), selection=[0])
     assert status(revoked)["state"] == "revoked" and not api(policy)["automatic"]["registered"]
     agent()
-    info = configure([bot, person])
+    gate = "s000000000195"
+    flow = api("/issue-flow")
+    flow["nodes"].append(dict(id=gate, label="分類完了"))
+    next(e for e in flow["edges"] if e["from"] == "open")["to"] = gate
+    flow["edges"].append({"from": gate, "to": "working"})
+    api("/issue-flow", "PUT", flow)
+    info = configure([bot, person], gate)
     enrollment.update(revision=info["automatic"]["revision"], policy=info["current"]["revision"])
     token = api(register, "POST", enrollment)["token"]
     assert not work()["available"]
     print("PASS G4 stop, restart, unsent recovery, manual race, edits, tag changes and revocation")
+    advance = policy + "/advance"
+
+    def switch(on=True):
+        setting = api(policy)
+        auto = setting["automatic"]
+        return dict(revision=auto["advance"]["revision"], registration=auto["revision"],
+                    policy=setting["current"]["revision"], flowRevision=setting["flowRevision"],
+                    enabled=on, state=gate if on else None)
+
+    def answer(job):
+        return work("answer", **ticket(job), selection=[0, 1])["state"]
+
+    assert not api(policy)["automatic"]["advance"]["configured"]
+    first = create("Before enabling")
+    prior = work()
+    edit = switch()
+    for role in (writer, owner):
+        api(advance, "PUT", edit, 403, role)
+    for field in ("registration", "revision", "flowRevision", "policy"):
+        api(advance, "PUT", {**edit, field: edit[field]+1}, 409)
+    for invalid in (None, "review", "done", "working", "open"):
+        api(advance, "PUT", dict(edit, state=invalid), 422)
+    saved = api(advance, "PUT", edit)
+    api(advance, "PUT", edit, 409)
+    assert saved["automatic"]["advance"]["enabled"] and not call(owner, other+policy)["automatic"]["advance"]["enabled"]
+    assert answer(prior) == "applied" and api(first)["item"]["state"] == "open"
+    print("PASS #195 G1 opt-in, G3 authorization and direct edge, no retroactive transitions or cross-project effect")
+
+    fields = dict(title="Custom status after triage", body="分類と履歴", type="task",
+                  assignee=uid, priority="normal", estimateHours=4, remainingHours=3)
+    item = api("/issues", "POST", dict(fields=fields))
+    path = "/issues/" + item["id"]
+    assert item["fields"]["assignee"] == uid
+    claim = work()
+    work("answer", 400, **ticket(claim), selection=[0, 1], state="working")
+    assert answer(claim) == answer(claim) == "applied"
+    after = api(path)
+    changed = after["item"]
+    assert after["tagRevision"] == 1 and changed["revision"] == 2 and changed["state"] == gate
+    assert changed["fields"].pop("tags") == ids[:2]
+    item["fields"].pop("tags", None)
+    assert changed["fields"] == item["fields"]
+    events = api(path + "/timeline")["items"]
+    assert [e["kind"] for e in events] == ["created", "tags", "step"]
+    assert all("AI triage-test" in e["actor"] for e in events[1:])
+    assert events[-1]["stateChanged"] and "分類完了" in str(events[-1])
+    logs = api("/journal", user=auditor)["rows"]
+    assert sum(r["entry"]["action"] == "tags.advance.applied" for r in logs) == 1
+    assert token not in str(logs)
+    print("PASS #195 G2 one initial tag event followed by one attributed step, all issue fields and assignment retained")
+
+    paused = create("Held by classifier")
+    assert work("answer", **ticket(work()), reason="uncertain")["state"] == "uncertain"
+    assert api(paused)["item"]["state"] == "open" and api(paused)["tagRevision"] == 0
+    manual = create("Classification conflict")
+    claim = work()
+    save(manual, [ids[2]])
+    assert answer(claim) == "changed" and api(manual)["item"]["state"] == "open"
+    disabled = create("Option switched during processing")
+    job = work()
+    api(advance, "PUT", switch(False))
+    api(advance, "PUT", switch())
+    assert answer(job) == "applied" and api(disabled)["item"]["state"] == "open"
+    redefined = create("Flow changed")
+    job = work()
+    flow = api("/issue-flow")
+    route = next(e for e in flow["edges"] if e["to"] == gate)
+    route["requireReason"] = True
+    api("/issue-flow", "PUT", flow)
+    assert not api(policy)["automatic"]["advance"]["enabled"]
+    assert answer(job) == "applied" and api(redefined)["item"]["state"] == "open"
+    api(advance, "PUT", switch(), 422)
+    for role in ("approve", "run"):
+        flow = api("/issue-flow")
+        edge = next(e for e in flow["edges"] if e["to"] == gate)
+        edge.update(requireReason=False, role=role)
+        api("/issue-flow", "PUT", flow)
+        api(advance, "PUT", switch(), 422)
+    flow = api("/issue-flow")
+    next(e for e in flow["edges"] if e["to"] == gate).update(role="write")
+    next(n for n in flow["nodes"] if n["id"] == gate)["label"] = "確認済み"
+    api("/issue-flow", "PUT", flow)
+    api(advance, "PUT", switch())
+    pending = create("Restart while claimed")
+    claim = work()
+    compose("restart", "--no-deps", "web")
+    compose("up", "--no-build", "--no-deps", "--wait", "web")
+    assert answer(claim) == answer(claim) == "applied"
+    assert api(pending)["item"]["state"] == gate and api(pending)["item"]["revision"] == 2
+    assert "確認済み" in str(api(pending + "/timeline"))
+    print("PASS #195 G3-G4 holds, human race, disable and reenroll, workflow revisions, role and reason gates, restart and retry")
     if ui:
         front = proxy(folder, ca, True)
         override = folder / "override.json"

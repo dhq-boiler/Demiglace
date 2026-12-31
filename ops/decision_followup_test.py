@@ -152,6 +152,10 @@ def exercise(folder, ui):
     source = api("/issues", dict(fields=dict(title="合成課題", body="非公開の課題原文", type="task"),
                  audience="project"))["id"]
     tags = api("/tags/triage/automatic", dict(action="enroll", revision=0, policy=1, target=aid, consent=True))["token"]
+    rule = api("/tags/triage")
+    api("/tags/triage/advance", dict(revision=0, registration=rule["automatic"]["revision"],
+        policy=rule["current"]["revision"], flowRevision=rule["flowRevision"], enabled=True, state=stage), method="PUT")
+    assert api("/tags/triage")["automatic"]["advance"]["enabled"]
     settings, endpoint = "/decision-followups", "/followup-runner"
     req, pick = "/wordmark/requests", "/wordmark/choice"
 
