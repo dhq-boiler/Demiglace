@@ -103,3 +103,13 @@ html[data-theme=dark] #operations {--ops-bg:#182925;--ops-tint:#233f37}
 @media(max-width:900px){
   #operations :is(a,button,summary,h2,h3,h4,input,select,textarea,details,section) {scroll-margin-block:5rem 1.5rem}
 }
+
+#operations .opsAnalysis summary {cursor:pointer;font-weight:600;min-height:2.25rem}
+#operations .opsAnalysis .opsReadiness,#operations .opsAnalysis>.opsBody>section {background:var(--ops-tint)}
+#operations .opsVote[open] {border-block-start:1px solid var(--line);padding-top:.5rem}
+#operations .opsVote summary {color:var(--teal)}
+#operations .opsVote .opsForm {background:transparent}
+#operations .opsAnalysis .opsFacts>* {min-width:0}
+@media(prefers-reduced-motion:no-preference) {
+  .opsAnalysis[open]>.opsForm,.opsVote[open] .opsForm {animation:reveal .16s ease-out}
+}

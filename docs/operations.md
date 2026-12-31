@@ -11,7 +11,7 @@ Run commands from the repository root. Start with the local stack and add only t
 | Review a change | [Pull requests](#managing-pull-requests-from-issues) · [One-issue MCP check](#check-one-issue-through-mcp) · [Review stages](#separate-ai-and-human-reviews) |
 | Connect tools | [GitHub issues](#importing-and-linking-github-issues) · [REST and MCP](#rest-and-mcp-integrations) · [Permission API](#permission-api-scope) |
 | Reproduce a bug | [Windows preflight](#preflight-checks-on-windows-devices) · [Record a sample](#recording-a-synthetic-apps-save-operation-with-windows-kit) · [Replay](#replay-queue) |
-| Operate and recover | [Incidents](#responding-to-incidents) · [Investigations and fixes](#linking-an-investigation-and-its-fixes) · [Runbooks](#reading-git-runbooks) · [Changes](#managing-changes-and-operational-checks) · [Storage](#startup-order-and-storage) · [Audit](#system-audit) · [Evidence](#evidence-protection) · [Recovery and tests](#shutdown-recovery-and-verification) |
+| Operate and recover | [Incidents](#responding-to-incidents) · [Investigations and fixes](#linking-an-investigation-and-its-fixes) · [Analysis](#reviewing-evidence-and-preventing-a-recurrence) · [Runbooks](#reading-git-runbooks) · [Changes](#managing-changes-and-operational-checks) · [Storage](#startup-order-and-storage) · [Audit](#system-audit) · [Evidence](#evidence-protection) · [Recovery and tests](#shutdown-recovery-and-verification) |
 
 ## Start the stack
 
@@ -416,6 +416,14 @@ In **Operations → Incidents**, open the affected service and expand **Investig
 From a linked issue, open **Incidents and investigation history** to see the affected versions, environments and reproduction conditions. Follow the incident number for the original response timeline and the evidence you may access. From the incident, open the issue number for the work log and detailed checks. Each card shows the current assignee, hours left, target version and the revision of the latest verdict. An **Outdated** result describes an earlier revision.
 
 A confirmed recovery can still have outstanding work. Complete each fix through the usual issue workflow. The responder can close the follow-up only when all linked issues have reached an end state. Reopening a fix puts the follow-up back on the list without reopening the service incident. Removing a link requires a reason and keeps both histories. Each side supports up to 64 active links.
+
+### Reviewing evidence and preventing a recurrence
+
+Open **Analysis and prevention** on an incident. Enter a sanitized observation or choose specific lines from an attached UTF-8 log. **None** is the default for logs. A log needs the separate log permission, must be available and can be at most 64 KiB. Choose up to ten lines (2,000 characters). The selected text is checked locally. Leave out credentials, personal information and other sensitive values.
+
+The analysis runs in the application without an external model. It separates observed signals, possible causes, counterexamples and checks. The latest recorded application or rollback in the preceding 30 days for that service and environment is a clue. Compare the versions. Local term matching ranks up to five earlier recoveries using the symptoms and affected scope. An operator can exclude a false match and restore it later. The score measures text overlap. Establish the cause independently.
+
+A repeated symptom with an earlier recovery procedure leads to suggestions for a lasting fix, a regression test, a monitoring change and a runbook update. The responder or a project administrator with write access records a decision and reason. This does not confirm a cause, change the incident status or execute a fix. Temporary monitoring input and log extracts are cleared when the panel closes. Decision history stores the rationale and evidence references. Decisions made with a log require continued access to that log.
 
 ## Managing changes and operational checks
 

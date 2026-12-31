@@ -79,7 +79,8 @@ sealed partial class Store
         var steps=Enumerable.Range(1,item.Revision).Select(r=>{
             var e=IncidentStep(id,number,r);
             return new {e.Revision,e.Action,e.State,e.Author,e.At,e.Assignee,e.Basis,
-                file=OpsFile(id,e.Evidence,g,false)};
+                file=OpsFile(id,e.Evidence,g,false),
+                canAnalyze=OpsFile(id,e.Evidence,g,false) is Guid fid && Meta(id,fid) is {Kind:"log",Bytes:<=65536}};
         }).ToArray();
         var release=item.Release is Guid key?Load<ReleaseRef>($"trace/release/{id}/{key}"):null;
         return new {item,steps,actions=may?NextActions(item).Where(a=>a!="settle"||!OpenWork(id,number)).ToArray():[],operators=may?Operators(project):[],
@@ -181,6 +182,10 @@ static partial class AccessApi
     static void MapOperations(RouteGroupBuilder group)
     {
         var routes=group.MapGroup("/{id:guid}/operations");
+        routes.MapPost("/incidents/{number:int}/analysis",(HttpContext c,Guid id,int number,IncidentQuery input)=>
+            Results.Ok(Db(c).IncidentInsights(id,Actor(c),number,input)));
+        routes.MapPost("/incidents/{number:int}/analysis/decisions",(HttpContext c,Guid id,int number,PreventionVote input)=>
+            Results.Ok(Db(c).DecidePrevention(id,Actor(c),number,input)));
         routes.MapGet("/changes",(HttpContext c,Guid id)=>Results.Ok(Db(c).DeploymentList(id,Actor(c))));
         routes.MapGet("/changes/source/{issue:int}",(HttpContext c,Guid id,int issue,string? version)=>
             Results.Ok(Db(c).DeploymentSources(id,Actor(c),issue,version)));

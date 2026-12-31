@@ -16,7 +16,8 @@ def stage(target):
     for name in ('src','experiments/governance','artifacts/ui/node_modules/playwright-core'):
         shutil.copytree(root/name,suite/name,ignore=shutil.ignore_patterns('__pycache__','obj','*.user','.vs',
             *(['bin'] if name=='src' else [])))
-    for name in ('ops/operations_changes_ux.cjs',
+    for name in ('ops/incident_analysis_ux.cjs',
+                 'ops/operations_changes_ux.cjs',
                  'ops/incident_work_ux.cjs',
                  'ops/operations_manuals_ux.cjs',
                  'ops/incident_management_ux.cjs',
