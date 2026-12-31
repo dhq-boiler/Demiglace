@@ -136,6 +136,13 @@ const handoffDesk=(()=>{
         if(!valid()||stamp!==serial)return
         status.textContent=message||(!result.total?t('まだ引き継ぎ記録はありません。','No handoffs yet.'):'')
         if(pick)nav.append(back())
+        const start=action(t('着手情報','Starting brief'),()=>{
+          const run=++serial
+          drawStartingBrief({base:issueRoot()+'/'+item.id+'/work-context',nav,content,status,
+            valid:()=>valid()&&serial===run,back,open:load})
+        })
+        start.id='showStartingBrief'
+        nav.append(start)
         if(result.write){
           const draft=result.draft?.note
           nav.append(action(draft?t('下書きを再開','Resume draft'):t('引き継ぎを書く','Write handoff'),()=>edit(result),'primary'))

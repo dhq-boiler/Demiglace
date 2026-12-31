@@ -1,7 +1,7 @@
 record RoutingTable(int Revision,IssueAgent? Pmo,Dictionary<string,IssueAgent> Targets);
 record RoutingEdit(int Revision,int Directory,IssueAgent? Pmo,Dictionary<string,IssueAgent> Targets);
 record AssignmentJob(Guid Id,Guid Issue,int Revision,IssueAgent Target,PolicyStamp Stamp,int Routes,int Flow,
-    string State,string Reason,Guid? Client=null,DateTimeOffset? Until=null,int HandoffRevision=0);
+    string State,string Reason,Guid? Client=null,DateTimeOffset? Until=null,int HandoffRevision=0,string? ContextDigest=null);
 record AssignmentApproval(int Revision,int Routes,PolicyStamp Stamp);
 record AssignmentQueue(List<Guid> Pending);
 
@@ -163,12 +163,16 @@ sealed partial class Store
             }
             // Keep this job queued without blocking other issues the agent can start now.
             if(WaitingForInitialTags(p.Id,item,"working"))continue;
+            var packet=AssignmentBrief(p,item,job);
             var started=Move(p.Id,user,id,new(item.Revision,"start",FlowRevision:job.Flow));
             if(started.Fields.Assignee!=agent.Owner || started.Fields.AgentName!=agent.Name)throw AssignmentBlocked();
             var until=DateTimeOffset.UtcNow.AddMinutes(10);
             var next=job with {Revision=started.Revision,State="started",Reason=key.Name+" が着手",
-                Client=key.Id,Until=until<key.Expires?until:key.Expires};
+                Client=key.Id,Until=until<key.Expires?until:key.Expires,ContextDigest=packet.Pin};
             StoreJob(p.Id,next,user.Id);
+            if(packet.Data!=null)
+                return new {available=true,requestId=job.Id,issue=id,next.Revision,next.Until,item.Number,
+                    item.Fields.Type,item.Fields.Title,item.Fields.Body,item.Fields.Expected,context=packet.Data};
             return new {available=true,requestId=job.Id,issue=id,next.Revision,next.Until,item.Number,
                 item.Fields.Type,item.Fields.Title,item.Fields.Body,item.Fields.Expected};
         }
@@ -182,6 +186,12 @@ sealed partial class Store
         var item=GetIssue(p.Id,issue);
         if(JobFor(p.Id,issue) is not {State:"started"} job || job.Id!=request || job.Client!=key.Id ||
             DispatchBlock(p,item,job)!=null)throw new Denied(409);
+        if(job.ContextDigest!=null)
+        {
+            // The claim consumes exactly one revision. Check the sources as they stood immediately before that move.
+            var prior=item with {Revision=item.Revision-1,State="open"};
+            if(AssignmentBrief(p,prior,job).Pin!=job.ContextDigest)throw new Denied(409);
+        }
         if(!Filled(text,3000))throw new Denied(400);
         UntrustedText.RequireSafe(text);
         var receipt=Comment(p.Id,user,issue,new($"【担当AIの着手報告】{key.Name} ／ v{item.Revision}\n{text}"));
