@@ -1,4 +1,5 @@
-record Transition(int Revision, string Action, string? Reason = null,int? FlowRevision=null,Guid? ReviewId=null);
+record Transition(int Revision, string Action, string? Reason = null,int? FlowRevision=null,Guid? ReviewId=null,
+    int? RequirementRevision=null,int? HandoffRevision=null);
 record Notice(Guid Issue, int Number, int Revision, string Action, string By, DateTimeOffset At,int? Version=null,Guid? Run=null);
 record Receipt(int Through,string? DocumentStamp=null);
 
@@ -12,6 +13,7 @@ sealed partial class Store
     Issue PersistIssue(Project p, Human? actor, Issue? old, Issue item, string action, string? reason = null, int? aiCompletionRevision=null,Guid? reviewId=null,string? triageAgent=null)
     {
         var project = p.Id;
+        if(MissingAssignee(p,item))throw AssignmentBlocked();
         var finished=FinishStage(project,old,reviewId);
         var key = $"refs/{project}/{(item.Number-1)/PageSize}";
         var refs = Load<List<IssueRef>>(key) ?? [];
@@ -138,6 +140,7 @@ sealed partial class Store
             string.IsNullOrWhiteSpace(reason))) throw new Denied(400);
         var next = old with { State=state, Resolution=state == "done" ? (compared?"verified":change.Action) : flow.End(state)?"closed":null,
             Reason=flow.End(state) || change.Action == "return" ? reason : null, Revision=old.Revision+1 };
+        next=AssignOnMove(p,actor,old,next,change);
         next=TransferOnTransition(p,actor,old,next);
         var saved=PersistIssue(p, actor, old, next, change.Action, reason, aiCompletionRevision, reviewId, triageAgent);
         if(saved.State=="review" && old.State!="review" &&

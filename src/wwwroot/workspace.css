@@ -95,6 +95,7 @@ input:focus,textarea:focus,select:focus{outline:2px solid var(--teal);outline-of
 #statePicks button{display:flex;align-items:center;gap:.5rem;padding:.34rem .7rem;font-size:.85rem}
 #statePicks span{font-size:.8rem;font-variant-numeric:tabular-nums;padding:.05rem .4rem;border-radius:1rem;background:#eaf0ef}
 #statePicks [aria-pressed=true] span{background:#ffffff2b}
+@media(prefers-reduced-motion:no-preference){#statePicks span{transition:background-color .16s ease-out,color .16s ease-out}}
 #viewBar{margin:.9rem 0}
 #matches{font-size:.87rem;color:var(--muted)}
 .filters{grid-template-columns:minmax(12rem,2fr) repeat(4,minmax(0,1fr)) auto}

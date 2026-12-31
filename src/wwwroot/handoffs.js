@@ -67,7 +67,8 @@ function assigneeChoices(value){
   const options=new Set([original])
   const stage=states[state]
   if(!changing)for(const e of edges)if(e.state===state&&e.from===original&&activeHandoff(data,e))options.add(e.to)
-  const count=options.size-1
+  if(state!=='open'&&data.requirement?.enabled)options.delete('')
+  const count=options.size-(options.has(original)?1:0)
   const reason=changing?dgText('担当中の課題は種別を変更できません。元の種別に戻してください。'):
     data.stale?dgText('構成が変わりました。管理者が憲章の設定を確認するまで担当変更は保留です。'):
     !options.has(value)?dgText('選択中の担当は候補外です。選び直してください。'):
@@ -97,6 +98,7 @@ function showHandoffs(data,flow){
   const overview=node('div')
   host.replaceChildren(header,message,overview,view)
   const settingsSummary=node('p',[
+    ...(data.requirement?.enabled?[dgText('未割り当てを許可するのは初期状態だけです。')]:[]),
     current.reviewHandoff?dgText('PMOへの自動移管は有効です。'):dgText('PMOへの自動移管は無効です。'),
     current.reviewHandoff&&current.startReview?dgText('事前登録済みのPMO審査を自動開始します。'):dgText('PMO審査の自動開始は無効です。')
   ].join(' '),'handoffContext')

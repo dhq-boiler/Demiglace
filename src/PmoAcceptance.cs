@@ -25,7 +25,7 @@ sealed partial class Store
     bool OrdinaryIssue(Project p,Issue item,Guid judge)
     {
         // A bill or a governed delivery must always pass the original separation and evidence gates.
-        return !p.Members.ContainsKey(judge) && item.Reporter!=judge && item.Fields.Assignee!=judge &&
+        return !MissingAssignee(p,item) && !p.Members.ContainsKey(judge) && item.Reporter!=judge && item.Fields.Assignee!=judge &&
             item.ReviewTransfer?.Implementer!=judge && CurrentTransfer(p,item) && !WasPullWorker(p.Id,item.Id,judge) &&
             Governance(p.Id,item.Id)==null && RequirementIndex(ImpactKey(p.Id,item.Id)).Items.Count==0 &&
             !HasChangeRequest(p.Id,item.Id) && !GitData(p.Id,item.Id).Links.Any(l=>l.Kind=="pull") &&
@@ -105,7 +105,8 @@ sealed partial class Store
         var root=ReviewRoot(p.Id,item.Id);
         int n=checked(Count(root)+1), entries=Count($"entries/{p.Id}/{item.Id}");
         var request=new ReviewRequest(Guid.NewGuid(),n,item.Revision,entries,plan.Owner,PmoAgent,DateTimeOffset.UtcNow,
-            Criteria:ReviewPlan(p.Id,item),ControlRevision:plan.Control,Acceptance:plan);
+            Criteria:ReviewPlan(p.Id,item),ControlRevision:plan.Control,Acceptance:plan,
+            UnassignedRevision:UnassignedRevision(p.Id,item));
         if(!AcceptanceCurrent(p.Id,item,request))return;
         Save(root,new IssueCount(n));
         Save($"{root}/{n}",request);

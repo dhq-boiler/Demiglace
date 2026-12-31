@@ -62,6 +62,7 @@ sealed partial class Store
             ValidateReviewHandoff(p,input);
             current=input with {Revision=checked(input.Revision+1)};
             Save(HandoffPath(id),current);
+            if(AssignmentRule(id).Enabled)ChangeList(id);
             Save($"{HandoffPath(id)}/{current.Revision}",current);
             Log(id,actor.Id,"assignee-flow.save",id,$"v{current.Revision} "+Hash(JsonSerializer.SerializeToUtf8Bytes(current)));
         }
@@ -73,7 +74,7 @@ sealed partial class Store
         var approvers=flow.Nodes.Where(n=>n.Approver!=null).ToDictionary(n=>n.Id,n=>
             p.Members.TryGetValue(n.Approver!.Value,out var g) && g.Allows("approve") &&
             members.TryGetValue(AssigneeKey(n.Approver,null),out var member)?member.Name:null);
-        return new {current,manage,flowRevision=flow.Revision,directory=agents.Revision,dispatch,approvers,
+        return new {current,requirement=AssignmentRule(id),manage,flowRevision=flow.Revision,directory=agents.Revision,dispatch,approvers,
             coordinator=pmo!=null && used.Contains(pmo)?pmo:null,
             stale=current.Edges.Length!=0 && (current.FlowRevision!=flow.Revision || current.Directory!=agents.Revision),
             stages=flow.Nodes.Where(n=>HandoffStage(flow,n)).Select(n=>n.Id).ToArray(),
@@ -104,6 +105,7 @@ sealed partial class Store
     {
         var from=old==null?"":AssigneeKey(old.Fields);
         var to=AssigneeKey(next);
+        if(old!=null && old.State!="open" && to=="" && AssignmentRule(p.Id).Enabled)throw AssignmentBlocked();
         if(old?.ReviewTransfer!=null && (from!=to || old.Fields.Type!=next.Type))throw new Denied(409);
         if(from==to && (old==null || old.Fields.Type==next.Type || from==""))return;
         var policy=Handoffs(p.Id);

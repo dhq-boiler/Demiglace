@@ -164,6 +164,7 @@ sealed partial class Store
             // Keep this job queued without blocking other issues the agent can start now.
             if(WaitingForInitialTags(p.Id,item,"working"))continue;
             var started=Move(p.Id,user,id,new(item.Revision,"start",FlowRevision:job.Flow));
+            if(started.Fields.Assignee!=agent.Owner || started.Fields.AgentName!=agent.Name)throw AssignmentBlocked();
             var until=DateTimeOffset.UtcNow.AddMinutes(10);
             var next=job with {Revision=started.Revision,State="started",Reason=key.Name+" が着手",
                 Client=key.Id,Until=until<key.Expires?until:key.Expires};

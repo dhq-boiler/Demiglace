@@ -6,6 +6,8 @@ static partial class AccessApi
             Results.Ok(Db(c).AssigneeWorkflow(id,Actor(c))));
         group.MapPut("/{id:guid}/assignee-flow",(HttpContext c,Guid id,AssigneeFlow input)=>
             Results.Ok(Db(c).AssigneeWorkflow(id,Actor(c),input)));
+        group.MapPut("/{id:guid}/assignee-flow/requirement",(HttpContext c,Guid id,AssigneeRequirementEdit edit)=>
+            Results.Ok(Db(c).ConfigureAssigneeRequirement(id,Actor(c),edit)));
         group.MapGet("/{id:guid}/issue-flow",(HttpContext c,Guid id)=>
             Results.Ok(Db(c).ReadFlow(id,Actor(c).Id)));
         group.MapPut("/{id:guid}/issue-flow",(HttpContext c,Guid id,IssueFlow input)=>

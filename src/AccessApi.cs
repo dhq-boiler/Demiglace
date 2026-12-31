@@ -65,6 +65,7 @@ static partial class AccessApi
                     }
                     catch(Exception ex) { app.Logger.LogError("Audit write failed {Type}",ex.GetType().Name); }
                 }
+                if(error.AuditReason=="assignee-required")c.Response.Headers["X-Demiglace-Reason"]="assignee-required";
                 return Results.StatusCode(error.Status);
             }
             catch (Exception error)

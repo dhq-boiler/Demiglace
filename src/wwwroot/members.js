@@ -223,6 +223,8 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
       throw Error(dgText('共有の手順案を確認し、確定してから再試行してください。承認済みの記録だけを固定できます。'))
     if(path.includes('/recipes') && [400,409].includes(response.status))
       throw Error(response.status===409?dgText('手順案が更新されました。内容を控えてから手順を再取得してください。'):dgText('ハッシュ、対象、期限、期待値と不具合の特徴、試行数を確認してください。'))
+    if(response.status===422&&response.headers.get('X-Demiglace-Reason')==='assignee-required')
+      throw Error(dgText('担当者を確定できません。課題の担当を選ぶか、管理者に担当者ワークフローと権限の確認を依頼してください。'))
     if(path.endsWith('/transition')&&response.status===422)
       throw Error(dgText('トリアージ担当者が初回のタグを保存してから、この状態に変更してください。'))
     if(path.endsWith('/tags/triage')&&[409,422].includes(response.status))
