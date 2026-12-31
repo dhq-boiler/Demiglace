@@ -68,9 +68,17 @@ class Transfer(unittest.TestCase):
             self.commit(self.stage(),lambda *_: None)
         self.assertEqual(len(self.keys()),1)
         with self.assertRaises(ValueError):
-            Evidence(self.client,self.name,uuid4()).resume_cleanup(self.journal)
+            Evidence(self.client,self.name,uuid4()).resume_cleanup(self.journal,self.fail)
         restarted = Evidence(self.client,self.name,self.attempt)
-        self.assertEqual(restarted.resume_cleanup(self.journal),4)
+        metadata=dict(durationMs=3,stepMs=1,reason="interrupted")
+        def lost_video(movie,digest):
+            self.assertEqual(movie,metadata)
+            self.assertEqual(digest,self.info["sha256"])
+            raise ValueError("Vault movie unavailable")
+        with self.assertRaisesRegex(ValueError,"Vault movie unavailable"):
+            restarted.resume_cleanup(self.journal,lost_video)
+        self.assertEqual(self.keys(),[self.store.prefix+"steps.json"])
+        self.assertEqual(restarted.resume_cleanup(self.journal,lambda *_:None),4)
         self.assertFalse(self.keys())
 
     def test_replacement_survives_cleanup(self):
@@ -101,6 +109,74 @@ class Transfer(unittest.TestCase):
         self.assertEqual(len(self.keys()),2)
         self.assertEqual(self.commit(digest,lambda *_:None),4)
 
+    def test_movie_lost_after_collection_stops_the_first_delete(self):
+        seen=[]
+        def verify(movie,digest):
+            self.assertEqual(digest,self.info["sha256"])
+            seen.append("data" in movie)
+            if "data" not in movie:
+                raise ValueError("Vault movie unavailable")
+        with self.assertRaisesRegex(ValueError,"Vault movie unavailable"):
+            self.commit(self.stage(),verify)
+        self.assertEqual(seen,[True,False])
+        self.assertTrue(self.journal.exists())
+        self.assertEqual(len(self.keys()),2)
+
+    def test_session_archive_uses_same_readback_before_deletion(self):
+        from aws_session_test import retain
+        from session_evidence_test import fixture
+        from session_s3 import SessionArchive
+
+        source=self.root/"session"
+        source.mkdir()
+        fixture(source,self.attempt)
+        archive,checksum=retain(source,self.attempt,self.root/"archives")
+        info=json.loads((source/"steps.json").read_bytes())
+        hashes=info["hashes"]
+        environment=dict(recording=True,buildHash=hashes["Fixture.dll"],dpi=info["desktopDpi"])
+        remote=SessionArchive(self.client,self.name,self.attempt)
+        self.assertEqual(remote.stage(archive,checksum,hashes),checksum)
+        metadata=dict(durationMs=info["durationMs"],stepMs=info["invokeMs"],reason=None)
+        def verify(movie,digest):
+            self.assertEqual(digest,info["sha256"])
+            if "data" not in movie:
+                self.assertEqual(movie,metadata)
+                raise ValueError("Vault movie unavailable")
+        with self.assertRaisesRegex(ValueError,"Vault movie unavailable"):
+            remote.commit(checksum,"Original",hashes,lambda *_args,**_kwargs:None,environment,verify,self.journal)
+        self.assertEqual(self.keys(),[remote.prefix+"session.zip"])
+        def verify_recovery(movie,digest):
+            self.assertEqual(movie,metadata)
+            self.assertEqual(digest,info["sha256"])
+        self.assertEqual(remote.resume_cleanup(self.journal,verify_recovery),6)
+        self.assertFalse(self.keys())
+
+    def test_old_pending_record_can_be_verified_before_any_delete(self):
+        digest=self.stage()
+        def lost(*_):
+            raise TimeoutError()
+        with self.assertRaises(TimeoutError):
+            self.commit(digest,lost)
+        pending=self.journal.with_name(self.journal.name+".pending")
+        old=json.loads(pending.read_bytes())
+        del old["movie"]
+        pending.write_text(json.dumps(old),encoding="utf8")
+        self.assertEqual(self.commit(digest,lambda *_:None),4)
+        self.assertEqual(json.loads(pending.read_bytes()),old)
+        self.assertEqual(json.loads(self.journal.read_bytes())["movie"]["sha256"],self.info["sha256"])
+        self.assertFalse(self.keys())
+
+    def test_old_completed_record_without_video_identity_holds_the_objects(self):
+        with patch.object(self.client,"delete_object",side_effect=TimeoutError),self.assertRaises(TimeoutError):
+            self.commit(self.stage(),lambda *_:None)
+        for path in (self.journal,self.journal.with_name(self.journal.name+".pending")):
+            old=json.loads(path.read_bytes())
+            del old["movie"]
+            path.write_text(json.dumps(old),encoding="utf8")
+        with self.assertRaisesRegex(ValueError,"Missing or invalid movie proof"):
+            self.store.resume_cleanup(self.journal,self.fail)
+        self.assertEqual(len(self.keys()),2)
+
     def test_interruption_before_receipt_published_requires_verification_again(self):
         digest=self.stage()
         verified=[]
@@ -118,7 +194,7 @@ class Transfer(unittest.TestCase):
         self.assertEqual(len(self.keys()),2)
         self.assertEqual(set(self.root.iterdir()),{self.clip,self.summary,self.root/"cleanup.json.pending"})
         self.assertEqual(self.commit(digest,verify),4)
-        self.assertEqual(verified,[True,True])
+        self.assertEqual(verified,[True,True,True])
 
     def test_interrupted_journal_write_never_dispatches(self):
         with patch("aws_s3.os.fsync",side_effect=OSError("full")),self.assertRaisesRegex(OSError,"full"):
@@ -130,10 +206,11 @@ class Transfer(unittest.TestCase):
         with patch.object(self.client,"delete_object",side_effect=TimeoutError),self.assertRaises(TimeoutError):
             self.commit(self.stage(),lambda *_:None)
         receipt=json.loads(self.journal.read_bytes())
-        self.journal.write_text(json.dumps(dict(receipt,digest="0"*64)))
-        with self.assertRaisesRegex(ValueError,"context changed"):
-            self.store.resume_cleanup(self.journal)
-        self.assertEqual(len(self.keys()),2)
+        for updated in (dict(receipt,digest="0"*64),dict(receipt,movie=dict(receipt["movie"],sha256="0"*64))):
+            self.journal.write_text(json.dumps(updated),encoding="utf8")
+            with self.assertRaisesRegex(ValueError,"context changed"):
+                self.store.resume_cleanup(self.journal,self.fail)
+            self.assertEqual(len(self.keys()),2)
 
     def test_digest_and_clip_mismatch(self):
         digest = self.stage()

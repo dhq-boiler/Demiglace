@@ -92,31 +92,47 @@ class Evidence:
             raise FileExistsError(journal)
         info,clip,tags = self.recover(digest,variant,hashes)
         self.check_environment(info,hashes,environment)
+        movie = validate(info,clip,self.attempt,variant,hashes)
+        proof = {key:movie[key] for key in ("durationMs","stepMs","reason")}
+        proof["sha256"] = info["sha256"]
         context = json.dumps([variant,hashes,environment],sort_keys=True,allow_nan=False).encode()
         intent = dict(bucket=self.bucket,attempt=str(self.attempt),digest=digest,
-                      context=sha256(context).hexdigest(),tags=list(tags))
+                      context=sha256(context).hexdigest(),tags=list(tags),movie=proof)
         pending = journal.with_name(journal.name+".pending")
         if pending.exists():
-            if json.loads(pending.read_bytes())!=intent:
+            prior = {key:value for key,value in intent.items() if key!="movie"}
+            if json.loads(pending.read_bytes()) not in (intent,prior):
                 raise ValueError("Transfer context changed")
         else:
             publish(pending,intent)
         release = collect(send,info,clip,self.attempt,variant,hashes,environment,verify)
         publish(journal,dict(intent,release=release))
-        return self.resume_cleanup(journal)
+        return self.resume_cleanup(journal,verify)
 
-    def resume_cleanup(self, journal):
+    def resume_cleanup(self, journal, verify):
         receipt = json.loads(journal.read_text(encoding="utf8"))
+        proof = receipt.get("movie")
+        if type(proof) is not dict or set(proof)!={"sha256","durationMs","stepMs","reason"}:
+            raise ValueError("Missing or invalid movie proof")
         pending = journal.with_name(journal.name+".pending")
-        if pending.exists() or "context" in receipt:
-            intent = json.loads(pending.read_bytes())
-            if "release" in intent or receipt!=dict(intent,release=receipt["release"]):
-                raise ValueError("Cleanup context changed")
+        intent = json.loads(pending.read_bytes())
+        expected = dict(intent,release=receipt["release"])
+        expected.setdefault("movie",proof)
+        if "release" in intent or receipt!=expected:
+            raise ValueError("Cleanup context changed")
         tags,release = receipt["tags"],receipt["release"]
         if (receipt["bucket"]!=self.bucket or receipt["attempt"]!=str(self.attempt)
                 or type(tags) is not list or len(tags)!=len(self.objects) or type(release) is not int or release not in (4,6)
                 or not all(type(t) is str and re.fullmatch(r'"[0-9a-f]{32}"',t) for t in tags)):
             raise ValueError("Invalid cleanup receipt")
+        digest = proof["sha256"]
+        duration,step,reason = (proof[key] for key in ("durationMs","stepMs","reason"))
+        if (type(digest) is not str or not re.fullmatch(r"[0-9a-f]{64}",digest)
+                or type(duration) is not int or type(step) is not int or not 0<=step<duration<=30000
+                or reason!=("interrupted" if release==4 else None)):
+            raise ValueError("Invalid movie proof")
+        # The source movie may have been removed before an interrupted delete was acknowledged.
+        verify(dict(durationMs=duration,stepMs=step,reason=reason),digest)
         for (name,_,_),tag in zip(self.objects,tags):
             try:
                 current = self.client.head_object(**self._key(name))

@@ -115,4 +115,49 @@ if __name__=="__main__":
                     restart(journal,None,"test",attempt,dispatch,None)
                 dispatch.assert_not_called()
 
+        def test_resume_requires_the_current_vault_after_a_committed_cleanup_receipt(self):
+            import json
+            from botocore.exceptions import ClientError
+
+            for session_zip,variant,release,event in ((False,"Exit",4,"failed"),(True,"Original",6,"collected")):
+                with self.subTest(session_zip=session_zip), TemporaryDirectory() as folder:
+                    journal=Path(folder)/"receipt.json"
+                    attempt,lease=uuid4(),str(uuid4())
+                    digest,video,tag="a"*64,"b"*64,'"'+'c'*32+'"'
+                    metadata=dict(durationMs=100,stepMs=1,reason="interrupted" if variant=="Exit" else None)
+                    intent=dict(bucket="test",attempt=str(attempt),digest=digest,context="d"*64,
+                                tags=[tag] if session_zip else [tag,tag],movie=dict(metadata,sha256=video))
+                    journal.write_text(json.dumps(dict(intent,release=release)),encoding="utf8")
+                    journal.with_name(journal.name+".pending").write_text(json.dumps(intent),encoding="utf8")
+                    checkpoint(journal,"test",attempt,lease,digest,variant,{}, {},session_zip=session_zip)
+                    s3=Mock()
+                    if session_zip:
+                        s3.head_object.return_value={"ETag":tag}
+                    else:
+                        gone=ClientError({"Error":{"Code":"404"},"ResponseMetadata":{"HTTPStatusCode":404}},"HeadObject")
+                        s3.head_object.side_effect=[gone,{"ETag":tag}]
+                    s3.list_objects_v2.return_value=dict(KeyCount=0,IsTruncated=False)
+                    events=[dict(sequence=n,action="ignored") for n in range(release-1)]
+                    events.append(dict(sequence=release-1,action=event))
+                    status=dict(run=dict(id=str(attempt),events=events),recordingStored=True)
+                    dispatch=Mock(return_value=status)
+                    verify=Mock(side_effect=ValueError("Vault movie unavailable"))
+                    dispatch.return_value=dict(status,recordingStored=False)
+                    with self.assertRaisesRegex(ValueError,"Unconfirmed collected evidence"):
+                        restart(journal,s3,"test",attempt,dispatch,verify)
+                    dispatch.return_value=dict(status,run=dict(status["run"],events=events[:-1]))
+                    with self.assertRaisesRegex(ValueError,"Unconfirmed collected evidence"):
+                        restart(journal,s3,"test",attempt,dispatch,verify)
+                    verify.assert_not_called()
+                    dispatch.return_value=status
+                    with self.assertRaisesRegex(ValueError,"Vault movie unavailable"):
+                        restart(journal,s3,"test",attempt,dispatch,verify)
+                    verify.assert_called_once_with(metadata,video)
+                    self.assertEqual(s3.mock_calls,[])
+                    verify.side_effect=None
+                    self.assertEqual(restart(journal,s3,"test",attempt,dispatch,verify),release)
+                    verify.assert_called_with(metadata,video)
+                    expected="session.zip" if session_zip else "steps.json"
+                    s3.delete_object.assert_called_once_with(Bucket="test",Key=f"trial/{attempt}/{expected}",IfMatch=tag)
+
     unittest.main()

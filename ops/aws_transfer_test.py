@@ -86,8 +86,13 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
         def send(action,n=0,expect=200,**kw):
             if action=="diagnosed" and guest_package and variant=="Original" and expect==200:
                 trace = kw["trace"]
+                events = send("status")["run"]["events"]
+                assert len(events)==n or (len(events)>n and events[n]["action"]=="diagnosed")
+                # Replays must match the stored receipt before the trace can be validated again.
+                refusal = 409 if len(events)>n else 400
                 for wrong in (None,dict(trace,line=5),dict(trace,symbolDigest="0"*64)):
-                    send(action,n,400,**dict(kw,trace=wrong))
+                    send(action,n,refusal,**dict(kw,trace=wrong))
+                print("PASS invalid diagnostic trace refused",refusal,flush=True)
             body = dict(lease=lease,run=str(attempt),action=action,sequence=n,**kw)
             lines = compose("exec","-T","web","dotnet","Demiglace.dll","dispatch",
                             stdin=json.dumps(body)).splitlines()
@@ -102,6 +107,14 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
         assert job["version"]["digest"]==version["digest"]
         attempt = UUID(job["run"]["id"])
         video = f"{queue}/{batch}/runs/{attempt}/video"
+
+        def verify_stored(movie,digest):
+            assert send("status")["recordingStored"]
+            meta, = api(queue)["movies"]
+            assert meta["available"] and meta["id"]==str(attempt)
+            assert all(meta[k]==movie[k] for k in ("durationMs","stepMs","reason"))
+            assert hashlib.sha256(api(video)).hexdigest()==digest
+
         if session:
             import session_vault
             source=inbox
@@ -128,14 +141,11 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
                     complete(archive,attempt,checksum)
                     deliver(archive,attempt,checksum,source)
             archive,checksum=session_vault.wait_for_archive(source,attempt,send)
-            def verify_archive(movie,digest):
-                assert send("status")["recordingStored"]
-                assert hashlib.sha256(api(video)).hexdigest()==digest
             if session_fixture:
                 for wrong,identifier,conditions in [("0"*64,attempt,env),(checksum,uuid4(),env),
                                                     (checksum,attempt,dict(env,dpi=env["dpi"]+1))]:
                     try:
-                        session_vault.transfer(archive,wrong,identifier,digests,conditions,send,verify_archive)
+                        session_vault.transfer(archive,wrong,identifier,digests,conditions,send,verify_stored)
                     except ValueError:
                         placeholder,=api(queue)["movies"]
                         assert not placeholder["available"] and placeholder["reason"]=="pending"
@@ -152,7 +162,7 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
                 info,clip,_=remote.recover(checksum,variant,digests)
                 journal=folder/f"{attempt}.json"
                 try:
-                    remote.commit(checksum,variant,digests,send,dict(env,dpi=env["dpi"]+1),verify_archive,journal)
+                    remote.commit(checksum,variant,digests,send,dict(env,dpi=env["dpi"]+1),verify_stored,journal)
                 except ValueError as error:
                     assert str(error)=="Session recording environment mismatch"
                     assert send("status")["run"]["phase"]=="preparing"
@@ -160,7 +170,7 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
                     raise AssertionError("Unexpected session DPI accepted")
                 send("restored",1)
                 release=exercise_restart(store,journal,attempt,lease,checksum,variant,digests,env,
-                                         send,verify_archive,"recording",session_zip=True)
+                                         send,verify_stored,"recording",session_zip=True)
                 events=send("status")["run"]["events"]
                 assert [e["sequence"] for e in events]==list(range(release))
                 assert sum(e["action"]=="recording" for e in events)==1
@@ -168,7 +178,7 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
                 result=send("released",release)
                 print("PASS session ZIP replayed once across two controller exits, bucket empty",flush=True)
             else:
-                result,info,clip=session_vault.transfer(archive,checksum,attempt,digests,env,send,verify_archive)
+                result,info,clip=session_vault.transfer(archive,checksum,attempt,digests,env,send,verify_stored)
             assert result["state"]=="completed" and result["run"]["verdict"]=="reproduced"
             assert result["run"]["cleanup"]=="released"
             receipts.append((video,queue,info["sha256"],info["invokeMs"],clip[16:48]))
@@ -257,13 +267,11 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
                 raise AssertionError("Unverified evidence was accepted")
             send("restored",1)
             def verify(movie,digest):
-                number = 2 if variant=="Exit" else 4
-                send("recording",number,movie=movie)
-                send("recording",number,409,movie=dict(movie,stepMs=0))
-                meta, = api(queue)["movies"]
-                assert meta["available"] and meta["id"]==str(attempt)
-                assert all(meta[k]==movie[k] for k in ("durationMs","stepMs","reason"))
-                assert hashlib.sha256(api(video)).hexdigest()==digest
+                if "data" in movie:
+                    number = 2 if variant=="Exit" else 4
+                    send("recording",number,movie=movie)
+                    send("recording",number,409,movie=dict(movie,stepMs=0))
+                verify_stored(movie,digest)
             if store:
                 journal=folder/f"{attempt}.json"
                 boundary={"Original":"recording","Fixed":"collected","Exit":"failed"}[variant]
@@ -340,6 +348,7 @@ if __name__=="__main__":
     mode.add_argument("--mock-s3",action="store_true")
     mode.add_argument("--session-inbox",type=Path)
     mode.add_argument("--session-s3-fixture",action="store_true")
+    mode.add_argument("--guest-s3-fixture",type=Path,help="Use packaged .NET Save with synthetic video and mock S3 restarts")
     mode.add_argument("--session-fixture",action="store_true")
     mode.add_argument("--guest-diagnostics",type=Path,help="Run the packaged .NET Save method with synthetic video")
     mode.add_argument("--guest-desktop",type=Path,help="Record the packaged WPF fixture on the interactive desktop")
@@ -352,7 +361,8 @@ if __name__=="__main__":
         sys.path.insert(0,str(ROOT.parent/"runner"))
         from visual_studio import require_desktop
         require_desktop()
-    prepared = options.session_inbox or options.session_s3_fixture or options.guest_diagnostics or options.guest_desktop
+    prepared = (options.session_inbox or options.session_s3_fixture or options.guest_s3_fixture or
+                options.guest_diagnostics or options.guest_desktop)
     for action,project in ([] if prepared else [("publish","replay-poc/Fixture"),("build","aws-agent")]):
         sp.run(["dotnet",action,ROOT/project,"-c","Release","-p:NuGetAudit=false","-v:q"],check=True)
     project="dgtransfer"+uuid4().hex
@@ -362,11 +372,12 @@ if __name__=="__main__":
     try:
         compose("up","--build","--wait","--wait-timeout","90")
         with TemporaryDirectory() as tmp:
-            if options.mock_s3 or options.mock_s3_restart or options.session_s3_fixture:
+            if options.mock_s3 or options.mock_s3_restart or options.session_s3_fixture or options.guest_s3_fixture:
                 from aws_s3_mock import bucket
                 with bucket() as store:
-                    exercise(compose,Path(tmp),store,restart=options.mock_s3_restart,
-                             session_fixture=options.session_s3_fixture,session_dpi=96 if options.session_s3_fixture else None)
+                    exercise(compose,Path(tmp),store,restart=options.mock_s3_restart or bool(options.guest_s3_fixture),
+                             session_fixture=options.session_s3_fixture,session_dpi=96 if options.session_s3_fixture else None,
+                             guest_package=options.guest_s3_fixture,headless=bool(options.guest_s3_fixture))
                 print("PASS empty mock S3 bucket removed")
             else:
                 exercise(compose,Path(tmp),inbox=options.session_inbox,session_fixture=options.session_fixture,

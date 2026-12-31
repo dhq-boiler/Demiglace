@@ -24,7 +24,8 @@ def restart(journal, client, bucket, attempt, dispatch, verify):
         raise ValueError("Unexpected transfer identity")
     def send(*args,**kwargs):
         return dispatch(data["lease"],*args,**kwargs)
-    if send("status")["run"]["id"]!=str(attempt):
+    status = send("status")
+    if status["run"]["id"]!=str(attempt):
         raise ValueError("Unexpected active run")
     if data.get("sessionZip",False) is True:
         from session_s3 import SessionArchive
@@ -35,8 +36,15 @@ def restart(journal, client, bucket, attempt, dispatch, verify):
         raise ValueError("Unknown evidence format")
     if journal.exists():
         receipt = json.loads(journal.read_bytes())
-        if receipt["digest"]!=data["digest"] or receipt["release"]!=(4 if data["variant"]=="Exit" else 6):
+        interrupted = data["variant"]=="Exit"
+        release = 4 if interrupted else 6
+        if receipt["digest"]!=data["digest"] or receipt["release"]!=release:
             raise ValueError("Unexpected cleanup receipt")
-        return store.resume_cleanup(journal)
+        events = status["run"]["events"]
+        if (status["recordingStored"] is not True or len(events)<release or
+                events[release-1]["sequence"]!=release-1 or
+                events[release-1]["action"]!=("failed" if interrupted else "collected")):
+            raise ValueError("Unconfirmed collected evidence")
+        return store.resume_cleanup(journal,verify)
     return store.commit(data["digest"],data["variant"],data["hashes"],send,
                         data["environment"],verify,journal)
