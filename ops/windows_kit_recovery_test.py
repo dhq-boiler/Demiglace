@@ -1,5 +1,6 @@
 """Signed dispatch recovery using a synthetic server and the current user's DPAPI."""
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stderr
+from io import StringIO
 import json
 import os
 from pathlib import Path
@@ -33,6 +34,11 @@ class Recovery(unittest.TestCase):
                              events=[{},{}], phase="executing")
         self.status = dict(batchId=self.data["batch"], state="active", run=self.run_data)
         self.finished = dict(self.status,run=dict(self.run_data,phase="finished",cleanup="released"))
+
+    def recording_job(self):
+        environment = dict(fixtureHash=kit.DIGEST, recording=True, buildHash="synthetic",
+                           dpi=kit.ctypes.windll.user32.GetDpiForSystem())
+        return dict(self.status, version=dict(recipe=dict(restore="ResetFixture / Original",environment=environment)))
 
     def test_no_request_before_durable_publication(self):
         self.file.unlink()
@@ -93,9 +99,7 @@ class Recovery(unittest.TestCase):
     def test_lost_heartbeat_stops_playback_and_keeps_receipt_until_reconnected(self):
         lease = kit.Lease(self.client,self.state)
         lease.lease = self.data["lease"]
-        environment = dict(fixtureHash=kit.DIGEST, recording=True, buildHash="synthetic",
-                           dpi=kit.ctypes.windll.user32.GetDpiForSystem())
-        job = dict(self.status, version=dict(recipe=dict(restore="ResetFixture / Original",environment=environment)))
+        job = self.recording_job()
         interrupted = []
         def capture(root, attempt, lease, lock, build, variant, *, diagnostics):
             self.assertFalse(diagnostics)
@@ -139,9 +143,7 @@ class Recovery(unittest.TestCase):
 
     def test_an_unconfirmed_tree_exit_blocks_release_until_recovery(self):
         from windows_kit_workspace import CleanupPending
-        environment = dict(fixtureHash=kit.DIGEST, recording=True, buildHash="synthetic",
-                           dpi=kit.ctypes.windll.user32.GetDpiForSystem())
-        job = dict(self.status, version=dict(recipe=dict(restore="ResetFixture / Original",environment=environment)))
+        job = self.recording_job()
         held = dict(self.status,state="blocked",run=dict(self.run_data,phase="cleanup",cleanup="failed"))
         self.client.send.side_effect = [self.status,{},held,held,self.finished]
         with patch.object(kit,"record",side_effect=CleanupPending()), self.assertRaises(CleanupPending):
@@ -153,6 +155,101 @@ class Recovery(unittest.TestCase):
         self.assertFalse(self.file.exists())
         self.assertEqual([c.args[1]["action"] for c in self.client.send.call_args_list],
                          ["status","failed","cleanupFailed","status","released"])
+
+    def test_cleanup_failure_and_lost_status_are_logged_separately_without_private_data(self):
+        # BUG-54: an expected status timeout can hide the earlier file sharing violation.
+        job = self.recording_job()
+        log = StringIO()
+        with ExitStack() as handles:
+            def busy(root, *args, **kwargs):
+                handles.enter_context((root/"private-clip.tmp").open("xb"))
+                raise kit.PlaybackStopped()
+
+            self.client.send.side_effect = [TimeoutError("private-endpoint")]
+            with (patch.object(kit, "record", side_effect=busy), redirect_stderr(log),
+                  self.assertRaisesRegex(TimeoutError, "private-endpoint")):
+                kit.execute(kit.Lease(self.client,self.state), job)
+            lines = log.getvalue().splitlines()
+            self.assertEqual(len(lines), 2, lines)
+            self.assertIn("remove", lines[0])
+            self.assertIn("winerror=32", lines[0])
+            self.assertIn("finish", lines[1])
+            self.assertIn("TimeoutError", lines[1])
+            for line in lines:
+                self.assertIn(self.attempt.hex, line)
+                for private in ("private-", str(kit.trial_base()), self.data["lease"], self.state["device"]):
+                    self.assertNotIn(private, line)
+            with self.assertRaisesRegex(RuntimeError, "Trial cleanup pending"):
+                kit.run_kit(self.client, self.state, 0)
+            self.assertTrue(self.file.exists())
+            self.assertFalse(kit.cleared(self.attempt))
+            self.assertEqual(self.client.send.call_count, 1)
+        self.client.send.side_effect = [self.status, {}, dict(self.finished, state="failed")]
+        kit.run_kit(self.client, self.state, 0)
+        self.assertFalse(self.file.exists())
+        self.assertTrue(kit.cleared(self.attempt))
+        self.assertEqual([c.args[1]["action"] for c in self.client.send.call_args_list],
+                         ["status","status","failed","released"])
+
+    def test_a_release_reply_cannot_discard_the_receipt_while_the_marker_is_locked(self):
+        log = StringIO()
+        with ExitStack() as handles:
+            def hold_marker(root, attempt, lease, lock, *args, **kwargs):
+                handles.callback(os.close, os.dup(lock.fileno()))
+                raise kit.PlaybackStopped()
+
+            self.client.send.side_effect = [self.status, {}, self.finished, self.finished]
+            with (patch.object(kit, "record", side_effect=hold_marker), redirect_stderr(log),
+                  self.assertRaises(PermissionError)):
+                kit.execute(kit.Lease(self.client, self.state), self.recording_job())
+            self.assertIn("stage=marker PermissionError winerror=32", log.getvalue())
+            self.assertTrue(self.file.exists())
+            self.assertFalse((kit.trial_base()/self.attempt.hex).exists())
+            with self.assertRaisesRegex(RuntimeError, "Trial cleanup pending"):
+                kit.reconcile(self.client, self.state)
+        kit.reconcile(self.client, self.state)
+        self.assertFalse(self.file.exists())
+        self.assertTrue(kit.cleared(self.attempt))
+        self.assertEqual([c.args[1]["action"] for c in self.client.send.call_args_list],
+                         ["status", "failed", "cleanupFailed", "status"])
+
+    def test_unreadable_cleanup_state_stops_renewal_and_retains_the_receipt(self):
+        lease = kit.Lease(self.client, self.state)
+        held = dict(self.status, state="blocked", run=dict(self.run_data, phase="cleanup", cleanup="failed"))
+        self.client.send.side_effect = [self.status, {}, held, held, self.finished]
+        log = StringIO()
+        try:
+            with (patch.object(kit, "record", side_effect=kit.PlaybackStopped()),
+                  patch.object(kit, "cleared", side_effect=PermissionError("private-path")),
+                  redirect_stderr(log), self.assertRaises(kit.CleanupPending)):
+                kit.execute(lease, self.recording_job())
+            self.assertTrue(lease.done.is_set())
+            self.assertFalse(lease.thread.is_alive())
+        finally:
+            lease.done.set()
+        self.assertIn("stage=check PermissionError", log.getvalue())
+        self.assertNotIn("private-path", log.getvalue())
+        self.assertTrue(self.file.exists())
+        kit.reconcile(self.client, self.state)
+        self.assertFalse(self.file.exists())
+        self.assertEqual([c.args[1]["action"] for c in self.client.send.call_args_list],
+                         ["status", "failed", "cleanupFailed", "status", "released"])
+
+    def test_command_line_does_not_dump_the_exception_chain_on_communication_loss(self):
+        import kit_start
+        root = kit.trial_base().parent
+        (root/"server.txt").write_text(self.client.server)
+        (root/"server.pem").write_bytes(b"synthetic")
+        with (patch.object(kit_start, "ROOT", root), patch.object(sys, "argv", ["kit_start.py", "once"]),
+              patch.object(kit_start, "registration", return_value=self.state),
+              patch.object(kit_start, "Runner", return_value=self.client),
+              patch.object(kit_start.win, "desktop_problem", return_value=None),
+              patch.object(kit_start, "run_kit", side_effect=TimeoutError("private-endpoint")),
+              self.assertRaises(SystemExit) as error):
+            kit_start.main()
+        self.assertNotIn("private-endpoint", str(error.exception))
+        self.assertIn("TimeoutError", str(error.exception))
+        self.assertTrue(error.exception.__suppress_context__)
 
     def test_wrong_endpoint_or_batch_preserves_receipt(self):
         self.client.server = "https://other.invalid"

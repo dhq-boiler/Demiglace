@@ -6,15 +6,16 @@ import json
 import os
 from pathlib import Path
 from urllib.error import HTTPError
-from windows_kit_capture import PlaybackStopped, check_playback, run_capture
-from windows_kit_workspace import available_bytes, recover, trial_base, workspace
 from uuid import UUID
 
 import guest_fixture
 from aws_transfer import collect
 from windows_kit_receive import CAPTURE_BYTES, DIGEST, MIB, REPLAY_BYTES, SIZE, extract, receive
 from visual_studio import Lease, LeaseInactive, require_desktop, run_once
-from windows_kit_workspace import _exclusive, _plain
+from windows_kit_capture import PlaybackStopped, check_playback, run_capture
+from windows_kit_workspace import (
+    CleanupPending, _exclusive, _plain, available_bytes, recover, report_failure, trial_base, workspace,
+)
 from windows_probe import protect
 
 ARCHIVE = Path(__file__).resolve().parents[1]/"artifacts"/f"windows-kit-{DIGEST[:12]}.zip"
@@ -290,6 +291,20 @@ def claim_trial(lease, batch, **capabilities):
     return job
 
 
+def _finish_trial(lease, attempt):
+    try:
+        clean = cleared(attempt)
+    except (OSError, ValueError) as error:
+        # Skipping finish would leave the renewal thread running after a failed inspection.
+        report_failure(attempt.hex, "check", error)
+        clean = False
+    try:
+        return lease.finish(clean), clean
+    except (OSError, HTTPException, json.JSONDecodeError) as error:
+        report_failure(attempt.hex, "finish", error)
+        raise
+
+
 def execute(lease, job):
     path = pending_path(lease.state)
     lease.run = job["run"]["id"]
@@ -350,12 +365,15 @@ def execute(lease, job):
             result = reconcile(lease.client, lease.state)
             if not result or "run" not in result:
                 raise KitReceiptError()
+            clean = True
         else:
-            result = lease.finish(cleared(attempt))
+            result, clean = _finish_trial(lease, attempt)
         run = trial_reply(lease, job["batchId"], result)
         released = run["phase"] == "finished" and run["cleanup"] == "released"
-        if released and not uncertain:
+        if released and clean and not uncertain:
             path.unlink()
+    if not clean:
+        raise CleanupPending("試行領域の回収を確認できません。次回起動時に再確認します。")
     if stopped:
         if not released or result["state"] != "cancelled":
             raise PlaybackStopped()

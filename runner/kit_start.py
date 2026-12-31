@@ -2,6 +2,7 @@
 import json
 import os
 from hashlib import sha256
+from http.client import HTTPException
 import subprocess
 from threading import Event
 from windows_kit_workspace import CleanupPending, recover, run_child, workspace
@@ -116,7 +117,12 @@ def main():
             raise SystemExit(20)
         if not sys.argv[1:]:
             print("再生依頼を最大10分間待ちます。",flush=True)
-        run_kit(client,state,0 if sys.argv[1:] else 600)
+        try:
+            run_kit(client,state,0 if sys.argv[1:] else 600)
+        except (OSError, HTTPException, json.JSONDecodeError) as error:
+            # An unhandled traceback would expose the local paths and URLs omitted from diagnostics.
+            raise SystemExit(f"録画処理で通信またはファイル操作に失敗しました（{type(error).__name__}）。"
+                             "接続と試行履歴を確認してください。") from None
     else:
         raise ValueError("Unknown action")
 

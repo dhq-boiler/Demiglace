@@ -9,6 +9,7 @@ import re
 import shutil
 import stat
 import subprocess
+import sys
 from uuid import uuid4
 
 _create = c.WinDLL("kernel32", use_last_error=True).CreateFileW
@@ -117,31 +118,52 @@ class CleanupPending(RuntimeError):
     pass
 
 
+def report_failure(trial, stage, error):
+    # Exception messages can include paths, endpoints or server responses.
+    code = getattr(error, "winerror", None)
+    suffix = f" winerror={code}" if type(code) is int else ""
+    if sys.stderr is not None:
+        try:
+            print(f"Windows Kit: trial={trial} stage={stage} {type(error).__name__}{suffix}",
+                  file=sys.stderr, flush=True)
+        except (OSError, ValueError):
+            pass
+
+
 @contextmanager
 def workspace(attempt=None):
     base = trial_base()
     root = base/(attempt or uuid4()).hex
     marker = root.with_suffix(".lease")
     created = _exclusive(marker, True)
+    pending = False
     try:
         with created as lock:
             root.mkdir()
             lock.write(_identity(root))
             lock.flush()
             os.fsync(lock.fileno())
-            pending = False
             try:
                 yield root, lock
-            except CleanupPending:
+            except CleanupPending as error:
                 # A process may still be writing. Leave recovery to the next locked startup.
                 pending = True
+                report_failure(root.name, "process-exit", error.__cause__ or error)
                 raise
             finally:
                 if not pending:
-                    _remove(root, lock)
+                    try:
+                        _remove(root, lock)
+                    except (OSError, ValueError) as error:
+                        report_failure(root.name, "remove", error)
+                        raise
     finally:
-        if not root.exists():
-            marker.unlink(missing_ok=True)
+        if not pending and not root.exists():
+            try:
+                marker.unlink(missing_ok=True)
+            except OSError as error:
+                report_failure(root.name, "marker", error)
+                raise
 
 
 def locked_process(lock, args, **options):
