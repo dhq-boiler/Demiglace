@@ -674,7 +674,36 @@ def desktop_alerts():
     observe(5, '日本語1360px・英語360px、明暗、キーボードと動き低減を確認。既存アプリ内通知の既読操作や設定には影響せず。全タブ終了後の配信なし。')
 
 
-BUILT_INS = {196:desktop_alerts,195:triage_review,190:quick_start,189:review_stages,175:triage_review,
+def unfinished_issues():
+    markers = ['G1 independent final states']
+    for view in ('member', 'public'):
+        for width in (1360, 360):
+            markers.extend([f'G2 G3 {view} {width} count', f'G4 G5 {view} {width} live reopen'])
+    run('unfinished_test.py', require=markers)
+    observe(1, '標準の完了と独自の終了2状態を除外。同名の非終了状態「未完了」は対象に残り、再開すると1件復帰し再終了で除外。')
+    observe(2, '初期表示は全件。メンバー8件中5件、公開7件中4件の未完了を一覧・カンバンで照合。複数件、該当0件、1件、解除で全7列に戻ることを確認。')
+    observe(3, '未完了と検索・タグ・担当・優先度・種別を同時に指定。担当あり・なしと種別の切り替えで件数と該当課題を照合。')
+    observe(4, '状態変更後のメンバー自動更新と公開再取得で絞り込み5条件と未完了・フォーカスを維持。内部用の課題は公開件数と一覧に出ない。')
+    observe(5, 'Chromeでメンバー・公開ともに日本語1360px明色と英語360px暗色を試験。キーボードで選択・解除・カンバン切替。動き低減時の幅と操作も確認。')
+
+
+def required_assignees():
+    run('assignee_requirement_test.py', require=[
+        'G1 a new rule', 'G1 manager', 'G2 automatic tags', 'G2 human handoffs', 'G3 no route',
+        'G3 a tag gate', 'G4 zero remaining', 'G4 setting and handoffs', 'G5 1360 ja', 'G5 360 en',
+        'G5 non-managers'])
+    run('issue_flow_test.py', '--scope', require=['flow editor:', 'flow validation:', 'flow gates:', 'flow history:'])
+    run('review_handoff_test.py', '--scope', require=[
+        'G1 default off', 'G2 acquire', 'G3 duplicate', 'G4 only valid registered work'])
+    observe(1, '既定オフ、対象案件だけ有効。未割り当てで起票し自動分類と同時にトリアージAI、着手と同時に実装AIを設定。旧課題の着手と中間状態なしの経路も確認。')
+    observe(2, '手動の人同士の引き継ぎ、分類AIの応答再送で二重遷移しないこと、2課題の連続着手を確認。各課題で担当解除は422、元の担当と版を保持。')
+    observe(3, '経路なし・複数候補・書込権失効では自動設定を拒否し版を維持。担当表または設定の古い版は409。明示的な候補選択後は着手できた。')
+    observe(4, '既存の完了履歴を維持。次の操作から必須化、旧未割り当て依頼は失効。残工数0でPMOへ、完了時は実装担当を記録し差し戻し・再開で復帰。')
+    observe(5, '管理者限定と再起動を確認。日英1360・360pxでキー操作、状態遷移図と承認経路を検証。事前登録済みだけ自動審査し、証拠不足では完了せず。')
+
+
+BUILT_INS = {198:required_assignees,197:unfinished_issues,
+     196:desktop_alerts,195:triage_review,190:quick_start,189:review_stages,175:triage_review,
      188:public_creation,187:ai_completion,186:settings_pages,185:translation_review,
      184:decision_followup,183:pending_decisions,182:proposal_diff,
      181:automatic_translation,180:document_notifications,173:initial_tags,172:session_restore,171:decision_records,

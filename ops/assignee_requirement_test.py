@@ -3,7 +3,7 @@ import json
 import subprocess
 import shutil
 from pathlib import Path
-from unfinished_test import run_fixture
+from unfinished_test import browser_test, run_fixture
 
 
 def exercise(compose, override, url, key, call):
@@ -177,6 +177,8 @@ function Get-SelfIssues(){(Invoke-SelfProject 'issues').items}
     for ticket in (second, third):
         changed = step(ticket, "go:working", writer)
         assert changed["fields"]["agentName"] == "demiglace-builder"
+        put(changed, dict(changed["fields"], assignee=None, agentName=""), 422)
+        assert read(ticket) == changed
     print("PASS G2 human handoffs, repeated issue operations, unassignment prohibited despite an empty target")
 
     none = new("No matching route", "feature")
@@ -232,9 +234,8 @@ function Get-SelfIssues(){(Invoke-SelfProject 'issues').items}
     assert api(table)["requirement"] == dict(enabled=True, revision=3)
     assert api(table)["current"] == final["current"]
     print("PASS G4 setting and handoffs persist across a web restart")
-    subprocess.run(["node", "ops/assignee_requirement_ux.cjs"], check=True, timeout=120,
-                   input=json.dumps(dict(url=url, project=project[1:], key=owner, writer=writer, gate=gate,
-                                         issue=ui["number"], task=started["number"], waiting=waiting["number"])).encode())
+    browser_test("assignee_requirement_ux.cjs", url=url, project=project[1:], key=owner, writer=writer, gate=gate,
+                 issue=ui["number"], task=started["number"], waiting=waiting["number"])
     assert api(table)["requirement"]["enabled"] and not call(owner, other + "/" + table)["requirement"]["enabled"]
     assert api(table)["current"] == final["current"]
 

@@ -33,7 +33,7 @@ const base=url+'/projects/'+project
       assert.match(await p.innerText('#assigneeRule'),en?/Past completions/:/完了履歴/)
       assert(await p.isDisabled('#saveAssigneeRule'))
       assert(await p.evaluate(()=>[document.documentElement,document.querySelector('#assigneeRule')].every(a=>a.scrollWidth<=a.clientWidth+1)))
-      await p.screenshot({path:'artifacts/198-setting-'+width+'.png'})
+      if(!process.env.DG_TEST_UUID) await p.screenshot({path:'artifacts/198-setting-'+width+'.png'})
       await box.press('Space')
       assert(!await p.isDisabled('#saveAssigneeRule'))
       await p.keyboard.press('Escape')
