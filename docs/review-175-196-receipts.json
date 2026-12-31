@@ -1,0 +1,89 @@
+{
+  "175": {
+    "web": "1.0.36",
+    "issue": 175,
+    "tagRevision": 1,
+    "source": "timeline and first progress report",
+    "firstEvents": [
+      "created",
+      "tags",
+      "progress"
+    ],
+    "tagEvents": 1,
+    "actor": "demiglace-triage",
+    "added": [
+      "testing",
+      "ops",
+      "ai"
+    ],
+    "removed": [],
+    "recovered": false,
+    "revisionAfterClassification": 1,
+    "revisionAfterProgress": 2,
+    "state": "open",
+    "priority": "normal",
+    "assigned": false,
+    "holdInstructions": [
+      "inspect reason",
+      "PO requeue only if unsent and eligible",
+      "no resend after hold or interruption",
+      "designated human fallback"
+    ]
+  },
+  "189": {
+    "leaseSeconds": 1200,
+    "scope": "synthetic",
+    "command": "ops/review_stages_test.py --expiry",
+    "logSha256": "22ca5a1b792b4dec29a5b460defa730bbc1fb1f3b252b62dcc044e2cd59189a2",
+    "observed": [
+      "running before expiry",
+      "returned once to implementer",
+      "late answer rejected"
+    ],
+    "web": "1ba974d41b958c33033b39e1024fa13491444816"
+  },
+  "190": {
+    "main": "ca018df907285efec41952c10d49f97dce4fb585",
+    "before": "465363fb37227c6be3c577ecd63ee7892a84ef16",
+    "originalLinks": 62,
+    "originalCodeBlocks": 12,
+    "display": [
+      "1360 light",
+      "1360 dark",
+      "360 light",
+      "360 dark"
+    ],
+    "source": "synthetic project and scripted MCP reviewer",
+    "clone": "isolated TLS and worker, issue created, stop and resume",
+    "sha256": {
+      "README.md": "1b7930046aecffb17e03922d679e140255d6117fca2cc777e235f3fd436530c6",
+      "docs/operations.md": "ff6030f1d9a5eafacb4847c120fcf8525f148493d8c1f8f29743aaa6b6ccb953",
+      "docs/images/issue-board-dark.png": "5ff95374a5fdfbe0ba20be42f05fab8fd901a835f81b3d0e8edd968b5ff7f8d5",
+      "docs/images/issue-board-light.png": "6954cad4573995948714d32dec980e0fd6141870f21d7f9d61a8fc59907ea986",
+      "docs/images/requirements-check-dark.png": "936658dd5afef5d388c0bd189557156ebce77b532704a6c36972ba601607930b",
+      "docs/images/requirements-check-light.png": "e974891620351c0281056d7f37b93eeeeec2760268723da971e1df82a49e6095"
+    }
+  },
+  "196": {
+    "web": "1ba974d41b958c33033b39e1024fa13491444816",
+    "version": "1.0.46",
+    "native": {
+      "chrome": {
+        "version": "159.0.8154.113",
+        "hiddenTabs": 2,
+        "shows": 1,
+        "elapsedMs": 29959,
+        "revocation": "verified"
+      },
+      "msedge": {
+        "version": "159.0.4402.78",
+        "hiddenTabs": 2,
+        "shows": 1,
+        "elapsedMs": 29391,
+        "revocation": "verified"
+      }
+    },
+    "manualWindowsBanner": false,
+    "pushService": false
+  }
+}

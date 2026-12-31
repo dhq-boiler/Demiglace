@@ -16,7 +16,11 @@ def stage(target):
     for name in ('src','experiments/governance','artifacts/ui/node_modules/playwright-core'):
         shutil.copytree(root/name,suite/name,ignore=shutil.ignore_patterns('__pycache__','obj','*.user','.vs',
             *(['bin'] if name=='src' else [])))
-    for name in ('ops/decision_followup_ux.cjs','ops/followup_runner.py','ops/triage_runner.py',
+    for name in ('ops/review_stages_ux.cjs','ops/automatic_triage_ux.cjs','ops/desktop_notifications_ux.cjs',
+                 'ops/readme_walkthrough_ux.cjs','docs/operations.md','docs/design/README.md','docs/release-decision.md',
+                 'docs/images/issue-board-light.png','docs/images/issue-board-dark.png',
+                 'docs/images/requirements-check-light.png','docs/images/requirements-check-dark.png',
+                 'docs/review-175-196-receipts.json','ops/decision_followup_ux.cjs','ops/followup_runner.py','ops/triage_runner.py',
                  'ops/public_translation_review_ux.cjs','ops/settings_ux.cjs','ops/ai_completion_ux.cjs',
                  'ops/self-work.ps1','ops/self-visibility-test.ps1','docs/review-188-receipt.json',
                  'ops/self-decision.ps1','ops/decision_records_ux.cjs','ops/session_restore_ux.cjs',

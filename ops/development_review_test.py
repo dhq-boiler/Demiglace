@@ -591,7 +591,91 @@ def public_creation():
     observe(5, '匿名集計で既存158件中の概要のみ7件を維持。公開29件と新規1件の件名・本文・状態・タグが一致し、履歴148件に内部コメント・人名なし。合成試験でPOの表示名許可と撤回も確認。')
 
 
-BUILT_INS = {188:public_creation,187:ai_completion,186:settings_pages,185:translation_review,
+def release_receipt():
+    data = read_fixed('review-175-196-receipts.json',
+                      'f9ed4a73548a2be4197ba416d123cd9b2dee546637d3a439ce5d3a2654268d0a')
+    return json.loads(data)[str(number)]
+
+
+def triage_review():
+    run('automatic_triage_test.py', '--ui', require=[
+        'worker exact payload', 'G1 opt-in, new issues only', 'G3 project key isolation',
+        'G2 warnings', 'G4 stop, restart', '#195 G1 opt-in', '#195 G2 one initial',
+        '#195 G3-G4 holds', 'G1 public passkey', '#195 G5 ja 1360', '#195 G5 en 360',
+        'G5 ja light 1360', 'G5 en dark 360'])
+    if number == 175:
+        row = release_receipt()
+        assert row['issue'] == 175 and row['web'] == '1.0.36'
+        assert row['firstEvents'] == ['created', 'tags', 'progress']
+        assert row['tagEvents'] == row['tagRevision'] == row['revisionAfterClassification'] == 1
+        assert row['revisionAfterProgress'] == 2 and row['state'] == 'open' and not row['assigned']
+        assert row['priority'] == 'normal' and row['actor'] == 'demiglace-triage'
+        assert row['added'] == ['testing', 'ops', 'ai'] and not row['removed'] and not row['recovered']
+        assert row['holdInstructions'] == ['inspect reason', 'PO requeue only if unsent and eligible',
+                                           'no resend after hold or interruption', 'designated human fallback']
+        observe(1, '合成案件で有効化前の未分類分は対象外。新規未分類のみ待機し、同時取得2件中1件だけ受理。回答後の再分類なし。')
+        observe(2, 'Web 1.0.36の実証記録で、AIの分類動作を試す運用課題に既存のtesting・ops・aiを初回に一括追加。合成案件で候補外・重複を拒否。')
+        observe(3, '実証時は未対応・担当なし・優先度通常・第1版を維持。次の進捗登録で第2版。合成案件でも自動遷移OFFでタグ以外の全項目が保存前と一致。')
+        observe(4, '実証履歴の起票と進捗の間にdemiglace-triageの追加1件。タグ版1、追加3件、削除・推定復元なし。合成案件でもAI名を照合。')
+        observe(5, '進捗記録に保留理由の確認、未送信で再受付可能な場合のみPOが戻し、回答保留・中断は再送せず指定した人へ引継ぐ手順あり。合成試験で保留・手動競合・再起動を確認。')
+    else:
+        assert number == 195
+        observe(1, '合成案件で有効な直通経路だけを許可。初回タグと同時に未対応から独自の「分類完了」へ1段進み、状態名の変更後も同じIDを使用。')
+        observe(2, '初回2タグの保存成功でタグ第1版・課題第2版に更新。担当、優先度、見積4、残3時間を含むタグ以外の全項目が前後で一致。')
+        observe(3, '分類保留、権限失効、担当者との競合、停止、経路変更や理由必須の条件で自動遷移を抑止。回答による遷移先指定を拒否。')
+        observe(4, '回答再送後も履歴は起票、AIのタグ追加、AIの状態変更の順で各1件、監査1件。再起動後にも重複なし。')
+        observe(5, '初期無効、既存案件に遡及なし、他案件も無効を維持。日本語1360px・英語360pxでキーボードによる取消・有効化・解除を確認。')
+
+
+def review_stages():
+    run('review_stages_test.py', '--ui', require=[
+        'G1 off by default', 'G2 queued vs claimed', 'G3 explicit human claim', 'G4 failure, missing proof',
+        '1360 ja PO shortcut', '360 en PO shortcut', 'G5 disable preserves'])
+    # The real 20-minute expiry exceeds the review worker's 850-second test budget.
+    row = release_receipt()
+    assert row['leaseSeconds'] == 1200 and row['scope'] == 'synthetic'
+    assert row['observed'] == ['running before expiry', 'returned once to implementer', 'late answer rejected']
+    observe(1, '合成案件の状態遷移図と課題画面で独自名のレビュー待ち、レビュー中（AI）、レビュー中（人間）を区別。初期無効で管理者のみ設定。')
+    observe(2, '受付では待ちを維持。司法AIの取得時にレビュー中（AI）、版を保持し二重取得と手動完了を拒否。再起動後も全項目合格と受入れ条件充足でPMOが1回だけ完了。')
+    observe(3, '権限のある人だけが明示的に引受け可能。二重引受け、自己審査、他人による終了と権限失効後の操作を拒否。本人の完了・差し戻しを確認。')
+    observe(4, '不合格、証拠不足、取消、停止、改版・競合時に誤完了なし。実時間20分の合成期限試験の記録で実装者へ1回だけ差し戻し、遅延回答を拒否。')
+    observe(5, '日本語1360px・英語360pxで一覧、カンバン、詳細、履歴、公開画面と許可設定への導線を確認。無効化で既存の履歴と標準経路を維持。')
+
+
+def quick_start():
+    row = release_receipt()
+    for name, digest in row['sha256'].items():
+        assert hashlib.sha256(Path(name).read_bytes()).hexdigest() == digest
+    assert (row['originalLinks'], row['originalCodeBlocks']) == (62, 12)
+    assert row['display'] == ['1360 light', '1360 dark', '360 light', '360 dark']
+    run('readme_walkthrough_test.py', require=[
+        'English scope', 'root sign in and EN', 'Notes issue #1', 'three markdown criteria',
+        'Kanban > Open', 'independent MCP reviewer', 'stop and resume preserve'])
+    observe(1, '英語の冒頭で個人開発者と小規模チーム、AIの修正報告を別担当が要件ごとに検証し、人が証拠を見て完了を決める流れを照合。')
+    observe(2, '合成案件の一覧と審査の実画面を明暗4画像で掲載。別アカウントのMCP審査役が例の3条件中2件合格、再接続は未確認と回答し、課題はレビュー待ちに残った。')
+    observe(3, '公開閲覧と手元の試用を分け、準備と制約を明記。隔離Dockerでローカル証明書と稼働状態を照合し、Chrome英語画面で起票、再読込とカンバン表示、停止・再開に成功。')
+    observe(4, '運用ガイドへの見出しリンクを照合。固定した文書の比較記録で移行前のコード例12件とリンク62件を維持し、導入・独立審査・監査の手順へ案内。')
+    observe(5, 'README、運用ガイド、画像4点のハッシュが描画試験時と一致。明暗各1360pxと360pxで画像切替、幅、キー操作を確認。再試験は一時環境限定、実案件への接続なし。')
+
+
+def desktop_alerts():
+    run('desktop_notifications_test.py', require=[
+        'G1 private account preferences', 'G2 personal unread', 'G1 ja 1360', 'G2-G3 background tab',
+        'G2 document proposal', 'G3-G5 en 360', 'G2 native project PR', 'G3-G4 project switch', 'G4 denial'])
+    row = release_receipt()
+    assert not row['manualWindowsBanner'] and not row['pushService']
+    for browser in ('chrome', 'msedge'):
+        result = row['native'][browser]
+        assert (result['hiddenTabs'], result['shows'], result['revocation']) == (2, 1, 'verified')
+    observe(1, '初期OFF、本人のブラウザー設定で操作時だけ許可を要求。拒否、閉じた場合、未対応時の案内、テスト通知と別アカウントの分離を確認。')
+    observe(2, '選択案件の本人宛てだけを取得。設定前の未読を除き、背面での課題・文書発議の新着、PRへの移動を合成試験で確認。既読状態は維持。')
+    observe(3, '合成画面で複数新着を集約し本文・名前を除外。Chrome・Edgeの実通知イベント記録で同一利用者の背面2タブから各1回だけ表示。OSバナーの目視は含めない。')
+    observe(4, '通知クリックで対象へ移動、下書きは保持。無効化、ログアウト、期限・権限失効、案件切替で旧通知を破棄し、通信断からの復帰と遅延応答を確認。')
+    observe(5, '日本語1360px・英語360px、明暗、キーボードと動き低減を確認。既存アプリ内通知の既読操作や設定には影響せず。全タブ終了後の配信なし。')
+
+
+BUILT_INS = {196:desktop_alerts,195:triage_review,190:quick_start,189:review_stages,175:triage_review,
+     188:public_creation,187:ai_completion,186:settings_pages,185:translation_review,
      184:decision_followup,183:pending_decisions,182:proposal_diff,
      181:automatic_translation,180:document_notifications,173:initial_tags,172:session_restore,171:decision_records,
      170:document_outline, 169:public_cards, **dict.fromkeys(range(161, 169), translation_acceptance),
