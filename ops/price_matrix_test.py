@@ -21,7 +21,7 @@ def amount(x):
     return Fraction(str(x))
 
 
-def expected(offer, request):
+def expected(offer, request, quoted_jst):
     rate = offer["rate"]
     unit = amount(rate["computePerMinute"])
     if not rate["windowsIncluded"]:
@@ -40,16 +40,21 @@ def expected(offer, request):
     upper = bill(offer["upperSeconds"])[1]
     ledger = request["ledger"]
     spent = sum(amount(ledger[k]) for k in ("settled", "reserved", "pending"))
-    reason = "trialCap" if upper > 500 else "monthlyCap" if spent + ceil(upper) * count > 3000 else None
+    finish = quoted_jst + timedelta(seconds=offer["upperSeconds"] * count)
+    if (finish.year, finish.month) != (quoted_jst.year, quoted_jst.month):
+        reason = "monthBoundary"
+    else:
+        reason = "trialCap" if upper > 500 else "monthlyCap" if spent + ceil(upper) * count > 3000 else None
     return reason, dict(billedSeconds=seconds, trialYen=single, totalYen=single*count,
                         upperYen=upper*count, requiredYen=ceil(upper)*count)
 
 
 def check_numbers(request, result):
     assert result["simulationOnly"] and not result["incomplete"]
+    quoted_jst = datetime.fromisoformat(result["at"]).astimezone(timezone(timedelta(hours=9)))
     ranked = []
     for offer, row in zip(request["offers"], result["rows"], strict=True):
-        reason, values = expected(offer, request)
+        reason, values = expected(offer, request, quoted_jst)
         assert row["id"] == offer["scope"]["id"] and row.get("excluded") == reason, (row, reason)
         for field, value in values.items():
             difference = abs(Fraction(row[field]) - value)
