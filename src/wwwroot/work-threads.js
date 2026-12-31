@@ -84,6 +84,7 @@ function workThreadRow(thread,base,issueId){
   copy.type='button'
   copy.setAttribute('aria-label',thread.source+' '+thread.label+dgText(' のリンクをコピー'))
   heading.append(node('span',thread.source,'threadSource'),node('strong',thread.label),copy)
+  if(!base){row.append(heading,feedback);return row}
   const related=node('details'),body=node('div')
   related.append(node('summary',dgText('同じスレッドで扱ったほかの課題')),body)
   row.append(heading,feedback,related)

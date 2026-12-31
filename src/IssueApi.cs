@@ -62,6 +62,7 @@ static partial class AccessApi
             Results.Ok(Db(c).SetIssueTags(id, issue, Actor(c), input)));
         MapRecipes(routes);
         MapDecisionRecords(group);
+        MapHandoffs(routes);
         MapTrace(group);
         MapWork(routes);
         group.MapGet("/{id:guid}/assignment-routes",(HttpContext c,Guid id)=>Results.Ok(Db(c).AssignmentRoutes(id,Actor(c))));
