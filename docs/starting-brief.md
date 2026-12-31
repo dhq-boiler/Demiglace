@@ -25,3 +25,5 @@
 Open **Work handoffs → Starting brief** on an issue. Review the checklist, remaining work, pinned documents, confirmed decision summaries and reported tests. Follow the source links when a result is stale, conflicting or incomplete. A handoff does not replace independent verification.
 
 Additional context is off by default. A current PO can review and allow the displayed excerpts for a single pending start by the assigned AI. The authorization expires after eight hours and changes to the inputs invalidate it. Revoke it from the same view. Revocation cannot recall an earlier transfer. The PO can see who claimed the brief and when. A second claim cannot reuse the permission. This receipt confirms a claim, not a successful plan. Read-only integration tokens receive no additional sources.
+
+合成環境で引き継ぎを確かめるには、[独立した作業再開の演習](resume-lab.md)を参照してください。

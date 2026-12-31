@@ -39,6 +39,7 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
         continue
       }
       assert.match(text,/Keep the local store/)
+      assert.match(await pane.locator('.resumeGuide').innerText(),lang==='en'?/untested condition/:/未検証の条件/)
       assert.match(text,/Only one record after reconnect/)
       assert.match(text,/Do not create duplicate/)
       assert.doesNotMatch(text,/NEVER-COPY|PRIVATE-ORIGINAL/)
@@ -53,9 +54,20 @@ assert.equal(new URL(url).hostname,'127.0.0.1')
         await pane.getByRole('button',{name:'Open handoff H1',exact:true}).press('Enter')
         await page.waitForSelector('.handoffEntry[open]')
         await start()
-        let block=false
-        await page.route('**/work-context',r=>block?r.fulfill({status:403,body:''}):r.continue())
-        block=true
+        let mode='pending'
+        await page.route('**/work-context',async r=>{
+          if(mode==='denied')return r.fulfill({status:403,body:''})
+          const response=await r.fetch()
+          const json=await response.json()
+          json.brief.gaps=[mode]
+          await r.fulfill({response,json})
+        })
+        for(const [flag,phrase] of [['pending','on hold'],['corrected','corrected decision'],['handoff','gaps below']]){
+          mode=flag
+          await pane.getByRole('button',{name:'Refresh',exact:true}).press('Enter')
+          await page.waitForFunction(s=>document.querySelector('.resumeGuide')?.textContent.includes(s),phrase)
+        }
+        mode='denied'
         await pane.getByRole('button',{name:'Refresh',exact:true}).press('Enter')
         await page.waitForFunction(()=>document.querySelector('.handoffStatus')?.textContent.includes('Could not load'))
         assert.doesNotMatch(await pane.innerText(),/Keep the local store|Do not create duplicate/)
