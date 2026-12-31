@@ -42,4 +42,10 @@ async function captureRegion(page,region,safeText){
     return {width,height,pixels:btoa(values),masked:true}
   },png.toString('base64'))
 }
-module.exports={captureRegion}
+async function submitRegion(key,page,region,labels){
+  const image=await captureRegion(page,region,labels)
+  if(new Set(Buffer.from(image.pixels,'base64')).size<3)throw Error('Empty fixture image')
+  if(process.env.DG_CAPTURE_OUTPUT)require('node:fs').writeFileSync(process.env.DG_CAPTURE_OUTPUT,
+    JSON.stringify([{key,image}]),{flag:'wx'})
+}
+module.exports={captureRegion,submitRegion}
