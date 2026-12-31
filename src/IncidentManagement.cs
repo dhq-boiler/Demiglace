@@ -182,6 +182,7 @@ static partial class AccessApi
     {
         var routes=group.MapGroup("/{id:guid}/operations");
         MapMonitor(routes);
+        MapServices(routes);
         routes.MapPost("/incidents/{number:int}/analysis",(HttpContext c,Guid id,int number,IncidentQuery input)=>
             Results.Ok(Db(c).IncidentInsights(id,Actor(c),number,input)));
         routes.MapPost("/incidents/{number:int}/analysis/decisions",(HttpContext c,Guid id,int number,PreventionVote input)=>
