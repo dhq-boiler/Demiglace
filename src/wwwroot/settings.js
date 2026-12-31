@@ -113,6 +113,15 @@ const settingsDesk=(()=>{
     row('languages',t('公開コンテンツの翻訳','Public content translations'),
       t('翻訳依頼、確認待ち、自動英訳と自動承認','Request or review translations and manage automatic translation and approval'),el('guestLocales'),'English i18n')
     group(t('メンバーと権限','People and access'))
+    if(dutyRoles.includes('po')&&dutyRoles.some(role=>['read','write','run','approve'].includes(role))){
+      const transfers=button(t('送信設定','Transfer settings'),()=>aiTransfers.open())
+      transfers.id='openAiTransfers'
+      transfers.type='button'
+      transfers.setAttribute('aria-haspopup','dialog')
+      row('agent',t('外部AIへの送信','External AI transfers'),
+        t('公開課題の一括許可、課題ごとの拒否、全経路の停止','Allow public issues, block individual issues or stop all transfers'),
+        transfers,'PO AI 送信許可 トリアージ 翻訳 審査 review translation triage')
+    }
     destination('admin',t('メンバー','Members'),manage?t('招待、役割変更、権限の失効','Invitations, roles and access changes'):access.admin)
     if(manage&&can('admin')){
       const agents=button(t('AIを管理','Manage AI'),()=>{showPage('admin');el('showAgents').click()})

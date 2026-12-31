@@ -21,7 +21,7 @@ sealed partial class Store
         r.CancelledBy!=null ? "cancelled" :
         r.Result?.CompletedRevision==item.Revision && item.State=="done" && item.Resolution=="accepted" ? "accepted" :
         item.Revision!=r.Revision || item.State!="review" || entries!=r.Entries ? "outdated" :
-        r.Response!=null ? "answered" : r.ControlRevision!=Control(project).Revision ? "cancelled" :
+        r.Response!=null ? "answered" : r.ControlRevision!=AiControl(project,item.Id).Revision ? "cancelled" :
         !IssueTransferAllowed(project,item) ? "outdated" :
         r.Acceptance!=null && !AcceptanceCurrent(project,item,r) ? "outdated" :
         r.Lease==null ? "pending" :
@@ -50,7 +50,7 @@ sealed partial class Store
             stopped=Control(project).Stopped,automatic=AutomaticReview(project,out _),
             online=Load<RunnerHeartbeat>(RunnerRoot(project)+"/pulse")?.At>DateTimeOffset.UtcNow.AddSeconds(-100),
             revision=item.Revision,governed,eligible=item.State=="review" && !governed,
-            transferBlocked,canRequest=stage?.Reviewer==null && !transferBlocked && grant.Allows("write") && !Control(project).Stopped,canCancel=request?.Requester==user.Id || grant.Allows("manage")};
+            transferBlocked,transferRestriction=AiRestriction(project,item.Id),canRequest=stage?.Reviewer==null && !transferBlocked && grant.Allows("write") && !Control(project).Stopped,canCancel=request?.Requester==user.Id || grant.Allows("manage")};
     }
 
     public object ChangeReview(Guid project,Guid issue,Human user,ReviewCommand input)
@@ -82,7 +82,7 @@ sealed partial class Store
         {
             RequireTransfer(project,item);
             Require(project,user.Id,"write");
-            var control=Control(project);
+            var control=AiControl(project,item.Id);
             if(pending || held!=null || control.Stopped) throw new Denied(409);
             n=checked(n+1);
             next=new(Guid.NewGuid(),n,item.Revision,entries,user.Id,user.Name,DateTimeOffset.UtcNow,Criteria:ReviewPlan(project,item),ControlRevision:control.Revision);

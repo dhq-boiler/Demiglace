@@ -117,12 +117,6 @@ sealed partial class Store
         item.Fields.Type,fields=Translatable(item.Fields)
     }));
 
-    bool IssueTransferAllowed(Guid project,Issue item)
-    {
-        if(!IsGuestProject(project))return true;
-        return ActiveGuestBook(project)?.Items.GetValueOrDefault(item.Id)?.Ai is {} allowed && allowed==GuestInput(item);
-    }
-
     GuestBook? ActiveGuestBook(Guid project)
     {
         var book=GuestAt(project);
@@ -157,7 +151,8 @@ sealed partial class Store
         var live=GuestLive(p,book);
         return new {path=GuestPaths[p.Id],revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
             canManageDocuments=p.Members[actor].Allows("manage"),canModerate=CanModerate(p,actor),canManage=IsGuestOwner(p,actor),canStop=p.Members[actor].Allows("manage")||IsGuestOwner(p,actor),
-            canPost=live&&GuestWriter(p,actor,book),automaticTranslation=live&&AutoTranslator(p.Id).Agent!=null,
+            canPost=live&&GuestWriter(p,actor,book),automaticTranslation=live&&AutoTranslator(p.Id).Agent!=null&&!AiControl(p.Id).Stopped,
+            publicAi=live&&ActivePublicRule(p,AiPolicy(p.Id),book),
             restricted=book?.Items.Where(x=>x.Value.Ticket==null && x.Value.ResumeBody==null).Select(x=>x.Key).ToArray()??[],
             published=live?book!.Items.Where(x=>x.Value.Ticket!=null).Select(x=>new {
                 id=x.Key,number=x.Value.Number,body=x.Value.Ticket!.Body!=null,comments=x.Value.Comments
@@ -179,17 +174,18 @@ sealed partial class Store
         var aliases=ActiveAliases(p,live?book:null);
         var members=p.Members.Where(x=>DocumentReviewer(p,x.Key,"write"))
             .Select(x=>new {id=x.Key,name=x.Value.Caption(),alias=aliases.GetValueOrDefault(x.Key)?.Label}).ToArray();
+        var aiPolicy=AiPolicy(id);
         var items=GuestRefs(id).Select(x=>{
             var row=live?book!.Items.GetValueOrDefault(x.Id):null;
             return new {x.Id,x.Number,x.Title,x.Type,state=flow.Node(x.State).Label,x.Revision,
                 listed=row?.Ticket!=null,body=row?.Ticket?.Body!=null,comments=row?.Comments??[],
                 history=row?.History??false,ai=row?.Ai!=null && row.Ai==GuestInput(GetIssue(id,x.Id)),
-                publicNumber=row?.Ticket?.Number,
+                aiRestricted=DeniesAi(aiPolicy,x.Id),publicNumber=row?.Ticket?.Number,
                 defaults=candidates?GuestDefaults(id,GetIssue(id,x.Id),book?.Items.GetValueOrDefault(x.Id),live):null};
         }).ToArray();
         return new {path=GuestPaths[id],revision=book?.Revision??0,mode=live?"live":book==null?"index":"stopped",
             canManage=true,canPost=live&&GuestWriter(p,actor.Id,book),members,
-            automaticTranslation=live&&AutoTranslator(id).Agent!=null,
+            automaticTranslation=live&&AutoTranslator(id).Agent!=null&&!AiControl(id).Stopped,
             publicName=live?book!.Name:null,currentName=p.Name,states=flow.Nodes.Select(x=>x.Label).ToArray(),
             publishers=live?members.Where(m=>GuestWriter(p,m.id,book)).Select(m=>m.id).ToArray():[],items};
     }
@@ -332,6 +328,7 @@ sealed partial class Store
         if(plan.Items is not {Length:0} || plan.Publishers is not {Length:0} || plan.UpdateName || plan.Aliases!=null)
             throw new Denied(400);
         if(book==null || !GuestLive(p,book))throw new Denied(409);
+        if(DeniesAi(p.Id,target.Id))throw new Denied(409);
         var issue=GetIssue(p.Id,target.Id);
         var previous=book.Items.GetValueOrDefault(target.Id)??new GuestRecord(0,null,false,[],null);
         var allowed=GuestInput(issue);
@@ -342,7 +339,7 @@ sealed partial class Store
         var next=book with {Revision=checked(book.Revision+1)};
         var json=GuestJson(p.Id,Flow(p.Id),next);
         var stamp=Hash(JsonSerializer.SerializeToUtf8Bytes(new {target,allowed,p.Revision,
-            term,payload=AccessApi.PublicStamp(json)}));
+            term,policy=AiPolicy(p.Id).Revision,payload=AccessApi.PublicStamp(json)}));
         return (next,json,stamp);
     }
 
@@ -369,6 +366,7 @@ sealed partial class Store
         var records=new Dictionary<Guid,GuestRecord>();
         var flow=Flow(id);
         var live=GuestLive(p,old);
+        var aiPolicy=AiPolicy(id);
         var counts=new List<int>();
         foreach(var summary in GuestRefs(id))
         {
@@ -411,7 +409,11 @@ sealed partial class Store
                 if(selected.Count!=0)throw new Denied(409);
                 ticket=new(number,f.Type,item.State,f.Title,pick.Body?f.Body??"":null,events.OrderBy(e=>e.Time).ToArray());
             }
-            if(pick.Ai)foreach(var field in Translatable(item.Fields).Values)CheckPostText(field);
+            if(pick.Ai)
+            {
+                if(DeniesAi(aiPolicy,key) && (!live || prior?.Ai!=GuestInput(item)))throw new Denied(409);
+                foreach(var field in Translatable(item.Fields).Values)CheckPostText(field);
+            }
             records[key]=new(number,ticket,pick.History,pick.Comments,pick.Ai?GuestInput(item):null,
                 LiveTagUpdates:ticket==null?null:liveTags);
         }
@@ -420,7 +422,7 @@ sealed partial class Store
             live&&!plan.UpdateName?old!.Name:p.Name,flow.Revision,last,grants,records,GuestPaths[id],live?old!.Documents:null,live?old!.Locales:null,
             PlanAliases(p,plan,live?old:null));
         var json=GuestJson(id,flow,book);
-        var stamp=Hash(JsonSerializer.SerializeToUtf8Bytes(new {book=Hash(JsonSerializer.SerializeToUtf8Bytes(book)),counts,p.Revision,translation=AutoTranslator(id).Revision,payload=AccessApi.PublicStamp(json)}));
+        var stamp=Hash(JsonSerializer.SerializeToUtf8Bytes(new {book=Hash(JsonSerializer.SerializeToUtf8Bytes(book)),counts,p.Revision,policy=aiPolicy.Revision,translation=AutoTranslator(id).Revision,payload=AccessApi.PublicStamp(json)}));
         return (book,json,stamp);
     }
 
@@ -446,6 +448,7 @@ sealed partial class Store
         if(stop)
         {
             if(current==null || current.Owner==Guid.Empty)throw new Denied(409);
+            RetirePublicRule(p,actor.Id);
             book=new(checked(current.Revision+1),Guid.Empty,Guid.Empty,"",0,current.Last,[],
                 current.Items.ToDictionary(x=>x.Key,x=>x.Value with {
                     Ticket=null,Ai=null,AiAuthority=null,ResumeBody=x.Value.Ticket==null?null:x.Value.Ticket.Body!=null

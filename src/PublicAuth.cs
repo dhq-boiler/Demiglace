@@ -9,7 +9,7 @@ record PublicPoster(Guid Id,UserPasskeyInfo Passkey);
 record PosterRef(Guid Id);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record PostingRequest(string? ChallengeId=null,JsonElement? Credential=null,Guid? RequestId=null,
-    string? Title=null,string? Body=null,int? Revision=null,string? Name=null,bool TriageNotice=false,bool TranslationNotice=false);
+    string? Title=null,string? Body=null,int? Revision=null,string? Name=null,bool TriageNotice=false,bool TranslationNotice=false,bool PublicAiNotice=false);
 
 sealed partial class Store
 {

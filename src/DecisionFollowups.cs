@@ -54,7 +54,7 @@ sealed partial class Store
 
     FollowupRoute? FollowupPath(Project p, FollowupBinding binding)
     {
-        if (!LiveFollowupBinding(p, binding) || Control(p.Id).Stopped ||
+        if (!LiveFollowupBinding(p, binding) || AiControl(p.Id).Stopped ||
             Decision(Policy(p.Id, null), new(0, []), "dispatch") == 2) return null;
         var builder = binding.Builder!;
         var id = p.Id;
@@ -97,7 +97,7 @@ sealed partial class Store
         var route = FollowupPath(p, binding);
         return new {
             binding.Revision, registered = binding.Builder != null, agent = binding.Builder?.Name,
-            enabled = route != null, first = route?.First.Name, stopped = Control(id).Stopped,
+            enabled = route != null, first = route?.First.Name, stopped = AiControl(id).Stopped,
             canEnroll = CanEnrollFollowups(p, actor.Id), pending = FollowupQueue(id).Items.Count,
             online = binding.Builder != null && Load<RunnerHeartbeat>(root + "/pulse")?.At >= DateTimeOffset.UtcNow.AddMinutes(-2)
         };
@@ -115,7 +115,7 @@ sealed partial class Store
             return FollowupSettings(id, actor);
         }
         if (edit.Action != "enroll" || !edit.Consent || string.IsNullOrWhiteSpace(edit.Agent)) throw new Denied(400);
-        if (old.Builder != null || Control(id).Stopped) throw new Denied(409);
+        if (old.Builder != null || AiControl(id).Stopped) throw new Denied(409);
         var token = "df1." + Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var next = new FollowupBinding(checked(old.Revision + 1), new(actor.Id, edit.Agent),
             TermFor(id, actor.Id, "access-owner"), Hash(Encoding.ASCII.GetBytes(token)));
@@ -152,7 +152,7 @@ sealed partial class Store
     {
         if (!CanOwnAgent(p, person) || !p.Members[person].Allows("manage") ||
             src.Role != "choice" && !DocumentRoles.Any(p.Members[person].Allows) ||
-            src.Origin is Guid issue && Decision(Policy(p.Id, null), Policy(p.Id, issue), "dispatch") == 2 ||
+            src.Origin is Guid issue && (DeniesAi(p.Id, issue) || Decision(Policy(p.Id, null), Policy(p.Id, issue), "dispatch") == 2) ||
             FollowupPath(p, binding) is not {} path) return null;
         return new(binding.Revision, person, TermFor(p.Id, person, "write"), CurrentStamp(p, src.Origin ?? Guid.Empty), path);
     }

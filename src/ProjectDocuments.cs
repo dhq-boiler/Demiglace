@@ -86,7 +86,7 @@ sealed partial class Store
             head.Latest,current=TextsAt(project,head.Current),git=GitOverview(project,grant,head,change),
             canPropose=!grant.Allows("audit"),roles=DocumentRoles.Where(grant.Allows).ToArray(),
             missing=DocumentRoles.Where(role=>!p.Members.Keys.Any(id=>DocumentReviewer(p,id,role))).ToArray(),
-            agent=analyst?.Name,stopped=Control(project).Stopped,
+            agent=analyst?.Name,stopped=AiControl(project).Stopped,
             change=change==null?null:new {
                 change.Number,change.Id,change.AuthorName,change.Created,change.Reason,change.Origin,change.Status,
                 change.Analysis,change.ClosedAt,change.ClosedBy,change.ClosedRole,change.ClosureReason,change.Git,

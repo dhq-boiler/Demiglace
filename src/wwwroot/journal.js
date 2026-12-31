@@ -1,5 +1,8 @@
 'use strict'
 const auditNames={
+  'ai-transfer.current':document.documentElement.lang==='en'?'Restored individual AI permissions':'外部AIの送信を従来の許可に変更',
+  'ai-transfer.public':document.documentElement.lang==='en'?'Allowed eligible public issues for AI':'公開課題の外部AI送信を一括許可',
+  'ai-transfer.blocked':document.documentElement.lang==='en'?'Blocked external AI transfers':'外部AIへの送信を停止',
   'workflow.ai-completion':dgText('AI担当の自動遷移を設定'),'issue.auto-transition':dgText('AI担当の作業完了で自動遷移'),
   'document.propose':dgText('文書の改訂を発議'),'document.replace':dgText('文書案の差し替え'),'document.analyze':dgText('文書の影響分析'),
   'document.approve':dgText('文書案を承認'),'document.reject':dgText('文書案を却下'),'document.withdraw':dgText('文書案を取り下げ'),

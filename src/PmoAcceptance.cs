@@ -66,7 +66,7 @@ sealed partial class Store
                 (item.State=="working" && ReviewRoute(policy,item)!=null?policy.Revision:0);
             if(item.ReviewTransfer is {} transfer && transfer.Coordinator!=actor.Id)throw new Denied(403);
             var plan=new AcceptancePlan(actor.Id,judge,release.Artifact,charter.Revision,charter.Policy.Revision,
-                flow.Revision,control.Revision,Agents(project).Revision,p.Revision,target,handoff);
+                flow.Revision,AiControl(project,item.Id).Revision,Agents(project).Revision,p.Revision,target,handoff);
             // An enrollment held by the charter may be started explicitly once in review.
             if(Load<AcceptancePlan>(key) is {} previous &&
                !(previous==plan && item.State=="review" && item.ReviewTransfer!=null && !policy.StartReview) &&
@@ -85,7 +85,7 @@ sealed partial class Store
         var plan=request.Acceptance!;
         var p=Load<Project>($"project/{project}")??throw new Denied(404);
         var charter=Charter(project);
-        var control=Control(project);
+        var control=AiControl(project,item.Id);
         return IssueTransferAllowed(project,item) && plan.Target.Issue==item.Id && plan.Target.Revision==item.Revision && plan.Target.Number==item.Number &&
             plan.Target.Entries==request.Entries && plan.Target.Sequence+1==request.Sequence &&
             plan.HandoffRevision==(item.ReviewTransfer?.WorkflowRevision??0) &&

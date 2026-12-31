@@ -24,7 +24,7 @@ sealed partial class Store
     {
         if(t==null)return "none";
         if(t.Revision!=item.Revision || t.Membership!=p.Revision || t.Directory!=Agents(p.Id).Revision ||
-            t.Control!=Control(p.Id).Revision || Control(p.Id).Stopped || t.Agent!=Translator(p) ||
+            t.Control!=AiControl(p.Id,item.Id).Revision || !IssueTransferAllowed(p.Id,item) || Control(p.Id).Stopped || t.Agent!=Translator(p) ||
             !p.Members.TryGetValue(t.Author,out var g) || !g.Allows("write"))return "stale";
         if(t.Cancelled)return "cancelled";
         if(t.Failed)return "failed";
@@ -53,7 +53,7 @@ sealed partial class Store
             if(original.Length>8000)throw new Denied(413);
             UntrustedText.RequireSafe(original);
             var next=new TranslationTicket(user.Id,Guid.NewGuid(),checked(latest+1),item.Revision,input.Field,
-                input.Language,agent!,Agents(id).Revision,p.Revision,Control(id).Revision,DateTimeOffset.UtcNow.AddHours(1));
+                input.Language,agent!,Agents(id).Revision,p.Revision,AiControl(id,issue).Revision,DateTimeOffset.UtcNow.AddHours(1));
             Save(path,next);
             Save(TranslationOwner(id,issue,next.Id),new GuidRef(user.Id));
             Log(id,user.Id,"translation.request",issue,$"{next.Id} v{item.Revision} {next.Field} {next.Language}");

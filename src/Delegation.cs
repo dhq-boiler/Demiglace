@@ -23,7 +23,7 @@ sealed partial class Store
     public object IssueClient(Guid project,Human actor,ClientRequest input)
     {
         var grant=Require(project,actor.Id,"read").Members[actor.Id];
-        if(Control(project).Stopped)throw new Denied(409);
+        if(AiControl(project).Stopped)throw new Denied(409);
         if(!ValidName(input.Name??"") || input.Minutes is <1 or >1440 ||
             input.Scopes is not {Length:>0 and <=3} ||
             input.Scopes.Except(["read","run","evidence","observe","govern","impact","explain","inspect","translate","dispatch","handoff","moderate","triage"]).Any() ||
@@ -153,7 +153,7 @@ sealed partial class Store
         var user=Load<Human>("user/"+c.Account);
         if(user==null || !Effective(c,user)) throw new Denied(401);
         Require(c.Project,user.Id,"read");
-        if(Control(c.Project).Stopped)throw new Denied(403);
+        if(AiControl(c.Project).Stopped)throw new Denied(403);
         return new(user,c);
     }
 }

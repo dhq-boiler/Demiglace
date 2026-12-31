@@ -1,0 +1,115 @@
+.aiTransferDesk {
+  --ai-surface: var(--dark-surface, #fff);
+  --ai-panel: var(--dark-raised, #f2f7f5);
+  --ai-accent: var(--dark-accent, #116052);
+  width: min(calc(100% - 1.25rem), 55rem);
+  max-height: calc(100dvh - 1.25rem);
+  padding: clamp(.85rem, 2.3vw, 1.45rem);
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--ai-surface);
+  color: inherit;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.aiTransferDesk::backdrop { background: #142e29a6; }
+.aiTransferDesk :is(h2,h3,p) { margin: 0; }
+.aiTransferDesk :is(header,footer,.transferCounts,.transferTools) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+}
+.aiTransferDesk header { margin-bottom: .8rem; }
+.aiTransferDesk h2 { font-size: 1.2rem; }
+.aiTransferDesk h3 { font-size: 1.02rem; }
+.aiTransferDesk .transferStatus {
+  background: var(--ai-panel);
+  border-inline-start: .25rem solid var(--ai-accent);
+  padding: .65rem .9rem;
+  font-weight: 650;
+}
+.aiTransferDesk p:not(.transferStatus) { margin-block: .75rem; }
+.aiTransferDesk .transferWarning { color: var(--dark-error, #8b321b); font-weight: 600; }
+.aiTransferDesk small { font-size: .85rem; color: var(--muted); }
+.aiTransferDesk label { cursor: pointer; font-weight: normal; }
+.aiTransferDesk input:is([type="checkbox"],[type="radio"]) {
+  width: 1.05rem;
+  height: 1.05rem;
+  flex: 0 0 auto;
+  margin: 0;
+}
+.aiTransferDesk .transferModes {
+  display: grid;
+  gap: .4rem;
+  min-width: 0;
+  border: none;
+  margin: .85rem 0 0;
+  padding: .4rem 0 0;
+}
+.transferModes legend { font-weight: 650; padding: 0; }
+.transferModes label {
+  display: flex;
+  gap: .7rem;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  padding: .62rem .8rem;
+}
+.transferModes label:has(input:disabled) { cursor: default; }
+.transferModes label:has(input:checked) { border-color: var(--ai-accent); background: var(--ai-panel); }
+.transferModes small { display: block; margin-top: .15rem; }
+.transferExceptions { border-top: 1px solid var(--line); padding-top: .85rem; }
+.transferTools { margin-block: .55rem; }
+.transferTools input { flex: 1 1 12rem; min-width: 0; }
+.transferTools select { width: auto; max-width: 100%; }
+.transferList {
+  max-height: clamp(10rem, 29dvh, 24rem);
+  overflow: auto;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  border: 1px solid var(--line);
+  border-radius: .55rem;
+}
+.transferList li:not([hidden]) {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0,1fr) auto auto;
+  gap: .4rem .9rem;
+  padding: .48rem .75rem;
+}
+.transferList li+li { border-top: 1px solid var(--line); }
+.transferList li:focus-within { background: var(--ai-panel); }
+.transferList label, .transferConfirm {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 2.25rem;
+}
+.transferList bdi { font-size: .92rem; }
+.transferBadge { font-weight: 650; }
+.transferBadge[data-allowed="true"] { color: var(--ai-accent); }
+.transferList [data-reason="excluded"] .transferBadge { color: var(--dark-error, #8b321b); }
+.aiTransferDesk footer { border-top: 1px solid var(--line); padding-top: .75rem; margin-top: .9rem; }
+.aiTransferDesk footer .primary { margin-inline-start: auto; }
+.aiTransferDesk button:disabled { opacity: .6; cursor: not-allowed; }
+:root[data-theme="dark"] .aiTransferDesk { --ai-accent: #91e6cb; }
+@media (max-width: 42rem) {
+  .transferList li:not([hidden]) { grid-template-columns: minmax(0,1fr) auto; }
+  .transferList bdi { grid-column: 1/-1; }
+  .transferTools input { flex-basis: 100%; }
+  .aiTransferDesk footer button { flex: 1 1 10rem; }
+  .aiTransferDesk .transferConfirm { flex-basis: 100%; order: -1; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .aiTransferDesk[open] { animation: transferOpen .14s ease-out; }
+  .aiTransferDesk .transferModes label { transition: background-color .12s ease, border-color .12s ease; }
+  .aiTransferDesk button:enabled:active { transform: translateY(1px); }
+  @keyframes transferOpen { from { opacity: .6; transform: translateY(.35rem); } }
+}
+@media (forced-colors: active) {
+  .transferModes label:has(input:checked) { outline: 2px solid Highlight; }
+}

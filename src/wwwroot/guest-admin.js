@@ -354,6 +354,7 @@ window.guestAdmin = (() => {
       if (s.aiIssue) {
         const next = button(t('変更をプレビュー', 'Preview change'), () => preview(s), 'primary')
         next.disabled = true
+        if (item.aiRestricted) return stale(s, t('プロジェクトの送信設定で拒否されています。', 'Project transfer settings block this issue.'))
         const initial = item.ai
         if (initial) {
           status.textContent = t('この課題の送信はすでに許可されています。課題を再読み込みしてください。',
@@ -426,7 +427,12 @@ window.guestAdmin = (() => {
       field.translate = false
       inputs.append(node('strong', caption), field)
     }
+    if (item.aiRestricted) ai.input.disabled = !item.ai
     content.append(inputs, ai.label,
+      node('small', item.aiRestricted
+        ? t('プロジェクトの送信設定で拒否中です。この個別許可は適用されません。', 'Project settings block this issue. This grant is inactive.')
+        : t('個別許可を外しても一括許可は残ります。送信を止めるにはプロジェクト設定の「外部AIへの送信」で個別拒否してください。',
+          'Removing this grant keeps any public rule in effect. To block this issue, use External AI transfers in Project settings.')),
       node('small', t('公開とは別の許可です。種別・件名・本文・期待結果・実際の結果・再現手順が対象です。内容の変更や公開停止で失効します。',
         'Separate permission for type, title, description, expected and actual results, and steps. Changes to these fields or stopping publication revoke it.')))
     return { input: ai.input, inputs }

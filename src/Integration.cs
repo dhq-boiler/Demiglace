@@ -105,6 +105,8 @@ sealed partial class Store
     {
         var (user,client)=principal;
         var project=client.Project;
+        var aiPolicy=AiPolicy(project);
+        if(aiPolicy.Mode=="blocked" || client.Issue is Guid bound && DeniesAi(aiPolicy,bound))throw new Denied(403);
         if(!Operation.All.TryGetValue(action,out var operation)) throw new Denied(404);
         if(!client.Scopes.Contains(operation.Scope)) throw new Denied(403);
         if(input.ValueKind!=JsonValueKind.Object) throw new Denied(400);
@@ -131,9 +133,10 @@ sealed partial class Store
             if(batch.Project!=project) throw new Denied(404);
             return batch;
         }
+        if(names.Contains("issue") && DeniesAi(aiPolicy,Id("issue")))throw new Denied(403);
         if(action is "get_tag_triage" or "set_initial_tags")
             return AgentTriage(principal,Id("issue"),action=="set_initial_tags",input);
-        if(IsGuestProject(project))
+        if(IsGuestProject(project) || aiPolicy.Mode=="public" || aiPolicy.Excluded.Length!=0)
         {
             // Trace, replay and improvement records mix content from other issues and earlier versions.
             if(action is "get_trace" or "get_improvements" or "get_recipe" or "get_observation" or "request_replay" or "get_replay")
@@ -144,8 +147,9 @@ sealed partial class Store
             {
                 int requested=Number("page",0);
                 var book=ActiveGuestBook(project);
-                var visible=GuestRefs(project).Where(x=>book?.Items.GetValueOrDefault(x.Id)?.Ai is {} grant &&
-                    grant==GuestInput(GetIssue(project,x.Id))).ToArray();
+                bool active=book!=null && ActivePublicRule(Find(project,user.Id),aiPolicy,book);
+                var visible=GuestRefs(project).Where(x=>MayTransfer(GetIssue(project,x.Id),
+                    book?.Items.GetValueOrDefault(x.Id),aiPolicy,active,IsGuestProject(project))).ToArray();
                 if(requested<0 || requested>visible.Length/PageSize)throw new Denied(400);
                 return new {page=requested,more=visible.Length>(requested+1)*PageSize,
                     items=visible.Skip(requested*PageSize).Take(PageSize).Select(x=>new {x.Id,x.Number,x.Title,x.Revision,x.State})};

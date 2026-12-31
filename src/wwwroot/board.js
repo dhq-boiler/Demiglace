@@ -211,7 +211,7 @@ async function refreshRechecks(sequence){
         dgText('確認待ちにすると「要件適合チェックを依頼」が表示されます。')
       const explanation=node('p',hint)
       box.append(explanation)
-      if(data.transferBlocked)postScope.reviewPermission(explanation)
+      if(data.transferBlocked)postScope.reviewPermission(explanation,false,data.transferRestriction)
       if(!data.governed&&writable&&data.canRequest&&allowed(current.state).includes('review')){
         const prepare=moveButton(current,'review')
         prepare.textContent=states.review+dgText('に進む')
