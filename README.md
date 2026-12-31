@@ -22,6 +22,10 @@ A notes app saves two copies when a phone retries a request. The coding agent sa
 
 Both screenshots come from a local project with sample issues and a scripted MCP reviewer. You can start with manual reviews and connect agents later.
 
+**[Run this review locally](docs/local-demo.md)** · [日本語の手順](docs/local-demo.md#日本語)
+
+From this checkout, run `python ops/demo.py start` with Python 3.10+, local Docker with Linux containers and Compose 2.24.4+. One sample issue starts at 2/3. Send it back, rerun the checks, then decide whether to accept. The script uses its own volumes and a temporary localhost port. No AI account is needed.
+
 ## Explore without installing
 
 Demiglace tracks its own development. Follow [a real issue from start to finish](https://demiglace.dhq-boiler.dev/public/dogfooding#/issues/187/timeline) or read the [project requirements](https://demiglace.dhq-boiler.dev/public/dogfooding#/documents/requirements). Browsing is free and needs no account. Choose **EN** for English. The live project accepts real reports from passkey users. Use a local project for experiments.
