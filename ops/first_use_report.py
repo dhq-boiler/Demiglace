@@ -3,11 +3,14 @@ from collections import Counter
 import json
 import os
 from pathlib import Path
+import re
 from statistics import median
+from tempfile import NamedTemporaryFile
 
 DIRECTORY = Path(__file__).resolve().parents[1] / 'artifacts' / 'first-use-v1'
 LIMIT = 5
 TIMEOUT = 20 * 60
+LANGUAGES = ('ja', 'en')
 PROMPTS = {
     'purpose': '課題と根拠を結び付ける目的を説明した',
     'builder': '実装担当の役割を説明した',
@@ -40,51 +43,125 @@ CHANGES = {
 }
 
 
+class ObservationError(ValueError):
+    pass
+
+
+def validate_conditions(conditions):
+    if (type(conditions) is not dict or conditions.keys() != {'version', 'lang'}
+            or type(conditions['version']) is not str or not re.fullmatch('[0-9a-f]{64}', conditions['version'])
+            or type(conditions['lang']) is not str or conditions['lang'] not in LANGUAGES):
+        raise ObservationError('演習版または言語の形式が正しくありません。')
+    return conditions
+
+
+def require_same_conditions(expected, actual):
+    if expected != actual:
+        changed = '演習版' if expected['version'] != actual['version'] else '言語'
+        raise ObservationError(f'{changed}が一致しません。同じ演習版・言語で再開してください。')
+
+
 def validate(row):
     if type(row) is not dict or row.keys() != {*PROMPTS, *CHOICES, 'seconds'}:
-        raise ValueError('記録項目が一致しません')
+        raise ObservationError('匿名観察票の記録項目が一致しません。')
     if any(type(row[key]) is not bool for key in PROMPTS):
-        raise ValueError('観察結果は真偽値のみです')
+        raise ObservationError('観察結果は真偽値のみです。')
     for key, (_, options) in CHOICES.items():
         if type(row[key]) is not str or row[key] not in options:
-            raise ValueError('選択肢にない値です')
+            raise ObservationError('匿名観察票に選択肢にない値があります。')
     if type(row['seconds']) is not int or not 1 <= row['seconds'] <= TIMEOUT:
-        raise ValueError('観察時間は1〜1200秒です')
+        raise ObservationError('観察時間は1〜1200秒です。')
     return row
 
 
-def read_rows(folder=DIRECTORY):
+def unique_fields(pairs):
+    fields = dict(pairs)
+    if len(fields) != len(pairs):
+        raise ObservationError('匿名観察票に重複した項目があります。')
+    return fields
+
+
+def read_cohort(folder=DIRECTORY):
     if folder.is_symlink():
-        raise ValueError('記録先のリンクは利用できません')
+        raise ObservationError('記録先のリンクは利用できません。')
     if not folder.exists():
-        return []
+        return None, []
     paths = sorted(folder.iterdir())
     if len(paths) > LIMIT or [p.name for p in paths] != [f'{i+1}.json' for i in range(len(paths))]:
-        raise ValueError('記録件数または連番が正しくありません')
+        raise ObservationError('記録件数または連番が正しくありません。')
+    conditions = None
     rows = []
     for path in paths:
         if path.is_symlink() or not path.is_file() or path.stat().st_size > 1024:
-            raise ValueError('記録の形式が正しくありません')
-        rows.append(validate(json.loads(path.read_bytes())))
-    return rows
+            raise ObservationError(f'{path.name} の匿名観察票の形式が正しくありません。')
+        try:
+            entry = json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
+            if type(entry) is dict and entry.keys() == {*PROMPTS, *CHOICES, 'seconds'}:
+                validate(entry)
+                raise ObservationError('演習版・言語のない旧形式です。既存の記録を保管してください。')
+            if type(entry) is not dict or entry.keys() != {'conditions', 'observation'}:
+                raise ObservationError('匿名観察票の記録項目が一致しません。')
+            actual = validate_conditions(entry['conditions'])
+            if conditions is None:
+                conditions = actual
+            require_same_conditions(conditions, actual)
+            rows.append(validate(entry['observation']))
+        except ObservationError as error:
+            raise ObservationError(f'{path.name}：{error}') from None
+        except (ValueError, RecursionError):
+            raise ObservationError(f'{path.name} の匿名観察票のJSONが正しくありません。') from None
+    return conditions, rows
 
 
-def save(row, slot, folder=DIRECTORY):
+def next_slot(conditions, folder):
+    validate_conditions(conditions)
+    saved, rows = read_cohort(folder)
+    if saved is not None:
+        require_same_conditions(saved, conditions)
+    if len(rows) == LIMIT:
+        raise ObservationError('実測は上限の5人に達しています。')
+    return len(rows) + 1
+
+
+def require_available_slot(slot, conditions, folder):
+    if slot != next_slot(conditions, folder):
+        raise ObservationError('観察の開始後に保存済み件数が変わりました。')
+
+
+def save(row, slot, conditions, folder=DIRECTORY):
     validate(row)
-    if type(slot) is not int or slot != len(read_rows(folder)) + 1 or slot > LIMIT:
-        raise ValueError('既に保存済みか、上限に達しています')
+    if type(slot) is not int or not 1 <= slot <= LIMIT:
+        raise ObservationError('実測の連番が正しくありません。')
+    require_available_slot(slot, conditions, folder)
+    entry = json.dumps({'conditions': conditions, 'observation': row}, sort_keys=True) + '\n'
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with open(folder / f'{slot}.json', 'x', encoding='utf8',
-              opener=lambda name, flags: os.open(name, flags, 0o600)) as stream:
-        stream.write(json.dumps(row, sort_keys=True) + '\n')
+    stream = NamedTemporaryFile(dir=folder.parent, prefix='.first-use-', encoding='utf8', mode='w', delete=False)
+    staged = Path(stream.name)
+    try:
+        with stream:
+            stream.write(entry)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.link(staged, folder / f'{slot}.json')
+    except FileExistsError:
+        raise ObservationError('観察の開始後に保存済み件数が変わりました。') from None
+    finally:
+        staged.unlink()
 
 
-def summary(rows, *, rehearsal=False):
+def saved_summary(folder=DIRECTORY):
+    conditions, rows = read_cohort(folder)
+    return summary(rows, conditions=conditions)
+
+
+def summary(rows, *, conditions=None, rehearsal=False):
     for row in rows:
         validate(row)
     n = len(rows)
     if n > LIMIT:
-        raise ValueError('観察上限は5人です')
+        raise ObservationError('観察上限は5人です。')
+    if n and not rehearsal:
+        validate_conditions(conditions)
     roles = ('purpose', 'builder', 'reviewer', 'decider')
     understood = [r for r in rows if all(r[k] for k in roles)]
     finished = [r for r in understood if r['public'] and r['evidence'] and r['gap']
@@ -92,6 +169,8 @@ def summary(rows, *, rehearsal=False):
     out = ['模擬集計（実測を含まない・判定対象外）' if rehearsal else '初回導入の観察（実測）',
            '対象は合成課題です。実案件の工数削減や離脱率は測定していません。',
            f'記録 {n} / {LIMIT}　完遂 {len(finished)}　うち介助なし {sum(r["help"] == "none" for r in finished)}']
+    if conditions is not None:
+        out.insert(1, f'演習版 {conditions["version"]}　言語 {conditions["lang"]}')
     if n:
         out.append(f'目的と3者を説明 {len(understood)}　公開例を閲覧 {sum(r["public"] for r in rows)}')
         out.extend(f'{PROMPTS[k]}　{sum(r[k] for r in rows)}' for k in roles)
@@ -145,6 +224,7 @@ def ask(read=input):
         if value.isascii() and value.isdigit() and len(value) <= 4 and 1 <= int(value) <= TIMEOUT:
             row['seconds'] = int(value)
             return validate(row)
+        print('1〜1200の整数で入力してください。Ctrl+Cで中止します。')
 
 
 def rehearsal():
