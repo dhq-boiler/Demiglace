@@ -70,7 +70,10 @@ assert(Number.isInteger(port))
      assert((await p.innerText('#trialSummary')).includes('2,985 円'))
      await act('同じ模擬単価で再計算して送信を記録')
      await act('起動結果が不明')
+     const historyPath='/cloud/rehearsals/history?withRecovery=true'
+     const blockedResponse=p.waitForResponse(r=>r.url().endsWith(historyPath) && r.ok())
      await act('回収未確認を記録')
+     const blockedHistory=await (await blockedResponse).json()
      assert((await p.innerText('#trialSummary')).includes('回収未確認'))
      await p.screenshot({path:shotPath('trial-desktop'),animations:'disabled'})
      await act('模擬回収を確認')
@@ -94,6 +97,32 @@ assert(Number.isInteger(port))
      assert(await output.getByText('模擬予約する').isVisible())
      unreserved=await output.getAttribute('data-quote')
      assert((await output.innerText()).includes('操作期限'))
+     const stoppedTrials=[
+       [blockedHistory,'新規予約を停止中 ・ 回収未確認'],
+       [{...blockedHistory,summary:{...blockedHistory.summary,own:null},items:[],total:0},'他のプロジェクトが実行枠を使用中'],
+       [{...blockedHistory,summary:{...blockedHistory.summary,busy:false,own:null,dispatchBlocked:true},items:[],total:0},'予約と手動操作を停止中'],
+     ]
+     const rehearsalRoute=/\/cloud\/rehearsals(?:\/history\?withRecovery=true)?$/
+     for(const [history,reason] of stoppedTrials){
+       const requests=[]
+       await p.route(rehearsalRoute,route=>{
+         const request=route.request()
+         const historyRequest=request.url().endsWith(historyPath)
+         requests.push([request.method(),historyRequest])
+         if(request.method()==='POST')return route.fulfill({status:409})
+         return route.fulfill({json:historyRequest?history:history.summary})
+       })
+       try{
+         await act('模擬予約する')
+         assert.deepEqual(requests,[['GET',false],['GET',true]],reason)
+         await p.locator('#trialSummary .trialStop').filter({hasText:reason}).waitFor()
+       }finally{
+         await p.unroute(rehearsalRoute)
+       }
+       await nav('cloud')
+       await ready()
+     }
+     console.log('PASS blocked reservation shows the reason without submitting a reservation request')
      await p.selectOption('#quoteMode','Y')
      await p.uncheck('#quoteFreeY')
      await submit('選定できる候補がありません')

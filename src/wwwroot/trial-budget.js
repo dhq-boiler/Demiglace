@@ -24,7 +24,7 @@ function offerTrial(q,grid){
   const attempt=crypto.randomUUID()
   const hold=button(dgText('模擬予約する'),()=>run(async()=>{
     const summary=await api(trialPath())
-    if(!summary.dispatchBlocked){
+    if(!summary.dispatchBlocked && !summary.busy){
       const trial=await api(trialPath(),'POST',{attempt,quote:q.id})
       renderQuote(q,{trialState:trial.state})
     }
