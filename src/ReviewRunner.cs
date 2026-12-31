@@ -90,7 +90,7 @@ sealed partial class Store
         if(!AutomaticReview(project,out var actor)) throw new Denied(403);
         var p=Load<Project>($"project/{project}")??throw new Denied(404);
         if(p.Members.ContainsKey(actor)) throw new Denied(403);
-        if(Control(project).Stopped)
+        if(AiControl(project).Stopped)
         {
             if(cmd.Action=="claim")return new {available=false};
             throw new Denied(409);

@@ -17,7 +17,11 @@ sealed partial class Store
         if (writer != null && Load<Project>($"project/{project}") is {} p)
         {
             var triage=AcceptingTriage(p);
-            if (AutoTranslator(project).Agent!=null)
+            var automaticTranslation=AutoTranslator(project).Agent!=null && !AiControl(project).Stopped;
+            if (ActivePublicRule(p,AiPolicy(project),book))
+                return new {signedIn=true,blocked=Blocked(project,author)!=null,name=PostingName(author),
+                    book.Revision,automaticTriage=triage,automaticTranslation,publicAi=true};
+            if (automaticTranslation)
                 return new {signedIn=true,blocked=Blocked(project,author)!=null,name=PostingName(author),
                     book.Revision,automaticTriage=triage,automaticTranslation=true};
             if (triage)
@@ -71,7 +75,8 @@ sealed partial class Store
         PostingQuota($"{root}/rate",30,TimeSpan.FromMinutes(5),now);
         var p=Load<Project>($"project/{project}")??throw new Denied(404);
         if (!request.TriageNotice && AcceptingTriage(p) ||
-            !request.TranslationNotice && AutoTranslator(project).Agent!=null) throw new Denied(409);
+            !request.TranslationNotice && AutoTranslator(project).Agent!=null && !AiControl(project).Stopped ||
+            !request.PublicAiNotice && ActivePublicRule(p,AiPolicy(project),book)) throw new Denied(409);
         var item=new Issue(Guid.NewGuid(),checked(Count($"count/{project}")+1),author,PostingName(author),now,1,
             new IssueFields(title,"task",Body:body));
         PersistIssue(p,null,null,item,"edit");

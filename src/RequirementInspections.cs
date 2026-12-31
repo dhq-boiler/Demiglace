@@ -38,7 +38,7 @@ sealed partial class Store
 
     bool InspectionCurrent(Project p,Issue issue,InspectionRun run,string digest)=>
         run.Revision==issue.Revision && run.Digest==digest && run.Directory==Agents(p.Id).Revision &&
-        run.Control==Control(p.Id).Revision && run.Membership==p.Revision && Inspector(p.Id)==run.Agent &&
+        run.Control==AiControl(p.Id,issue.Id).Revision && IssueTransferAllowed(p.Id,issue) && run.Membership==p.Revision && Inspector(p.Id)==run.Agent &&
         p.Members.TryGetValue(run.Author,out var grant) && grant.Allows("write");
 
     public object InspectionView(Guid id,Guid issue,Human user,int? number=null)
@@ -73,7 +73,7 @@ sealed partial class Store
             old.Created.AddHours(1)>DateTimeOffset.UtcNow && InspectionCurrent(p,item,old,input.Digest))throw new Denied(409);
         var run=new InspectionRun(Guid.NewGuid(),checked(input.Latest+1),user.Id,item.Revision,DateTimeOffset.UtcNow,
             input.Digest,commit,input.Sources,selected.Select(t=>new InspectionReference(t.Id,t.Kind,t.Chapter,t.Revision)).ToArray(),
-            Inspector(id)!,Agents(id).Revision,Control(id).Revision,p.Revision);
+            Inspector(id)!,Agents(id).Revision,AiControl(id,item.Id).Revision,p.Revision);
         Save(path,new IssueCount(run.Number));
         Save($"{path}/{run.Number}",run);
         Log(id,user.Id,"inspection.request",issue,$"{run.Id} v{item.Revision}");

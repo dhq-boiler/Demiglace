@@ -20,7 +20,7 @@ const guestLocales=(()=>{
   const kinds={charter:t('プロジェクト憲章','Charter'),requirements:t('要件定義書','Requirements'),
     basic:t('基本設計書','Basic design'),detailed:t('詳細設計書','Detailed design')}
   const status={queued:t('依頼済み','Queued'),running:t('翻訳中','Translating'),review:t('確認待ち','Review'),
-    failed:t('失敗・原文を維持','Failed · original retained'),stale:t('依頼失効','Expired')}
+    stopped:t('送信停止で中止','Cancelled by transfer stop'),failed:t('失敗・原文を維持','Failed · original retained'),stale:t('依頼失効','Expired')}
   let project,generation=0,language='en',model
   function clearBody(){
     review.hidden=true
@@ -318,7 +318,7 @@ const guestLocales=(()=>{
       uncertain:t('翻訳判断を保留','Uncertain translation'),
       failed:t('翻訳失敗','Translation failed'),interrupted:t('翻訳中断','Interrupted'),
       expired:t('5分の期限切れ','5-minute deadline missed'),
-      stopped:t('緊急停止で中止','Cancelled by emergency stop'),changed:t('原文変更で中止','Source changed'),
+      stopped:t('送信停止で中止','Cancelled by transfer stop'),changed:t('原文変更で中止','Source changed'),
       revoked:t('権限失効','Access revoked'),full:t('待ち行列の上限','Queue full'),capacity:t('公開容量の上限','Publication limit reached'),
       published:t('英訳を自動公開済み','English published automatically')
     }
@@ -335,7 +335,7 @@ const guestLocales=(()=>{
     panel.setAttribute('aria-labelledby','localeAutomaticName')
     const name=node('strong',t('新規公開課題の自動英訳','Automatic English translation for new public issues'))
     name.id='localeAutomaticName'
-    const status=auto.stopped?t('緊急停止中','Emergency stop'):!auto.enabled?t('権限の確認が必要','Check permissions'):
+    const status=model.transferStopped?t('外部AIへの送信停止中','External AI transfers blocked'):auto.stopped?t('緊急停止中','Emergency stop'):!auto.enabled?t('権限の確認が必要','Check permissions'):
       auto.online?t('稼働中','Online'):t('接続確認待ち','Waiting for connection')
     const head=node('div','','line')
     head.append(name,node('span',status+' · '+t('処理待ち・実行中 '+auto.pending+'件',auto.pending+' pending or running')))
@@ -377,7 +377,7 @@ const guestLocales=(()=>{
     const tasks=model.items.filter(row=>row.status!=='none')
     const drafts=tasks.filter(row=>row.status==='review')
     const blocked=!!tasks.length||!model.agent||model.stopped
-    body.append(node('p',model.stopped?t('緊急停止中','Emergency stop active'):drafts.length?
+    body.append(node('p',model.transferStopped?t('プロジェクト設定で外部AIへの送信を停止中です。','External AI transfers are blocked in Project settings.'):model.stopped?t('緊急停止中','Emergency stop active'):drafts.length?
       t('確認待ちの訳文を選んで承認すると、ログイン不要の公開ページにすぐに表示されます。個別の「確認」で原文と訳文を比較できます。',
         'Approved translations are immediately visible to everyone. Choose View to compare a draft with its original.'):tasks.length?
       t('依頼中と確認待ちの処理が終わると、次の一括依頼ができます。','Complete or cancel this batch before starting another.'):

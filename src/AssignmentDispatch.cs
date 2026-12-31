@@ -54,12 +54,15 @@ sealed partial class Store
     static int DispatchHandoffRevision(AssigneeFlow policy,string type)=>
         policy.Edges.Any(e=>e.Type==type)?policy.Revision:0;
 
+    PolicyStamp AssignmentStamp(Project p,Guid issue) =>
+        CurrentStamp(p,issue) with { Control=AiControl(p.Id,issue).Revision };
+
     string? DispatchBlock(Project p,Issue item,AssignmentJob job)
     {
         var id=p.Id;
         if(!IssueTransferAllowed(id,item))return "外部AIへの送信は未承認";
         if(Control(id).Stopped)return "緊急停止中";
-        if(job.Stamp!=CurrentStamp(p,item.Id) || job.Routes!=RoutesFor(id).Revision ||
+        if(job.Stamp!=AssignmentStamp(p,item.Id) || job.Routes!=RoutesFor(id).Revision ||
             job.Flow!=Flow(id).Revision || job.HandoffRevision!=DispatchHandoffRevision(Handoffs(id),item.Fields.Type) ||
             item.Revision!=job.Revision)return "課題・権限・設定の変更。再確認が必要";
         if(!AgentAllowed(p,job.Target) || item.Fields.Assignee!=job.Target.Owner ||
@@ -99,7 +102,7 @@ sealed partial class Store
         var handoffs=Handoffs(id);
         if(allowed && pmo && handoffs.Edges.Any(e=>e.Type==type))
             allowed=HandoffTargets(p,handoffs,type,item.State,AssigneeKey(item.Fields)).Contains(AssigneeKey(target!.Owner,target.Name));
-        var job=new AssignmentJob(Guid.NewGuid(),item.Id,item.Revision,assigned,CurrentStamp(p,item.Id),
+        var job=new AssignmentJob(Guid.NewGuid(),item.Id,item.Revision,assigned,AssignmentStamp(p,item.Id),
             routes.Revision,Flow(id).Revision,"queued","担当AIの取得待ち",HandoffRevision:DispatchHandoffRevision(handoffs,type));
         string? block=!allowed?"この種別の担当先または自動着手権限が未設定":
             DispatchBlock(p,item with {Fields=item.Fields with {Assignee=target!.Owner,AgentName=target.Name}},
@@ -129,13 +132,13 @@ sealed partial class Store
             Require(id,actor.Id,"manage");
             Require(id,actor.Id,"approve");
             if(confirm.Revision!=item.Revision || confirm.Routes!=RoutesFor(id).Revision || confirm.Routes==0 ||
-                confirm.Stamp!=CurrentStamp(p,issue))throw new Denied(409);
+                confirm.Stamp!=AssignmentStamp(p,issue))throw new Denied(409);
             item=DispatchAssignment(p,actor,null,item,true);
         }
         var job=JobFor(id,issue);
         var block=job is {State:"queued" or "approved" or "started"}?DispatchBlock(p,item,job):null;
         var waiting=block==null && job is {State:"queued" or "approved"} && WaitingForInitialTags(id,item,"working");
-        return new {item.Revision,stamp=CurrentStamp(p,issue),routes=RoutesFor(id).Revision,state=block!=null?"held":job?.State??"none",
+        return new {item.Revision,stamp=AssignmentStamp(p,issue),routes=RoutesFor(id).Revision,state=block!=null?"held":job?.State??"none",
             reason=waiting?"初回のタグ付け待ち":block??job?.Reason,
             name=item.Fields.AgentName,job?.Until,
             canStart=p.Members[actor.Id].Allows("manage") && p.Members[actor.Id].Allows("approve") &&

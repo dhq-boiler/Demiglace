@@ -46,7 +46,7 @@ sealed partial class Store
     public object Agents(Guid project,Guid issue,int version,Guid user)
     {
         Require(project,user,"run");
-        if(!SaveFixture.SupportsAgent(Published(RecipeKey(project,issue),version).Recipe)) return Array.Empty<object>();
+        if(DeniesAi(project,issue) || !SaveFixture.SupportsAgent(Published(RecipeKey(project,issue),version).Recipe)) return Array.Empty<object>();
         return Devices(project).Ids.Select(Device).Where(t=>t.Revoked==null && t.Agent!=null)
             .Select(t=>new {t.Name,t.Agent}).ToArray();
     }

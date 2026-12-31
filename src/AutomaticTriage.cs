@@ -54,7 +54,7 @@ sealed partial class Store
             agents.Policies?.Any(x => x.Agent == agent && x.Permissions.Contains("read")) == true;
     }
 
-    bool AcceptingTriage(Project p) => AuthorizedTriage(p, Registration(p.Id)) && !Control(p.Id).Stopped;
+    bool AcceptingTriage(Project p) => AuthorizedTriage(p, Registration(p.Id)) && !AiControl(p.Id).Stopped;
 
     object AutomaticTagStatus(Project p, Guid viewer)
     {
@@ -62,7 +62,7 @@ sealed partial class Store
         var heartbeat = Load<RunnerHeartbeat>($"{AutoTagRoot(p.Id)}/pulse");
         return new {
             binding.Revision, registered = binding.Agent != null, agent = binding.Agent?.Name,
-            enabled = AuthorizedTriage(p, binding), stopped = Control(p.Id).Stopped,
+            enabled = AuthorizedTriage(p, binding), stopped = AiControl(p.Id).Stopped,
             online = binding.Agent != null && heartbeat?.At >= DateTimeOffset.UtcNow.AddMinutes(-2),
             pending = TriageQueue(p.Id).Issues.Count,
             canEnroll = p.Members[viewer].Allows("po") && CanOwnAgent(p, viewer)
@@ -82,7 +82,7 @@ sealed partial class Store
             return AutomaticTagStatus(p, actor.Id);
         }
         if (edit.Action != "enroll" || !edit.Consent) throw new Denied(400);
-        if (prior.Agent != null || Control(id).Stopped) throw new Denied(409);
+        if (prior.Agent != null || AiControl(id).Stopped) throw new Denied(409);
         var agent = Agents(id).Items.SingleOrDefault(a => a.Owner == actor.Id &&
             AssigneeKey(a.Owner, a.Name) == edit.Target) ?? throw new Denied(403);
         // This credential is never a member key and cannot exercise any other integration scope.
@@ -128,7 +128,7 @@ sealed partial class Store
     {
         var registration = Registration(p.Id);
         if (item.Number <= registration.After || !AuthorizedTriage(p, registration)) return;
-        var control = Control(p.Id);
+        var control = AiControl(p.Id, item.Id);
         // A guest posting while automation is paused was never shown the transfer notice.
         if (control.Stopped && external) return;
         var queue = TriageQueue(p.Id);
@@ -174,7 +174,7 @@ sealed partial class Store
     string? TriageBlock(Project p, TriageRegistration registration, InitialTagJob job, Issue item, TagCatalog catalog)
     {
         var id = p.Id;
-        var control = Control(id);
+        var control = AiControl(id, item.Id);
         if (control.Stopped || job.Control != control.Revision) return "stopped";
         if (registration.Revision != job.Registration || !AuthorizedTriage(p, registration)) return "revoked";
         if (item.Number <= registration.After || item.State != "open" || item.Resolution != null ||
@@ -201,7 +201,7 @@ sealed partial class Store
             SafeTagInput(item.Fields, TagsFor(p.Id)) && NeedsFirstTag(p.Id, item, TagReference(p.Id, item)) &&
             Governance(p.Id, item.Id) == null && !LockedForApproval(p.Id, item) &&
             item.State == "open" && registration.Revision == job.Registration && TriageVisible(p.Id, job, item) &&
-            registration.Agent?.Owner == viewer && AcceptingTriage(p));
+            registration.Agent?.Owner == viewer && AcceptingTriage(p) && !DeniesAi(p.Id, item.Id));
     }
 
     public object RequeueTriage(Guid id, Guid issue, Human actor, RetryInitialTags edit)
@@ -235,7 +235,7 @@ sealed partial class Store
                 throw new Denied(400);
             if (Load<RunnerHeartbeat>(root + "/pulse") is not {} pulse || now - pulse.At > TimeSpan.FromSeconds(45))
                 Save(root + "/pulse", new RunnerHeartbeat(now));
-            if (Control(id).Stopped) return new { available = false };
+            if (AiControl(id).Stopped) return new { available = false };
             var queue = TriageQueue(id);
             var catalog = TagsFor(id);
             int removed = 0;

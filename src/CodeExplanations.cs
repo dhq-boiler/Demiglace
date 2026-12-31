@@ -70,7 +70,7 @@ sealed partial class Store
         if(Load<ExplanationSlot>(ExplanationKey(p)) is not {} slot)return null;
         var job=JobAt(p,slot);
         if(job.Result!=null || job.Canceled || job.At.AddHours(24)<=DateTimeOffset.UtcNow ||
-            job.Input.ControlRevision!=Control(p).Revision)return null;
+            job.Input.ControlRevision!=AiControl(p).Revision)return null;
         var agents=Agents(p);
         var change=ChangeAt(p,slot.Number);
         if(Explainer(agents)?.ExplanationTerm!=job.AgentTerm ||
@@ -89,7 +89,7 @@ sealed partial class Store
         if(index is <=0 || index>latest)throw new Denied(404);
         var entry=latest==0?null:JobAt(p,new(number,index??latest));
         var waiting=WaitingExplanation(p);
-        var control=Control(p);
+        var control=AiControl(p);
         return new {number,version=change.Id,latest,index=index??latest,directory=agents.Revision,
             agent=Explainer(agents)?.Agent.Name,control.Stopped,controlRevision=control.Revision,active=ActiveVersion(p,change),
             canRequest=grant.Allows("write"),waiting=waiting?.Input.Number,
@@ -107,7 +107,7 @@ sealed partial class Store
         var change=ChangeAt(p,input.Number);
         var agents=Agents(p);
         var path=$"{ExplanationKey(p)}/{input.Number}";
-        var control=Control(p);
+        var control=AiControl(p);
         if(control.Stopped || control.Revision!=input.ControlRevision ||
             Explainer(agents) is not {ExplanationTerm:Guid term} agent || input.Directory!=agents.Revision ||
             !ActiveVersion(p,change) || change.Id!=input.Version || Count(path)!=input.Latest ||

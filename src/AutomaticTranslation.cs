@@ -69,11 +69,11 @@ sealed partial class Store
         bool enabled=registered && CurrentTranslator(p,grant,book);
         var queue=registered?Schedule(id):new TranslationSchedule(0,[]);
         var pulse=Load<RunnerHeartbeat>(AutoLocaleRoot(id)+"/pulse");
-        var control=Control(id);
+        var control=AiControl(id);
         var now=DateTimeOffset.UtcNow;
         var jobs=queue.Jobs.Select(j=>new {
             key=TicketKey(j.Number),j.Published,j.Until,j.Updated,
-            state=!j.Pending?j.State:!enabled?"revoked":control.Stopped||control.Revision!=j.Control?"stopped":
+            state=!j.Pending?j.State:!enabled?"revoked":control.Stopped||DeniesAi(id,j.Issue)||control.Revision!=j.Control?"stopped":
                 now>=j.Until?"expired":j.State
         }).ToArray();
         return new {
@@ -99,7 +99,7 @@ sealed partial class Store
         if(edit.Action!="enroll" || !edit.Consent || edit.Agent==null)throw new Denied(400);
         if(edit.Agent.Owner!=actor.Id || !IsGuestOwner(p,actor.Id) || edit.Agent!=Translator(p))throw new Denied(403);
         var book=ActiveGuestBook(id)??throw new Denied(409);
-        if(edit.Book!=book.Revision || prior.Agent!=null || Control(id).Stopped)throw new Denied(409);
+        if(edit.Book!=book.Revision || prior.Agent!=null || AiControl(id).Stopped)throw new Denied(409);
         var token="dl1."+Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         var grant=new TranslationRegistration(checked(prior.Revision+1),edit.Agent,language,
             TermFor(id,actor.Id,"access-owner"),book.Owner,book.Term,Hash(Encoding.ASCII.GetBytes(token)),book.Last);
@@ -166,13 +166,13 @@ sealed partial class Store
         }
         var queue=Schedule(id);
         var now=DateTimeOffset.UtcNow;
-        var control=Control(id);
+        var control=AiControl(id);
         var changed=false;
         for(int i=0;i<queue.Jobs.Length;i++)
         {
             var row=queue.Jobs[i];
             if(!row.Pending)continue;
-            var state=!SamePublicTicket(book,row)?"changed":control.Stopped||row.Control!=control.Revision?"stopped":
+            var state=!SamePublicTicket(book,row)?"changed":control.Stopped||DeniesAi(id,row.Issue)||row.Control!=control.Revision?"stopped":
                 now>=row.Until?"expired":null;
             if(state==null)continue;
             queue.Jobs[i]=row with {State=state,Updated=now};
@@ -192,7 +192,7 @@ sealed partial class Store
         foreach(var (issue,record) in book.Items.Where(x=>x.Value.Number>queue.Seen).OrderBy(x=>x.Value.Number))
         {
             if(record.Ticket is not {} ticket)continue;
-            var state=!enabled?"revoked":control.Stopped?"stopped":!SafeAutomaticText(PublicTicketParts(ticket))?"unsafe":
+            var state=!enabled?"revoked":control.Stopped||DeniesAi(id,issue)?"stopped":!SafeAutomaticText(PublicTicketParts(ticket))?"unsafe":
                 room==0?"full":"queued";
             if(state=="queued")room--;
             if(state=="full")overflow++;
@@ -270,7 +270,7 @@ sealed partial class Store
         var pulse=AutoLocaleRoot(id)+"/pulse";
         if(Load<RunnerHeartbeat>(pulse) is not {} last || now-last.At>TimeSpan.FromSeconds(30))
             Save(pulse,new RunnerHeartbeat(now));
-        var control=Control(id);
+        var control=AiControl(id);
         var queue=Schedule(id);
         var jobs=queue.Jobs;
         bool claim=command.Action=="claim";
@@ -297,7 +297,7 @@ sealed partial class Store
                 SaveSchedule(id,queue);
                 return new {job.Request,state};
             }
-            var blocked=control.Stopped||control.Revision!=job.Control?"stopped":
+            var blocked=control.Stopped||DeniesAi(id,job.Issue)||control.Revision!=job.Control?"stopped":
                 DateTimeOffset.UtcNow>=job.Until?"expired":null;
             if(blocked!=null)
             {

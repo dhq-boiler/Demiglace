@@ -208,6 +208,6 @@ sealed partial class Store
         bool transferBlocked=!IssueTransferAllowed(project,detail.Item);
         return new {items=rows.OrderBy(x=>x.At).ToArray(),revision=detail.Item.Revision,entries,sequence=count,
             followup=FollowupIssueView(followup,actor),
-            governed,pending,stopped,transferBlocked,canRequest=!transferBlocked && !stopped && grant.Allows("write") && !governed && detail.Item.State=="review" && !pending && detail.Item.ReviewStage==null};
+            governed,pending,stopped,transferBlocked,transferRestriction=AiRestriction(project,detail.Item.Id),canRequest=!transferBlocked && !stopped && grant.Allows("write") && !governed && detail.Item.State=="review" && !pending && detail.Item.ReviewStage==null};
     }
 }

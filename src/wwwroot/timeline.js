@@ -31,7 +31,7 @@ function syncTimelineActions(data){
   el('timelineReviewHint').textContent=!data||data.canRequest?'':current?.reviewStage?.reviewer?dgText('人間がレビュー中です。'):data.transferBlocked?postScope.reason('外部AIへの送信は未承認'):data.stopped?dgText('緊急停止中のため依頼できません。'):
     data.governed?dgText('分掌済みのため担当者のみ操作できます。'):
     data.pending?dgText('依頼済みです。'):dgText('確認待ちになると依頼できます。')
-  if(data?.transferBlocked&&!data.canRequest&&!current?.reviewStage?.reviewer)postScope.reviewPermission(el('timelineReviewHint'),true)
+  if(data?.transferBlocked&&!data.canRequest&&!current?.reviewStage?.reviewer)postScope.reviewPermission(el('timelineReviewHint'),true,data.transferRestriction)
 }
 timelinePlus.onclick=()=>timelinePopup(el('timelinePopup').hidden)
 document.addEventListener('click',e=>{

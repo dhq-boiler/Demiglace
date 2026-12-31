@@ -6,7 +6,7 @@ record PublicCopy(string Source,string[] Parts,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool Automatic=false,
     [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingDefault)] bool Reviewed=false);
 record LocaleSource(string Key,string Stamp,string[] Parts,bool Allowed,int? Revision=null,bool NeedsConsent=false,
-    DateTimeOffset? CommentAt=null)
+    DateTimeOffset? CommentAt=null,bool Restricted=false)
 {
     public bool LocalOnly=>!Allowed&&!NeedsConsent;
 }
@@ -113,10 +113,23 @@ sealed partial class Store
             }
             if(only!=null)return all;
         }
+        var policy=AiPolicy(project);
+        var active=policy.Mode=="public" && Load<Project>($"project/{project}") is {} p &&
+            GuestLive(p,book) && ActivePublicRule(p,policy,book);
+        var owners=book.Items.Where(x=>x.Value.Ticket!=null).ToDictionary(x=>x.Value.Number);
         foreach(var source in WorkspaceSources(book,Flow(project)))
         {
             if(only!=null&&source.Key!=only)continue;
-            all[source.Key]=TranslationBlocked(source.Parts)?source with {Allowed=false,NeedsConsent=false}:source;
+            var candidate=source;
+            if(source.Key.StartsWith("issue-") || source.Key.StartsWith("comment-"))
+            {
+                var row=owners[int.Parse(source.Key.Split('-')[1])];
+                candidate=source with {Restricted=DeniesAi(policy,row.Key)};
+                if(active && source.NeedsConsent && source.CommentAt==null &&
+                    PublicEligibility(GetIssue(project,row.Key),row.Value)=="eligible")
+                    candidate=candidate with {Allowed=true,NeedsConsent=false};
+            }
+            all[source.Key]=TranslationBlocked(source.Parts)?candidate with {Allowed=false,NeedsConsent=false}:candidate;
             if(only!=null)break;
         }
         return all;
@@ -125,7 +138,7 @@ sealed partial class Store
     // A one-request grant never goes into GuestRecord.Ai, which authorizes other agents and private fields.
     static bool MatchesTranslation(LocaleRow row,LocaleSource? source)=>
         source!=null && row.Stamp==source.Stamp &&
-        (row.Local?source.LocalOnly:row.TranslationOnly?source.NeedsConsent:source.Allowed);
+        (row.Local?source.LocalOnly:row.TranslationOnly?source.NeedsConsent||source.Allowed:source.Allowed);
 
     void ReconcileTranslations(Guid project,GuestBook book)
     {
@@ -135,7 +148,12 @@ sealed partial class Store
             var path=LocalePath(project,language);
             if(ReadGuest<LocaleQueue>(path) is not {Rows.Length:>0} batch)continue;
             var sources=LocaleSources(project,book);
-            var retained=batch.Rows.Where(r=>MatchesTranslation(r,sources.GetValueOrDefault(r.Key))).ToArray();
+            var retained=batch.Rows.Where(row=>{
+                var source=sources.GetValueOrDefault(row.Key);
+                if(source==null || source.Stamp!=row.Stamp)return false;
+                if(row.Status=="stopped" || row.Status=="review" && row.Answer!=null && source.Restricted)return true;
+                return MatchesTranslation(row,source);
+            }).ToArray();
             if(retained.Length!=batch.Rows.Length)
                 WriteGuest(path,batch with {Rows=retained,Version=Guid.NewGuid()});
         }
@@ -149,6 +167,32 @@ sealed partial class Store
             batch.Agent==Translator(p) && DocumentReviewer(p,batch.Agent.Owner,"read"))) &&
         !Control(p.Id).Stopped && Control(p.Id).Revision==batch.Control;
 
+    // Transfer consent and the lifetime of an already submitted translation are independent.
+    void StopLocaleTransfers(Guid project, GuestBook book, bool all)
+    {
+        Dictionary<string,LocaleSource>? sources=null;
+        foreach(var language in PublicLanguages)
+        {
+            var path=LocalePath(project,language);
+            if(ReadGuest<LocaleQueue>(path) is not {Rows.Length:>0} batch)continue;
+            bool changed=false;
+            for(var i=0;i<batch.Rows.Length;i++)
+            {
+                var row=batch.Rows[i];
+                if(row.Status is not ("queued" or "running"))continue;
+                if(!all)
+                {
+                    sources??=LocaleSources(project,book);
+                    var source=sources.GetValueOrDefault(row.Key);
+                    if(source is {Restricted:false} && MatchesTranslation(row,source))continue;
+                }
+                batch.Rows[i]=row with {Status="stopped",Client=null};
+                changed=true;
+            }
+            if(changed)WriteGuest(path,batch with {Version=Guid.NewGuid()});
+        }
+    }
+
     public object LocaleSettings(Guid id,Human actor,string language,string? key=null,LocaleCommand? input=null)
     {
         var path=LocalePath(id,language);
@@ -158,6 +202,7 @@ sealed partial class Store
         var sources=LocaleSources(id,book,key);
         var agent=Translator(p);
         var control=Control(id);
+        var transferStopped=AiPolicy(id).Mode=="blocked";
         var batch=ReadGuest<LocaleQueue>(path);
         var version=batch?.Version??Guid.Empty;
         var rows=batch?.Rows.ToDictionary(r=>r.Key)??[];
@@ -176,13 +221,14 @@ sealed partial class Store
             var checks=rows.Values.Where(r=>r.Status=="review").ToDictionary(r=>r.Key,r=>
                 active?ReviewProblem(r,sources.GetValueOrDefault(r.Key)):"changed");
             var canDraft=canConsent&&!control.Stopped&&(rows.Count==0||active&&batch!.Author==actor.Id&&rows.Count<500);
-            return new {version,book.Revision,agent,control.Stopped,languages=PublicLanguages,until=batch?.Until,
+            return new {version,book.Revision,agent,stopped=control.Stopped||transferStopped,transferStopped,languages=PublicLanguages,until=batch?.Until,
                 automatic=AutoTranslationStatus(p,actor.Id,language,book),
                 reviewPolicy=ReviewOverview(p,actor.Id,language,book,rule,checks),
                 items=sources.Values.Select(s=>new {s.Key,s.Revision,s.CommentAt,
                     title=s.Revision!=null?null:s.CommentAt!=null?Excerpt(s.Parts[0]):s.Parts[0],
                     local=rows.GetValueOrDefault(s.Key)?.Local==true,canDraft=canDraft&&s.LocalOnly&&!rows.ContainsKey(s.Key),
-                    s.Allowed,canConsent=canConsent&&s.NeedsConsent,published=published.ContainsKey(s.Key),
+                    allowed=!transferStopped&&!s.Restricted&&s.Allowed,
+                    canConsent=canConsent&&!transferStopped&&!s.Restricted&&s.NeedsConsent,published=published.ContainsKey(s.Key),
                     autoPublished=published.GetValueOrDefault(s.Key)?.Automatic==true,
                     autoReviewed=published.GetValueOrDefault(s.Key)?.Reviewed==true,
                     reviewProblem=checks.GetValueOrDefault(s.Key)??rows.GetValueOrDefault(s.Key)?.AutoHold,
@@ -199,7 +245,7 @@ sealed partial class Store
         {
             if(!canConsent)throw new Denied(403);
             if(input.Action!="request" || limited.Length>keys.Length || limited.Distinct().Count()!=limited.Length ||
-                limited.Any(k=>!keys.Contains(k)||!sources[k].NeedsConsent))throw new Denied(400);
+                limited.Any(k=>!keys.Contains(k)||sources[k].Restricted||!sources[k].NeedsConsent))throw new Denied(400);
         }
         switch(input.Action)
         {
@@ -218,8 +264,8 @@ sealed partial class Store
                 WriteGuest(path,batch);
                 break;
             case "request":
-                if(agent==null||input.Agent!=agent||control.Stopped||rows.Count!=0||
-                    !DocumentReviewer(p,agent.Owner,"read")||keys.Any(k=>!sources[k].Allowed&&!limited.Contains(k)))throw new Denied(409);
+                if(transferStopped||agent==null||input.Agent!=agent||control.Stopped||rows.Count!=0||
+                    !DocumentReviewer(p,agent.Owner,"read")||keys.Any(k=>sources[k].Restricted||!sources[k].Allowed&&!limited.Contains(k)))throw new Denied(409);
                 batch=new(Guid.NewGuid(),actor.Id,agent,Agents(id).Revision,p.Revision,control.Revision,
                     DateTimeOffset.UtcNow.AddHours(24),keys.Select(k=>new LocaleRow(Guid.NewGuid(),k,sources[k].Stamp,
                         TranslationOnly:limited.Contains(k))).ToArray());
@@ -294,7 +340,7 @@ sealed partial class Store
         var row=batch.Rows.FirstOrDefault(r=>!r.Local&&(request==null?r.Status=="queued":r.Id==request));
         if(row==null)return request==null?new {available=false}:throw new Denied(409);
         var source=LocaleSources(id,book,row.Key).GetValueOrDefault(row.Key);
-        if(source==null||!MatchesTranslation(row,source))throw new Denied(409);
+        if(source==null||source.Restricted||AiPolicy(id).Mode=="blocked"||!MatchesTranslation(row,source))throw new Denied(409);
         void Update(LocaleRow next)
         {
             var updated=batch with {Version=Guid.NewGuid(),Rows=batch.Rows.Select(x=>x.Id==row.Id?next:x).ToArray()};

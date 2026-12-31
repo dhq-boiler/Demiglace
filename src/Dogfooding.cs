@@ -20,6 +20,7 @@ static partial class AccessApi
     static void MapGuestAdmin(RouteGroupBuilder group)
     {
         var settings=group.MapGroup("/{id:guid}/guest");
+        MapAiTransfer(group);
         MapGuestDocuments(settings);
         MapAutoTranslation(group,settings);
         settings.MapPost("/locales/{language}/auto-review",(HttpContext c,Guid id,string language,PublicationReviewEdit edit)=>

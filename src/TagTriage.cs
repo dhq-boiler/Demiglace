@@ -119,7 +119,7 @@ sealed partial class Store
             !CanOwnAgent(p, owner) || Agents(project).Policies?.Any(r => r.Agent == new IssueAgent(owner, agent)
                 && r.Permissions.Contains("read")) != true) throw new Denied(403);
         item = GetIssue(project, issue);
-        if (IsGuestProject(project)) RequireTransfer(project, item);
+        RequireTransfer(project, item);
         if (Governance(project, issue) != null || LockedForApproval(project, item)) throw new Denied(403);
         row = TagReference(project, item);
         if (!NeedsFirstTag(project, item, row)) throw new Denied(409);

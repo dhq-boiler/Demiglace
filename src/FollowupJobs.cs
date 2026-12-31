@@ -108,7 +108,8 @@ sealed partial class Store
         var id = p.Id;
         var src = job.Source;
         var now = DateTimeOffset.UtcNow;
-        if (Control(id).Stopped || job.Guard.Policy.Control != Control(id).Revision) return "stopped";
+        if (AiControl(id).Stopped || job.Guard.Policy.Control != Control(id).Revision ||
+            job.Issue is Guid target && DeniesAi(id, target)) return "stopped";
         if (now >= job.Created.AddHours(24) || now >= job.Until) return "expired";
         if (job.Guard != FollowupPermission(p, job.Guard.Person, src, binding)) return "revoked";
         if (src.Origin is Guid origin)
@@ -196,7 +197,7 @@ sealed partial class Store
             var pulseKey = FollowupRoot(id) + "/pulse";
             if (Load<RunnerHeartbeat>(pulseKey) is not {} pulse || now - pulse.At > TimeSpan.FromSeconds(45))
                 Save(pulseKey, new RunnerHeartbeat(now));
-            if (Control(id).Stopped) return new { available = false };
+            if (AiControl(id).Stopped) return new { available = false };
             foreach (var request in FollowupQueue(id).Items)
             {
                 var row = FollowupAt(id, request);

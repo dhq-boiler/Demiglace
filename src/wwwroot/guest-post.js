@@ -25,6 +25,7 @@ const postScope=(()=>{
   function reset(){
     access=report=draft=publicIssues=restrictedIssues=null
     guestAdmin.reset()
+    window.aiTransfers?.reset()
     moderation.reset()
     guestBooks.reset()
     guestLocales.reset()
@@ -81,6 +82,9 @@ const postScope=(()=>{
         comment?t('課題を閲覧できるメンバーに共有します。','Visible to project readers.'):
         scope.row?t('件名・種別・状態は公開中。本文はプロジェクト内のみです。','Title, type and status are public. Description is internal.'):
         t('件名や状態もプロジェクト内に限定されます。','Only project readers can see this issue, including title and status.')
+      if(scope.public&&!comment&&access.publicAi)
+        hint.textContent+=t(' 安全検査を通った公開課題の種別・件名・本文は、許可済みの外部AIに送信される場合があります。',
+          ' The type, title and description of public issues that pass safety checks may be shared with authorized external AI.')
       if(scope.public&&!comment&&!current&&access.automaticTranslation)
         hint.textContent+=t(' 安全検査後、件名と本文をCodexに1回送信し、検査に通った英訳を自動公開します。',
           ' After safety checks, the title and description go to Codex once. English translations that pass checks are published automatically.')
@@ -171,7 +175,24 @@ const postScope=(()=>{
   }
   const reason=value=>value==='外部AIへの送信は未承認'?
     t('外部AIへの送信には公開設定でPOの許可が必要です。','The product owner must allow external AI processing in Public access.'):value
-  function reviewPermission(hint,fromTimeline=false){
+  function reviewPermission(hint,fromTimeline=false,restriction=null){
+    if(restriction){
+      hint.textContent=restriction==='blocked'?
+        t('このプロジェクトでは外部AIへの送信を停止しています。','External AI transfers are blocked for this project.'):
+        t('この課題は外部AIへの送信を個別に拒否しています。','This issue is excluded from external AI transfers.')
+      if(!current||!dutyRoles.includes('po'))return
+      const issue=current,projectId=selected
+      const open=button(t('プロジェクトの送信設定を開く','Open project transfer settings'),()=>{
+        if(current!==issue||projectId!==selected)return
+        if(fromTimeline){timelinePopup(false);timelinePlus.focus()}
+        aiTransfers.open(issue.id)
+      })
+      open.type='button'
+      open.classList.add('reviewPermission')
+      open.setAttribute('aria-haspopup','dialog')
+      hint.after(open)
+      return
+    }
     if(!current||!access?.canManage||!dutyRoles.includes('po')){
       hint.textContent=t('外部AIへの送信は未許可です。プロダクトオーナー（PO）にこの課題の送信許可を依頼してください。',
         'Ask the product owner (PO) to allow sending this issue to external AI.')

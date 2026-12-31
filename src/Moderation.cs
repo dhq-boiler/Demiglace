@@ -93,6 +93,7 @@ sealed partial class Store
             {
                 if(edit.Number is not int number || edit.Key!=null)throw new Denied(400);
                 var post=ExternalPost(project,number);
+                if(client!=null && DeniesAi(project,post.Issue))throw new Denied(403);
                 link=post.Issue;
                 target=PostingName(post.Author)+" #"+number;
                 if(edit.Action=="hide")
@@ -120,7 +121,7 @@ sealed partial class Store
         }
         var revision=ModerationVersion(project);
         // The moderation scope alone never transfers issue text, account names or audit reasons to a model.
-        if(client!=null)return new {revision,posts=ExternalPosts(project).Select(post=>new {
+        if(client!=null)return new {revision,posts=ExternalPosts(project).Where(post=>!DeniesAi(project,post.Issue)).Select(post=>new {
             post.Number,poster=PostingName(post.Author),blocked=Blocked(project,post.Author)!=null
         }).ToArray()};
         return new {revision,manage=manager,candidates=manager?ModeratorCandidates(p).ToArray():[],

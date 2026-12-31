@@ -2,6 +2,8 @@
 ;(() => {
   const copy = {
     open: ['公開課題を起票', 'New public issue'],
+    publicAi: ['安全検査を通った公開課題の種別・件名・本文は、このプロジェクトが許可した外部AIに送信される場合があります。',
+      'The type, title and description of public issues that pass safety checks may be shared with external AI authorized by this project.'],
     triage: ['安全検査に通った件名・本文・種別とタグ候補は、初回のタグ付けのために Codex へ1回送信します。',
       'After safety checks, the title, description, type and tag options are sent to Codex once for initial tagging.'],
     translation: ['初めて公開する課題は、安全検査を通った件名と本文を英訳のため Codex に1回送信し、検査を通った訳文を自動公開します。',
@@ -139,6 +141,7 @@
     header.classList.add('guestPostingHeader')
     const [destination, project] = namedLine('destination')
     const rules = node('p', 'Rules', 'rules')
+    const publicAi = node('p', 'PublicAi', 'publicAi')
     const triage = node('p', 'Triage', 'triage')
     const translation = node('p', 'Translation', 'translation')
     const activity = node('p', 'Status')
@@ -169,7 +172,7 @@
     const publish = button('Publish', 'publish', true)
     confirmation.append(confirmHeading, node('p', '', 'reviewText'), actions(edit, publish))
     form.append(title.parentElement, body.parentElement, review, confirmation)
-    panel.append(header, destination, rules, triage, translation, activity, alert, retry, auth, account, form)
+    panel.append(header, destination, rules, publicAi, triage, translation, activity, alert, retry, auth, account, form)
     host.append(open, panel)
     document.getElementById('guestStatus').after(host)
     const localized = [...host.querySelectorAll('*')].filter(element => labels.has(element))
@@ -185,6 +188,7 @@
       auth.hidden = !session || session.signedIn || session.blocked
       account.hidden = !session?.signedIn
       form.hidden = !session?.signedIn || session.blocked
+      publicAi.hidden = form.hidden || !session?.publicAi
       triage.hidden = form.hidden || !session?.automaticTriage
       translation.hidden = form.hidden || !session?.automaticTranslation
       retry.hidden = !!session || (pending === 'checking' && document.activeElement !== retry)
@@ -357,6 +361,7 @@
         if (attempt?.title !== draft.title || attempt?.body !== draft.body)
           attempt = { ...draft, requestId: crypto.randomUUID() }
         const result = await request(scope, 'create', { ...attempt, revision: session.revision, name: session.name,
+          ...(session.publicAi ? { publicAiNotice: true } : {}),
           ...(session.automaticTriage ? { triageNotice: true } : {}),
           ...(session.automaticTranslation ? { translationNotice: true } : {}) })
         if (!Number.isSafeInteger(result.number) || result.number < 1) throw new Error('Invalid public issue number')
