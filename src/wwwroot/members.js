@@ -116,7 +116,7 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
   })
   if (!response.ok) {
     if(response.status!==401&&(path.includes('/notifications/read')||path.endsWith('/notifications/desktop')))throw Object.assign(new Error(),{status:response.status})
-    if(response.status!==401&&(path.includes('/decision-records')||path.includes('/handoffs')))throw Object.assign(new Error(),{status:response.status})
+    if(response.status!==401&&(path.includes('/decision-records')||path.includes('/handoffs')||path.includes('/work-context')))throw Object.assign(new Error(),{status:response.status})
     // Publication paths also match the proposal and requirements handlers below.
     if(response.status!==401 && /^\/[^/]+\/guest\/(?:documents|locales)(?:[/?]|$)/.test(path))
       throw Object.assign(new Error(),{status:response.status})
