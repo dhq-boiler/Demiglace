@@ -64,7 +64,7 @@ sealed partial class Store
         var project=Require(id,user.Id,"read");
         var g=project.Members[user.Id];
         return new {write=g.Allows("write"),viewer=user.Id,manage=g.Allows("manage"),
-            operators=g.Allows("write")?Operators(project):[],items=IncidentsOf(id).Select(x=>new {
+            operators=g.Allows("write")?Operators(project):[],items=IncidentsOf(id).Select(x=>WithWork(id,x)).Select(x=>new {
                 x.Number,x.Service,x.Environment,x.Severity,x.State,x.Detected,x.Scope,x.FollowUp,
                 x.Assignee,mine=x.Owner==user.Id,x.At,x.Revision,assigned=Operator(project,x.Owner)!=null
             }).ToArray()};
@@ -74,7 +74,7 @@ sealed partial class Store
     {
         var project=Require(id,user.Id,"read");
         var g=project.Members[user.Id];
-        var item=IncidentAt(id,number);
+        var item=WithWork(id,IncidentAt(id,number));
         var may=MayRespond(g,user.Id,item);
         var steps=Enumerable.Range(1,item.Revision).Select(r=>{
             var e=IncidentStep(id,number,r);
@@ -82,7 +82,7 @@ sealed partial class Store
                 file=OpsFile(id,e.Evidence,g,false)};
         }).ToArray();
         var release=item.Release is Guid key?Load<ReleaseRef>($"trace/release/{id}/{key}"):null;
-        return new {item,steps,actions=may?NextActions(item):[],operators=may?Operators(project):[],
+        return new {item,steps,actions=may?NextActions(item).Where(a=>a!="settle"||!OpenWork(id,number)).ToArray():[],operators=may?Operators(project):[],
             assigned=Operator(project,item.Owner)!=null,write=g.Allows("write"),
             published=release==null?null:new {release.Tag,release.At,issue=GetIssue(id,release.Issue).Number}};
     }
@@ -148,7 +148,7 @@ sealed partial class Store
     {
         var project=Require(id,user.Id,"write");
         var grant=project.Members[user.Id];
-        var item=IncidentAt(id,number);
+        var item=WithWork(id,IncidentAt(id,number));
         if(input.RequestId==Guid.Empty || input.Owner.HasValue!=(input.Action=="assign"))throw new Denied(400);
         var receipt=$"{IncidentKey(id,number)}/edit/{user.Id}/{input.RequestId}";
         var digest=Hash(JsonSerializer.SerializeToUtf8Bytes(input));
@@ -158,7 +158,8 @@ sealed partial class Store
             return ReadIncident(id,number,user);
         }
         if(!MayRespond(grant,user.Id,item))throw new Denied(403);
-        if(item.Revision!=input.Revision || !NextActions(item).Contains(input.Action))throw new Denied(409);
+        if(item.Revision!=input.Revision || !NextActions(item).Contains(input.Action) ||
+            input.Action=="settle" && OpenWork(id,number))throw new Denied(409);
         if(input.Owner is Guid owner)
         {
             var next=Operator(project,owner)??throw new Denied(409);
@@ -180,6 +181,12 @@ static partial class AccessApi
     static void MapOperations(RouteGroupBuilder group)
     {
         var routes=group.MapGroup("/{id:guid}/operations");
+        routes.MapGet("/incidents/{number:int}/work",(HttpContext c,Guid id,int number,int? lookup)=>
+            Results.Ok(Db(c).IncidentWork(id,Actor(c),number,lookup)));
+        routes.MapPost("/incidents/{number:int}/work",(HttpContext c,Guid id,int number,WorkConnection input)=>
+            Results.Ok(Db(c).UpdateWorkLinks(id,Actor(c),number,input)));
+        routes.MapGet("/issues/{issue:guid}",(HttpContext c,Guid id,Guid issue)=>
+            Results.Ok(Db(c).WorkIncidents(id,Actor(c),issue)));
         routes.MapGet("/manuals",(HttpContext c,Guid id,int? incident)=>Results.Ok(Db(c).ReadManuals(id,Actor(c),incident)));
         routes.MapPost("/manuals/approve",(HttpContext c,Guid id,ManualConsent input)=>Results.Ok(Db(c).ConfirmManuals(id,Actor(c),input)));
         routes.MapPost("/incidents/{number:int}/manuals",(HttpContext c,Guid id,int number,ManualUse input)=>

@@ -17,7 +17,7 @@ async function drawArtifacts({base,nav,content,status,valid,back}){
     informs:t('判断の根拠','Informs'),records:t('記録する','Records'),continues:t('引き継ぐ','Continues to'),
     handsOff:t('引き継ぎ元','Hands off'),contains:t('含む','Contains'),defines:t('定義する','Defines'),
     references:t('参照する','References'),tests:t('検証','Tests'),related:t('関連','Related'),tracked:t('追跡する','Tracks'),
-    released:t('公開する','Released as'),incident:t('発生した障害','Incident'),affects:t('影響する','Affects'),
+    released:t('公開する','Released as'),incident:t('発生した障害','Incident'),investigate:t('原因調査','Investigation'),correct:t('恒久対策','Permanent fix'),affects:t('影響する','Affects'),
     snapshot:t('版を記録','Snapshot'),built:t('ビルド結果','Build result'),tested_by:t('検証済み','Tested by'),
     version:t('版を記録','Version'),amended:t('改訂','Amended'),specifies:t('仕様を定義','Specifies'),
     builds:t('ビルド','Builds'),includes:t('含む','Includes'),approval:t('承認','Approval')
