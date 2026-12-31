@@ -693,3 +693,20 @@ button.visibilityBadge::after{content:"▾"}
 #sampleGuide code {font-size:.95rem;user-select:all}
 #sampleGuide .line {flex-wrap:wrap;gap:.65rem 1rem}
 @media(prefers-reduced-motion:no-preference){#sampleGuide:not([hidden]){animation:reveal .16s ease-out}}
+
+.reviewChecks details>small {display:block;margin:6px 0;font-size:.875rem;line-height:1.5}
+#rechecks .checkCapture {min-width:0;margin-block:10px;padding:12px;border:1px solid #748e8980;border-radius:9px;background-color:color-mix(in srgb,currentColor 3%,transparent);overflow-wrap:anywhere}
+.checkCapture figure {margin:12px 0}
+.checkCapture figcaption,.checkCapture caption {font-weight:650;text-align:start;color:inherit}
+.checkCapture .captureScroll {max-width:100%;overflow:auto;margin-block:8px;overscroll-behavior:contain}
+.checkCapture canvas {display:block;max-width:100%;height:auto}
+.checkCapture .original canvas {max-width:none}
+#rechecks .checkCapture table {min-width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+#rechecks .checkCapture :is(th,td) {padding:8px;border-bottom:1px solid #748e8980;text-align:start;white-space:nowrap}
+#rechecks .checkCapture .proofMismatch {font-weight:bold;border-inline-start:4px solid #c67931;padding-inline-start:8px}
+@media(max-width:560px){#rechecks .reviewChecks li {grid-template-columns:minmax(0,1fr);gap:4px}#rechecks .reviewChecks li>.checkStatus {justify-self:start;padding-inline:.6rem}}
+@media(prefers-reduced-motion:no-preference){.checkCapture:not([hidden]) {animation:reveal .16s ease-out}}
+#rechecks .checkCapture > strong {display:block;margin-block:12px 4px}
+#rechecks .checkCapture figcaption {margin:0}
+#rechecks .checkCapture > small {display:block;margin-block:6px}
+@media(max-width:480px){#rechecks .reviewChecks {padding:9px}#rechecks .checkCapture {padding:8px}#rechecks .checkCapture :is(th,td) {padding:5px}}

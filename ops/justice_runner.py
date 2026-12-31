@@ -23,11 +23,17 @@ class ReviewCancelled(Exception):
     """The server no longer accepts this lease. Transport errors must retain the receipt."""
 
 
+class CaptureRejected(Exception):
+    """Validation and quota refusals roll back the whole answer."""
+
+
 def call(payload,project=None):
     p=sp.run(['pwsh.exe','-NoProfile','-NonInteractive','-File',str(HOME/'justice_request.ps1'),
               *(['-Project',project] if project else []),
               *(['-Dedicated'] if DEDICATED else [])],
              input=json.dumps(payload).encode(),env=child_env(),capture_output=True,timeout=30,creationflags=sp.CREATE_NO_WINDOW)
+    if p.returncode==8 and payload.get('captures'):
+        raise CaptureRejected()
     if p.returncode==9:
         raise ReviewCancelled()
     if p.returncode:
@@ -148,6 +154,7 @@ def finish(post,root,config,job,persist,recover):
     number=job['number'] if config['versions'].get(job['issue'])==[job['number'],job['revision']] else 0
     findings=job.get('findings',[])
     combined=job.get('verifiedCombination')
+    captures=job.get('captures',[])
     if 'result' in job:
         outcome,artifact,report=job['result']
     else:
@@ -177,7 +184,7 @@ def finish(post,root,config,job,persist,recover):
                 outcome,artifact='inconclusive',config['sha256']
                 findings=[dict(key=c['key'],status=outcome,evidence=report) for c in job.get('criteria') or []]
             else:
-                outcome,artifact,report=evaluate(root,config['sha256'],number,active,ticket['requestId'],findings)
+                outcome,artifact,report=evaluate(root,config['sha256'],number,active,ticket['requestId'],findings,captures)
         if 'criteria' in job:
             keys=[c['key'] for c in job['criteria'] or []]
             if not keys or keys!=[f['key'] for f in findings]:
@@ -186,7 +193,7 @@ def finish(post,root,config,job,persist,recover):
                 findings=[observed.get(k) or dict(key=k,status='inconclusive',
                           evidence='対応する専用テストが未登録' if k.startswith('unmapped') else '対象版の検査未完了または審査計画の不一致')
                           for k in keys]
-        persist(dict(job,verifiedCombination=combined,result=[outcome,artifact,report],findings=findings))
+        persist(dict(job,verifiedCombination=combined,result=[outcome,artifact,report],findings=findings,captures=captures))
     proof=None
     if job.get('acceptanceArtifact') and outcome=='pass':
         if artifact==job['acceptanceArtifact']==config['sha256']:
@@ -206,8 +213,20 @@ def finish(post,root,config,job,persist,recover):
                 payload['evidence']=proof
             if combined:
                 payload['combined']=combined
+            if captures:
+                payload['captures']=dict(sequence=job['sequence'],revision=job['revision'],synthetic=True,items=captures)
             receipt=post(payload)
             break
+        except CaptureRejected:
+            if not captures:
+                raise
+            captures,combined,proof=[],None,None
+            outcome='inconclusive'
+            report='画像・DB照合結果の検査または容量制限により証跡を登録できません。'
+            findings=[dict(key=c['key'],status=outcome,evidence=report) for c in job['criteria']]
+            persist(dict(job,verifiedCombination=None,result=[outcome,artifact,report],findings=findings,captures=[]))
+            if attempt==2:
+                raise ConnectionError('Capture rejection persisted for recovery')
         except (ConnectionError,sp.TimeoutExpired):
             if attempt==2:
                 raise
