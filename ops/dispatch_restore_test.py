@@ -188,13 +188,16 @@ def confirm(path, binding, token, restored, handoff, *, late_closure=False):
     return result["revision"]
 
 
-def reserve(provider, monitor=None, monitor_token=None):
+def reserve(provider, monitor=None, monitor_token=None, *, quote_body=None):
     now = datetime.now(timezone.utc)
     month = now.astimezone(timezone(timedelta(hours=9))).date().replace(day=1).isoformat()
-    body = sample_quote(now,month)
-    body["demand"].update(manual={"azure":"Y","gcp":"Z"}[provider],gpu=False)
-    for offer in body["offers"]:
-        offer.update(seconds=600,upperSeconds=600)
+    if quote_body is None:
+        body = sample_quote(now,month)
+        body["demand"].update(manual={"azure":"Y","gcp":"Z"}[provider],gpu=False)
+        for offer in body["offers"]:
+            offer.update(seconds=600,upperSeconds=600)
+    else:
+        body = quote_body
     spare = api(root+"/cloud/quotes",body)["id"]
     quote = api(root+"/cloud/quotes",body)["id"]
     request=dict(attempt=str(uuid4()),quote=quote)
@@ -223,7 +226,7 @@ def reserve(provider, monitor=None, monitor_token=None):
     return hold, fresh, spare
 
 
-def main(monitored, transfer=None, lookup_only=False, retained=False, *, late_closure=False):
+def start_rehearsal():
     global owner, project, root, ledger
     with socket.socket() as sock:
         sock.bind(("127.0.0.1",0))
@@ -237,16 +240,25 @@ def main(monitored, transfer=None, lookup_only=False, retained=False, *, late_cl
     api(root+"/members/trialaudit",dict(revision=1,roles=["audit"],sensitive=[]),204,owner,"PUT")
     api(root+"/accept?revision=2",{},204,auditor)
     ledger = root+"/cloud/rehearsals"
+    return auditor
+
+
+def new_monitor(provider):
+    token=secrets.token_hex(32)
+    members=api(root+"/members")["members"]
+    recipient=next(k for k,v in members.items() if v["name"]=="trialtest")
+    issue=api(root+"/issues",dict(fields=dict(title="Recovery "+provider)))["id"]
+    return dict(project=project,issue=issue,recipient=recipient,region="test",
+                tokenHash=hashlib.sha256(token.encode()).hexdigest(),
+                until=(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat()), token
+
+
+def main(monitored, transfer=None, lookup_only=False, retained=False, *, late_closure=False):
+    auditor=start_rehearsal()
     for provider in ("azure","gcp"):
         monitor=None
         if monitored:
-            token=secrets.token_hex(32)
-            members=api(root+"/members")["members"]
-            recipient=next(k for k,v in members.items() if v["name"]=="trialtest")
-            issue=api(root+"/issues",dict(fields=dict(title="Recovery "+provider)))["id"]
-            monitor=dict(project=project,issue=issue,recipient=recipient,region="test",
-                         tokenHash=hashlib.sha256(token.encode()).hexdigest(),
-                         until=(datetime.now(timezone.utc)+timedelta(hours=1)).isoformat())
+            monitor,token=new_monitor(provider)
         hold,fresh,spare = reserve(provider,monitor,token if monitor else None)
         path = ledger+"/"+hold["attempt"]
         with tempfile.TemporaryDirectory() as temp, ExitStack() as receivers, ExitStack() as sender:
@@ -280,7 +292,8 @@ def main(monitored, transfer=None, lookup_only=False, retained=False, *, late_cl
                                             (1,sample_launch_checks(workSeconds=570),None)):
                     challenge=api("/recovery-ready",probe,200,token)
                     assert challenge["scope"]==hold["scope"]
-                    observed=dict(scope=hold["scope"],observed=datetime.now(timezone.utc).isoformat(),
+                    # The synthetic observation belongs to the container clock, not the Windows host clock.
+                    observed=dict(scope=hold["scope"],observed=challenge["issued"],
                                   availableVms=1,quotaVms=quota,checks=checks)
                     answer=api("/recovery-ready",dict(probe,challenge=challenge["challenge"],observation=observed,
                                                      watchSilence=reason is None),

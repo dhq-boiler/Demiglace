@@ -4,9 +4,11 @@ using System.Text.Json;
 
 static class DispatchLoopback
 {
+    record AzureKit(string Artifact,string Symbols,string Recipe);
     record Fixture(int Port,string Pin,string Token,Guid Project,Guid Attempt,Guid Quote,Guid Refresh,
         string Provider,decimal Held,Guid? Run=null,bool Monitor=false,
-        DateTimeOffset? IssuedAt=null,byte[]? Packet=null,string? Digest=null,Guid? Store=null, bool LookupOnly=false,bool WatchSilence=false);
+        DateTimeOffset? IssuedAt=null,byte[]? Packet=null,string? Digest=null,Guid? Store=null, bool LookupOnly=false,bool WatchSilence=false,
+        AzureKit? Kit=null,string? RecordingSha256=null);
     static TrialRequest Request(Fixture data)
     {
         var provider=data.Provider switch {"azure"=>Provider.Azure,"gcp"=>Provider.Google,_=>throw new ArgumentException()};
@@ -14,6 +16,18 @@ static class DispatchLoopback
         var now=data.IssuedAt??DateTimeOffset.UtcNow;
         var plan=new Plan(key,"vm",Purchase.OnDemand,"windows-test","recipe","app","symbols","policy",
             data.Quote.ToString(),now.AddMinutes(5),now.AddMinutes(10));
+        if(data.Kit is {} kit)
+        {
+            if(provider!=Provider.Azure || !data.LookupOnly || data.IssuedAt==null || data.Run==null ||
+                data.Monitor && !data.WatchSilence ||
+                new[]{kit.Artifact,kit.Symbols,kit.Recipe}.Any(v=>v is not {Length:64} ||
+                    v.AsSpan().IndexOfAnyExcept("0123456789abcdef".AsSpan())>=0))
+                throw new InvalidDataException("Invalid synthetic recording scope");
+            plan=plan with {ArtifactDigest=kit.Artifact,SymbolDigest=kit.Symbols,RecipeDigest=kit.Recipe,
+                Deadline=now+TrialPolicy.Duration};
+            return new(plan,Payload.Binary|Payload.Symbols|Payload.SyntheticFixture,
+                Payload.TargetVideo|Payload.SanitizedLog,data.Held,data.Project.ToString());
+        }
         return new TrialRequest(plan,Payload.Binary,Payload.SanitizedLog,data.Held,provider==Provider.Azure?data.Project.ToString():"synthetic");
     }
 
@@ -67,7 +81,8 @@ static class DispatchLoopback
                     else operation=journal.ImportHandoff(data.Packet!,data.Digest!,data.Refresh);
                 }
                 catch(InvalidDataException){Console.WriteLine("rejected");return;}
-                await InventoryChecks.VerifyDelivery(request,journal,operation,client,data.WatchSilence);
+                if(data.Kit!=null)await InventoryChecks.VerifyAzureRehearsal(request,journal,client,data.RecordingSha256);
+                else await InventoryChecks.VerifyDelivery(request,journal,operation,client,data.WatchSilence);
                 Console.WriteLine("confirmed");
                 return;
             }

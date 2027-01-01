@@ -41,6 +41,10 @@ def supervise():
     stage = request.pop("stopAt")
     root, proof = roots(request["Store"])
     descriptor = {key:request[key] for key in FIELDS}
+    if "Kit" in request:
+        if stage != "accepted" or request["Provider"] != "azure" or not request["Kit"]:
+            raise ValueError("Unexpected movie dispatch")
+        descriptor["Kit"] = request["Kit"]
     raw = json.dumps(descriptor, sort_keys=True).encode()
     with (root/"context.json").open("xb") as output:
         output.write(raw)
@@ -90,7 +94,13 @@ def recover(store, binding):
         context = json.loads(raw)
     except (OSError, ValueError):
         return None
-    if set(context)!=set(FIELDS) or context["Store"]!=store or any(
+    fields = set(FIELDS)
+    if "kit" in binding:
+        fields.add("Kit")
+        if (not binding["kit"] or context.get("Kit") != binding["kit"] or
+                binding.get("lookupOnly") is not True or binding.get("provider") != "azure"):
+            return None
+    if set(context)!=fields or context["Store"]!=store or any(
         context[key]!=binding[field] for key,field in (("Project","project"),("Run","run"),
         ("Attempt","attempt"),("Provider","provider"),("Quote","rehearsalQuote"))):
         return None
