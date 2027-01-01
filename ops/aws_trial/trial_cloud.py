@@ -208,6 +208,7 @@ class Cloud:
             "progressRequired": True,
             "observationRequired": True,
             "runtimeRequired": True,
+            "movieRequired": True,
             "s3": prices["s3"],
             "priced": prices["issued"],
             "priceHash": digest(prices),
@@ -243,7 +244,9 @@ class Cloud:
         require(self.identify(row)[0] == "ready" and not self.storage.keys(row), "not-pristine")
         e = env(row, self.cfg)
         launch.check_catalog(self.ec, e)
-        args = launch.parameters(row["deadline"], e, GUEST)
+        # The standalone, stills-only runner shares the bootstrap but has no movie approval.
+        require(row["plan"].get("movieRequired") is True and GUEST.count("$film = $false") == 1, "film-mode")
+        args = launch.parameters(row["deadline"], e, GUEST.replace("$film = $false", "$film = $true"))
         client = request_client(row, self.cfg)
         launch.dry(client, args, "DryRunOperation")
         launch.dry(client, dict(args, InstanceType="t3.large"), "UnauthorizedOperation")

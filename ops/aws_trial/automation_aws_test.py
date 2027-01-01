@@ -1315,7 +1315,9 @@ class Integration(Offline):
         detail = dict(taskObserved=True, exitCode="00000000", checkpoint="receipt",
                       runtime=operator_test.runtime(),
                       observation=operator_test.observation(process="seen", processExit="00000000"))
-        self.s3.data[NET["BUCKET"], RESULT] = canonical(dict(sample(), diagnostic=detail)).encode()
+        self.assertIs(Trial(self.store, JOB, PIN).read()["plan"]["movieRequired"], True)
+        from wpf_movie_test import synthetic_video
+        self.s3.data[NET["BUCKET"], RESULT] = canonical(dict(sample(), diagnostic=detail, video=synthetic_video())).encode()
         for dt, expected in ((60, "wait"), (30, "wait"), (30, "wait"), (25, "done")):
             self.clock += dt
             self.assertEqual(handlers.monitor(job, CONTEXT), expected)
@@ -1333,6 +1335,11 @@ class Integration(Offline):
         self.assertEqual(saved["receipt"], ready["receipt"])
         self.assertEqual(saved["diagnostic"], detail)
         self.assertEqual(len(saved["images"]["frames"]), 4)
+        self.assertEqual(saved["issue"], 54)
+        self.assertEqual(saved["protectedAt"], ready["sent"] + 150)
+        self.assertEqual(saved["movie"]["frames"], 8)
+        self.assertEqual(saved["movie"]["stepMs"], sample()["steps"]["invoked"])
+        self.assertIn("video", saved["images"])
         self.assertEqual(
             handlers.request(dict(REQUEST, action="images", grant="5" * 32), CONTEXT),
             {"error": "wrong-grant"},

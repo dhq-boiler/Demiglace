@@ -470,6 +470,12 @@ function Get-SyntheticDirectory ($LiteralPath) {
  return [pscustomobject]@{Attributes=$attributes}
 }
 function Read-SyntheticResult ($leaf,$max) {
+ if ($leaf -eq 'capture.mp4.gz') {
+  if ($scenario -eq 'missing-video' -or $max -ne 160000){throw 'missing video'}
+  $movie=[byte[]]::new(18)
+  if ($scenario -ne 'bad-video') {$movie[0]=31;$movie[1]=139;$movie[2]=8}
+  return ,$movie
+ }
  if ($leaf -eq 'steps.json') {
   $steps=@{covered=1;before=2;invoked=3;observed=4;end=60000;extra='private log'}
   if ($scenario -eq 'missing-step'){$steps.Remove('invoked')}
@@ -484,6 +490,7 @@ function Read-SyntheticResult ($leaf,$max) {
  return ,([byte[]](137,80,78,71,13,10,26,10,0,0,0,13,73,72,68,82,0,0,1,104,0,0,0,216))
 }
 function Assert-Report ($scenario,$expected,$trace=($attempt+'ERSVF'),$checkpoint='receipt') {
+ $film=$scenario -ne 'legacy'
  $id=[pscustomobject]@{instanceId='synthetic'}
  $diagnostic=@{taskObserved=$true;checkpoint='unknown';exitCode='00000000'}
  $digest='fixture'
@@ -497,7 +504,7 @@ function Assert-Report ($scenario,$expected,$trace=($attempt+'ERSVF'),$checkpoin
  . $finish
  if ($report.phase -cne $expected -or $report.ok -ne ($expected -eq 'done')) {throw "$scenario expected $expected, got $stage"}
  if ($report.ok) {
-  if ($report.frames.Count -ne 4 -or $report.steps.Count -ne 5 -or $report.steps.end -ne 60000) {throw 'bad projection'}
+  if ($report.ContainsKey('video') -ne $film -or $report.frames.Count -ne 4 -or $report.steps.Count -ne 5 -or $report.steps.end -ne 60000) {throw 'bad projection'}
  } elseif (($report.Keys | Sort-Object) -join ',' -cne 'attempt,diagnostic,instance,kit,ok,phase') {throw 'extra failure fields'}
  if ($report.diagnostic.checkpoint -cne $checkpoint) {throw "$scenario unexpected checkpoint"}
  if ($scenario -eq 'failed' -and $report.diagnostic.exitCode -cne 'C0000135') {throw 'lost exit result'}
@@ -505,6 +512,7 @@ function Assert-Report ($scenario,$expected,$trace=($attempt+'ERSVF'),$checkpoin
  Write-Output "$scenario -> $stage ($checkpoint)"
 }
 Assert-Report complete done
+Assert-Report legacy done
 Assert-Report link result ($attempt+'ERSVF') invalid
 Assert-Report absent task-progress $null unknown
 Assert-Report unreadable task-progress ($attempt+'ERSVF') invalid
@@ -525,6 +533,8 @@ Assert-Report unordered result-steps
 Assert-Report overrun result-steps
 Assert-Report bad-header result-frames
 Assert-Report bad-image result-frames
+Assert-Report missing-video result-frames
+Assert-Report bad-video result-frames
 Assert-Report cleanup cleanup
 
 # The guest may hang with its marker still open. No scheduler, desktop or network is needed here.

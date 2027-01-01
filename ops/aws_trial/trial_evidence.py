@@ -18,7 +18,7 @@ RESULT_KEYS = {
     "job", "grant", "release", "mode", "phase", "charge", "number", "monthTotal", "start",
     "deadline", "finished", "verdict", "deleted", "zeros", "hold", "cancelled", "fault",
     "lastCheck", "sent", "dry", "estimate", "operation", "stage", "receipt", "diagnostic",
-    "drill", "sendIntent",
+    "drill", "sendIntent", "issue", "movie", "protectedAt",
 }
 
 
@@ -53,13 +53,25 @@ def check_images(folder, row):
     path = folder / row["job"]
     proof = record(path / "proof.json")
     expected = {k: row[k] for k in ("job", "receipt", "diagnostic") if k in row}
-    require(digest(proof) == digest(dict(expected, steps=proof["steps"])), "image-proof")
+    filmed = machine.trial_issue(row) == 54
+    if filmed:
+        expected.update({k: row[k] for k in ("issue", "movie", "protectedAt")})
+    steps = proof.get("steps")
+    expected["steps"] = steps
     images = [read(path / f"{n}.png", 65536) for n in range(1, 5)]
+    frame_hashes = [sha256(data).hexdigest() for data in images]
+    if filmed:
+        expected["frameSha256"] = frame_hashes
+    require(digest(proof) == digest(expected), "image-proof")
     try:
-        check_frames(proof["steps"], [base64.b64encode(data).decode("ascii") for data in images])
+        check_frames(steps, [base64.b64encode(data).decode("ascii") for data in images])
     except Halt:
         raise Refused("image-content") from None
-    frame_hashes = [sha256(data).hexdigest() for data in images]
+    clip_path = path / "capture.mp4"
+    if filmed:
+        machine.verify_playback(read(clip_path, 128 * 1024**2), steps, row["movie"])
+    else:
+        require(not clip_path.exists() and not clip_path.is_symlink(), "unexpected-images")
     inventory = folder / (row["job"] + ".frames.json")
     if "sendIntent" in row or inventory.exists():
         expected = dict(frames=frame_hashes, steps=proof["steps"], receipt=row["receipt"])
@@ -133,6 +145,7 @@ def closed(row):
         if "cancelled" in row:
             number(row["cancelled"], row["sent"], a)
         require(row["verdict"] != "unconfirmed" or "cancelled" in row, "interruption")
+    machine.validate_movie(row)
 
 
 def automatic(folder, path, row, posted):
@@ -153,7 +166,8 @@ def automatic(folder, path, row, posted):
         require((folder / (job + suffix)).exists() == ("drill" in row), "drill-markers")
     if row["operation"] != "observed":
         require(not (folder / (job + ".frames.json")).exists()
-                and not (folder / job / "proof.json").exists(), "unexpected-images")
+                and not (folder / job / "proof.json").exists()
+                and not (folder / job / "capture.mp4").exists(), "unexpected-images")
     marker = check_restart(folder, request, row) if "drill" in row else None
     frames = check_images(folder, row) if row["operation"] == "observed" else None
     posted_hash = check_post(folder, row, posted)

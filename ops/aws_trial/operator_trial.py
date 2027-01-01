@@ -161,7 +161,7 @@ def signed_return(client,bucket):
     return {"return":url}
 
 
-def check_output(raw,plan,vm):
+def check_output(raw,plan,vm,*,recording=None):
     require(0 < len(raw) <= 360000, "output size")
     try:
         result=json.loads(raw,object_pairs_hook=unique_fields)
@@ -178,6 +178,8 @@ def check_output(raw,plan,vm):
     require(not observe or (not legacy and plan["observationRequired"] is True),"unknown guest protocol")
     runtime="runtimeRequired" in plan
     require(not runtime or (observe and plan["runtimeRequired"] is True),"unknown guest protocol")
+    filmed="movieRequired" in plan
+    require(not filmed or (runtime and plan["movieRequired"] is True),"unknown guest protocol")
     diagnostic=None
     if "diagnostic" in result:
         diagnostic=result.pop("diagnostic")
@@ -196,9 +198,19 @@ def check_output(raw,plan,vm):
             require(set(result)==fields,"unexpected failure fields")
         raise GuestFailure(phase,diagnostic)
     require(result.get("ok") is True,"invalid guest verdict")
+    if filmed:
+        video = result.pop("video", None)
     require(set(result)=={"attempt","instance","kit","ok","phase","steps","frames","session"} and
           result["phase"]=="done" and type(result["session"]) is int and result["session"]>0,"guest status")
     frames=check_frames(result["steps"],result["frames"])
+    if filmed:
+        from wpf_movie import unpack_video
+        try:
+            clip, movie = unpack_video(video, result["steps"], frames)
+        except ValueError:
+            raise Halt("invalid recording") from None
+        if recording is not None:
+            recording.update(clip=clip, movie=movie)
     return frames,result["steps"],result["session"],diagnostic
 
 

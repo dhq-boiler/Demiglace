@@ -2,6 +2,7 @@
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+$film = $false
 $attempt = '@ATTEMPT@'
 $deadline = [long]'@DEADLINE@'
 $base = 'https://@BUCKET@.s3.ap-northeast-1.amazonaws.com/'
@@ -444,6 +445,11 @@ try {
         if ([BitConverter]::ToString($frame,0,24) -cne '89-50-4E-47-0D-0A-1A-0A-00-00-00-0D-49-48-44-52-00-00-01-68-00-00-00-D8') { throw 'png' }
         [Convert]::ToBase64String($frame)
     })
+    if ($film) {
+        $video = Read-Result 'capture.mp4.gz' 160000
+        if ($video.Length -lt 18 -or [BitConverter]::ToString($video,0,3) -cne '1F-8B-08') { throw 'movie' }
+        $report.video = [Convert]::ToBase64String($video)
+    }
     $report.steps = $data
     $report.frames = $frames
     $report.session = $desk[0].SessionId

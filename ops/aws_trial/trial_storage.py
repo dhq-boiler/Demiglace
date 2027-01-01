@@ -1,6 +1,7 @@
 """A receipt must survive independently of the guest bucket before that bucket is emptied."""
 
 import base64
+import gzip
 from hashlib import sha256
 from io import BytesIO
 
@@ -37,7 +38,8 @@ class Storage:
         )
         raw = contents(response, 360000)
         require(sha256(raw).hexdigest() == proof["received"], "archive-conflict")
-        frames, steps, _, diagnostic = check_output(raw, row["plan"], row["ids"]["vm"])
+        recording = {}
+        frames, steps, _, diagnostic = check_output(raw, row["plan"], row["ids"]["vm"], recording=recording)
         require(diagnostic == proof.get("diagnostic"), "archive-conflict")
         images = []
         for frame in frames:
@@ -47,7 +49,13 @@ class Storage:
             frame.save(out, format="PNG", optimize=True)
             require(out.tell() <= 65536, "normalized-image-size")
             images.append(base64.b64encode(out.getvalue()).decode("ascii"))
-        return {"frames": images, "steps": steps}
+        response = {"frames": images, "steps": steps}
+        if recording:
+            require(row.get("verdict") == "observed" and proof.get("movie") == recording["movie"]
+                    and row.get("terminate", {}).get("evidence") == proof["received"], "archive-conflict")
+            # Never forward guest-controlled gzip headers or optional metadata to the reader.
+            response["video"] = base64.b64encode(gzip.compress(recording["clip"], mtime=0)).decode("ascii")
+        return response
 
     def stage(self, row):
         plan = row["plan"]
@@ -124,8 +132,11 @@ class Storage:
         data = contents(reply, 360000)
         require(expected is None or sha256(data).hexdigest() == expected, "changed-result")
         try:
-            _, steps, session, diagnostic = check_output(data, row["plan"], row["ids"]["vm"])
+            recording = {}
+            _, steps, session, diagnostic = check_output(data, row["plan"], row["ids"]["vm"], recording=recording)
             proof = dict(result="observed", steps=steps, session=session)
+            if recording:
+                proof["movie"] = recording["movie"]
         except GuestFailure as failure:
             proof = dict(result="guest-failed", stage=failure.phase)
             diagnostic = failure.diagnostic

@@ -4,6 +4,7 @@ $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
 # The packaged fixture must never contain a fault switch. Compile a test-only host around the same guest.
+$film = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../experiments/aws-guest/Film.cs') -Raw -Encoding UTF8
 $guest = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../../experiments/aws-guest/Guest.cs') -Raw -Encoding UTF8
 $fixture = @'
 namespace Demiglace.Fixture
@@ -59,5 +60,5 @@ $refs = (Get-ChildItem -LiteralPath (Join-Path $PSHOME 'ref') -Filter '*.dll' |
 foreach ($lib in 'WindowsBase','PresentationCore','PresentationFramework','UIAutomationProvider','UIAutomationTypes','UIAutomationClient','System.Xaml') {
     $refs += Join-Path $PSHOME ($lib + '.dll')
 }
-Add-Type -TypeDefinition ($guest + [Environment]::NewLine + $fixture) -ReferencedAssemblies $refs -CompilerOptions '/nullable:enable'
+Add-Type -TypeDefinition ("using FilmTest;" + $guest + [Environment]::NewLine + "namespace FilmTest {" + $film + "}" + $fixture) -ReferencedAssemblies $refs -CompilerOptions '/nullable:enable'
 exit [Demiglace.Fixture.Program]::Run($Case)

@@ -646,8 +646,17 @@ def local_guest(kit, p, check_failures=False):
             frames=[base64.b64encode((work/f"{i}.png").read_bytes()).decode() for i in range(4)])
         frames,steps,_,detail=op.check_output(json.dumps(payload).encode(),p,VM)
         print("Local WPF envelope validated",len(frames),"images",steps,detail)
+        from wpf_movie import unpack_video
+        import sys
+        sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+        from replay_media import playback
+        video=base64.b64encode((work/"capture.mp4.gz").read_bytes()).decode("ascii")
+        clip,movie=unpack_video(video,steps,frames)
+        if playback(clip,steps["end"],frames=8)!=8 or movie["stepMs"]!=steps["invoked"]:
+            raise AssertionError("Recorded application does not match the Save event")
+        print("PASS G1/G3 isolated WPF video, verified all samples and timing")
         if check_failures:
-            for leaf,progress in (("progress.bin",None),("0.png","ER"),("steps.json","ERSV")):
+            for leaf,progress in (("progress.bin",None),("0.png","ER"),("capture.mp4.gz","ERSV"),("steps.json","ERSV")):
                 existing=root/("existing-"+leaf)
                 existing.mkdir()
                 (existing/leaf).write_bytes(b"previous trial")

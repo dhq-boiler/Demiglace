@@ -79,6 +79,13 @@ def result(row):
         stage=proof.get("stage"),
         receipt=proof.get("receipt"),
     )
+    if row.get("plan", {}).get("movieRequired") is True:
+        info["issue"] = 54
+        if "movie" in proof:
+            info["movie"] = proof["movie"]
+            term = row.get("terminate", {})
+            if term.get("evidence") and term["evidence"] == proof.get("received"):
+                info["protectedAt"] = term["at"]
     if "diagnostic" in proof:
         info["diagnostic"] = proof["diagnostic"]
     if row.get("recoveryDrill") is True:

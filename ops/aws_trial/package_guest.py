@@ -1,4 +1,4 @@
-"""Publish and compare the two reviewed inputs in a pair of clean directories. No AWS access."""
+"""Publish the reviewed WPF inputs twice in separate clean directories and compare the results. No AWS access."""
 from hashlib import sha256
 from pathlib import Path
 from subprocess import run
@@ -9,8 +9,10 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 INPUTS = {
     'agent-poc/Fixture/Program.cs': 'cf0db4ff4db9d9c057f35d92754c98f4594c0ece91bad1f6f9b1a402a85b8296',
-    'aws-guest/Guest.cs': '577c7fae98a45964744425f52d9115ba3c2cfafb61c0da4b762dff6bc8c63099',
-    'aws-guest/Guest.csproj': 'd51ee44a91fd04244892a0e486005ad972c9435529bdbfa5cc31b88b2c58556a',
+    'aws-guest/Film.cs': 'cd6f2067c5f3f77c408eae37fbd9ac31a4720fb2cc9ef70dc06d5e0aca034139',
+    'aws-guest/WpfMovie.b64': '952fd18783d8da9b2635704c155367c7eb9654f145d7dcb41ce5c732e97ef1d3',
+    'aws-guest/Guest.cs': '6102f15fafa8125b13aead86ae3565c78e2f33f7fe69e0ecd400013dc4cf34b2',
+    'aws-guest/Guest.csproj': '0f71b8b577d9b11d9cea66ff97120cdae3e3ec8f4185598f34d373db4b1a8fa2',
 }
 
 
@@ -26,6 +28,9 @@ def publish(folder):
         path = folder / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(data)
+    from base64 import b64encode
+    from wpf_movie import profile
+    check((folder / "aws-guest/WpfMovie.b64").read_bytes() == b64encode(profile()) + b"\n")
     out = folder / "out"
     run(["dotnet", "publish", "aws-guest/Guest.csproj", "-c", "Release", "-r", "win-x64",
          "--self-contained", "true", "--source", str(Path.home() / ".nuget/packages"),

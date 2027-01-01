@@ -1,6 +1,7 @@
 """Windows / Linux client and owner boundary. Neither credential helper nor PowerShell may run here."""
 
 import base64
+import gzip
 import json
 import os
 import socket
@@ -22,7 +23,7 @@ from automation_aws_test import ACCOUNT, ANCHOR, REGION, SPEC
 from automation_test import APPROVAL, JOB, NEXT, NOW, PIN, TERMS
 from botocore.exceptions import ClientError
 from guest_stages import DIAGNOSTICS
-from operator_test import observation, runtime
+from operator_test import example, observation, runtime
 
 INFO = {
     "Request": f"arn:aws:lambda:{REGION}:{ACCOUNT}:function:DG50-Control-Request",
@@ -45,6 +46,12 @@ DONE = dict(
     zeros=[NOW + 200, NOW + 230],
     deleted=NOW + 330,
 )
+
+
+def recorded_result(row, steps, clip):
+    return dict(row, issue=54, protectedAt=row["sent"], movie=dict(
+        sha256=sha256(clip).hexdigest(), durationMs=steps["end"], frames=8, stepMs=steps["invoked"],
+    ))
 
 
 class Bridge(unittest.TestCase):
@@ -237,6 +244,128 @@ class Bridge(unittest.TestCase):
         with self.assertRaisesRegex(Refused, "local-conflict"):
             machine.collect_images(agent, REQUEST, DONE, self.root)
         self.assertEqual(old.read_bytes(), b"older evidence")
+
+    def test_g3_and_g4_recording_is_preserved_with_the_matching_steps_and_played_after_cleanup(self):
+        sample = example()
+        clip = b"synthetic MP4 fixture"
+        row = recorded_result(DONE, sample["steps"], clip)
+        video = base64.b64encode(gzip.compress(clip)).decode("ascii")
+        images = dict(steps=sample["steps"], frames=sample["frames"], video=video)
+        agent = MagicMock()
+        agent.invoke.return_value = dict(row, images=images)
+        unpack = MagicMock(return_value=(clip, row["movie"]))
+        with patch.dict(sys.modules, wpf_movie=SimpleNamespace(unpack_video=unpack)), patch.object(
+            machine, "playback"
+        ) as playback:
+            machine.collect_images(agent, REQUEST, row, self.root)
+            unpack.assert_called_once()
+            self.assertEqual(unpack.call_args.args[:2], (video, sample["steps"]))
+            frames = unpack.call_args.args[2]
+            self.assertEqual([(360, 216)] * 4, [frame.size for frame in frames])
+            playback.assert_called_once_with(clip, sample["steps"]["end"], frames=8)
+            directory = self.root / JOB
+            self.assertEqual((directory / "capture.mp4").read_bytes(), clip)
+            proof = machine.load(directory / "proof.json")
+            self.assertEqual({k: proof[k] for k in ("issue", "protectedAt", "movie")},
+                             {k: row[k] for k in ("issue", "protectedAt", "movie")})
+            self.assertEqual(proof["steps"], sample["steps"])
+            self.assertEqual(proof["frameSha256"], [
+                sha256((directory / f"{i}.png").read_bytes()).hexdigest() for i in range(1, 5)
+            ])
+            machine.collect_images(agent, REQUEST, row, self.root)
+            (directory / "capture.mp4").write_bytes(b"previous recording")
+            with self.assertRaisesRegex(Refused, "local-conflict"):
+                machine.collect_images(agent, REQUEST, row, self.root)
+            self.assertEqual((directory / "capture.mp4").read_bytes(), b"previous recording")
+
+    def test_g3_modified_unprotected_or_unplayable_recordings_leave_no_local_proof(self):
+        sample = example()
+        clip = b"synthetic MP4 fixture"
+        row = recorded_result(DONE, sample["steps"], clip)
+        images = dict(steps=sample["steps"], frames=sample["frames"], video="fixture")
+        message = dict(row, images=images)
+        agent = MagicMock()
+        unpack = MagicMock(return_value=(clip, row["movie"]))
+        with patch.dict(sys.modules, wpf_movie=SimpleNamespace(unpack_video=unpack)), patch.object(
+            machine, "playback"
+        ) as playback:
+            for missing in ("issue", "movie", "protectedAt"):
+                agent.invoke.return_value = {k: v for k, v in message.items() if k != missing}
+                with self.subTest(missing=missing), self.assertRaises(Refused):
+                    machine.collect_images(agent, REQUEST, row, self.root)
+            for invalid in (dict(issue=54.0), dict(protectedAt=row["sent"] - 1),
+                            dict(protectedAt=row["zeros"][0] + 1), dict(job=NEXT),
+                            dict(movie=dict(row["movie"], frames=7)),
+                            dict(images=dict(images, name="desktop.mp4"))):
+                agent.invoke.return_value = dict(message, **invalid)
+                with self.subTest(invalid=invalid.keys()), self.assertRaises(Refused):
+                    machine.collect_images(agent, REQUEST, row, self.root)
+            playback.assert_not_called()
+
+            agent.invoke.return_value = message
+            unpack.side_effect = ValueError("untrusted clip")
+            with self.assertRaisesRegex(Refused, "movie-content"):
+                machine.collect_images(agent, REQUEST, row, self.root)
+            unpack.side_effect = None
+            unpack.return_value = (b"modified clip", row["movie"])
+            with self.assertRaisesRegex(Refused, "movie-proof"):
+                machine.collect_images(agent, REQUEST, row, self.root)
+            unpack.return_value = (clip, row["movie"])
+            playback.side_effect = ValueError("unplayable clip")
+            with self.assertRaisesRegex(Refused, "movie-playback"):
+                machine.collect_images(agent, REQUEST, row, self.root)
+            self.assertFalse((self.root / JOB).exists())
+
+    def test_g3_archive_limit_covers_four_frames_and_a_bounded_video(self):
+        agent = machine.Agent(INFO, self.files)
+        request = dict(REQUEST, action="images")
+        steps = example()["steps"]
+        row = recorded_result(DONE, steps, b"clip")
+        images = dict(steps=steps, frames=["A" * 87384] * 4, video="A" * 213336)
+        archive = dict(row, images=images)
+        raw = canonical(archive).encode()
+        self.assertGreater(len(raw), 400000)
+        self.aws.invoke.return_value = {"StatusCode": 200, "Payload": BytesIO(raw)}
+        self.assertEqual(agent.invoke(request), archive)
+        self.aws.invoke.return_value["Payload"] = BytesIO(raw + b" " * 600000)
+        with self.assertRaisesRegex(Refused, "response-size"):
+            agent.invoke(request)
+
+    def test_g4_recording_note_routes_to_54_and_marks_missing_protection(self):
+        row = recorded_result(DONE, example()["steps"], b"clip")
+        self.assertIn("録画 SHA-256 " + row["movie"]["sha256"], machine.note(row))
+        machine.deliver(self.root, JOB, machine.note(row))
+        self.assertEqual(self.mocked["run"].call_args.args[0][-4:-1], ["Note", "54", "-Text"])
+        del row["protectedAt"]
+        with self.assertRaisesRegex(Refused, "movie-protection"):
+            machine.note(row)
+        row["verdict"] = "unconfirmed"
+        text = machine.note(row)
+        self.assertIn("#54", text)
+        self.assertIn("VM終了前の証跡保全は未確認", text)
+
+    def test_g4_sync_requires_playback_before_reporting_the_recorded_observation(self):
+        row = recorded_result(DONE, example()["steps"], b"clip")
+        (self.root / "machine.json").write_text(canonical(INFO))
+        (self.root / "identity.json").write_text(canonical(self.files))
+        jobs = self.root / "jobs"
+        machine.journal(jobs, JOB, APPROVAL, PIN)
+        argv = ["machine", "sync", JOB, "--folder", str(self.root)]
+        with (
+            patch.object(sys, "argv", argv), redirect_stdout(StringIO()),
+            patch.object(machine, "Agent") as agent,
+            patch.object(machine, "collect_images", side_effect=Refused("movie-playback")) as collect,
+        ):
+            agent.return_value.invoke.return_value = row
+            with self.assertRaisesRegex(Refused, "movie-playback"):
+                machine.main()
+            self.mocked["run"].assert_not_called()
+            self.assertFalse((jobs / (JOB + ".reported")).exists())
+
+            collect.side_effect = None
+            machine.main()
+            self.mocked["run"].assert_called_once()
+            self.assertEqual(self.mocked["run"].call_args.args[0][-4:-1], ["Note", "54", "-Text"])
 
     def test_g5_failed_ticket_write_is_resumable_without_resubmission(self):
         text = machine.note(DONE)

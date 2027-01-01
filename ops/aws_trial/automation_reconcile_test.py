@@ -1,4 +1,4 @@
-"""Offline reconciliation of trial receipts, charges and diagnostic samples (#50, #51, #55)."""
+"""Offline reconciliation of trial receipts, charges and diagnostic samples (#50, #51, #54, #55)."""
 
 import base64
 import csv
@@ -24,6 +24,7 @@ from operator_test import example
 from trial_evidence import closed, stamp
 
 MONTH = "2027-01"
+CLIP = b"synthetic MP4 fixture"
 
 
 def write(path, item):
@@ -91,13 +92,22 @@ class LocalRecords(unittest.TestCase):
             proof = example()
             images = self.folder / row["job"]
             images.mkdir()
-            write(images / "proof.json", dict(job=row["job"], receipt=row["receipt"], steps=proof["steps"]))
             frames = [base64.b64decode(frame) for frame in proof["frames"]]
+            frame_hashes = [sha256(frame).hexdigest() for frame in frames]
+            local = dict(job=row["job"], receipt=row["receipt"], steps=proof["steps"])
+            if row.get("issue") == 54:
+                row.update(protectedAt=row["sent"], movie=dict(
+                    sha256=sha256(CLIP).hexdigest(), durationMs=proof["steps"]["end"],
+                    frames=8, stepMs=proof["steps"]["invoked"],
+                ))
+                local.update(issue=54, protectedAt=row["protectedAt"], movie=row["movie"], frameSha256=frame_hashes)
+                (images / "capture.mp4").write_bytes(CLIP)
+            write(images / "proof.json", local)
             for i, data in enumerate(frames, 1):
                 (images / f"{i}.png").write_bytes(data)
             if pilot:
                 write(self.artifact(n, "frames.json"), dict(receipt=row["receipt"], steps=proof["steps"],
-                      frames=[sha256(frame).hexdigest() for frame in frames]))
+                      frames=frame_hashes))
         note = row.copy()
         if pilot:
             if kind == "not-started":
@@ -255,6 +265,63 @@ class LocalRecords(unittest.TestCase):
         (self.folder / row["job"] / "4.png").write_bytes(b"not a valid image")
         with self.assertRaisesRegex(Refused, "image-content"):
             self.check()
+
+    def test_g2_and_g5_old_and_new_rehearsals_and_evidence_can_be_reconciled_together(self):
+        self.add("observed", pilot=True)
+        self.add("dry-run", issue=54)
+        recorded = self.add("observed", issue=54)
+        with patch.object(machine, "playback") as playback:
+            result = self.check()
+        self.assertEqual((1, 2), (result["rehearsal"], result["observations"]["observedRuns"]))
+        playback.assert_called_once_with(CLIP, recorded["movie"]["durationMs"], frames=8)
+
+    def test_g3_and_g4_recording_requires_protection_both_zero_checks_and_intact_playback(self):
+        row = self.add("observed", issue=54)
+        outcome_path = self.artifact(1, "outcome.json")
+        directory = self.folder / row["job"]
+        proof_path = directory / "proof.json"
+        proof = json.loads(proof_path.read_text())
+        clip_path = directory / "capture.mp4"
+        with patch.object(machine, "playback") as playback:
+            basis = self.check()["basis"]
+            playback.reset_mock()
+            for change in (dict(issue=54.0), dict(protectedAt=True), dict(protectedAt=row["sent"] - 1),
+                           dict(protectedAt=row["zeros"][0] + 1), dict(zeros=row["zeros"][:1]),
+                           dict(deleted=row["zeros"][1] - 1), dict(verdict="unconfirmed"),
+                           dict(movie=dict(row["movie"], stepMs=0))):
+                write(outcome_path, dict(row, **change))
+                with self.subTest(fields=change.keys()), self.assertRaises(Refused):
+                    self.check()
+            write(outcome_path, {k: v for k, v in row.items() if k != "protectedAt"})
+            with self.assertRaisesRegex(Refused, "movie-protection"):
+                self.check()
+            write(outcome_path, row)
+            clip_path.unlink()
+            with self.assertRaisesRegex(Refused, "file"):
+                self.check()
+            clip_path.write_bytes(b"edited clip")
+            with self.assertRaisesRegex(Refused, "movie-proof"):
+                self.check()
+            clip_path.write_bytes(CLIP)
+            write(proof_path, dict(proof, steps=dict(proof["steps"], invoked=proof["steps"]["invoked"] - 1)))
+            with self.assertRaisesRegex(Refused, "movie-proof"):
+                self.check()
+            write(proof_path, dict(proof, protectedAt=row["protectedAt"] + 1))
+            with self.assertRaisesRegex(Refused, "image-proof"):
+                self.check()
+            write(proof_path, proof)
+            frame = directory / "4.png"
+            original = frame.read_bytes()
+            frame.write_bytes(frame.read_bytes() + b"edited")
+            with self.assertRaisesRegex(Refused, "image-proof"):
+                self.check()
+            frame.write_bytes(original)
+            playback.assert_not_called()
+            playback.side_effect = ValueError("damaged recording")
+            with self.assertRaisesRegex(Refused, "movie-playback"):
+                self.check()
+            playback.side_effect = None
+            self.assertEqual(basis, self.check(expected=basis)["basis"])
 
     def test_g4_repeat_receipt_refused_even_with_matching_notes(self):
         self.add("dry-run")

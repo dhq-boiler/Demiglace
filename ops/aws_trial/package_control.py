@@ -25,6 +25,7 @@ MODULES = (
     "trial_stack.py",
     "trial_storage.py",
     "watch.py",
+    "wpf_movie.py",
 )
 PARENTS = ("aws_rates.py", "aws_total.py")
 

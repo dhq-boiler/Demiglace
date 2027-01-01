@@ -1,4 +1,4 @@
-"""Trusted local bridge for #50. Run is explicit. Sync only reconnects to a previously journaled job."""
+"""Trusted local bridge for #50 and #54. Sync only reconnects to a previously journaled job."""
 
 import argparse
 import base64
@@ -17,6 +17,9 @@ import boto3
 from authority import SHA, Refused, canonical, fields, identifier, number, require
 from botocore.config import Config
 from guest_stages import DIAGNOSTICS, STAGES, diagnostic_text, valid_projection
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from replay_media import playback
 
 REGION = "ap-northeast-1"
 ROOT = Path.home() / ".demiglace-aws-auto"
@@ -172,8 +175,11 @@ class Agent:
             Payload=canonical(event).encode(),
         )
         require(reply["StatusCode"] == 200 and "FunctionError" not in reply, "response")
+        limit = 600000 if event["action"] == "images" else 16384
         with reply["Payload"] as stream:
-            result = json.loads(stream.read(400000 if event["action"] == "images" else 16384))
+            raw = stream.read(limit + 1)
+        require(0 < len(raw) <= limit, "response-size")
+        result = json.loads(raw)
         if "error" in result:
             reason = result["error"]
             raise Refused(reason if re.fullmatch("[a-z-]{1,40}", reason) else "invalid-response")
@@ -194,6 +200,12 @@ class Agent:
             "mismatched-job",
         )
         require(valid_projection(result), "invalid-diagnostic")
+        if result["phase"] == "closed":
+            issue = validate_movie(result)
+            if issue == 50:
+                require(len(raw) <= 400000, "response-size")
+        else:
+            trial_issue(result)
         if "drill" in result:
             validate_drill(result)
         return result
@@ -212,6 +224,46 @@ def validate_drill(row):
         "invalid-drill",
     )
     return report
+
+
+def trial_issue(row):
+    if "issue" not in row:
+        require("movie" not in row and "protectedAt" not in row, "issue")
+        return 50
+    require(type(row["issue"]) is int and row["issue"] == 54, "issue")
+    return 54
+
+
+def validate_movie(row):
+    if trial_issue(row) == 50:
+        return 50
+    if row.get("operation") == "observed":
+        require(row.get("mode") == "wpf", "movie")
+        movie = row.get("movie")
+        fields(movie, "sha256", "durationMs", "frames", "stepMs")
+        require(type(movie["sha256"]) is str and re.fullmatch(SHA, movie["sha256"]), "movie")
+        duration = number(movie["durationMs"], 1, 30000)
+        number(movie["frames"], 8, 8)
+        number(movie["stepMs"], 1, duration)
+    else:
+        require("movie" not in row and row.get("verdict") != "observed", "movie")
+    if "protectedAt" in row:
+        zeros = row.get("zeros")
+        require(type(zeros) is list and len(zeros) == 2 and type(zeros[0]) is int
+                and type(row.get("sent")) is int and type(row["protectedAt"]) is int
+                and row["sent"] <= row["protectedAt"] <= zeros[0], "movie-protection")
+    elif row.get("verdict") == "observed":
+        raise Refused("movie-protection")
+    return 54
+
+
+def verify_playback(clip, steps, movie):
+    require(movie["durationMs"] == steps["end"] and movie["stepMs"] == steps["invoked"]
+            and sha256(clip).hexdigest() == movie["sha256"], "movie-proof")
+    try:
+        playback(clip, movie["durationMs"], frames=movie["frames"])
+    except (OSError, ValueError):
+        raise Refused("movie-playback") from None
 
 
 def note(row):
@@ -234,7 +286,8 @@ def note(row):
     require(proof is None or re.fullmatch(SHA, proof), "receipt")
     if row["operation"] != "unconfirmed":
         require(proof and row.get("sent") and row.get("zeros"), "incomplete-proof")
-    lines = [f"【AWS自動試験・{mode}】#50 / {job}", status]
+    issue = validate_movie(row)
+    lines = [f"【AWS自動試験・{mode}】#{issue} / {job}", status]
     if row["operation"] == "observed" and row.get("verdict") == "unconfirmed":
         lines.append("VM終了前の証跡保全は未確認。試行の判定は保留。")
     require(valid_projection(row), "invalid-diagnostic")
@@ -271,6 +324,12 @@ def note(row):
         lines.append("回収込み30分を超過。")
     if proof:
         lines.append("証跡 SHA-256 " + proof)
+    if "movie" in row:
+        movie = row["movie"]
+        lines.append(f"録画 {movie['durationMs']}ms、{movie['frames']}フレーム、操作 {movie['stepMs']}ms。")
+        lines.append("録画 SHA-256 " + movie["sha256"])
+    if "protectedAt" in row:
+        lines.append(f"事前保全時刻 {row['protectedAt']}（Unix秒）。")
     lines.append(
         f"試験枠の確保額 {reserve}円。受付時の月計 {total}円（予約・未精算込み）。実請求は別途照合。"
     )
@@ -278,8 +337,9 @@ def note(row):
 
 
 def record(text):
+    issue = "54" if re.match(r"【AWS自動試験・(?:合成WPF|起動なし予行)】#54 / ", text) else "50"
     proc = subprocess.run(
-        ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(SCRIPT), "Note", "50", "-Text", text],
+        ["pwsh", "-NoProfile", "-NonInteractive", "-File", str(SCRIPT), "Note", issue, "-Text", text],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         timeout=120,
@@ -340,9 +400,26 @@ def journal(folder, job, grant, release):
 def collect_images(agent, request, row, folder):
     from operator_trial import check_frames
 
+    issue = validate_movie(row)
+    filmed = issue == 54
+    if filmed:
+        require(row.get("phase") == "closed" and row.get("verdict") == "observed", "movie-protection")
+        require(type(row.get("receipt")) is str and re.fullmatch(SHA, row["receipt"]), "receipt")
+        first, second = row["zeros"]
+        require(type(second) is int and type(row.get("deleted")) is int
+                and first + 30 <= second <= row["deleted"], "observations")
     message = agent.invoke(dict(request, action="images"))
-    require(message.get("receipt") == row["receipt"] and message.get("phase") == "closed", "archive")
+    require(message.get("receipt") == row["receipt"] and message.get("phase") == "closed"
+            and all(message.get(k) == row.get(k) == request[k] for k in ("job", "grant", "release")), "archive")
+    require(validate_movie(message) == issue, "issue")
     proof = {"job": request["job"], "receipt": row["receipt"]}
+    if filmed:
+        require(
+            all(message.get(k) == row[k] for k in ("mode", "operation", "verdict", "sent", "zeros", "deleted",
+                                                  "protectedAt", "movie")),
+            "movie-proof",
+        )
+        proof.update({k: row[k] for k in ("issue", "movie", "protectedAt")})
     if "diagnostic" in row or "diagnostic" in message:
         require(
             row.get("operation") == "observed" and valid_projection(row)
@@ -351,22 +428,39 @@ def collect_images(agent, request, row, folder):
         )
         proof["diagnostic"] = row["diagnostic"]
     data = message["images"]
-    fields(data, "frames", "steps")
+    image_fields = ("frames", "steps", "video") if filmed else ("frames", "steps")
+    fields(data, *image_fields)
     # Revalidate the normalized pixels locally, without asking the service for machine identifiers.
-    check_frames(data["steps"], data["frames"])
-    directory = folder / identifier(request["job"])
-    directory.mkdir(exist_ok=True, mode=0o700)
+    frames = check_frames(data["steps"], data["frames"])
     files = {
         str(i) + ".png": base64.b64decode(frame, validate=True) for i, frame in enumerate(data["frames"], 1)
     }
+    if filmed:
+        from wpf_movie import unpack_video
+
+        try:
+            clip, summary = unpack_video(data["video"], data["steps"], frames)
+        except ValueError:
+            raise Refused("movie-content") from None
+        require(canonical(summary) == canonical(row["movie"]), "movie-proof")
+        verify_playback(clip, data["steps"], row["movie"])
+        proof["frameSha256"] = [sha256(raw).hexdigest() for raw in files.values()]
+        files["capture.mp4"] = clip
     files["proof.json"] = canonical(dict(proof, steps=data["steps"])).encode()
+    directory = folder / identifier(request["job"])
+    directory.mkdir(exist_ok=True, mode=0o700)
+    require(directory.resolve() == directory.absolute(), "local-conflict")
     for name, raw in files.items():
         path = directory / name
+        require(not path.is_symlink(), "local-conflict")
         try:
             with path.open("xb") as out:
                 out.write(raw)
+                if filmed:
+                    out.flush()
+                    os.fsync(out.fileno())
         except FileExistsError:
-            require(path.read_bytes() == raw, "local-conflict")
+            require(path.is_file() and path.stat().st_size == len(raw) and path.read_bytes() == raw, "local-conflict")
 
 
 def follow(agent, request, action, report=record, wait=time.sleep, clock=time.monotonic, *, stop_when=None):
@@ -391,7 +485,8 @@ def follow(agent, request, action, report=record, wait=time.sleep, clock=time.mo
         if action == "status":
             return row
         if row["phase"] == "closed" or row.get("hold"):
-            report(note(row))
+            if report is not None:
+                report(note(row))
             return row
         require(clock() < limit, "resume-by-job")
         if stop_when is not None and stop_when(row):
@@ -436,10 +531,19 @@ def main():
         agent,
         request,
         "submit" if args.action == "run" else args.action,
-        report=lambda text: deliver(folder, job, text),
+        report=None,
     )
-    if args.action != "status" and row["phase"] == "closed" and row["operation"] == "observed":
-        collect_images(agent, request, row, folder)
+    if args.action != "status":
+        issue = trial_issue(row)
+        text = note(row)
+        if issue == 50:
+            deliver(folder, job, text)
+        if row["phase"] == "closed" and row["operation"] == "observed" and (
+            issue == 50 or row["verdict"] == "observed"
+        ):
+            collect_images(agent, request, row, folder)
+        if issue == 54:
+            deliver(folder, job, text)
     print(canonical(row))
     if row["phase"] != "closed" or row["verdict"] not in ("observed", "dry-run"):
         sys.exit(2)

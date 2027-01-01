@@ -29,7 +29,7 @@ sealed class Target(Window window, Button button)
             throw new TargetLost();
     }
 
-    public (byte[] Pixels, byte[] Png) Render(int index)
+    public (byte[] Pixels, byte[] Png) Render(int index, int sample = 0)
     {
         Check();
         // Screen coordinates and window-title fallback can pick up unrelated pixels.
@@ -45,6 +45,7 @@ sealed class Target(Window window, Button button)
             dc.DrawRectangle(new VisualBrush(button), null,
                 new Rect((360-width)/2, (180-height)/2, width, height));
             dc.DrawRectangle(Brushes.MidnightBlue, null, new Rect(0,180,360,36));
+            dc.DrawRectangle(Brushes.Aquamarine, null, new Rect(0,212,45*(sample+1),4));
             var label = index switch {
                 0 => "検体起動", 1 => "別ウィンドウを重ねて収録",
                 2 => "保存操作の直前", 3 => "例外を検出  ·  InvalidOperationException",
@@ -56,11 +57,15 @@ sealed class Target(Window window, Button button)
         bitmap.Render(visual);
         Check();
         var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        var pixels = new byte[360*216*4];
+        bitmap.CopyPixels(new Int32Rect(0,0,360,216), pixels, 360*4, 0);
+        // WPF antialiasing can leave alpha 254 even over our opaque background.
+        // Flatten once so both receipts describe exactly the same RGB values.
+        for (int i = 3; i < pixels.Length; i += 4) pixels[i] = 255;
+        encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(
+            360, 216, 96, 96, PixelFormats.Bgra32, null, pixels, 360*4)));
         using var stream = new MemoryStream();
         encoder.Save(stream);
-        var pixels = new byte[360*180*4];
-        bitmap.CopyPixels(new Int32Rect(0,0,360,180), pixels, 360*4, 0);
         return (pixels, stream.ToArray());
     }
 
@@ -134,10 +139,13 @@ static class Guest
         catch (UnauthorizedAccessException) { stage = Stage.OutputDenied; throw; }
     }
 
-    static byte[] Frame(Target target, int index)
+    static byte[] Frame(Target target, Film film, int sample, long at)
     {
         stage = Stage.Render;
-        var (pixels, png) = target.Render(index);
+        int index = sample / 2;
+        var (pixels, png) = target.Render(index, sample);
+        film.Sample(at, pixels);
+        if (sample % 2 != 0) return pixels;
         if (index == 0) Mark('R');
         using var stream = Output($"{index}.png", Stage.FrameWrite);
         stream.Write(png);
@@ -153,8 +161,9 @@ static class Guest
             var window = app.MainWindow;
             var button = (Button)window.Content;
             var target = new Target(window, button);
+            var film = new Film();
             var clock = Stopwatch.StartNew();
-            var baseline = Frame(target, 0);
+            var baseline = Frame(target, film, 0, 0);
             stage = Stage.Overlay;
             var other = new Window {
                 Title = window.Title, Background = Brushes.Magenta, WindowStyle = WindowStyle.None,
@@ -162,15 +171,20 @@ static class Guest
                 Height = window.ActualHeight, Owner = window, ShowInTaskbar = false
             };
             other.Show();
+            await System.Threading.Tasks.Task.Delay(250);
+            Frame(target, film, 1, clock.ElapsedMilliseconds);
+            stage = Stage.Overlay;
             await System.Threading.Tasks.Task.Delay(220);
             if (!other.IsVisible || other.Title != window.Title ||
                 !new Rect(other.Left,other.Top,other.ActualWidth,other.ActualHeight)
                     .IntersectsWith(new Rect(window.Left,window.Top,window.ActualWidth,window.ActualHeight)))
                 throw new InvalidOperationException("Overlay missing");
             var covered = clock.ElapsedMilliseconds;
-            var overlay = Frame(target, 1);
+            var overlay = Frame(target, film, 2, covered);
+            await System.Threading.Tasks.Task.Delay(240);
+            Frame(target, film, 3, clock.ElapsedMilliseconds);
             stage = Stage.Isolation;
-            if (!baseline.AsSpan().SequenceEqual(overlay))
+            if (!baseline.AsSpan(0, 360*180*4).SequenceEqual(overlay.AsSpan(0, 360*180*4)))
                 throw new InvalidOperationException("Overlay changed the recorded content");
             stage = Stage.Overlay;
             other.Close();
@@ -178,7 +192,9 @@ static class Guest
             button.Focus();
             await System.Threading.Tasks.Task.Delay(180);
             var before = clock.ElapsedMilliseconds;
-            Frame(target, 2);
+            Frame(target, film, 4, before);
+            await System.Threading.Tasks.Task.Delay(240);
+            Frame(target, film, 5, clock.ElapsedMilliseconds);
             stage = Stage.Save;
             await System.Threading.Tasks.Task.Delay(220);
             int exceptions = 0;
@@ -203,7 +219,11 @@ static class Guest
             if (exceptions != 1 || !matched) throw new InvalidOperationException("Unexpected outcome");
             Mark('V');
             var observed = clock.ElapsedMilliseconds;
-            Frame(target, 3);
+            Frame(target, film, 6, observed);
+            await System.Threading.Tasks.Task.Delay(300);
+            Frame(target, film, 7, clock.ElapsedMilliseconds);
+            await System.Threading.Tasks.Task.Delay(480);
+            var end = clock.ElapsedMilliseconds;
             stage = Stage.Guard;
             window.Title = "Other";
             try
@@ -212,9 +232,11 @@ static class Guest
                 throw new InvalidOperationException("Changed target accepted");
             }
             catch (TargetLost) { }
+            using (var movie = Output("capture.mp4.gz", Stage.FrameWrite))
+                film.Save(movie, end);
             using (var stream = Output("steps.json", Stage.ReceiptWrite))
                 System.Text.Json.JsonSerializer.Serialize(stream, new {
-                    covered, before, invoked, observed, end = clock.ElapsedMilliseconds
+                    covered, before, invoked, observed, end
                 });
             Mark('F');
             result = 0;
