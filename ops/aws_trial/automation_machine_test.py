@@ -1,0 +1,416 @@
+"""Windows / Linux client and owner boundary. Neither credential helper nor PowerShell may run here."""
+
+import base64
+import json
+import os
+import socket
+import sys
+import unittest
+from contextlib import redirect_stdout
+from datetime import UTC, datetime
+from hashlib import sha256
+from io import BytesIO, StringIO
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
+
+import machine
+import owner
+from authority import Refused, canonical
+from automation_aws_test import ACCOUNT, ANCHOR, REGION, SPEC
+from automation_test import APPROVAL, JOB, NEXT, NOW, PIN, TERMS
+from botocore.exceptions import ClientError
+
+INFO = {
+    "Request": f"arn:aws:lambda:{REGION}:{ACCOUNT}:function:DG50-Control-Request",
+    "Machine": f"arn:aws:iam::{ACCOUNT}:role/DG50-Control-Machine",
+    "Profile": ANCHOR.replace("trust-anchor/", "profile/"),
+    "Anchor": ANCHOR,
+    "Release": PIN,
+}
+REQUEST = {"job": JOB, "grant": APPROVAL, "release": PIN}
+DONE = dict(
+    REQUEST,
+    phase="closed",
+    charge=100,
+    monthTotal=3000,
+    mode="wpf",
+    sent=NOW + 100,
+    operation="observed",
+    verdict="observed",
+    receipt=PIN,
+    zeros=[NOW + 200, NOW + 230],
+    deleted=NOW + 330,
+)
+
+
+class Bridge(unittest.TestCase):
+    def setUp(self):
+        folder = TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name)
+        self.files = {}
+        for key in ("helper", "certificate", "privateKey"):
+            path = self.root / key
+            path.write_bytes(b"fixture")
+            path.chmod(0o600)
+            self.files[key] = str(path)
+        self.files["sha256"] = sha256(b"fixture").hexdigest()
+        self.mocked = {}
+        for key, change in (
+            ("clock", patch("time.time", return_value=NOW)),
+            ("socket", patch.object(socket.socket, "connect", side_effect=AssertionError("offline"))),
+            ("run", patch("subprocess.run")),
+            ("boto", patch("machine.boto3.Session")),
+            ("owner", patch("owner.client")),
+        ):
+            self.mocked[key] = change.start()
+            self.addCleanup(change.stop)
+        self.aws = self.mocked["boto"].return_value.client.return_value
+        self.aws.get_caller_identity.return_value = {
+            "Account": ACCOUNT,
+            "Arn": f"arn:aws:sts::{ACCOUNT}:assumed-role/DG50-Control-Machine/client",
+        }
+        self.creds = {
+            "AccessKeyId": "synthetic",
+            "SecretAccessKey": "secret",
+            "SessionToken": "ephemeral",
+            "Version": 1,
+            "Expiration": datetime.fromtimestamp(NOW + 900, UTC).isoformat(),
+        }
+        self.proc = SimpleNamespace(returncode=0, stdout=canonical(self.creds).encode())
+        self.mocked["run"].return_value = self.proc
+
+    def test_g1_machine_is_bound_to_temporary_session_and_clean_environment(self):
+        with patch.dict(os.environ, AWS_ACCESS_KEY_ID="must-never-use", AWS_PROFILE="owner"):
+            machine.authenticate(INFO, self.files)
+        cmd = self.mocked["run"].call_args
+        self.assertFalse(any(k.upper().startswith("AWS_") for k in cmd.kwargs["env"]))
+        self.assertEqual(cmd.args[0][1], "credential-process")
+        self.assertIn("900", cmd.args[0])
+        self.assertNotIn("secret", str(cmd))
+        self.assertEqual(self.mocked["boto"].call_args.kwargs["aws_session_token"], "ephemeral")
+        self.assertTrue(self.aws.get_caller_identity.called)
+
+    def test_g1_changed_target_signer_and_foreign_identity_cannot_submit(self):
+        for key, value in (
+            ("Profile", "other"),
+            ("Request", INFO["Request"].replace("Request", "Owner")),
+            ("Anchor", ANCHOR.replace(ACCOUNT, "0" * 12)),
+        ):
+            with self.assertRaises(Refused):
+                machine.authenticate(dict(INFO, **{key: value}), self.files)
+        with self.assertRaises(Refused):
+            machine.authenticate(INFO, dict(self.files, sha256=PIN))
+        self.mocked["run"].assert_not_called()
+        self.aws.get_caller_identity.return_value["Arn"] = (
+            f"arn:aws:sts::{ACCOUNT}:assumed-role/OwnerAdministrator/me"
+        )
+        with self.assertRaisesRegex(Refused, "identity"):
+            machine.Agent(INFO, self.files).invoke(dict(REQUEST, action="submit"))
+        self.aws.invoke.assert_not_called()
+
+    def test_g1_no_static_expired_or_excessively_long_credentials(self):
+        for value in (
+            {"SessionToken": ""},
+            {"Expiration": datetime.fromtimestamp(NOW, UTC).isoformat()},
+            {"Expiration": datetime.fromtimestamp(NOW + 3600, UTC).isoformat()},
+        ):
+            self.proc.stdout = canonical(dict(self.creds, **value)).encode()
+            with self.assertRaises(Refused):
+                machine.authenticate(INFO, self.files)
+        self.mocked["boto"].assert_not_called()
+
+    def test_g1_bootstrap_detects_tampering_before_contacting_owner_account(self):
+        with patch.object(owner, "HERE", self.root):
+            checks = {}
+            for filename in owner.FILES:
+                data = canonical(SPEC).encode() if filename == "spec.json" else b"reviewed"
+                (self.root / filename).write_bytes(data)
+                checks[filename] = sha256(data).hexdigest()
+            body = canonical(checks).encode()
+            (self.root / "checksums.json").write_bytes(body)
+            pin = sha256(body).hexdigest()
+            (self.root / "control.zip").write_bytes(b"replaced")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                owner.authorize(pin)
+            self.mocked["owner"].assert_not_called()
+            (self.root / "control.zip").write_bytes(b"reviewed")
+            sts = self.mocked["owner"].return_value
+            sts.get_caller_identity.return_value = {"Account": ACCOUNT, "Arn": INFO["Machine"]}
+            with self.assertRaisesRegex(ValueError, "owner"):
+                owner.authorize(pin)
+            sts.get_caller_identity.return_value["Arn"] = (
+                f"arn:aws:sts::{ACCOUNT}:assumed-role/OwnerAdministrator/me"
+            )
+            self.assertEqual(owner.authorize(pin), ACCOUNT)
+
+    def test_g5_only_matching_result_can_be_delivered(self):
+        agent = machine.Agent(INFO, self.files)
+        for field in ("job", "grant", "release"):
+            self.aws.invoke.return_value = {
+                "StatusCode": 200,
+                "Payload": BytesIO(canonical(dict(DONE, **{field: NEXT})).encode()),
+            }
+            with self.assertRaisesRegex(Refused, "mismatched"):
+                agent.invoke(dict(REQUEST, action="sync"))
+
+    def test_g5_journal_is_durable_before_send_and_cannot_be_rebound(self):
+        path = machine.journal(self.root, JOB, APPROVAL, PIN)
+        self.assertEqual(machine.load(path), REQUEST)
+        self.assertEqual(path, machine.journal(self.root, JOB, APPROVAL, PIN))
+        with self.assertRaises(Refused):
+            machine.journal(self.root, JOB, NEXT, PIN)
+        self.assertEqual(machine.load(path), REQUEST)
+
+    def test_g2_new_job_discovers_grant_only_once_while_resume_keeps_its_original_authorization(self):
+        agent = MagicMock(info=INFO)
+        agent.invoke.return_value = {"grant": APPROVAL, "release": PIN, "mode": "wpf"}
+        path = machine.prepare(agent, self.root, JOB)
+        agent.invoke.return_value = {"grant": NEXT, "release": PIN, "mode": "wpf"}
+        self.assertEqual(machine.prepare(agent, self.root, JOB), path)
+        agent.invoke.assert_called_once_with({"action": "window", "release": PIN})
+        self.assertEqual(machine.load(path), REQUEST)
+
+    def test_g5_submit_disconnect_only_resumes_status_and_records_a_single_private_note(self):
+        agent = MagicMock()
+        agent.invoke.side_effect = [
+            TimeoutError(),
+            Refused("check-status"),
+            dict(DONE, phase="watching"),
+            DONE,
+        ]
+
+        def deliver(text):
+            machine.deliver(self.root, JOB, text)
+
+        with redirect_stdout(StringIO()):
+            row = machine.follow(agent, REQUEST, "submit", report=deliver, wait=lambda _: None)
+        self.assertEqual(
+            [c.args[0]["action"] for c in agent.invoke.call_args_list], ["submit", "sync", "sync", "sync"]
+        )
+        deliver(machine.note(row))
+        self.mocked["run"].assert_called_once()
+        args = self.mocked["run"].call_args.args[0]
+        self.assertEqual(args[-4:-1], ["Note", "50", "-Text"])
+        self.assertEqual(args[-1], machine.note(DONE))
+        self.assertNotIn("arn:", args[-1])
+        self.assertNotIn("secret", args[-1])
+        self.assertNotIn("公開", args[-1])
+        self.assertIn("30秒", args[-1])
+
+    def test_g5_images_return_to_one_job_only_and_local_conflicts_are_preserved(self):
+        from operator_test import example
+
+        sample = example()
+        agent = MagicMock()
+        agent.invoke.return_value = dict(DONE, images={k: sample[k] for k in ("steps", "frames")})
+        machine.collect_images(agent, REQUEST, DONE, self.root)
+        self.assertEqual(len(list((self.root / JOB).glob("*.png"))), 4)
+        marker = machine.load(self.root / JOB / "proof.json")
+        self.assertEqual(marker["receipt"], PIN)
+        machine.collect_images(agent, REQUEST, DONE, self.root)
+        old = self.root / JOB / "1.png"
+        old.write_bytes(b"older evidence")
+        with self.assertRaisesRegex(Refused, "local-conflict"):
+            machine.collect_images(agent, REQUEST, DONE, self.root)
+        self.assertEqual(old.read_bytes(), b"older evidence")
+
+    def test_g5_failed_ticket_write_is_resumable_without_resubmission(self):
+        text = machine.note(DONE)
+        self.proc.returncode = 1
+        with self.assertRaisesRegex(Refused, "report-pending"):
+            machine.deliver(self.root, JOB, text)
+        self.proc.returncode = 0
+        machine.deliver(self.root, JOB, text)
+        self.assertEqual(self.mocked["run"].call_count, 2)
+        self.assertEqual(len((self.root / (JOB + ".reported")).read_text().strip()), 64)
+
+    def test_g5_no_implicit_publication_or_unverified_completion(self):
+        for patch_ in (
+            {"receipt": None},
+            {"stage": "input\ncomplete"},
+            {"zeros": [0, 29]},
+            {"sent": None},
+            {"deleted": None},
+            {"phase": "creating"},
+        ):
+            with self.assertRaises(Refused):
+                machine.note(dict(DONE, **patch_))
+        text = machine.note(dict(DONE, operation="unconfirmed", verdict="unconfirmed"))
+        self.assertIn("操作未判定", text)
+        self.assertNotIn("合格", text)
+        text = machine.note(dict(DONE, operation="guest-failed", verdict="guest-failed", stage="task-exit"))
+        self.assertIn("失敗", text)
+        self.assertIn("task-exit", text)
+        text = machine.note(dict(DONE, phase="deleting", hold="delete-failed", deleted=None))
+        self.assertIn("管理者", text)
+        self.assertNotIn("削除履歴を確認", text)
+
+
+class Installation(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.folder = Path(tmp.name)
+        self.clients = {key: MagicMock() for key in ("sts", "lambda", "s3", "cloudformation")}
+        for change in (
+            patch.object(socket.socket, "connect", side_effect=AssertionError("offline")),
+            patch.object(owner, "HERE", self.folder),
+            patch.object(owner, "client", side_effect=self.clients.__getitem__),
+        ):
+            change.start()
+            self.addCleanup(change.stop)
+        source = {
+            "spec.json": SPEC,
+            "seed.json": {"Resources": {}},
+            "control.json": {"Outputs": {"Release": {"Value": PIN}}},
+        }
+        files = {}
+        for name in owner.FILES:
+            body = canonical(source.get(name, name)).encode()
+            (self.folder / name).write_bytes(body)
+            files[name] = sha256(body).hexdigest()
+        manifest = canonical(files).encode()
+        (self.folder / "checksums.json").write_bytes(manifest)
+        self.digest = sha256(manifest).hexdigest()
+        self.clients["sts"].get_caller_identity.return_value = {
+            "Arn": f"arn:aws:sts::{ACCOUNT}:assumed-role/OwnerAdministrator/human",
+            "Account": ACCOUNT,
+        }
+        self.api = self.clients["lambda"]
+        self.api.get_function_configuration.return_value = {
+            "FunctionArn": f"arn:aws:lambda:{REGION}:{ACCOUNT}:function:DG50-Control-Owner",
+            "CodeSha256": base64.b64encode(bytes.fromhex(files["control.zip"])).decode(),
+            "Environment": {"Variables": {"RELEASE": PIN}},
+        }
+        self.cf = self.clients["cloudformation"]
+        self.s3 = self.clients["s3"]
+        self.stacks = {}
+        self.objects = {}
+
+        def describe(StackName):
+            for info in self.stacks.values():
+                if StackName in (info["StackName"], info["StackId"]):
+                    return {"Stacks": [info]}
+            raise ClientError(
+                {"Error": {"Code": "ValidationError", "Message": "Stack does not exist"}}, "DescribeStacks"
+            )
+
+        def create(**args):
+            name = args["StackName"]
+            self.assertNotIn(name, self.stacks)
+            arn = (
+                f"arn:aws:cloudformation:{REGION}:{ACCOUNT}:stack/{name}/12345678-1234-1234-1234-0123456789ab"
+            )
+            self.stacks[name] = {
+                "StackId": arn,
+                "StackName": name,
+                "StackStatus": "CREATE_COMPLETE",
+                "Parameters": args["Parameters"],
+                "Outputs": [{"OutputKey": k, "OutputValue": v} for k, v in INFO.items()],
+                "body": args["TemplateBody"],
+            }
+            return {"StackId": arn}
+
+        def put(**args):
+            self.assertEqual(args["ExpectedBucketOwner"], ACCOUNT)
+            self.assertEqual(args["IfNoneMatch"], "*")
+            key = args["Key"]
+            if key in self.objects:
+                raise ClientError({"Error": {"Code": "PreconditionFailed"}}, "PutObject")
+            self.objects[key] = {
+                "ContentLength": len(args["Body"]),
+                "VersionId": key + "-1",
+                "ChecksumSHA256": args["ChecksumSHA256"],
+            }
+
+        self.cf.describe_stacks.side_effect = describe
+        self.cf.create_stack.side_effect = create
+        self.cf.get_template.side_effect = lambda StackName, TemplateStage: {
+            "TemplateBody": describe(StackName)["Stacks"][0]["body"]
+        }
+        self.s3.put_object.side_effect = put
+        self.s3.head_object.side_effect = lambda **args: self.objects[args["Key"]]
+
+    def invoke(self, *args):
+        with (
+            patch.object(sys, "argv", ["owner.py", "--sha256", self.digest, *args]),
+            redirect_stdout(StringIO()),
+        ):
+            owner.main()
+
+    def test_g1_install_reconnects_after_interruption_without_replacing_or_granting(self):
+        wait = self.cf.get_waiter.return_value.wait
+        wait.side_effect = [None, TimeoutError(), None, None, None, None]
+        with self.assertRaises(TimeoutError):
+            self.invoke("install")
+        self.assertFalse((self.folder / "machine.json").exists())
+        self.invoke("install")
+        self.invoke("install")
+        self.assertEqual(owner.read("machine.json"), INFO)
+        self.assertEqual(self.cf.create_stack.call_count, 2)
+        self.assertEqual(set(self.stacks), {"DG50-Control-Files", "DG50-Control"})
+        self.assertEqual(set(self.objects), {"control.zip", "fixture.zip"})
+        self.assertEqual(
+            {i["ParameterValue"] for i in self.stacks[owner.STACK]["Parameters"]},
+            {"control.zip-1", "fixture.zip-1"},
+        )
+        self.api.invoke.assert_not_called()
+        self.cf.delete_stack.assert_not_called()
+        self.cf.update_stack.assert_not_called()
+
+    def test_g1_existing_incompatible_stack_or_modified_archive_stops_bootstrap(self):
+        self.invoke("install")
+        self.objects["fixture.zip"]["VersionId"] = "null"
+        with self.assertRaisesRegex(ValueError, "artifact"):
+            self.invoke("install")
+        self.objects["fixture.zip"]["VersionId"] = "other"
+        with self.assertRaisesRegex(ValueError, "stack"):
+            self.invoke("install")
+        self.stacks[owner.STACK + "-Files"]["body"] = '{"Resources":{"unexpected":{}}}'
+        with self.assertRaisesRegex(ValueError, "different-stack"):
+            self.invoke("install")
+        self.cf.update_stack.assert_not_called()
+        self.cf.delete_stack.assert_not_called()
+        self.s3.delete_object.assert_not_called()
+
+    def test_g1_different_owner_code_or_machine_target_aborts_before_authorization(self):
+        self.invoke("install")
+        values = self.stacks[owner.STACK]["Outputs"]
+        next(i for i in values if i["OutputKey"] == "Request")["OutputValue"] = INFO["Request"].replace(
+            "Request", "Owner"
+        )
+        with self.assertRaisesRegex(ValueError, "machine$"):
+            self.invoke("install")
+        self.assertEqual(owner.read("machine.json"), INFO)
+        self.api.get_function_configuration.return_value["CodeSha256"] = "changed"
+        with self.assertRaisesRegex(ValueError, "release"):
+            self.invoke("ledger")
+        self.api.invoke.assert_not_called()
+
+    def test_g2_owner_terms_roundtrip_with_explicit_zone_and_rejection_of_duplicate_mode(self):
+        self.invoke("install")
+        window = self.folder / "window.json"
+        window.write_text('{"mode":"rehearsal","mode":"wpf"}', encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "duplicate-field"):
+            self.invoke("grant", str(window))
+        terms = {k: v for k, v in TERMS.items() if k != "action"}
+        for key in ("start", "end", "asOf", "through"):
+            terms[key] = datetime.fromtimestamp(TERMS[key], UTC).isoformat()
+        window.write_text(canonical(dict(terms, end="2027-01-10T13:00:00")), encoding="utf8")
+        with self.assertRaisesRegex(ValueError, "timestamp"):
+            self.invoke("grant", str(window))
+        self.api.invoke.assert_not_called()
+        window.write_text(canonical(terms), encoding="utf8")
+        self.api.invoke.return_value = {
+            "StatusCode": 200,
+            "Payload": BytesIO(canonical({"grant": APPROVAL}).encode()),
+        }
+        self.invoke("grant", str(window))
+        self.assertEqual(json.loads(self.api.invoke.call_args.kwargs["Payload"]), TERMS)
+
+
+if __name__ == "__main__":
+    unittest.main()

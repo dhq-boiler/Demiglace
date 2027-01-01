@@ -1,0 +1,210 @@
+# AWS 試験環境の自動作成と撤去（#50）
+
+**現在は実装と合成試験まで。AWS への適用、実機試験、課金を許可する手順はまだ実行していない。** 接続しない検証には[合成試験](#offline)を使う。
+
+通常の試行では、管理者が先に期間・試行回数・予算と実行モードを指定する。以降は試験を依頼した時点で空き枠を判定し、東京の一時環境を作成して、検査・証跡保全・撤去・課題への記録まで進める。毎回の管理者ログインや CloudShell 操作は不要。依頼がなければ試行を開始せず、余った枠は消化しない。
+
+| 操作する人・機械 | 操作 | 実行できないこと |
+| --- | --- | --- |
+| 管理者 | [初回設定](#install)、[許可枠の発行・失効](#grant)、障害の判断 | 設定を作るだけでの自動課金試験 |
+| 試験を依頼する端末 | [試行、照会、停止、再接続](#run) | 許可枠の発行、モード変更、任意のコードや起動条件の指定 |
+| AWS の監視処理 | 実行前検査、起動担当への依頼、残存確認、証跡保全、削除履歴の確認 | 監視処理からの VM 再起動・新規起動、別用途の資源の代替削除 |
+
+試験対象は固定した合成 WPF だけ。Web 本番、常駐 AI、実データ、実際の利用者の画面は対象外。[従来の単発試験](README.md)の許可、認証、試行 ID は引き継がない。機械認証の登録と**課金を許可する枠**を別に管理する。
+
+<a id="install"></a>
+
+## 初回だけ管理者と試験端末で準備する
+
+### 1. 認証と配布物を決める
+
+- 同じ AWS アカウントの東京で、この試験専用の IAM Roles Anywhere トラストアンカーを準備する。専用の発行元で `CN=demiglace-aws-trial` の端末証明書だけを発行できるよう管理し、失効・更新の手順も用意する。秘密鍵は試験端末に置く。CA の秘密鍵、管理者認証情報、長期 AWS アクセスキーを試験端末に置かない。[AWS の信頼モデル](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/trust-model.html)
+- 管理者は対象アカウント、東京の AZ、Amazon 発行の Windows Server 2022 Japanese Full Base の AMI ID、合成キットを確認する。対象は `t3.medium` の従量課金 1 台、暗号化 gp3 50 GiB。実機モードではこの VM だけに初期化処理と使い捨て標準ユーザーによる 1 回のサインインを許す。
+- 保護された空の作業場所を使う。設定、配布物、証明書、台帳、画像を Git に登録しない。`fixture.zip` は [package_guest.py](package_guest.py) が固定した入力から生成し、二重ビルドの照合、内容、バイト数、SHA-256 を確認したものを使う。
+
+`spec.json` の書式例。値は書き換えが必要で、このままでは検査を通らない。
+
+```json
+{
+  "account": "<対象アカウントの12桁>",
+  "anchor": "arn:aws:rolesanywhere:ap-northeast-1:<同じアカウント>:trust-anchor/<専用UUID>",
+  "zone": "ap-northeast-1a",
+  "ami": "<確認したami-から始まるID>",
+  "kit": "<fixture.zipのSHA-256、小文字64桁>",
+  "size": 0
+}
+```
+
+### 2. ローカルで配布物を生成する
+
+Python 3.11 以降と boto3、requests、Pillow を使用する。リポジトリ直下で PowerShell から以下を実行する。`$work` は本人だけが書き込める作業場所に設定しておく。依存パッケージの取得先は PyPI。ダウンロード済みなら生成はオフラインで行える。
+
+```powershell
+python -I -m pip --isolated download --index-url https://pypi.org/simple --disable-pip-version-check `
+  --only-binary=:all: --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 `
+  --python-version 3.13 --implementation cp --abi cp313 --require-hashes `
+  -r ops/aws_trial/control-requirements.txt --dest "$work/wheels"
+if ($LASTEXITCODE) { throw '依存ファイルの照合に失敗' }
+python -B ops/aws_trial/package_control.py "$work/spec.json" "$work/fixture.zip" "$work/wheels" "$work/release"
+if ($LASTEXITCODE) { throw '配布物の生成に失敗' }
+```
+
+出力ディレクトリは毎回新しくする。`control.zip` に入るのは処理本体と固定した Linux 用依存パッケージ。`seed.json` は配布用バケット、`control.json` は制御用の構成。管理者は両テンプレート、キット、コード、`owner.py` と `spec.json` を確認し、**生成時に表示された checksums.json の SHA-256** を配布物とは別に信頼できる経路で控える。この値は許可枠に使う `Release` とは異なる。
+
+### 3. 管理者が一度だけ制御環境を作る
+
+ここから先の AWS 操作は別途導入を決めた後に行う。管理者は MFA で同じアカウントの `OwnerAdministrator` に切り替え、東京の管理用端末で依存ライブラリを導入済みの Python を使う。信頼済みの空ディレクトリに `release` の 7 ファイルだけを置く。実行前に次の検査を行う。管理ロールの情報を試験端末・対話・リポジトリに渡さない。
+
+```bash
+set -eu
+PIN='<別に控えたchecksums.jsonのSHA-256>'
+python3 -I - "$PIN" <<'PY'
+from hashlib import sha256
+from pathlib import Path
+import json, sys
+raw = Path("checksums.json").read_bytes()
+if sha256(raw).hexdigest() != sys.argv[1]:
+    raise SystemExit("HOLD manifest")
+entries = json.loads(raw)
+if set(entries) != {"owner.py", "control.json", "seed.json", "spec.json", "control.zip", "fixture.zip"}:
+    raise SystemExit("HOLD files")
+for name, checksum in entries.items():
+    file = Path(name)
+    if file.is_symlink() or sha256(file.read_bytes()).hexdigest() != checksum:
+        raise SystemExit("HOLD checksum")
+print("Verified owner bundle")
+PY
+python3 -I owner.py --sha256 "$PIN" install
+```
+
+`install` は対象とロールを照合し、`DG50-Control-Files` と `DG50-Control` を作る。配布ファイルはバージョンを固定する。中断したら、同じ配布物を確認して同じ手順で再開できる。既存の異なるテンプレートやバージョン、機械設定は上書きしない。更新と廃止は管理者が別途判断する。
+
+- 残すものは配布物と証跡の非公開バケット、DynamoDB 台帳、専用ロール、Roles Anywhere プロファイル、Lambda、Step Functions。保存などの費用は試行がなくても発生し得る。台帳とバケットには保持設定があり、制御環境の削除だけで消えない。
+- 試行ごとに作成・撤去するものは専用 VPC、サブネット、経路、セキュリティグループ、S3 ゲートウェイ、受け渡しバケットとそのポリシー、実機モードの VM・ディスク・通信インターフェース。試行用テンプレートには IAM、任意の実行コード、VM の定義を含めない。削除時に照合する識別用タグは対象に直接設定する。[CloudFormation のタグ伝播](https://docs.aws.amazon.com/AWSCloudFormation/latest/TemplateReference/aws-properties-resource-tags.html)
+
+### 4. 端末に専用の認証を配置する
+
+試験端末の `~/.demiglace-aws-auto/` に、管理者が生成した `machine.json` と次の形式の `identity.json` を置く。`owner.py` や管理者用の認証は不要。実行用ユーザーだけが読み書きできるよう Windows の ACL を制限する。Linux では秘密鍵を本人所有・権限 `0600` とする。ヘルパーは配布元とハッシュを確認した [AWS の署名ヘルパー](https://docs.aws.amazon.com/rolesanywhere/latest/userguide/credential-helper.html) を使う。
+
+```json
+{
+  "helper": "C:/<専用フォルダー>/aws_signing_helper.exe",
+  "sha256": "<署名ヘルパーの確認済みSHA-256>",
+  "certificate": "C:/<専用フォルダー>/client.pem",
+  "privateKey": "C:/<専用フォルダー>/client.key"
+}
+```
+
+端末は 15 分の一時認証を取得し、アカウントと機械ロールを照合する。許可された呼び出し先は `DG50-Control-Request` だけ。既存の照会用ユーザーや別用途の AWS 認証への切り替えは行わない。鍵が失われたら許可枠を失効させ、機械の認証を停止し、回収を確認してから再発行する。
+
+
+<a id="grant"></a>
+
+## 人が期間・回数・予算を決める
+
+管理者は上と同じ検証済みディレクトリで `python3 -I owner.py --sha256 "$PIN" ledger` を実行し、`busy`、`committed`、`other` と現在の許可枠を確認する。初回の台帳には版番号だけがある。ほかのドッグフーディング試験との排他と、許可期間中の費用の見通しが立たなければ発行しない。
+
+`window.json` の記入例。日付・ID・金額は例であり、実行許可ではない。`reservedExclusively` は事実を確認した人だけが `true` に変更する。
+
+```json
+{
+  "id": "<新しい小文字16進数32桁>",
+  "release": "<machine.jsonのRelease>",
+  "mode": "rehearsal",
+  "asOf": "YYYY-MM-DDT09:00:00+09:00",
+  "start": "YYYY-MM-DDT09:05:00+09:00",
+  "end": "YYYY-MM-DDT11:05:00+09:00",
+  "through": "YYYY-MM-DDT11:05:00+09:00",
+  "count": 3,
+  "perAttempt": 150,
+  "budget": 400,
+  "otherYen": 200,
+  "reservedExclusively": false
+}
+```
+
+| 項目 | 判定 |
+| --- | --- |
+| `id` と `release` | 新しい許可 ID と審査済みの版。端末から書き換え不可。同じ ID は再発行できない。 |
+| `mode` | `rehearsal` は実際に隔離環境を作り、VM 起動の権限検査と撤去まで行う。**AWS 費用が発生し得る**。`wpf` だけ VM の起動も許す。 |
+| `asOf` と `through` | 3 社の試験費を確認した日時は登録時点から 15 分未満。見通しは `end` までを含む。 |
+| `start` と `end` | 秒単位、タイムゾーン必須。登録と同じ日本時間の月内。開始を含み終了を含まない。開始が登録時点より 15 分以上前の枠は不可。受付には回収込みで 30 分以上の残りが必要。 |
+| `count` | 1〜3,000 回。1 回ずつ直列に処理し、保留の試行があれば次を止める。 |
+| `perAttempt` と `budget` | 円単位の正整数。1 回 500 円以下、許可総額 3,000 円以下。受付ごとに `perAttempt` 全額と 1 回を消費する。見積超過・中止・予行・応答不明でも自動返却しない。 |
+| `otherYen` | 当月の AWS・Azure・Google Cloud のドッグフーディング試験費で、当台帳の `committed` に含めていない分の上限。従来の試験、未確定・予約分、制御環境や証跡保管の費用も加味する。別用途の Lightsail や S3 は含めない。 |
+| `reservedExclusively` | 他の試行が稼働中・未回収でなく、期間中も別経路で並行起動しないことを人が確認した印。他社の請求・稼働 API には接続しない。 |
+
+例では 150 円ずつ 2 回で 300 円を確保する。3 回目は総額 400 円に収まらないため、回数の残りが 1 回でも受け付けない。同月の別枠に替えても `committed` と `otherYen` の月内最大値を維持し、新しい許可総額との合計が 3,000 円を超えたら拒否する。**台帳は見積もりと予約額による受付制限**。実際の請求額を保証できない。為替の変動、障害で残った資源や制御環境の継続費は別に照合し、余裕がなくなったら直ちに失効させる。
+
+```bash
+python3 -I owner.py --sha256 "$PIN" grant window.json
+python3 -I owner.py --sha256 "$PIN" ledger
+```
+
+- 登録だけでは試行を開始しない。登録応答を受け取れなければ `ledger` で ID・条件・残額を照合する。
+- 期間の途中で止めるには `python3 -I owner.py --sha256 "$PIN" revoke <許可ID>`。新規受付とこれからの起動を止め、進行中の回収は続ける。送信済みの処理があるときは台帳で撤去まで確認する。
+- 内容を変更するときは旧枠を失効させるか期限切れを待ち、`busy` が空になってから新しい ID で発行する。古い試行を新しい枠へ移さない。翌月の自動継続はない。
+
+<a id="run"></a>
+
+## 依頼から課題記録まで
+
+試験端末で Python 3.11 以降、boto3、requests、Pillow、PowerShell 7.5 以降と、本人専用の[自己開発用接続](../../docs/self-development.md)を用意する。依頼元は**新しい試験を依頼するときだけ**試行 ID を発行し、依頼と一緒に保管する。再接続時は同じ ID を使う。許可 ID と試行 ID は別の値。
+
+```powershell
+# 初回の試験依頼だけで実行する。既存の試行には同じ ID を指定する。
+$job = [guid]::NewGuid().ToString('N')
+python -B ops/aws_trial/machine.py run $job
+```
+
+`run` は有効な許可枠を取得し、試行 ID・許可 ID・版を `jobs/<試行ID>.json` に記録してから送信する。許可を特定したいときは `--grant <許可ID>` を追加する。端末の設定場所を変えるときは全操作に同じ `--folder <専用ディレクトリ>` を指定する。
+
+| 必要な操作 | コマンド（`$job` は保管した試行 ID） |
+| --- | --- |
+| 現状だけを照会 | `python -B ops/aws_trial/machine.py status $job` |
+| 切断後の再接続、画像・課題記録の再取得 | `python -B ops/aws_trial/machine.py sync $job` |
+| その試行の停止と回収 | `python -B ops/aws_trial/machine.py stop $job` |
+
+1. 許可原本・失効記録を確認し、回数・費用・専有枠と試行記録を同じ [DynamoDB トランザクション](https://docs.aws.amazon.com/amazondynamodb/latest/developerguide/transaction-apis-iam.html) で確保する。競合時は片方だけ受け付ける。
+2. AWS の [Step Functions](https://docs.aws.amazon.com/step-functions/latest/dg/connect-stepfunctions.html) で監視を先に起動する。監視が進行中の試行だけ別の処理に準備と起動を依頼する。手元の PC は監視と回収に不要。
+3. AWS 公開単価、東京の S3 範囲、ECB 為替から再試算する。条件不足や試算超過なら環境を作らない。許可の有効性、版、起動先、回収権限、分離、機種の許可・不許可、合成キットを再確認する。
+4. 受付から 4 分以内に一時環境の作成を要求する。起動は 10 分以内、監視が確認した条件が 90 秒未満の間だけ。作成・起動・終了・孤立ディスク削除・スタック削除は意図を先に台帳に保存する。応答がなくても同じ操作を再送しない。ポーリングと再照合で判定する。
+5. 結果到着、停止、権限失効、安全検査の失敗、受付後 24 分 30 秒のいずれかで回収に移る。対象の識別に成功した場合だけ VM の終了、必要時は孤立した元のディスクの削除を要求する。新規試行の禁止中でも回収は続ける。
+6. 残存ゼロを 30 秒以上離して 2 回確認する。結果と受領記録を専用保管先で読み戻し、検査済みの一時オブジェクトだけを削除する。スタック ID、作成時の内容、[削除履歴](https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_DescribeStacks.html)、[操作トークン](https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_StackEvent.html)を照合する。名前の消失だけでは完了にしない。
+7. 端末は `#50` の内部コメントに結果、確保額、残存確認、削除履歴の確認状況を要約する。画像や認証情報は投稿しない。操作が確認できた場合は端末側でも再検査し、`jobs/<試行ID>/` に合成ウィンドウの PNG 4 枚と `proof.json` を保管する。PC が停止したままなら復帰後に `sync` する。課題の完了、PMO 判定、一般公開は行わない。
+
+### 停止、保留、障害からの復帰
+
+| 表示・症状 | 対処 |
+| --- | --- |
+| `closed` / `observed` | 合成画面の操作と回収を確認。請求は別に照合する。 |
+| `closed` / `dry-run` | 予行と撤去を確認。実機結果は未判定。 |
+| `guest-failed`、`unconfirmed`、`late` | 失敗段階、証跡の不足、30 分超過を分けて扱う。実証成功に含めない。 |
+| `hold`、`check-status`、通信断 | 同じ ID で `status` と `sync`。新規 ID でやり直さない。受付済みで監視開始の応答だけが失われた場合は同じ実行名で照合する。 |
+| `report-pending`、`local-conflict` | 端末側の接続・保存済み画像を確認して `sync`。既存の異なる画像は上書きしない。 |
+| 試行 ID の記録を失った | 管理者が `ledger` の `busy` と試行記録を照合する。AWS の監視は PC 上のファイルに依存しない。 |
+
+終了コードは確認済みの `observed` または `dry-run` の終了時だけ 0。`status` で進行中の場合も 2 になるため、表示された `phase` を確認する。AWS の監視は回収確認のため最長 40 分動く。30 分以降は新たな有料試行の時間に充てない。
+
+未解決のまま監視が終了したら、管理者が台帳、スタック ID、イベント、タグ、対象 ID と残存状態を照合する。原因を解消して `python3 -I owner.py --sha256 "$PIN" recover <試行ID>` を実行する。まず停止を記録し、回収と確認だけを再開する。結果不明の起動や削除を繰り返さない。別の資源を検出したとき、不正な証跡や未確認の削除履歴が残るときは自動解除しない。台帳の手動消去や一括削除で進めない。
+
+<a id="offline"></a>
+
+## 合成試験
+
+AWS 認証も管理ロールも不要。Python のテスト環境に boto3、requests、Pillow、PyYAML を用意し、リポジトリ直下で実行する。SDK 呼び出しと課題書き込みは模擬し、実機の認証、IAM の実効判定、Windows 起動、実課金は扱わない。
+
+```powershell
+python -B -X utf8 -m unittest discover -s ops/aws_trial -p "automation*_test.py" -v
+python -B -X utf8 ops/aws_trial/stack_test.py -v
+python -B -X utf8 ops/aws_trial/operator_test.py -v
+powershell.exe -NoProfile -NonInteractive -File ops/aws_trial/guest_stage_test.ps1
+```
+
+| 観点 | 試験内容 |
+| --- | --- |
+| G1 初回設定と分離 | 配布物・認証元・対象照合、設定中断、他用途の保護、権限分離 |
+| G2 許可枠 | 月境界、期間端、残額、失効、上限、競合、過去の許可の再使用拒否 |
+| G3 作成と起動 | 監視の先行、正負の権限検査、1 台、応答消失、ロールバック |
+| G4 回収 | PC 切断、期限、証跡の読み戻し、孤立ディスク、未知の資源の保全 |
+| G5 再接続 | 削除履歴、保留の再発、機密を含まない課題記録、画像の照合 |
