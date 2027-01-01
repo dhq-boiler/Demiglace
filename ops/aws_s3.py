@@ -1,9 +1,11 @@
 """Offline trial for a single-writer, unversioned evidence bucket."""
-from contextlib import closing
+from base64 import b64decode, b64encode
+from contextlib import closing, contextmanager
 from hashlib import sha256
 import json
 import os
 import re
+import stat
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 from uuid import UUID
@@ -12,7 +14,8 @@ from botocore.exceptions import ClientError
 
 from aws_transfer import collect, validate
 
-FILES = (("capture.mp4", "video/mp4", 1048576), ("steps.json", "application/json", 16384))
+MOVIE_LIMIT = 1048576
+FILES = (("capture.mp4", "video/mp4", MOVIE_LIMIT), ("steps.json", "application/json", 16384))
 
 
 def publish(path, record):
@@ -27,6 +30,52 @@ def publish(path, record):
         os.link(temporary,path)
     finally:
         temporary.unlink()
+
+
+def transfer_context(variant, hashes, environment):
+    raw = json.dumps([variant,hashes,environment],sort_keys=True,allow_nan=False).encode()
+    return sha256(raw).hexdigest()
+
+
+def _check_movie(clip, proof):
+    if (type(clip) is not bytes or not 0<len(clip)<=MOVIE_LIMIT
+            or sha256(clip).hexdigest()!=proof["sha256"]):
+        raise ValueError("Movie readback mismatch")
+    return clip
+
+
+@contextmanager
+def _protected_movie(journal, receipt, clip=None):
+    import win32con
+    import win32crypt
+    import win32file
+
+    path = journal.with_name(journal.name+".recovery")
+    raw = json.dumps(receipt,sort_keys=True,allow_nan=False).encode()
+    entropy = sha256(b"Demiglace S3 recovery\0"+raw).digest()
+    cleaning = clip is not None
+    if cleaning and not path.exists():
+        sealed = win32crypt.CryptProtectData(clip,None,entropy,None,None,1)
+        publish(path,b64encode(sealed).decode("ascii"))
+    # Keep the verified file open exclusively. A path lookup after DELETE could remove a replacement.
+    access = win32file.GENERIC_READ | (win32con.DELETE if cleaning else 0)
+    handle = win32file.CreateFile(str(path),access,0,None,win32file.OPEN_EXISTING,
+                                  win32file.FILE_FLAG_OPEN_REPARSE_POINT,None)
+    try:
+        info = win32file.GetFileInformationByHandle(handle)
+        attributes, links = info[0],info[7]
+        size = win32file.GetFileSize(handle)
+        if (attributes & (stat.FILE_ATTRIBUTE_REPARSE_POINT | stat.FILE_ATTRIBUTE_DIRECTORY)
+                or links!=1 or not 0<size<=2*MOVIE_LIMIT):
+            raise ValueError("Invalid recovery file")
+        _, payload = win32file.ReadFile(handle,size)
+        sealed = b64decode(json.loads(payload),validate=True)
+        saved = win32crypt.CryptUnprotectData(sealed,entropy,None,None,1)[1]
+        yield _check_movie(saved,receipt["movie"])
+        if cleaning:
+            win32file.SetFileInformationByHandle(handle,win32file.FileDispositionInfo,True)
+    finally:
+        handle.Close()
 
 
 class Evidence:
@@ -95,9 +144,8 @@ class Evidence:
         movie = validate(info,clip,self.attempt,variant,hashes)
         proof = {key:movie[key] for key in ("durationMs","stepMs","reason")}
         proof["sha256"] = info["sha256"]
-        context = json.dumps([variant,hashes,environment],sort_keys=True,allow_nan=False).encode()
         intent = dict(bucket=self.bucket,attempt=str(self.attempt),digest=digest,
-                      context=sha256(context).hexdigest(),tags=list(tags),movie=proof)
+                      context=transfer_context(variant,hashes,environment),tags=list(tags),movie=proof)
         pending = journal.with_name(journal.name+".pending")
         if pending.exists():
             prior = {key:value for key,value in intent.items() if key!="movie"}
@@ -105,11 +153,16 @@ class Evidence:
                 raise ValueError("Transfer context changed")
         else:
             publish(pending,intent)
-        release = collect(send,info,clip,self.attempt,variant,hashes,environment,verify)
-        publish(journal,dict(intent,release=release))
-        return self.resume_cleanup(journal,verify)
 
-    def resume_cleanup(self, journal, verify):
+        def confirm(movie,digest):
+            _check_movie(verify(movie,digest),proof)
+
+        release = collect(send,info,clip,self.attempt,variant,hashes,environment,confirm)
+        receipt = dict(intent,release=release)
+        publish(journal,receipt)
+        return self.resume_cleanup(journal,verify,expected=receipt)
+
+    def _receipt(self, journal):
         receipt = json.loads(journal.read_text(encoding="utf8"))
         proof = receipt.get("movie")
         if type(proof) is not dict or set(proof)!={"sha256","durationMs","stepMs","reason"}:
@@ -122,6 +175,8 @@ class Evidence:
             raise ValueError("Cleanup context changed")
         tags,release = receipt["tags"],receipt["release"]
         if (receipt["bucket"]!=self.bucket or receipt["attempt"]!=str(self.attempt)
+                or not all(type(receipt[k]) is str and re.fullmatch(r"[0-9a-f]{64}",receipt[k])
+                           for k in ("context","digest"))
                 or type(tags) is not list or len(tags)!=len(self.objects) or type(release) is not int or release not in (4,6)
                 or not all(type(t) is str and re.fullmatch(r'"[0-9a-f]{32}"',t) for t in tags)):
             raise ValueError("Invalid cleanup receipt")
@@ -131,8 +186,15 @@ class Evidence:
                 or type(duration) is not int or type(step) is not int or not 0<=step<duration<=30000
                 or reason!=("interrupted" if release==4 else None)):
             raise ValueError("Invalid movie proof")
-        # The source movie may have been removed before an interrupted delete was acknowledged.
-        verify(dict(durationMs=duration,stepMs=step,reason=reason),digest)
+        return receipt
+
+    def recover_local(self, journal):
+        """Read only the held MP4 without sending events or changing either store."""
+        with _protected_movie(journal,self._receipt(journal)) as clip:
+            return clip
+
+    def _remaining(self, tags):
+        remaining = []
         for (name,_,_),tag in zip(self.objects,tags):
             try:
                 current = self.client.head_object(**self._key(name))
@@ -142,8 +204,26 @@ class Evidence:
                 raise
             if current["ETag"]!=tag:
                 raise ValueError("Evidence replaced")
-            self.client.delete_object(**self._key(name),IfMatch=tag)
-        result = self.client.list_objects_v2(Bucket=self.bucket,Prefix=self.prefix,MaxKeys=1)
-        if result["KeyCount"] or result["IsTruncated"]:
-            raise ValueError("Residual evidence")
-        return release
+            remaining.append((name,tag))
+        return remaining
+
+    def resume_cleanup(self, journal, verify, *, expected=None):
+        receipt = self._receipt(journal)
+        if expected is not None and any(receipt[key]!=value for key,value in expected.items()):
+            raise ValueError("Unexpected cleanup receipt")
+        proof = receipt["movie"]
+
+        def readback():
+            metadata = {k:proof[k] for k in ("durationMs","stepMs","reason")}
+            return _check_movie(verify(metadata,proof["sha256"]),proof)
+
+        # Vault reads and S3 deletes cannot commit atomically. Keep a recoverable movie until both agree.
+        with _protected_movie(journal,receipt,readback()):
+            for name,tag in self._remaining(receipt["tags"]):
+                readback()
+                self.client.delete_object(**self._key(name),IfMatch=tag)
+            result = self.client.list_objects_v2(Bucket=self.bucket,Prefix=self.prefix,MaxKeys=1)
+            if result["KeyCount"] or result["IsTruncated"]:
+                raise ValueError("Residual evidence")
+            readback()
+        return receipt["release"]

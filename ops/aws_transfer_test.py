@@ -113,7 +113,9 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
             meta, = api(queue)["movies"]
             assert meta["available"] and meta["id"]==str(attempt)
             assert all(meta[k]==movie[k] for k in ("durationMs","stepMs","reason"))
-            assert hashlib.sha256(api(video)).hexdigest()==digest
+            stored = api(video)
+            assert hashlib.sha256(stored).hexdigest()==digest
+            return stored
 
         if session:
             import session_vault
@@ -271,7 +273,7 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
                     number = 2 if variant=="Exit" else 4
                     send("recording",number,movie=movie)
                     send("recording",number,409,movie=dict(movie,stepMs=0))
-                verify_stored(movie,digest)
+                return verify_stored(movie,digest)
             if store:
                 journal=folder/f"{attempt}.json"
                 boundary={"Original":"recording","Fixed":"collected","Exit":"failed"}[variant]

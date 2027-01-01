@@ -1,7 +1,9 @@
 """Keep only the synthetic S3 and Web endpoints alive across controller exits."""
+from hashlib import sha256
 from io import BytesIO
 import multiprocessing
 
+from aws_s3 import Evidence, transfer_context
 from aws_s3_restart import checkpoint, restart
 
 
@@ -39,8 +41,10 @@ def exercise_restart(store,journal,attempt,lease,digest,variant,hashes,env,send,
     client,bucket=store
     checkpoint(journal,bucket,attempt,lease,digest,variant,hashes,env,session_zip=session_zip)
     assert lease.encode() not in journal.with_suffix(".dpapi").read_bytes()
+    backup=journal.with_name(journal.name+".recovery")
     context=multiprocessing.get_context("spawn")
     for stop in (boundary,"delete_object",None):
+        readback=None
         parent,child=context.Pipe()
         worker=context.Process(target=controller,args=(child,journal,bucket,attempt))
         worker.start()
@@ -57,10 +61,12 @@ def exercise_restart(store,journal,attempt,lease,digest,variant,hashes,env,send,
                     result=send(*args[1:],**kwargs)
                 elif method=="verify":
                     result=verify(*args)
+                    readback=result
                 elif method=="done":
                     assert stop is None
                     worker.join(10)
                     assert worker.exitcode==0
+                    assert not backup.exists()
                     return args[0]
                 else:
                     assert method in ("get_object","head_object","delete_object","list_objects_v2")
@@ -78,6 +84,15 @@ def exercise_restart(store,journal,attempt,lease,digest,variant,hashes,env,send,
                     worker.join(10)
                     assert worker.exitcode not in (None,0)
                     assert journal.exists()==(stop=="delete_object")
+                    assert backup.exists()==(stop=="delete_object")
+                    if stop=="delete_object":
+                        if session_zip:
+                            from session_s3 import SessionArchive
+                            reader=SessionArchive(None,bucket,attempt)
+                        else:
+                            reader=Evidence(None,bucket,attempt)
+                        assert reader.recover_local(journal)==readback
+                        print("PASS held movie readable after controller exit without S3 or Web",flush=True)
                     print("PASS controller terminated before",stop,"reply",worker.pid,flush=True)
                     break
                 parent.send(result)
@@ -123,9 +138,10 @@ if __name__=="__main__":
                 with self.subTest(session_zip=session_zip), TemporaryDirectory() as folder:
                     journal=Path(folder)/"receipt.json"
                     attempt,lease=uuid4(),str(uuid4())
-                    digest,video,tag="a"*64,"b"*64,'"'+'c'*32+'"'
+                    clip=b"stored recording"
+                    digest,video,tag="a"*64,sha256(clip).hexdigest(),'"'+'c'*32+'"'
                     metadata=dict(durationMs=100,stepMs=1,reason="interrupted" if variant=="Exit" else None)
-                    intent=dict(bucket="test",attempt=str(attempt),digest=digest,context="d"*64,
+                    intent=dict(bucket="test",attempt=str(attempt),digest=digest,context=transfer_context(variant,{},{}),
                                 tags=[tag] if session_zip else [tag,tag],movie=dict(metadata,sha256=video))
                     journal.write_text(json.dumps(dict(intent,release=release)),encoding="utf8")
                     journal.with_name(journal.name+".pending").write_text(json.dumps(intent),encoding="utf8")
@@ -137,9 +153,10 @@ if __name__=="__main__":
                         gone=ClientError({"Error":{"Code":"404"},"ResponseMetadata":{"HTTPStatusCode":404}},"HeadObject")
                         s3.head_object.side_effect=[gone,{"ETag":tag}]
                     s3.list_objects_v2.return_value=dict(KeyCount=0,IsTruncated=False)
-                    events=[dict(sequence=n,action="ignored") for n in range(release-1)]
+                    events=[dict(sequence=n,action="ignored") for n in range(release-2)]
+                    events.append(dict(sequence=release-2,action="recording"))
                     events.append(dict(sequence=release-1,action=event))
-                    status=dict(run=dict(id=str(attempt),events=events),recordingStored=True)
+                    status=dict(run=dict(id=str(attempt),phase="cleanup",events=events),recordingStored=True)
                     dispatch=Mock(return_value=status)
                     verify=Mock(side_effect=ValueError("Vault movie unavailable"))
                     dispatch.return_value=dict(status,recordingStored=False)
@@ -148,16 +165,50 @@ if __name__=="__main__":
                     dispatch.return_value=dict(status,run=dict(status["run"],events=events[:-1]))
                     with self.assertRaisesRegex(ValueError,"Unconfirmed collected evidence"):
                         restart(journal,s3,"test",attempt,dispatch,verify)
+                    dispatch.return_value=dict(status,run=dict(status["run"],events=events[:-2]+[
+                        dict(sequence=release-2,action="played"),events[-1]]))
+                    with self.assertRaisesRegex(ValueError,"Unconfirmed collected evidence"):
+                        restart(journal,s3,"test",attempt,dispatch,verify)
                     verify.assert_not_called()
                     dispatch.return_value=status
+                    for value in (dict(intent,context="d"*64),dict(intent,digest="c"*64)):
+                        journal.write_text(json.dumps(dict(value,release=release)),encoding="utf8")
+                        journal.with_name(journal.name+".pending").write_text(json.dumps(value),encoding="utf8")
+                        with self.assertRaisesRegex(ValueError,"Unexpected cleanup receipt"):
+                            restart(journal,s3,"test",attempt,dispatch,verify)
+                    verify.assert_not_called()
+                    journal.write_text(json.dumps(dict(intent,release=release)),encoding="utf8")
+                    journal.with_name(journal.name+".pending").write_text(json.dumps(intent),encoding="utf8")
                     with self.assertRaisesRegex(ValueError,"Vault movie unavailable"):
                         restart(journal,s3,"test",attempt,dispatch,verify)
                     verify.assert_called_once_with(metadata,video)
                     self.assertEqual(s3.mock_calls,[])
                     verify.side_effect=None
+                    verify.return_value=clip
                     self.assertEqual(restart(journal,s3,"test",attempt,dispatch,verify),release)
                     verify.assert_called_with(metadata,video)
                     expected="session.zip" if session_zip else "steps.json"
                     s3.delete_object.assert_called_once_with(Bucket="test",Key=f"trial/{attempt}/{expected}",IfMatch=tag)
+
+        def test_past_cleanup_cannot_resume_with_or_without_a_local_receipt(self):
+            with TemporaryDirectory() as folder:
+                journal=Path(folder)/"past.json"
+                attempt=uuid4()
+                checkpoint(journal,"test",attempt,str(uuid4()),"a"*64,"Exit",{}, {})
+                s3,verify=Mock(),Mock()
+                for receipt in (False,True):
+                    if receipt:
+                        journal.write_bytes(b"old completed trial")
+                    for phase,last in (("finished","released"),("cleanup","cleanupFailed")):
+                        events=[dict(sequence=n,action=action) for n,action in enumerate(
+                            ("claim","restored","recording","failed",last))]
+                        dispatch=Mock(return_value=dict(run=dict(id=str(attempt),phase=phase,events=events),
+                                                        recordingStored=True))
+                        with self.assertRaisesRegex(ValueError,"Cleanup already advanced"):
+                            restart(journal,s3,"test",attempt,dispatch,verify)
+                        self.assertEqual(dispatch.call_count,1)
+                        self.assertEqual(dispatch.call_args.args[1],"status")
+                verify.assert_not_called()
+                self.assertEqual(s3.mock_calls,[])
 
     unittest.main()

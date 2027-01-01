@@ -5,7 +5,7 @@ from uuid import UUID
 
 import win32crypt
 
-from aws_s3 import Evidence, publish
+from aws_s3 import Evidence, publish, transfer_context
 
 
 def checkpoint(journal, bucket, attempt, lease, digest, variant, hashes, environment, *, session_zip=False):
@@ -25,8 +25,14 @@ def restart(journal, client, bucket, attempt, dispatch, verify):
     def send(*args,**kwargs):
         return dispatch(data["lease"],*args,**kwargs)
     status = send("status")
-    if status["run"]["id"]!=str(attempt):
+    run = status["run"]
+    if run["id"]!=str(attempt):
         raise ValueError("Unexpected active run")
+    interrupted = data["variant"]=="Exit"
+    release = 4 if interrupted else 6
+    events = run["events"]
+    if run["phase"]=="finished" or len(events)>release:
+        raise ValueError("Cleanup already advanced")
     if data.get("sessionZip",False) is True:
         from session_s3 import SessionArchive
         store = SessionArchive(client,bucket,attempt)
@@ -35,16 +41,12 @@ def restart(journal, client, bucket, attempt, dispatch, verify):
     else:
         raise ValueError("Unknown evidence format")
     if journal.exists():
-        receipt = json.loads(journal.read_bytes())
-        interrupted = data["variant"]=="Exit"
-        release = 4 if interrupted else 6
-        if receipt["digest"]!=data["digest"] or receipt["release"]!=release:
-            raise ValueError("Unexpected cleanup receipt")
-        events = status["run"]["events"]
-        if (status["recordingStored"] is not True or len(events)<release or
+        context = transfer_context(data["variant"],data["hashes"],data["environment"])
+        if (status["recordingStored"] is not True or run["phase"]!="cleanup" or len(events)!=release or
+                events[release-2]["sequence"]!=release-2 or events[release-2]["action"]!="recording" or
                 events[release-1]["sequence"]!=release-1 or
                 events[release-1]["action"]!=("failed" if interrupted else "collected")):
             raise ValueError("Unconfirmed collected evidence")
-        return store.resume_cleanup(journal,verify)
+        return store.resume_cleanup(journal,verify,expected=dict(digest=data["digest"],release=release,context=context))
     return store.commit(data["digest"],data["variant"],data["hashes"],send,
                         data["environment"],verify,journal)

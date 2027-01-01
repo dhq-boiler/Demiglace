@@ -1,12 +1,14 @@
 """Synthetic evidence transport failures, no desktop or AWS account required."""
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
 
+import pywintypes
 from botocore.exceptions import ClientError
 from aws_s3 import Evidence
 from aws_s3_mock import bucket
@@ -19,9 +21,11 @@ class Transfer(unittest.TestCase):
         self.store = Evidence(self.client,self.name,self.attempt)
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.journal = self.root/"cleanup.json"
+        self.backup = self.root/"cleanup.json.recovery"
         self.clip = self.root/"capture.mp4"
         self.summary = self.root/"steps.json"
         self.clip.write_bytes(b"test payload")
+        self.vault = self.clip.read_bytes()
         self.info = dict(attempt=str(self.attempt),variant="Exit",exitCode=73,outcome=None,
                          agent=dict(transport="named-pipe",actions=["ResetFixture","SaveFixture"],
                                     attempt=str(self.attempt),exitCode=73),
@@ -44,6 +48,12 @@ class Transfer(unittest.TestCase):
     def commit(self, digest, verify):
         return self.store.commit(digest,"Exit",{},lambda *a,**kw: None,{},verify,self.journal)
 
+    def readback(self, movie, digest):
+        self.assertEqual(digest,self.info["sha256"])
+        if self.vault is None:
+            raise TimeoutError("No vault")
+        return self.vault
+
     def test_lost_put_response_and_explicit_resume(self):
         put = self.client.put_object
         def lost(**kw):
@@ -56,8 +66,9 @@ class Transfer(unittest.TestCase):
             self.store.recover("","Exit",{})
         digest = self.stage()
         self.assertEqual(self.stage(),digest)
-        self.assertEqual(self.commit(digest,lambda *_: None),4)
+        self.assertEqual(self.commit(digest,self.readback),4)
         self.assertFalse(self.keys())
+        self.assertFalse(self.backup.exists())
 
     def test_restart_after_delete_reply_lost(self):
         delete = self.client.delete_object
@@ -65,7 +76,7 @@ class Transfer(unittest.TestCase):
             delete(**kw)
             raise TimeoutError()
         with patch.object(self.client,"delete_object",lost),self.assertRaises(TimeoutError):
-            self.commit(self.stage(),lambda *_: None)
+            self.commit(self.stage(),self.readback)
         self.assertEqual(len(self.keys()),1)
         with self.assertRaises(ValueError):
             Evidence(self.client,self.name,uuid4()).resume_cleanup(self.journal,self.fail)
@@ -78,13 +89,16 @@ class Transfer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Vault movie unavailable"):
             restarted.resume_cleanup(self.journal,lost_video)
         self.assertEqual(self.keys(),[self.store.prefix+"steps.json"])
-        self.assertEqual(restarted.resume_cleanup(self.journal,lambda *_:None),4)
+        self.assertEqual(restarted.recover_local(self.journal),self.vault)
+        self.assertEqual(restarted.resume_cleanup(self.journal,self.readback),4)
         self.assertFalse(self.keys())
+        self.assertFalse(self.backup.exists())
 
     def test_replacement_survives_cleanup(self):
         digest = self.stage()
         def replace(*_):
             self.client.put_object(Bucket=self.name,Key=self.store.prefix+"capture.mp4",Body=b"changed")
+            return self.vault
         with self.assertRaisesRegex(ValueError,"replaced"):
             self.commit(digest,replace)
         self.assertEqual(len(self.keys()),2)
@@ -107,7 +121,7 @@ class Transfer(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"context changed"):
             self.store.commit(digest,"Exit",{},self.fail,{"dpi":144},self.fail,self.journal)
         self.assertEqual(len(self.keys()),2)
-        self.assertEqual(self.commit(digest,lambda *_:None),4)
+        self.assertEqual(self.commit(digest,self.readback),4)
 
     def test_movie_lost_after_collection_stops_the_first_delete(self):
         seen=[]
@@ -116,11 +130,162 @@ class Transfer(unittest.TestCase):
             seen.append("data" in movie)
             if "data" not in movie:
                 raise ValueError("Vault movie unavailable")
+            return self.vault
         with self.assertRaisesRegex(ValueError,"Vault movie unavailable"):
             self.commit(self.stage(),verify)
         self.assertEqual(seen,[True,False])
         self.assertTrue(self.journal.exists())
         self.assertEqual(len(self.keys()),2)
+
+    def test_empty_or_wrong_readback_cannot_acknowledge_collection(self):
+        digest = self.stage()
+        for wrong in (None,True,b"",b"not the recording"):
+            sent = []
+            with self.subTest(value=wrong),self.assertRaisesRegex(ValueError,"readback mismatch"):
+                self.store.commit(digest,"Exit",{},lambda action,*a,**kw:sent.append(action),
+                                  {},lambda *_:wrong,self.journal)
+            self.assertEqual(sent,["recording"])
+            self.assertFalse(self.journal.exists())
+            self.assertFalse(self.backup.exists())
+            self.assertEqual(len(self.keys()),2)
+
+    def test_vault_changed_during_head_stops_before_deleting_either_object(self):
+        head = self.client.head_object
+        def replace(**kw):
+            result = head(**kw)
+            self.vault = b"wrong video"
+            return result
+        with patch.object(self.client,"head_object",replace),self.assertRaisesRegex(ValueError,"readback mismatch"):
+            self.commit(self.stage(),self.readback)
+        self.assertEqual(len(self.keys()),2)
+        self.assertEqual(self.store.recover_local(self.journal),self.clip.read_bytes())
+
+    def test_vault_lost_in_first_delete_preserves_video_and_stops_before_summary(self):
+        delete = self.client.delete_object
+        def lose_movie(**kw):
+            result = delete(**kw)
+            self.vault = None
+            return result
+        with patch.object(self.client,"delete_object",lose_movie),self.assertRaisesRegex(TimeoutError,"No vault"):
+            self.commit(self.stage(),self.readback)
+        self.assertEqual(self.keys(),[self.store.prefix+"steps.json"])
+        self.assertNotIn(self.clip.read_bytes(),self.backup.read_bytes())
+        restarted = Evidence(self.client,self.name,self.attempt)
+        with self.assertRaisesRegex(TimeoutError,"No vault"):
+            restarted.resume_cleanup(self.journal,self.readback)
+        self.vault = restarted.recover_local(self.journal)
+        self.assertEqual(self.vault,self.clip.read_bytes())
+        self.assertEqual(restarted.resume_cleanup(self.journal,self.readback),4)
+        self.assertFalse(self.keys())
+        self.assertFalse(self.backup.exists())
+
+    def test_vault_replaced_in_final_list_prevents_release_even_when_no_source_remains(self):
+        listing = self.client.list_objects_v2
+        def replace(**kw):
+            result = listing(**kw)
+            self.vault = b"replacement"
+            return result
+        with patch.object(self.client,"list_objects_v2",replace),self.assertRaisesRegex(ValueError,"readback mismatch"):
+            self.commit(self.stage(),self.readback)
+        self.assertFalse(self.keys())
+        sealed = self.backup.read_bytes()
+        self.assertEqual(self.store.recover_local(self.journal),self.clip.read_bytes())
+        with self.assertRaisesRegex(ValueError,"readback mismatch"):
+            self.store.resume_cleanup(self.journal,self.readback)
+        self.assertEqual(self.backup.read_bytes(),sealed)
+        self.vault = self.clip.read_bytes()
+        with patch.object(self.client,"delete_object",side_effect=AssertionError("Repeated delete")):
+            self.assertEqual(self.store.resume_cleanup(self.journal,self.readback),4)
+        self.assertFalse(self.backup.exists())
+
+    def test_recovery_file_requires_durable_storage_before_deletion(self):
+        with patch("aws_s3.os.fsync",side_effect=[None,None,OSError("disk full")]),self.assertRaisesRegex(OSError,"disk full"):
+            self.commit(self.stage(),self.readback)
+        self.assertTrue(self.journal.exists())
+        self.assertFalse(self.backup.exists())
+        self.assertEqual(len(self.keys()),2)
+        self.assertEqual(self.store.resume_cleanup(self.journal,self.readback),4)
+        self.assertFalse(self.backup.exists())
+
+    def test_cannot_overwrite_or_discard_unrelated_recovery_files(self):
+        other = self.root/"prior.recovery"
+        other.write_bytes(b"prior evidence")
+        os.link(other,self.backup)
+        with self.assertRaisesRegex(ValueError,"Invalid recovery file"):
+            self.commit(self.stage(),self.readback)
+        self.assertEqual(len(self.keys()),2)
+        self.assertTrue(self.backup.samefile(other))
+        self.backup.unlink()
+        self.backup.write_bytes(b'"Y29ycnVwdA=="')
+        with self.assertRaises(pywintypes.error):
+            self.store.resume_cleanup(self.journal,self.readback)
+        self.assertEqual(self.backup.read_bytes(),b'"Y29ycnVwdA=="')
+        self.assertEqual(other.read_bytes(),b"prior evidence")
+        self.assertEqual(len(self.keys()),2)
+
+    def test_same_video_bound_to_different_attempt_cannot_authorize_cleanup(self):
+        with patch.object(self.client,"delete_object",side_effect=TimeoutError),self.assertRaises(TimeoutError):
+            self.commit(self.stage(),self.readback)
+        previous = self.backup.read_bytes()
+        other = uuid4()
+        store = Evidence(self.client,self.name,other)
+        for path in (self.journal,self.root/"cleanup.json.pending"):
+            fields = json.loads(path.read_bytes())
+            fields["attempt"] = str(other)
+            path.write_text(json.dumps(fields),encoding="utf8")
+        with self.assertRaises(pywintypes.error):
+            store.recover_local(self.journal)
+        with self.assertRaises(pywintypes.error):
+            store.resume_cleanup(self.journal,self.readback)
+        self.assertEqual(self.backup.read_bytes(),previous)
+        self.assertEqual(len(self.keys()),2)
+
+    def test_in_flight_cleanup_excludes_duplicate_cleanup_and_replacement(self):
+        delete = self.client.delete_object
+        removed = []
+        def competing(**kw):
+            with self.assertRaises(pywintypes.error) as denied:
+                self.store.resume_cleanup(self.journal,self.readback)
+            self.assertEqual(denied.exception.winerror,32)
+            with self.assertRaises(PermissionError):
+                self.backup.unlink()
+            removed.append(kw["Key"])
+            return delete(**kw)
+        with patch.object(self.client,"delete_object",competing):
+            self.assertEqual(self.commit(self.stage(),self.readback),4)
+        self.assertEqual(removed,[self.store.prefix+name for name in ("capture.mp4","steps.json")])
+        self.assertFalse(self.backup.exists())
+
+    def test_summary_replaced_before_first_delete_keeps_both_sources(self):
+        digest = self.stage()
+        def replace(movie,digest):
+            if "data" in movie:
+                self.client.put_object(Bucket=self.name,Key=self.store.prefix+"steps.json",Body=b"new")
+            return self.readback(movie,digest)
+        with self.assertRaisesRegex(ValueError,"replaced"):
+            self.commit(digest,replace)
+        self.assertEqual(len(self.keys()),2)
+
+    def test_conditional_delete_cannot_remove_replacement_after_head(self):
+        delete = self.client.delete_object
+        def replace(**kw):
+            self.client.put_object(Bucket=self.name,Key=kw["Key"],ContentType="video/mp4",Body=b"changed")
+            return delete(**kw)
+        with patch.object(self.client,"delete_object",replace),self.assertRaises(ClientError) as error:
+            self.commit(self.stage(),self.readback)
+        self.assertEqual(error.exception.response["ResponseMetadata"]["HTTPStatusCode"],412)
+        self.assertEqual(len(self.keys()),2)
+        self.assertEqual(self.store._read(self.store.objects[0])[0],b"changed")
+        self.assertEqual(self.store.recover_local(self.journal),self.vault)
+
+    def test_local_cleanup_failure_never_repeats_a_confirmed_remote_delete(self):
+        with patch("win32file.SetFileInformationByHandle",side_effect=PermissionError),self.assertRaises(PermissionError):
+            self.commit(self.stage(),self.readback)
+        self.assertFalse(self.keys())
+        self.assertEqual(self.store.recover_local(self.journal),self.vault)
+        with patch.object(self.client,"delete_object",side_effect=AssertionError("Repeated delete")):
+            self.assertEqual(self.store.resume_cleanup(self.journal,self.readback),4)
+        self.assertFalse(self.backup.exists())
 
     def test_session_archive_uses_same_readback_before_deletion(self):
         from aws_session_test import retain
@@ -142,14 +307,27 @@ class Transfer(unittest.TestCase):
             if "data" not in movie:
                 self.assertEqual(movie,metadata)
                 raise ValueError("Vault movie unavailable")
+            return (source/"capture.mp4").read_bytes()
         with self.assertRaisesRegex(ValueError,"Vault movie unavailable"):
             remote.commit(checksum,"Original",hashes,lambda *_args,**_kwargs:None,environment,verify,self.journal)
         self.assertEqual(self.keys(),[remote.prefix+"session.zip"])
         def verify_recovery(movie,digest):
             self.assertEqual(movie,metadata)
             self.assertEqual(digest,info["sha256"])
+            return (source/"capture.mp4").read_bytes()
+        delete=self.client.delete_object
+        def lose_response(**kwargs):
+            delete(**kwargs)
+            raise TimeoutError()
+        with patch.object(self.client,"delete_object",lose_response),self.assertRaises(TimeoutError):
+            remote.resume_cleanup(self.journal,verify_recovery)
+        self.assertFalse(self.keys())
+        self.assertEqual(remote.recover_local(self.journal),(source/"capture.mp4").read_bytes())
+        with self.assertRaisesRegex(ValueError,"Vault movie unavailable"):
+            remote.resume_cleanup(self.journal,verify)
         self.assertEqual(remote.resume_cleanup(self.journal,verify_recovery),6)
         self.assertFalse(self.keys())
+        self.assertFalse(self.backup.exists())
 
     def test_old_pending_record_can_be_verified_before_any_delete(self):
         digest=self.stage()
@@ -161,14 +339,14 @@ class Transfer(unittest.TestCase):
         old=json.loads(pending.read_bytes())
         del old["movie"]
         pending.write_text(json.dumps(old),encoding="utf8")
-        self.assertEqual(self.commit(digest,lambda *_:None),4)
+        self.assertEqual(self.commit(digest,self.readback),4)
         self.assertEqual(json.loads(pending.read_bytes()),old)
         self.assertEqual(json.loads(self.journal.read_bytes())["movie"]["sha256"],self.info["sha256"])
         self.assertFalse(self.keys())
 
     def test_old_completed_record_without_video_identity_holds_the_objects(self):
         with patch.object(self.client,"delete_object",side_effect=TimeoutError),self.assertRaises(TimeoutError):
-            self.commit(self.stage(),lambda *_:None)
+            self.commit(self.stage(),self.readback)
         for path in (self.journal,self.journal.with_name(self.journal.name+".pending")):
             old=json.loads(path.read_bytes())
             del old["movie"]
@@ -180,9 +358,9 @@ class Transfer(unittest.TestCase):
     def test_interruption_before_receipt_published_requires_verification_again(self):
         digest=self.stage()
         verified=[]
-        def verify(*_):
-            verified.append(True)
-        import os
+        def verify(movie,digest):
+            verified.append("data" in movie)
+            return self.readback(movie,digest)
         link=os.link
         def broken(source,target):
             if target==self.journal:
@@ -194,7 +372,7 @@ class Transfer(unittest.TestCase):
         self.assertEqual(len(self.keys()),2)
         self.assertEqual(set(self.root.iterdir()),{self.clip,self.summary,self.root/"cleanup.json.pending"})
         self.assertEqual(self.commit(digest,verify),4)
-        self.assertEqual(verified,[True,True,True])
+        self.assertEqual(verified,[True,True,False,False,False,False])
 
     def test_interrupted_journal_write_never_dispatches(self):
         with patch("aws_s3.os.fsync",side_effect=OSError("full")),self.assertRaisesRegex(OSError,"full"):
@@ -204,7 +382,7 @@ class Transfer(unittest.TestCase):
 
     def test_receipt_and_intent_must_match_before_first_delete(self):
         with patch.object(self.client,"delete_object",side_effect=TimeoutError),self.assertRaises(TimeoutError):
-            self.commit(self.stage(),lambda *_:None)
+            self.commit(self.stage(),self.readback)
         receipt=json.loads(self.journal.read_bytes())
         for updated in (dict(receipt,digest="0"*64),dict(receipt,movie=dict(receipt["movie"],sha256="0"*64))):
             self.journal.write_text(json.dumps(updated),encoding="utf8")
@@ -234,7 +412,7 @@ class Transfer(unittest.TestCase):
         for key in (other,self.store.prefix+"unknown"):
             self.client.put_object(Bucket=self.name,Key=key,Body=b"other")
         with self.assertRaisesRegex(ValueError,"Residual"):
-            self.commit(self.stage(),lambda *_: None)
+            self.commit(self.stage(),self.readback)
         self.assertCountEqual(self.keys(),[other,self.store.prefix+"unknown"])
 
 
