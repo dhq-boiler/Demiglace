@@ -346,7 +346,7 @@ function renderQuote(q,saved={}){
     const rate=r.rate, meter=basis?.meters[r.id]
     detail.append(node('summary',dgText('算定根拠')),node('p',r.scope.sku+' ・ '+r.scope.image+' ・ '+(r.scope.purchase==='onDemand'?dgText('通常料金'):r.scope.purchase)),
       node('p',(r.timingSource==='measured'?(r.timingAttempt?dgText('模擬試行の送信から回収確認まで'):dgText('旧見積の申告値（根拠未確認）')):dgText('仮定'))+' '+r.seconds+dgText(' 秒 / 回、上限 ')+r.upperSeconds+dgText(' 秒 / 回')),
-      node('p',dgText('課金 ')+(r.billedSeconds??dgText('未算出'))+dgText(' 秒 / 回 ・ ')+rate.currency+' '+(meter?meter.hourly+dgText(' / 時間'):(rate.computePerMinute??dgText('不明'))+dgText(' / 分'))+
+      node('p',dgText('見積上の課金時間 ')+(r.billedSeconds??dgText('未算出'))+dgText(' 秒 / 回 ・ ')+rate.currency+' '+(meter?meter.hourly+dgText(' / 時間'):(rate.computePerMinute??dgText('不明'))+dgText(' / 分'))+
         ' ・ Windows '+(rate.windowsIncluded?dgText('込み'):dgText('別料金 ')+(rate.windowsPerMinute??dgText('不明'))+dgText(' / 分'))),
       node('p',(basis?dgText('動画・通信転送 '):dgText('動画転送 '))+(rate.videoTransfer??dgText('不明'))+dgText(' ・ 保管 ')+(rate.videoStorage??dgText('不明'))+
         (basis?(basis.assumptions.aiPerTrial?dgText(' ・ その他 '):dgText(' ・ その他（AI 等） ')):dgText(' ・ ソフトウェア '))+(rate.software??dgText('不明'))+dgText(' ・ ディスク ')+(rate.diskImage??dgText('不明'))+

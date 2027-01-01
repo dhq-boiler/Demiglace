@@ -137,6 +137,30 @@ def exercise_prices(port, tls, project, owner, *, dedicated_ledger=False):
         assert all(r.get("excluded")==reason for r in result["rows"])
     print("PASS per-attempt whole-yen holds for partial minutes and multiple trials", flush=True)
 
+    # AWS probe timings span submission through the second empty scan, so use
+    # them only as synthetic assumptions for these quotes.
+    for seconds in (437, 591):
+        request = deepcopy(template)
+        request["offers"] = request["offers"][:2]
+        request["ledger"]["settled"] = 3000 - 3 * ceil(Fraction(seconds, 2))
+        for offer, step in zip(request["offers"], (1, 60), strict=True):
+            offer.update(seconds=seconds, upperSeconds=seconds)
+            offer["rate"].update(computePerMinute=30, stepSeconds=step)
+
+        exact = api("quotes", request)
+        check_numbers(request, exact)
+        assert exact["selected"] == "X" and exact["rows"][1]["excluded"] == "monthlyCap", exact
+        for offer in exact["input"]["offers"]:
+            assert offer["timingSource"] == "assumption" and offer.get("timingAttempt") is None, offer
+
+        for offer in request["offers"]:
+            offer["upperSeconds"] = seconds - 1
+        short = api("quotes", request)
+        assert short["simulationOnly"] and short["incomplete"] and short.get("selected") is None, short
+        for row in short["rows"]:
+            assert row["excluded"] == "timing" and row.get("requiredYen") is None, row
+    print("PASS synthetic 437s and 591s quotes: billing steps, budget and upper-second boundaries", flush=True)
+
     single = deepcopy(template)
     single["demand"].update(count=1, manual="Y")
     initial = api("quotes", single)

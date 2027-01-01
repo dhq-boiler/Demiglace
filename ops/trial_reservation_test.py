@@ -186,6 +186,9 @@ def exercise_reservations(call, owner, auditor, reader, project, other, base, po
         change(project,waiting,4,"released")
         final=change(project,waiting,5,"settle",actualYen=12)
         assert change(project,waiting,5,"settle",actualYen=12)==final
+        released=next(item for item in call(auditor,history+"?withRecovery=true")["items"]
+                      if item["trial"]["attempt"]==waiting["attempt"])
+        assert released["trial"]["state"]=="settled" and "recoveryTiming" not in released
         after=call(owner,ledger(other))
         assert not after["busy"] and after["balance"]==dict(settled=502,pending=2500,reserved=0,remaining=-2)
         reserve(other,request(price(other,"X",1)),429)

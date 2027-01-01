@@ -24,6 +24,8 @@ async function inspect(browser,width,english=false){
     Date.now=()=>original()+skew
   },phase==='watching'?86400000:-86400000)
   if(mobile)await p.click('#menuToggle')
+  const more=p.locator('#railNav .displayToggle[aria-expanded=false]')
+  if(await more.isVisible())await more.press('Enter')
   const request=p.waitForResponse(r=>r.url().endsWith('/cloud/rehearsals/history?withRecovery=true'))
   await p.click('#railNav a[data-page="trialBudget"]')
   const response=await request
@@ -33,6 +35,28 @@ async function inspect(browser,width,english=false){
   const panel=row.locator('.trialTiming')
   const status=panel.getByRole('status')
   await panel.waitFor()
+  const comparison=panel.locator('.trialDuration')
+  if(['pending','settled'].includes(phase)){
+    const {expectedSeconds,upperSeconds,elapsedSeconds}=data.items[0].recoveryTiming
+    assert.equal(expectedSeconds,32)
+    assert.equal(upperSeconds,34)
+    assert(elapsedSeconds>34)
+    assert.deepEqual(await comparison.locator('dt').allTextContents(),english?
+      ['Estimate at dispatch','Dispatch to cleanup','Difference','Time limit']:
+      ['送信時の見積','送信から回収確認','見積との差','上限時間'])
+    assert.deepEqual(await comparison.locator('dd').allTextContents(),
+      [32,elapsedSeconds,'+'+(elapsedSeconds-32)].map(x=>x+(english?' sec':' 秒')).concat(
+        english?'34 sec ('+(elapsedSeconds-34)+' sec over)':'34 秒（'+(elapsedSeconds-34)+' 秒超過）'))
+    assert.equal(await comparison.locator('dd.attention').count(),1)
+    assert(await comparison.locator('.trialOver').evaluate(n=>
+      n.clientHeight<=Math.ceil(parseFloat(getComputedStyle(n).lineHeight))&&n.scrollWidth<=n.clientWidth))
+    assert.match(await p.locator('#budgetHistory .trialTimeBasis').innerText(),
+      english?/Boot time is not measured.*actual charges/:/起動時間は未測定.*実請求/)
+    assert.equal(await comparison.evaluate(x=>getComputedStyle(x).animationName==='none'),mobile)
+  }else{
+    assert.equal(await comparison.count(),0)
+    assert.equal(await p.locator('#budgetHistory .trialTimeBasis').count(),0)
+  }
   assert.equal(await panel.evaluate(x=>getComputedStyle(x).transitionDuration==='0s'),mobile)
   assert.equal(await row.getByRole('button',{name:english?'Confirm simulated cleanup':'模擬回収を確認'}).count(),0)
   assert.equal(await row.getByLabel('模擬実績（円）').count(),!mobile&&phase==='pending'?1:0)
@@ -106,6 +130,14 @@ async function inspect(browser,width,english=false){
       const [label,value]=Array.from(el.children,x=>x.getBoundingClientRect())
       return stack?value.top>=label.bottom:Math.abs(value.top-label.top)<1
     }),mobile))
+    const replay=await p.evaluate(()=>{
+      const duration=elapsedSeconds=>trialDuration({expectedSeconds:32,upperSeconds:34,elapsedSeconds})
+      return [31,32,34,35].map(s=>{
+        const facts=duration(s)
+        return [facts.querySelectorAll('dd')[2].textContent,facts.querySelectorAll('dd.attention').length]
+      })
+    })
+    assert.deepEqual(replay,[-1,0,'+2','+3'].map((x,i)=>[x+(english?' sec':' 秒'),Number(i===3)]))
   }
   assert(!/undefined|Invalid Date/.test(await row.innerText()))
   assert(await row.locator('.trialMeta span').evaluateAll(items=>items.length>=3&&items.every(el=>{
@@ -116,7 +148,20 @@ async function inspect(browser,width,english=false){
   const height=Math.ceil((await row.boundingBox()).height)+170
   if(height>920)await p.setViewportSize({width,height})
   await row.evaluate(x=>x.scrollIntoView({block:'center',behavior:'instant'}))
-  await row.screenshot({path:'artifacts/57-recovery-'+(english?'en-':'')+(delayed?'delayed-':'')+phase+'-'+width+'.png',animations:'disabled'})
+  await row.screenshot({path:require('node:path').join(process.env.DG_TIMING_SHOTS||'artifacts',
+    '57-recovery-'+(english?'en-':'')+(delayed?'delayed-':'')+phase+'-'+width+'.png'),animations:'disabled'})
+  if(phase==='settled'){
+    const legacy=structuredClone(data)
+    delete legacy.items[0].recoveryTiming
+    delete legacy.items[0].trial.actualYen
+    await p.route('**/cloud/rehearsals/history?withRecovery=true',r=>r.fulfill({json:legacy}))
+    await p.click('#trialReload')
+    await panel.getByText(english?'Time from dispatch to cleanup was not measured.':
+      '送信から回収確認までの時間は未測定です。').waitFor()
+    assert.equal(await comparison.count(),0)
+    assert.match(await row.locator('strong.trialMeta').innerText(),
+      english?/Difference from estimate Unable to calculate/:/見積との差 算出不可/)
+  }
   assert.deepEqual(errors,[])
   console.log('PASS recovery status, clock skew, permissions and layout',phase,width,english?'en':'ja')
   await p.close()

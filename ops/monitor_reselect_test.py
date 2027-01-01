@@ -118,7 +118,8 @@ def exercise():
     challenge=api("/recovery-ready",first_probe,200,old_token)
     assert challenge["scope"]==initial["scope"]
     assert readiness()["state"]=="checking"
-    no_space=dict(scope=initial["scope"],observed=now().isoformat(),availableVms=0,quotaVms=1,
+    # Synthetic replies can use the exact lower bound, independent of host/container clock skew.
+    no_space=dict(scope=initial["scope"],observed=challenge["issued"],availableVms=0,quotaVms=1,
                   checks=sample_launch_checks())
     reply=api("/recovery-ready",dict(first_probe,challenge=challenge["challenge"],observation=no_space),200,old_token)
     assert reply=={"reason":"capacity"}
@@ -136,7 +137,7 @@ def exercise():
     api(alt_path,stale_request,403,auditor)
     challenge=api("/recovery-ready",first_probe,200,old_token)
     assert readiness()["state"]=="checking" and not readiness().get("observed")
-    no_space["observed"]=now().isoformat()
+    no_space["observed"]=challenge["issued"]
     api("/recovery-ready",dict(first_probe,challenge=challenge["challenge"],observation=no_space),200,old_token)
     api(alt_path,stale_request,409)
     assert readiness()["observationId"]!=report["observationId"] and not readiness().get("requote")
@@ -170,7 +171,7 @@ def exercise():
             stack.bind(name,first)
         print("PASS",state,"observation cannot replace the reservation, old quote remains auditable",flush=True)
         challenge=api("/recovery-ready",first_probe,200,old_token)
-        renewed=dict(no_space,observed=now().isoformat())
+        renewed=dict(no_space,observed=challenge["issued"])
         api("/recovery-ready",dict(first_probe,challenge=challenge["challenge"],observation=renewed),200,old_token)
         refreshed=api(alt_path,dict(refresh=initial_refresh,observationId=readiness()["observationId"]))
         assert refreshed["id"]!=quote["id"] and refreshed["selected"]=="X"
@@ -201,8 +202,8 @@ def exercise():
     assert api(ledger+"/"+first["attempt"])["state"]=="void"
     assert readiness(auditor,1)["state"]=="history" and readiness() is None
     print("PASS monitored replacement ranks candidates eligible in the initial quote with unchanged hardware",flush=True)
-    def available(scope):
-        return dict(scope=scope,observed=now().isoformat(),availableVms=1,quotaVms=1,
+    def available(scope,issued=None):
+        return dict(scope=scope,observed=issued or now().isoformat(),availableVms=1,quotaVms=1,
                     checks=sample_launch_checks())
     check=api(prices,sample)
     assert check["selected"]=="X"
@@ -214,7 +215,7 @@ def exercise():
         for condition,checks in (("unknown",None),("recovery-window",sample_launch_checks(workSeconds=571)),
                                  ("expires",sample_launch_checks())):
             challenge=api("/recovery-ready",request,200,middle_token)
-            seen=dict(available(replacement["scope"]),quotaVms=0,checks=checks)
+            seen=dict(available(replacement["scope"],challenge["issued"]),quotaVms=0,checks=checks)
             api("/recovery-ready",dict(request,challenge=challenge["challenge"],observation=seen),200,middle_token)
             screen(auditor=auditor,trial=replacement,preflight=condition)
         assert readiness()["state"]=="expired" and not readiness().get("observationId")
@@ -293,12 +294,15 @@ def exercise():
     api(route,probe,403,old_token)
     api(route,dict(probe,run=first["run"]),403,token)
     api(route,dict(probe,refresh=first["rehearsalQuote"]),409,token)
-    challenge=api(route,probe,200,token)["challenge"]
+    def probe_response(request):
+        challenge=api(route,request,200,token)
+        assert challenge["scope"]==last["scope"]
+        return dict(request,challenge=challenge["challenge"],observation=available(last["scope"],challenge["issued"]))
+    response=probe_response(probe)
     api(route,dict(probe,challenge=str(uuid4())),409,token)
     api(path,send,409)
-    response=dict(probe,challenge=challenge)
+    observed=response.pop("observation")
     api(route,response,400,token)
-    observed=available(last["scope"])
     for bad, status in ((dict(availableVms=-1),400),(dict(observed=start.isoformat()),409),
                         (dict(observed=(now()+timedelta(hours=1)).isoformat()),409),
                         (dict(scope=initial["scope"]),409)):
@@ -338,16 +342,14 @@ def exercise():
     assert target()==dict(refresh=refresh,confirmed=True) and not target(auditor)
     assert api(prices+"/"+newer+"?withTrial=true")["monitoredRefresh"]
     shorter_probe=dict(probe,refresh=newer)
-    challenge=api(route,shorter_probe,200,token)["challenge"]
-    result=api(route,dict(shorter_probe,challenge=challenge,observation=available(last["scope"])),200,token)
+    result=api(route,probe_response(shorter_probe),200,token)
     assert result=={"reason":"recovery-window"}
     print("PASS recovery limit comes from the refreshed 59-second offer, not the original 60 seconds",flush=True)
     api(confirm,consent,409)
     api(path,send,409)
     def ready(quote):
         request=dict(probe,refresh=quote)
-        challenge=api(route,request,200,token)["challenge"]
-        api(route,dict(request,challenge=challenge,observation=available(last["scope"])),204,token)
+        api(route,probe_response(request),204,token)
     ready(refresh)
     next_consent=api(confirm,undo)["confirmation"]
     assert target()==dict(refresh=newer,confirmed=False)
@@ -402,13 +404,13 @@ def exercise():
     print("PASS independent monitor prevents dispatch without delete permission",flush=True)
     ready(refresh)
     def blocked(reason,checks,capacity=1):
-        challenge=api(route,probe,200,token)["challenge"]
-        sample=dict(available(last["scope"]),availableVms=capacity)
+        response=probe_response(probe)
+        sample=response["observation"]
+        sample["availableVms"]=capacity
         if checks is None:
             del sample["checks"]
         else:
             sample["checks"]=checks
-        response=dict(probe,challenge=challenge,observation=sample)
         assert api(route,response,200,token)=={"reason":reason},sample
         api(path,send,409)
         api(path+"/capacity-quote",dict(refresh=refresh),409)
@@ -475,8 +477,7 @@ def exercise():
     blocked_gap=restore or os.getenv("DG_MONITOR_BLOCKED_GAP")=="1"
     no_report=os.getenv("DG_MONITOR_NO_REPORT")=="1"
     if blocked_gap or no_report or os.getenv("DG_MONITOR_SILENT")=="1":
-        challenge=api(route,probe,200,token)["challenge"]
-        api(route,dict(probe,challenge=challenge,observation=available(last["scope"]),watchSilence=True),204,token)
+        api(route,dict(probe_response(probe),watchSilence=True),204,token)
         pulse="/recovery-progress"
         api(pulse,dict(scope,observed=now().isoformat()),409,token)
         assert api(path,send)["state"]=="submitted"
@@ -693,6 +694,8 @@ monitor.run(json.loads(sys.stdin.readline()),sys.stdin)
     assert history["total"]==3 and old_token not in json.dumps(history)
     archived, previous, initial = api(ledger+"/history?withRecovery=true", actor=auditor)["items"]
     assert archived["trial"]["attempt"] == final["attempt"]
+    assert archived["recoveryTiming"]["elapsedSeconds"] >= 30
+    assert all(item.get("recoveryTiming") is None for item in (initial,previous))
     assert previous["recoveryWarnings"] == initial["recoveryWarnings"] == []
     reasons = [w["reason"] for w in archived["recoveryWarnings"]]
     assert reasons.count("resources-present") == reasons.count("invalid-input") == 1

@@ -21,6 +21,8 @@
 .trialTiming .trialMeta>time{display:flex;flex-wrap:wrap;column-gap:.26rem;font-size:inherit}
 @media(max-width:480px){.trialTiming .trialMeta>time{flex-basis:100%;flex-direction:column}}
 #trialBudget .trialTiming>p{margin:0;flex-basis:100%;color:inherit}
+.trialTiming .trialDuration{flex-basis:100%;margin:.35rem 0 0}
+.trialDuration .trialOver{display:inline-block;max-width:100%;white-space:pre-wrap;overflow-wrap:anywhere}
 .recoveryLog{flex-basis:100%;font-size:.92rem}
 .trialTiming .recoveryLog{border-top:1px solid #c77c354d;padding-top:.6rem;margin-top:.35rem}
 .recoveryLog ol{list-style:decimal;margin:.25rem 0 0;padding-inline-start:1.5rem}
@@ -30,7 +32,7 @@
 @media(max-width:700px){.recoveryLog time{display:block;min-width:0;margin:0}.trialTiming{padding:.7rem .8rem}}
 @media(prefers-reduced-motion:no-preference){
   .trialTiming{transition:background-color .16s ease-out,border-color .16s ease-out,color .16s ease-out}
-  #budgetHistory details[open] .recoveryLog{animation:reveal .16s ease-out}
+  #budgetHistory details[open] .recoveryLog,.trialTiming .trialDuration{animation:reveal .16s ease-out}
 }
 .trialQuotes{display:flex;gap:.6rem;flex-wrap:wrap}
 .trialObservation{margin:.85rem 0;padding:.9rem 1rem;background:#f0f7f5;border-inline-start:.25rem solid var(--teal);border-radius:.55rem}

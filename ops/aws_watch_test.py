@@ -300,8 +300,12 @@ def exercise(compose, folder, hook, hookpin, secret):
     assert confirm["action"]=="confirm"
     assert api(ledger+"/confirmation",owner,confirm)["confirmation"]["action"]=="withdraw"
     challenge=api(route,token,probe)
-    denied=dict(scope=challenge["scope"],observed=utc().isoformat(),availableVms=1,quotaVms=1,
+    # The Windows test host and Compose clock may straddle the issuance time by milliseconds.
+    denied=dict(scope=challenge["scope"],observed=challenge["issued"],availableVms=1,quotaVms=1,
                 checks=sample_launch_checks(canInspect=False))
+    for offset in (-1, 60):
+        wrong = datetime.fromisoformat(challenge["issued"].replace("Z","+00:00")) + timedelta(seconds=offset)
+        api(route,token,dict(probe,challenge=challenge["challenge"],observation=dict(denied,observed=wrong.isoformat())),expect=409)
     assert api(route,token,dict(probe,challenge=challenge["challenge"],observation=denied))=={"reason":"permission"}
     api(trial,owner,send,expect=409)
     assert api(ledger,owner)["own"]["state"]=="held"
@@ -309,7 +313,7 @@ def exercise(compose, folder, hook, hookpin, secret):
     for available in (0,1):
         challenge=api(route,token,probe)
         assert challenge["scope"]==sample["offers"][0]["scope"]
-        observation=dict(scope=challenge["scope"],observed=utc().isoformat(),availableVms=available,quotaVms=1,
+        observation=dict(scope=challenge["scope"],observed=challenge["issued"],availableVms=available,quotaVms=1,
                          checks=sample_launch_checks(workSeconds=570))
         answer=api(route,token,dict(probe,challenge=challenge["challenge"],observation=observation),
                    expect=204 if available else 200)
@@ -415,9 +419,11 @@ def exercise(compose, folder, hook, hookpin, secret):
                env=dict(os.environ,NODE_PATH=str(ROOT/"artifacts/ui/node_modules")),
                input=json.dumps(dict(url=url,owner=owner,creationGap=True)).encode())
     print("PASS unbound launch alert, reserved budget, one admin notice and only failed webhook retried",flush=True)
+    def ledger_time():
+        return api(ledger+"/history?withRecovery=true",owner)["asOf"]
     def residual():
         return dict(attempt=key["id"],run=key["run"],region=region,reason="cleanup-failed",
-                    at=stamp(utc()),elapsedSeconds=1,remaining=["Disk"])
+                    at=ledger_time(),elapsedSeconds=1,remaining=["Disk"])
     notices_before=inbox()["total"]
     early=residual()
     api("/recovery-alerts",token,early,expect=204)
@@ -429,18 +435,19 @@ def exercise(compose, folder, hook, hookpin, secret):
         api("/recovery-alerts",token,report,expect=204)
     assert inbox()["total"]==notices_before+1
     time.sleep(.01)
-    conflict_time=stamp(utc())
+    conflict_time=ledger_time()
     write(folder/"inventory-conflict.json",dict(key=key,account=lease["account"],at=conflict_time))
     time.sleep(.01)
-    before_unknown=stamp(utc())
+    before_unknown=ledger_time()
     time.sleep(.01)
     uncertain=dict(residual(),remaining=["Unknown"])
     uncertain["observed"]=uncertain["at"]
+    api("/recovery-alerts",token,dict(uncertain,at=stamp(utc()+timedelta(minutes=1))),expect=409)
     for report in (uncertain,later,uncertain):
         api("/recovery-alerts",token,report,expect=204)
     assert inbox()["total"]==notices_before+1
     time.sleep(.01)
-    empty=dict(scan,resources=[],instanceGone=True,at=stamp(utc()))
+    empty=dict(scan,resources=[],instanceGone=True,at=ledger_time())
     write(folder/"scan.json",empty)
     hook.status=503
     once(3)
@@ -460,12 +467,13 @@ def exercise(compose, folder, hook, hookpin, secret):
     once()
     assert journal()["decision"]["action"]=="Inspect"
     incident=dict(attempt=key["id"],run=key["run"],region=region,reason="monitor-unreachable",
-                  at=stamp(utc()),elapsedSeconds=1,remaining=["Unknown"],observed=None)
+                  at=ledger_time(),elapsedSeconds=1,remaining=["Unknown"],observed=None)
     for _ in range(2):
         api("/recovery-alerts",token,incident,expect=204)
     assert api(trial,owner)["state"]=="blocked"
     api(trial,owner,dict(action="released",revision=3),expect=409)
-    close=dict(incident,reason="closed",remaining=[],firstEmpty=empty["at"],observed=stamp(utc()),at=stamp(utc()))
+    instant=ledger_time()
+    close=dict(incident,reason="closed",remaining=[],firstEmpty=empty["at"],observed=instant,at=instant)
     for bad in (close,dict(close,firstEmpty=None),dict(close,firstEmpty=stamp(now-timedelta(minutes=2))),
                 dict(close,remaining=["Disk"]),dict(close,observed=None)):
         api("/recovery-alerts",token,bad,expect=409)
@@ -483,7 +491,8 @@ def exercise(compose, folder, hook, hookpin, secret):
     time.sleep(max(0,30.2-(utc()-datetime.fromisoformat(empty["at"])).total_seconds()))
     write(folder/"control.json",dict(attempt=key["id"],heartbeat=stamp(utc()),stop=True,cleanupFailed=False))
     write(folder/"scan.json",dict(empty,at=stamp(utc())))
-    valid=dict(close,observed=stamp(utc()),at=stamp(utc()))
+    instant=ledger_time()
+    valid=dict(close,observed=instant,at=instant)
     api("/recovery-alerts",token,dict(valid,firstEmpty=before_unknown),expect=409)
     assert api(ledger,owner)["busy"]
     print("PASS unknown cleanup failure survives restart without duplicate notice",flush=True)

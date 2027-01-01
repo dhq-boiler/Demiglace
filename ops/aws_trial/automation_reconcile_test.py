@@ -1,4 +1,4 @@
-"""Offline reconciliation of trial receipts, charges and diagnostic samples (#50, #51, #54, #55)."""
+"""Offline reconciliation of trial receipts, charges and diagnostic samples (#50, #51, #54, #55, #65)."""
 
 import base64
 import csv
@@ -136,6 +136,110 @@ class LocalRecords(unittest.TestCase):
         steps = example()["steps"]
         movie = dict(sha256=sha256(CLIP).hexdigest(), durationMs=steps["end"], frames=8, stepMs=steps["invoked"])
         return self.add("unconfirmed", issue=54, operation="observed", movie=movie, **changes)
+
+    def test_g1_operations_separate_success_failure_drill_and_no_dispatch(self):
+        self.sheet.append(["setup", "", "", "", "", "", "", "10", "10", "", ""])
+        for i, kind in enumerate(("not-started", "dry-run", "unconfirmed", "guest-failed", "observed"), 1):
+            self.add(kind, pilot=True, monthTotal=10+i*100)
+        self.add("observed", cancelled=NOW+1509, monthTotal=610)
+        base = self.cli(3)
+        report = self.cli(3, "--expected", base["basis"], "--operations")
+        rows = report["operations"]["trials"]
+        self.assertEqual([3, 4, 5, 6, 7, 8], [r["ledgerRow"] for r in rows])
+        self.assertEqual(["not-started", "dry-run", "drill", "guest-failed", "observed", "cancelled"],
+                         [r["outcome"] for r in rows])
+        self.assertEqual([None, None, 135, 135, 135, 135], [r["dispatchToClearSeconds"] for r in rows])
+        self.assertEqual([7], report["operations"]["samples"][0]["ledgerRows"])
+        self.assertEqual(4, report["operations"]["verifiedRecoveries"])
+        self.assertEqual({"drill": 1, "guest-failed": 1, "observed": 1, "cancelled": 1},
+                         report["operations"]["launchOutcomes"])
+        self.assertEqual(1, report["observations"]["observedRuns"])
+        self.assertNotIn("operations", base)
+        self.assertEqual(dict(base, pinned=True), {k: v for k, v in report.items() if k != "operations"})
+
+    def test_g2_operations_measure_to_second_scan_and_keep_window_margin_separate(self):
+        self.add("observed", sent=NOW+599, zeros=[NOW+1006, NOW+1036], deleted=NOW+1060, finished=NOW+1799)
+        row = self.cli(3, "--operations", "--expected", self.check()["basis"])["operations"]["trials"][0]
+        self.assertEqual((599, 437, 30, 1799, 1), (row["beforeDispatchSeconds"], row["dispatchToClearSeconds"],
+                                                row["scanGapSeconds"], row["totalSeconds"], row["marginSeconds"]))
+        self.assertEqual((60, 100), (row["estimatedYen"], row["reservedYen"]))
+        self.assertIsNone(row["confirmedYen"])
+        self.assertIsNone(row["differenceFromEstimateYen"])
+
+    def test_g1_operations_rehearsals_alone_supply_no_launch_or_duration_sample(self):
+        self.add("not-started", pilot=True)
+        self.add("dry-run")
+        ops = self.cli(3, "--operations", "--expected", self.check()["basis"])["operations"]
+        self.assertEqual({}, ops["launchOutcomes"])
+        self.assertEqual(0, ops["verifiedRecoveries"])
+        self.assertEqual([], ops["samples"])
+        for trial in ops["trials"]:
+            self.assertIsNone(trial["beforeDispatchSeconds"])
+            self.assertIsNone(trial["dispatchToClearSeconds"])
+            self.assertEqual(160, trial["totalSeconds"])
+        self.assertIsNone(ops["cleanupFailureRate"])
+
+    def test_g1_operations_cancelled_capture_stays_pending_even_with_complete_billing(self):
+        self.add("unconfirmed", issue=54, cancelled=NOW + 40)
+        bills = csv_file(self.folder / "bills.csv", audit.BILLS, [[MONTH, "run1", "試験", "secret", "0"]])
+        report = self.cli(3, "--operations", "--expected", self.check()["basis"], "--bills", bills)
+        self.assertEqual({"cancelled": 1}, report["operations"]["launchOutcomes"])
+        self.assertEqual([], report["operations"]["samples"])
+        self.assertEqual([{"ledgerRow": 2, "reason": "missing"}], report["billing"]["pendingMovies"])
+        self.assertIsNone(report["billing"]["totalBilledYen"])
+
+    def test_g3_operations_require_original_basis_and_isolate_versions_and_capture_modes(self):
+        self.add("observed", pilot=True)
+        second = self.add("observed", release="c"*64)
+        self.add("observed", release="c"*64, issue=54)
+        self.add("observed", release="c"*64, issue=54, sent=NOW+920)
+        with patch.object(machine, "playback"):
+            self.cli(2, "--operations")
+            basis = self.check()["basis"]
+            groups = self.cli(3, "--operations", "--expected", basis)["operations"]["samples"]
+            self.assertEqual([(50, 2, [2]), (50, 3, [3]), (54, 4, [4, 5])],
+                             [(s["issue"], s["releaseRow"], s["ledgerRows"]) for s in groups])
+            self.assertEqual((120, 135), (groups[2]["minSeconds"], groups[2]["maxSeconds"]))
+            write(self.artifact(2, "outcome.json"), dict(second, sent=second["sent"]+1))
+            self.cli(2, "--operations", "--expected", basis)
+            write(self.artifact(2, "outcome.json"), dict(second, release=PIN))
+            self.cli(2, "--operations", "--expected", basis)
+
+    def test_g4_operations_distinguish_invoice_zero_unknown_and_overrun_without_disclosing_references(self):
+        self.add("unconfirmed", issue=54)
+        self.late_movie()
+        self.add("guest-failed", issue=54)
+        bills = csv_file(self.folder / "bills.csv", audit.BILLS, [
+            [MONTH, "run3", "試験", "secret-c", "100.00000001"], [MONTH, "", "対象外", "secret-x", "1"],
+            [MONTH, "run1", "試験", "secret-a", "0"]])
+        report = self.cli(1, "--operations", "--expected", self.check()["basis"], "--bills", bills)
+        ops = report["operations"]
+        self.assertFalse(ops["samples"])
+        self.assertEqual(["missing", "unprotected", "guest-failed"], [r["outcome"] for r in ops["trials"]])
+        self.assertEqual(["0", None, "100.00000001"], [r["confirmedYen"] for r in ops["trials"]])
+        self.assertEqual(["-60", None, "40.00000001"], [r["differenceFromEstimateYen"] for r in ops["trials"]])
+        for metric in ("bootSeconds", "spotInterruptionRate", "cleanupFailureRate"):
+            self.assertIsNone(ops[metric])
+        self.assertIsNone(report["billing"]["totalBilledYen"])
+        self.assertEqual([4], report["billing"]["overLedgerRows"])
+
+    def test_g4_operations_compare_only_invoiced_successes_within_the_same_release(self):
+        for kind in ("dry-run", "guest-failed", "observed", "observed"):
+            self.add(kind)
+        self.add("observed", release="c"*64)
+        pin = self.check()["basis"]
+        lines = [[MONTH, f"run{i}", "試験", f"secret-{i}", value]
+                 for i, value in enumerate(("100", "90", "0", "62.25", "59.99999999"), 1)]
+        for count, compared, delta, other in [(2, 0, None, None), (3, 1, "-60", None),
+                                              (5, 2, "-57.75", "-0.00000001")]:
+            bills = csv_file(self.folder / "bills.csv", audit.BILLS, lines[:count])
+            report = self.cli(0 if count == 5 else 3, "--operations", "--expected", pin, "--bills", bills)
+            first, second = report["operations"]["samples"]
+            self.assertEqual([4, 5], first["ledgerRows"])
+            self.assertEqual(compared, first["comparedEstimates"])
+            self.assertEqual(delta, first["differenceFromEstimateYen"])
+            self.assertEqual(other, second["differenceFromEstimateYen"])
+            self.assertEqual(count, report["billing"]["confirmedRows"])
 
     def test_g1_movie_recovery_distinguishes_missing_late_and_verified_in_one_month(self):
         self.sheet.append(["setup", "", "", "", "", "", "", "10", "10", "", ""])

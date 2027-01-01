@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 record TrialHold(Guid Attempt,Guid Quote,Guid? MonitorRun=null,Guid? Replaces=null);
 record TrialChange(int Revision,string Action,Guid? Refresh=null,decimal? ActualYen=null,Guid? Run=null);
@@ -10,6 +11,10 @@ record TrialReservation(Guid Project,Guid Attempt,Guid Quote,VmScope Scope,DateO
     Guid? Replaces=null,Guid? InitialQuote=null);
 record TrialSlot(Guid? Attempt);
 record TrialRestore(DateTimeOffset At);
+record TrialRecoveryTiming(int ExpectedSeconds,int UpperSeconds,int ElapsedSeconds);
+record TrialRecoveryRow(TrialReservation Trial,decimal? Estimate,bool Synthetic,object? Readiness,
+    RecoveryWarning[]? RecoveryWarnings,ResidualObservation? LastInterruption,ConfirmationLink? ConfirmationTarget,
+    [property:JsonIgnore(Condition=JsonIgnoreCondition.WhenWritingNull)] TrialRecoveryTiming? RecoveryTiming);
 record TrialBalance(decimal Reserved=0,decimal Pending=0,decimal Settled=0)
 {
     public decimal Remaining=>3000-Reserved-Pending-Settled;
@@ -85,11 +90,12 @@ sealed partial class Store
             var quote=ReadQuote(project,actor,trial.Quote);
             var estimate=quote.Rows.Single(row=>row.Id==quote.Selected).TrialYen;
             var synthetic=quote.Input.Offers.All(o=>o.Rate.Source=="synthetic");
-            var readiness=TrialReadiness(trial,actor);
+            var (readiness,verifiedRefresh)=TrialReadiness(trial,actor);
             var lastInterruption=trial.State=="blocked" ? Load<ResidualObservation>(AttemptKey(id)+"/last-residual") : null;
             var confirmationTarget=ConfirmationTarget(trial,actor);
             items.Add(withRecovery
-                ? new {trial,estimate,synthetic,readiness,recoveryWarnings=RecoveryWarnings(trial),lastInterruption,confirmationTarget}
+                ? new TrialRecoveryRow(trial,estimate,synthetic,readiness,RecoveryWarnings(trial),
+                    lastInterruption,confirmationTarget,RecoveryTiming(trial,actor,verifiedRefresh))
                 : new {trial,estimate,synthetic,readiness,lastInterruption,confirmationTarget});
         }
         int? next=start>0 ? start+1 : null;
@@ -103,7 +109,32 @@ sealed partial class Store
         RequireQuoteReader(project,actor);
         var reservation=Load<TrialReservation>(AttemptKey(attempt));
         if(reservation==null || reservation.Project!=project) throw new Denied(404);
+        if(reservation.Attempt!=attempt)throw new Denied(409);
         return reservation;
+    }
+
+    (CloudQuote Source,VmOffer Offer,int Seconds)? MeasuredTrial(TrialReservation trial,Guid actor,
+        DateTimeOffset now,CloudQuote? verifiedRefresh=null)
+    {
+        if(!trial.SimulationOnly || trial.MonitorRun==null || trial.State is not ("pending" or "settled") ||
+            trial.Refresh is not Guid refresh || trial.SubmittedAt is not {} start ||
+            trial.ConfirmedAt is not {} end || end-start<TimeSpan.FromSeconds(EmptyScanIntervalSeconds) || end>now)
+            return null;
+        // The estimate and limit may change after the hold. Only the quote bound at dispatch applies.
+        var source=verifiedRefresh??ReadQuote(trial.Project,actor,refresh);
+        var offer=source.Input.Offers.SingleOrDefault(o=>o.Scope==trial.Scope);
+        if(source.Id!=refresh || Load<TrialSlot>(HoldKey(refresh))?.Attempt!=trial.Attempt ||
+            Load<TrialSlot>(HoldKey(trial.Quote))?.Attempt!=trial.Attempt || !source.SimulationOnly ||
+            offer==null || source.Selected!=trial.Scope.Id || source.Input.Previous!=trial.Quote ||
+            source.At<trial.HeldAt || source.At>start || start.AddSeconds(offer.UpperSeconds)!=trial.Deadline)
+            throw new Denied(409);
+        return (source,offer,checked((int)Math.Ceiling((end-start).TotalSeconds)));
+    }
+
+    TrialRecoveryTiming? RecoveryTiming(TrialReservation trial,Guid actor,CloudQuote? verifiedRefresh)
+    {
+        if(MeasuredTrial(trial,actor,DateTimeOffset.UtcNow,verifiedRefresh) is not {} measured)return null;
+        return new(measured.Offer.Seconds,measured.Offer.UpperSeconds,measured.Seconds);
     }
 
     public object QuoteDetail(Guid project,Guid actor,Guid id,bool withTrial)

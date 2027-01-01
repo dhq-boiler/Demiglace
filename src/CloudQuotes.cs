@@ -226,21 +226,18 @@ sealed partial class Store
         if(offer.TimingAttempt is not Guid id || id==Guid.Empty || demand.WorkloadDigest==null)
             throw new Denied(400);
         var trial=ReadRehearsal(project,actor,id);
-        if(!trial.SimulationOnly || trial.MonitorRun==null || trial.Scope!=offer.Scope ||
-            trial.State is not ("pending" or "settled") || trial.Refresh is not Guid refresh ||
-            trial.SubmittedAt is not {} start || trial.ConfirmedAt is not {} end || end<=start || end>now)
+        if(trial.Scope!=offer.Scope || MeasuredTrial(trial,actor,now) is not {} measured)
             throw new Denied(409);
-        var source=ReadQuote(project,actor,refresh);
+        var source=measured.Source;
         var previous=source.Input.Demand;
         // Count, deadline and manual selection do not change the per-run workload.
-        if(source.Selected!=offer.Scope.Id || !SameMachine(source,offer) ||
+        if(!SameMachine(source,offer) ||
             previous.WorkloadDigest!=demand.WorkloadDigest ||
             previous.Windows!=demand.Windows || previous.Architecture!=demand.Architecture ||
             previous.Cpu!=demand.Cpu || previous.MemoryMiB!=demand.MemoryMiB ||
             previous.Gpu!=demand.Gpu || previous.Debugger!=demand.Debugger)
             throw new Denied(409);
-        var seconds=(int)Math.Ceiling((end-start).TotalSeconds);
-        return offer with {Seconds=seconds};
+        return offer with {Seconds=measured.Seconds};
     }
 
     public CloudQuote Quote(Guid project,Guid actor,CloudInput input,

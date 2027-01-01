@@ -28,6 +28,7 @@ const {url,owner,confirmed,rollback,timing,creationGap}=JSON.parse(require('fs')
        }
        const text=await details.innerText()
        assert(text.includes('模擬試行の送信から回収確認まで '+timing.seconds+' 秒 / 回'))
+       assert(text.includes('見積上の課金時間 '+Math.ceil(timing.seconds/60)*60+' 秒 / 回'))
        assert(text.includes('参照した模擬試行 '+timing.attempt))
        assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
        await card.screenshot({path:'artifacts/quote-timing-'+(mobile?'mobile':'desktop')+'.png',animations:'disabled'})

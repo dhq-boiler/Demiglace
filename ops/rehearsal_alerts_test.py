@@ -11,8 +11,8 @@ from uuid import uuid4
 
 from aws_watch_test import webhook
 import dispatch_restore_test as stack
-from rehearsal_alerts import (SCOPE, Undelivered, alert_relay, arm, check_deadline, check_silence,
-                              deliver, forward, identity, initialize, load_schedule, transaction, warn)
+from rehearsal_alerts import (SCOPE, RequestRejected, Undelivered, alert_relay, arm, check_deadline, check_silence,
+                              deliver, forward, identity, initialize, load_schedule, pinned_post, transaction, warn)
 from rehearsal_monitor import monitored_rehearsal
 
 
@@ -103,6 +103,41 @@ class Delivery(unittest.TestCase):
         initialize(self.path, self.binding)
         self.body = dict(reason="cleanup-failed", at="2026-12-28T10:00:00+00:00",
                          remaining=["Disk"], elapsedSeconds=5)
+
+    def test_loopback_clock_skew_keeps_original_samples_and_never_retries_a_rejected_closure(self):
+        connection = Mock()
+        connection.sock.getpeercert.return_value = self.admin_certificate
+        clock = [0]
+        sent = []
+        connection.request.side_effect = lambda *args: sent.append((clock[0], json.loads(args[2])))
+        def advance(seconds):
+            clock[0] += seconds
+        with patch("rehearsal_alerts.http.client.HTTPSConnection", return_value=connection), \
+             patch("rehearsal_alerts.time.sleep", side_effect=advance):
+            reply = {"issued": self.body["at"], "challenge": "synthetic"}
+            connection.getresponse.return_value = Mock(status=200, read=lambda: json.dumps(reply))
+            self.assertEqual(reply, pinned_post(self.admin, "/api/projects/recovery-ready", {}, challenge=True))
+            self.assertEqual(sent, [(0, {})])
+            self.assertGreaterEqual(clock[0], .008)
+            stamp = self.body["at"]
+            for route, body in (("ready", {"observation":{"observed":stamp}}),
+                                ("progress", {"observed":stamp}),
+                                ("alerts", dict(self.body, reason="closed", observed=stamp, remaining=[]))):
+                before = clock[0]
+                previous = len(sent)
+                path = "/api/projects/recovery-" + route
+                original = json.loads(json.dumps(body))
+                if route == "alerts":
+                    connection.getresponse.return_value = Mock(status=409)
+                    with self.assertRaises(RequestRejected) as rejected:
+                        pinned_post(self.admin, path, body)
+                    self.assertEqual(409, rejected.exception.status)
+                else:
+                    connection.getresponse.return_value = Mock(status=204)
+                    pinned_post(self.admin, path, body)
+                self.assertEqual(previous+1, len(sent))
+                self.assertEqual(original, sent[-1][1])
+                self.assertTrue(.008 <= sent[-1][0]-before <= .1)
 
     def test_resource_presence_requires_a_known_kind_before_delivery(self):
         arm(self.path)

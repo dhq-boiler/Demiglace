@@ -20,6 +20,9 @@ RESOURCE_KINDS = frozenset(("Vm", "Disk", "NetworkInterface", "Address", "Snapsh
 WARNINGS = frozenset(("cleanup-failed", "resources-present", "invalid-input", "inventory-stale", "monitor-unreachable",
                       "monitor-stopped", "deadline", "deadline-unavailable"))
 SCOPE = ("attempt", "run", "region", "provider")
+# A loopback packet can outrun the clock difference between Windows and the Web container.
+# Delay delivery of fresh samples, never adjust evidence timestamps or retry a rejected closure.
+CLOCK_MARGIN_SECONDS = 0.05
 
 
 class Undelivered(RuntimeError):
@@ -33,6 +36,9 @@ class RequestRejected(ValueError):
 
 
 def pinned_post(dest, path, data, key=None, *, challenge=False):
+    if path in ("/api/projects/recovery-progress", "/api/projects/recovery-alerts") or (
+            path == "/api/projects/recovery-ready" and "observation" in data):
+        time.sleep(CLOCK_MARGIN_SECONDS)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.check_hostname = False
     context.verify_mode = ssl.CERT_NONE
@@ -53,6 +59,8 @@ def pinned_post(dest, path, data, key=None, *, challenge=False):
             return json.load(response)
         if response.status == 200 and path == "/api/projects/recovery-ready":
             reply = json.load(response)
+            if challenge:
+                time.sleep(CLOCK_MARGIN_SECONDS)
             return reply if challenge else reply["reason"]
         if response.status != 204 or challenge:
             raise RequestRejected(response.status)

@@ -1,4 +1,4 @@
-"""Reconcile local #50 trial evidence and separately attributed JPY totals. No network or writes."""
+"""Reconcile local AWS trial evidence and separately attributed JPY totals. No network or writes."""
 
 import argparse
 import csv
@@ -76,6 +76,11 @@ def plan(sheet, jobs, previous):
 
 
 def settle(period, costs, bills, *, pending_movies=()):
+    summary, _ = reconcile_amounts(period, costs, bills, pending_movies=pending_movies)
+    return summary
+
+
+def reconcile_amounts(period, costs, bills, *, pending_movies):
     # Each reference represents one complete allocation. Splitting an aggregate by time is unsafe.
     references, seen = set(), set()
     actual = {}
@@ -118,12 +123,65 @@ def settle(period, costs, bills, *, pending_movies=()):
     )
     if pending_movies:
         result["pendingMovies"] = pending_movies
-    return result
+    return result, actual
+
+
+def observed(row):
+    return row["operation"] == row["verdict"] == "observed" and "cancelled" not in row
+
+
+def outcome(row):
+    if "drill" in row:
+        return "drill"
+    if "cancelled" in row:
+        return "cancelled"
+    if pending_movie(row):
+        return "unprotected" if "movie" in row else "missing"
+    return row["verdict"]
+
+
+def operations_report(costs, runs, actual):
+    trials, versions, groups = [], {}, {}
+    for index, name in enumerate(costs, 2):
+        if name not in runs:
+            continue
+        row = runs[name]
+        issue = row.get("issue", 50)
+        # Use the first ledger line as a local reference. Never print a release hash or a billing label.
+        version = versions.setdefault((issue, row["release"]), index)
+        sent = row.get("sent")
+        a, b = row["zeros"]
+        paid = actual.get(name)
+        trial = dict(
+            ledgerRow=index, issue=issue, releaseRow=version, mode=row["mode"], outcome=outcome(row),
+            beforeDispatchSeconds=sent - row["start"] if sent is not None else None,
+            dispatchToClearSeconds=b - sent if sent is not None else None, scanGapSeconds=b - a,
+            totalSeconds=row["finished"] - row["start"], marginSeconds=row["deadline"] - row["finished"],
+            estimatedYen=row["estimate"], reservedYen=row["charge"], confirmedYen=paid,
+            differenceFromEstimateYen=paid - row["estimate"] if paid is not None else None,
+        )
+        trials.append(trial)
+        if observed(row):
+            groups.setdefault(version, []).append(trial)
+    samples = []
+    for version, group in groups.items():
+        seconds = [t["dispatchToClearSeconds"] for t in group]
+        differences = [t["differenceFromEstimateYen"] for t in group if t["confirmedYen"] is not None]
+        samples.append(dict(
+            issue=group[0]["issue"], releaseRow=version, ledgerRows=[t["ledgerRow"] for t in group],
+            minSeconds=min(seconds), maxSeconds=max(seconds), comparedEstimates=len(differences),
+            differenceFromEstimateYen=sum(differences) if differences else None,
+        ))
+    launches = Counter(t["outcome"] for t in trials if t["mode"] == "wpf")
+    # Closed receipts have no guest readiness timestamp, Spot population or record of unresolved cleanups.
+    return dict(provider="aws", trials=trials, samples=samples, launchOutcomes=dict(launches),
+                verifiedRecoveries=sum(launches.values()),
+                bootSeconds=None, spotInterruptionRate=None, cleanupFailureRate=None)
 
 
 def observations(period, runs, cases):
     # A task exit code describes the host. It does not establish a cause in the program.
-    samples = {k for k, r in runs.items() if r["operation"] == r["verdict"] == "observed" and "cancelled" not in r}
+    samples = {k for k, r in runs.items() if observed(r)}
     seen, groups = set(), {}
     for month, name, cause, outcome in cases:
         require(month == period and name in samples and name not in seen
@@ -152,7 +210,7 @@ def observations(period, runs, cases):
     )
 
 
-def reconcile(period, folder, reports, ledger, manual, *, expected=None, bills=None, cases=None):
+def reconcile(period, folder, reports, ledger, manual, *, expected=None, bills=None, cases=None, operations=False):
     require(re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", period), "month")
     jobs, pins = trials(folder, period, reports)
     previous = sorted(manual_trial(f, period) for f in manual)
@@ -160,7 +218,7 @@ def reconcile(period, folder, reports, ledger, manual, *, expected=None, bills=N
     costs, runs = plan(sheet, jobs, previous)
     basis = digest([period, sheet, pins, [p.pin for p in previous]])
     if expected is None:
-        require(bills is None and cases is None, "unverified-basis")
+        require(bills is None and cases is None and not operations, "unverified-basis")
     else:
         require(re.fullmatch(SHA, expected) and expected == basis, "basis-changed")
     manual_reserve = sum(p.reserve for p in previous)
@@ -169,8 +227,8 @@ def reconcile(period, folder, reports, ledger, manual, *, expected=None, bills=N
         dict(ledgerRow=i, reason="unprotected" if "movie" in runs[name] else "missing")
         for i, name in enumerate(costs, 2) if name in runs and pending_movie(runs[name])
     ]
-    billing = settle(period, costs, table(bills, BILLS), pending_movies=pending)
-    return dict(
+    billing, actual = reconcile_amounts(period, costs, table(bills, BILLS), pending_movies=pending)
+    result = dict(
         month=period, basis=basis, pinned=expected is not None,
         manualTrials=len(previous), automatedTrials=len(runs),
         rehearsal=sum(r["mode"] == "rehearsal" for r in jobs),
@@ -180,6 +238,9 @@ def reconcile(period, folder, reports, ledger, manual, *, expected=None, bills=N
         outcomes=dict(Counter(r["verdict"] for r in jobs)), billing=billing,
         observations=observations(period, runs, table(cases, CASES)),
     )
+    if operations:
+        result["operations"] = operations_report(costs, runs, actual)
+    return result
 
 
 def main():
@@ -192,10 +253,12 @@ def main():
     parser.add_argument("--expected", help="previously checked basis SHA-256")
     parser.add_argument("--bills", type=Path, help="separate final amounts per reservation")
     parser.add_argument("--cases", type=Path, help="reviewed cause groups for the synthetic WPF sample")
+    parser.add_argument("--operations", action="store_true",
+                        help="compare verified time and cost by trial and release (requires --expected)")
     args = parser.parse_args()
     try:
         result = reconcile(args.month, args.jobs, args.reports, args.ledger, args.manual,
-                           expected=args.expected, bills=args.bills, cases=args.cases)
+                           expected=args.expected, bills=args.bills, cases=args.cases, operations=args.operations)
     except Exception as exc:  # Filenames, billing rows and raw SDK diagnostics stay local.
         print("HOLD", str(exc) if isinstance(exc, Refused) else "invalid-input", file=sys.stderr)
         return 2

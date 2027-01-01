@@ -59,6 +59,8 @@ async function loadTrials(before){
   const heading=node('h3',dgText('このプロジェクトの試行　{count} 件（予約が古い順）').replace('{count}',data.total))
   heading.tabIndex=-1
   box.replaceChildren(heading)
+  if(data.items.some(item=>item.recoveryTiming))
+    box.append(node('p',dgText('送信から回収確認までの時間には監視間隔を含みます。VMの起動時間は未測定です。模擬試行に実請求はありません。'),'trialTimeBasis'))
   if(!data.total)box.append(node('p',dgText('クラウド見積で1回分の模擬見積を作成すると、ここで予約状況を確認できます。')))
   const nav=node('div','','quoteChecks')
   if(before)nav.append(button(dgText('最新の試行に戻る'),()=>run(()=>loadTrials())))
@@ -67,13 +69,14 @@ async function loadTrials(before){
   for(const item of oldestFirst(data.items))box.append(trialCard(item,before,dispatchBlocked,requested,clock))
   if(before)nextFocus=heading
 }
+function trialFact(label,text,warn=false){
+  const group=node('div','')
+  group.append(node('dt',label),node('dd',text,warn?'attention':''))
+  return group
+}
 function observationFacts(r){
   const facts=node('dl','','trialFacts')
-  const add=(label,text,warn=false)=>{
-    const group=node('div','')
-    group.append(node('dt',label),node('dd',text,warn?'attention':''))
-    facts.append(group)
-  }
+  const add=(label,text,warn)=>facts.append(trialFact(label,text,warn))
   const c=r.checks||{}
   for(const [label,value] of [[dgText('作成権限'),c.canCreate],[dgText('照会権限'),c.canInspect],[dgText('削除権限'),c.canDelete]])
     add(label,value==null?dgText('未確認'):value?dgText('あり'):dgText('なし'),value!==true)
@@ -163,7 +166,21 @@ function recoveryRecord(warnings){
   log.append(node('strong',dgText('警告の初回記録（日本時間）')),list)
   return log
 }
-function trialTiming(t,warnings,clock,active,canAct){
+function trialDuration({expectedSeconds,elapsedSeconds,upperSeconds}){
+  const facts=node('dl','','trialFacts trialDuration')
+  const delta=elapsedSeconds-expectedSeconds
+  const over=elapsedSeconds-upperSeconds
+  const unit=dgText(' 秒')
+  const limit=trialFact(dgText('上限時間'),upperSeconds+unit,over>0)
+  if(over>0)limit.lastElementChild.append(node('span',dgText('（{n} 秒超過）').replace('{n}',over),'trialOver'))
+  facts.append(
+    trialFact(dgText('送信時の見積'),expectedSeconds+unit),
+    trialFact(dgText('送信から回収確認'),elapsedSeconds+unit),
+    trialFact(dgText('見積との差'),(delta>0?'+':'')+delta+unit),
+    limit)
+  return facts
+}
+function trialTiming(t,warnings,clock,active,canAct,timing){
   const panel=node('div','','trialTiming')
   const title=node('strong','')
   title.setAttribute('role','status')
@@ -184,6 +201,7 @@ function trialTiming(t,warnings,clock,active,canAct){
     }
     stamp(dgText('回収確認 '),t.confirmedAt)
     if(t.submittedAt)stamp(dgText('回収期限 '),t.deadline)
+    panel.append(timing?trialDuration(timing):node('p',dgText('送信から回収確認までの時間は未測定です。')))
   }else if(active&&!t.submittedAt){
     panel.classList.add('attention')
     title.textContent=dgText('送信時刻が未確認')
@@ -218,7 +236,7 @@ function trialTiming(t,warnings,clock,active,canAct){
   if(active&&warnings.length)panel.append(recoveryRecord(warnings))
   return panel
 }
-function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterruption,readiness,recoveryWarnings},before,dispatchBlocked,requested,clock){
+function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterruption,readiness,recoveryWarnings,recoveryTiming},before,dispatchBlocked,requested,clock){
   const card=node('article',''),s=t.scope
   const title=node('h4',trialLabels[t.state]+'　'+(quoteProviders[s.provider]||s.provider)+' ／ '+s.region)
   title.append(node('span',t.attempt.slice(0,8),'trialShortId'))
@@ -229,14 +247,15 @@ function trialCard({trial:t,estimate,synthetic,confirmationTarget,lastInterrupti
   card.append(title,amounts)
   if(t.state==='settled'){
     const actual=node('strong','','trialMeta')
-    actual.append(node('span',dgText('模擬実績 ')+quoteMoney(t.actualYen)),node('span',dgText('見積との差 ')+quoteMoney(t.actualYen-estimate)))
+    const difference=t.actualYen==null||estimate==null?null:t.actualYen-estimate
+    actual.append(node('span',dgText('模擬実績 ')+quoteMoney(t.actualYen)),node('span',dgText('見積との差 ')+quoteMoney(difference)))
     card.append(actual)
   }
   const open=(label,id)=>button(label,()=>openQuote(id,true))
   const active=['submitted','unknown','blocked'].includes(t.state)
   const warnings=recoveryWarnings||[]
   const expired=!(Date.parse(t.deadline)>clock.asOf)
-  if(active||t.state==='held'||t.confirmedAt)card.append(trialTiming(t,warnings,clock,active,trialOperator&&!dispatchBlocked))
+  if(active||t.state==='held'||t.confirmedAt)card.append(trialTiming(t,warnings,clock,active,trialOperator&&!dispatchBlocked,recoveryTiming))
   if(t.monitorRun&&t.submittedAt&&!recoveryWarnings)
     card.append(node('p',dgText('この試行は監視の登録記録を参照できないため、警告履歴を照合できません。'),'trialStop'))
   const detail=node('details','')

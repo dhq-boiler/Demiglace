@@ -3,6 +3,7 @@ from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
+import math
 import os
 from pathlib import Path
 import secrets
@@ -60,7 +61,7 @@ def exercise(mode, folder, hook, dest):
                                  tokenHash=sha256(token.encode()).hexdigest(),
                                  until=(start+timedelta(hours=1)).isoformat(), rehearsalQuote=quote["id"]))
     held = api(ledger, dict(quote=quote["id"], attempt=scope["attempt"], monitorRun=scope["run"]))
-    sample["offers"][2].update(seconds=34, upperSeconds=34)
+    sample["offers"][2].update(seconds=32, upperSeconds=34)
     refresh = api(prices, dict(sample, previous=quote["id"]))["id"]
     consent = api(prices+"/"+refresh+"?withTrial=true")["confirmation"]
     path = ledger + "/" + scope["attempt"]
@@ -77,7 +78,19 @@ def exercise(mode, folder, hook, dest):
         item, = snapshot["items"]
         assert item["trial"]["attempt"] == scope["attempt"]
         records = item["recoveryWarnings"]
-        assert records == api(history)["items"][0]["recoveryWarnings"]
+        current = api(history)["items"][0]
+        assert records == current["recoveryWarnings"]
+        trial = item["trial"]
+        if trial.get("confirmedAt"):
+            # The 60-second reservation predates the revised 32-second estimate.
+            delta = datetime.fromisoformat(trial["confirmedAt"]) - datetime.fromisoformat(trial["submittedAt"])
+            seconds = math.ceil(delta.total_seconds())
+            assert seconds > 34
+            assert item["recoveryTiming"] == current["recoveryTiming"] == dict(
+                expectedSeconds=32, upperSeconds=34, elapsedSeconds=seconds)
+            assert "recoveryTiming" not in api(ledger+"/history")["items"][0]
+        else:
+            assert item.get("recoveryTiming") is current.get("recoveryTiming") is None
         assert [w["reason"] for w in records] == expected
         assert all(set(w) == {"at", "reason", "label"} and w["label"] for w in records)
         assert records == sorted(records, key=lambda w:datetime.fromisoformat(w["at"]))

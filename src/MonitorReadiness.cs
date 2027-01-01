@@ -50,13 +50,13 @@ sealed partial class Store
         return response;
     }
 
-    object? TrialReadiness(TrialReservation trial,Guid actor)
+    (object? Readiness,CloudQuote? VerifiedRefresh) TrialReadiness(TrialReservation trial,Guid actor)
     {
         if(trial.MonitorRun==null || Load<MonitorResponse>(ProbeKey(trial.Attempt)) is not {} probe)
-            return null;
+            return default;
         var sample=probe.Observation;
         bool held=trial.State=="held";
-        if(!held && sample==null)return null;
+        if(!held && sample==null)return default;
         if(sample!=null && sample.Scope!=trial.Scope || trial.Refresh!=null && trial.Refresh!=probe.Refresh)
             throw new Denied(409);
         var quote=ReadQuote(trial.Project,actor,probe.Refresh);
@@ -74,10 +74,10 @@ sealed partial class Store
         bool canRequote=state=="observed" && reason is ("capacity" or "quota") && !manual &&
             probe.Requote==null && member.Allows("manage") && member.Allows("run");
         // The challenge belongs only to the monitor. A separate ID pins the displayed observation.
-        return new {state,reason,remainingMs,probe.Refresh,probe.Requote,manual,
+        return (new {state,reason,remainingMs,probe.Refresh,probe.Requote,manual,
             observationId=canRequote?probe.ObservationId:null,observed=sample?.Observed,
             availableVms=sample?.AvailableVms,quotaVms=sample?.QuotaVms,checks=sample?.Checks,
-            offer.UpperSeconds,minRecoverySeconds=EmptyScanIntervalSeconds};
+            offer.UpperSeconds,minRecoverySeconds=EmptyScanIntervalSeconds},quote);
     }
 
     public IResult ProbeMonitor(RecoveryBinding target,MonitorProbe input)

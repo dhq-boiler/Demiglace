@@ -5,6 +5,7 @@
 1. **回収**　`outcomes` で各試行の結果を確認する。`verifiedDrills` は再起動後に同じ対象を確認して中断・撤去できた数。中断したアプリの成否は `unconfirmed` のまま。
 2. **費用**　`billing.status` が `pending` なら精算を保留する。`reservedYen` は確保した枠、`estimatedYen` は試算がある行だけの合計。実請求の総額は `totalBilledYen` に出る。
 3. **診断**　`observations` は合成 WPF で観測できた事例の集計。デバッガを導入するかは[判断基準](../../docs/design/aws-poc.md#debugger-evidence)に沿って人が決める。
+4. **所要時間と見積との差**　確認済みの基準に対して `--operations` を付けると、試行ごとの所要時間と、同じ課題・配布版の成功分の集計を追加する。
 
 ## 1. 読み取り用の資料を揃える
 
@@ -113,3 +114,29 @@ python @inputs --expected $pin --bills "$work/bills.csv"
 | 0 | 対象分の金額が揃い、各引当内で照合できた。課題の完了や次の試行の許可は別途判断する |
 
 行番号は引当表の見出しを 1 として数える。`confirmedYen` は確認できた行の小計。`differenceFromEstimateYen` は試算と確定額が両方ある `comparedEstimates` 行だけを対象に、確定額から試算を引いた値。`differenceFromReserveYen` は全件が確定した場合の実請求総額から引当総額を引いた値。該当額を計算できない場合は `null` を返す。
+
+## 6. 回収に要した時間と見積との差を調べる
+
+第 2 節で保存した基準と同じ資料を使う。実請求の取得前でも、次の 1 行目で時間だけを確認できる。2 行目では第 3 節の確定額を加える。終了コードは第 5 節と共通。
+
+```powershell
+python @inputs --expected $pin --operations
+python @inputs --expected $pin --operations --bills "$work/bills.csv"
+```
+
+`operations.trials` は自動試行を引当表順に並べる。行番号 `ledgerRow` で元表に戻れる。旧個別試行と設定・更新費は月次精算に残し、時間の集計から外す。
+
+| 表示項目 | 読み方 |
+|---|---|
+| `beforeDispatchSeconds` | 受付から起動要求の送信記録まで。VM なし予行では `null` |
+| `dispatchToClearSeconds` | 送信記録から残存ゼロの 2 回目の確認まで。起動・操作・撤去・監視の待ち時間を含み、予行では `null` |
+| `scanGapSeconds` | 残存ゼロの 1 回目と 2 回目の間隔。30 秒未満の記録は照合で停止 |
+| `totalSeconds` / `marginSeconds` | 一時環境の削除を含む受付から完了までの時間と、30 分の回収期限までの余裕 |
+| `estimatedYen` / `reservedYen` | 試算額と予算から確保した額 |
+| `confirmedYen` / `differenceFromEstimateYen` | 当該行の確定額と、そこから試算を引いた値。未確認はどちらも `null` |
+
+`verifiedRecoveries` は、起動要求を記録し、回収と削除を照合できた件数。`launchOutcomes` はその内訳で、予行を含まない。成功の `observed`、実行失敗の `guest-failed`、応答消失・再開・中断を検証した `drill`、その他の中断 `cancelled` を区別する。録画を確認できない場合の `missing` と `unprotected` は第 2 節を参照。中断を伴う場合は中断の区分を優先し、録画の保留理由は `billing.pendingMovies` で確認する。
+
+`samples` は中断のない成功分だけを課題と配布版で分け、対象行、最短・最長秒数、確定額のある件数と差額の合計を示す。`releaseRow` はその版が最初に出る引当表の行で、予行の場合もある。別の月や別の基準で同じ番号でも、同じ版とは限らない。確定額が一部だけなら `comparedEstimates` と対象行数を併記する。請求参照、台帳の区分名、試行 ID、配布版のハッシュはこの追加集計に含めない。
+
+完了した試行の記録からは、VM が操作可能になった時刻、Spot 全体の試行数、未回収分を含む全試行数を確認できない。`bootSeconds`、`spotInterruptionRate`、`cleanupFailureRate` は `null` のままにする。回収までの秒数をそのまま課金秒数や起動時間に換算しない。
