@@ -1,0 +1,391 @@
+"""Offline reconciliation of trial receipts, charges and diagnostic samples (#50, #51, #55)."""
+
+import base64
+import csv
+import io
+import json
+import socket
+import sys
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime
+from decimal import Decimal
+from hashlib import sha256
+from pathlib import Path
+from unittest.mock import patch
+
+import machine
+import reconcile as audit
+import recovery_drill
+from authority import JST, Refused
+from automation_test import NOW, PIN
+from operator_test import example
+from trial_evidence import closed, stamp
+
+MONTH = "2027-01"
+
+
+def write(path, item):
+    path.write_text(json.dumps(item), encoding="utf-8")
+
+
+def csv_file(path, header, rows):
+    with path.open("w", newline="", encoding="utf-8-sig") as stream:
+        csv.writer(stream).writerows([header, *rows])
+    return path
+
+
+def outcome(n=1, verdict="dry-run", *, start=NOW):
+    row = dict(job=f"{n:032x}", grant=f"{n+100:032x}", release=PIN, receipt=f"{n:064x}",
+               start=start, deadline=start+1800, phase="closed", finished=start+160, deleted=start+150,
+               zeros=[start+110, start+140], charge=100, monthTotal=n*100, number=1,
+               mode="rehearsal", operation="unconfirmed", verdict=verdict, stage=None, estimate=60)
+    if verdict == "dry-run":
+        row["dry"] = True
+    elif verdict != "not-started":
+        row.update(mode="wpf", sent=start+5, operation=verdict)
+        if verdict == "guest-failed":
+            row["stage"] = "task-exit"
+        if verdict == "unconfirmed":
+            row.update(cancelled=start+40, drill=dict(discarded=start+8, bound=start+11, verified=start+13,
+                       binding="f"*64, abnormal=False, at=start+51, reason="stopped"))
+    return row
+
+
+class LocalRecords(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.folder = Path(temp.name).resolve()
+        self.ledger = self.folder / "ledger.csv"
+        self.reports = self.folder / "notes.txt"
+        self.sheet = []
+        self.manual = []
+        for target in ((socket.socket, "connect"), (machine, "Agent"), (machine, "record")):
+            guard = patch.object(*target, side_effect=AssertionError("offline"))
+            guard.start()
+            self.addCleanup(guard.stop)
+
+    def artifact(self, n, suffix):
+        return self.folder / f"{n:032x}.{suffix}"
+
+    def add(self, kind, pilot=False, **changes):
+        n = 1 + sum(bool(item[1]) for item in self.sheet)
+        row = outcome(n, kind, start=changes.pop("start", NOW+(n-1)*300))
+        row.update(changes)
+        request = {k: row[k] for k in ("job", "grant", "release")}
+        write(self.artifact(n, "json"), request)
+        if pilot or "drill" in row:
+            write(self.artifact(n, "submit-once"), request)
+        if "drill" in row:
+            for i, suffix in enumerate(("restart-at", "stop-once"), 1):
+                snap = recovery_drill.snapshot(request, row)
+                mark = dict(process=i, at=row["start"]+i+20, nonce=f"{i:032x}", snapshot=snap)
+                if pilot:
+                    mark.update(run=mark.pop("nonce"), snap=mark.pop("snapshot"))
+                    snap["jobHash"] = snap.pop("request")
+                    del snap["charge"], snap["monthTotal"]
+                write(self.artifact(n, suffix), mark)
+        if kind == "observed":
+            proof = example()
+            images = self.folder / row["job"]
+            images.mkdir()
+            write(images / "proof.json", dict(job=row["job"], receipt=row["receipt"], steps=proof["steps"]))
+            frames = [base64.b64decode(frame) for frame in proof["frames"]]
+            for i, data in enumerate(frames, 1):
+                (images / f"{i}.png").write_bytes(data)
+            if pilot:
+                write(self.artifact(n, "frames.json"), dict(receipt=row["receipt"], steps=proof["steps"],
+                      frames=[sha256(frame).hexdigest() for frame in frames]))
+        note = row.copy()
+        if pilot:
+            if kind == "not-started":
+                note.pop("zeros")
+            note.pop("drill", None)
+            row["sendIntent"] = "sent" in row
+            for key in request:
+                del row[key]
+        write(self.artifact(n, "outcome.json"), row)
+        token = sha256(machine.note(note).encode("utf-8")).hexdigest()
+        self.artifact(n, "reported").write_text("\n"+token+"\n", encoding="ascii")
+        with self.reports.open("a", encoding="ascii") as stream:
+            print(token, file=stream)
+        self.sheet.append([f"run{n}", stamp(row["start"]), stamp(row["finished"]),
+                           "あり" if "sent" in row else "なし", row["verdict"], "30", "60", "100",
+                           str(row["monthTotal"]), "", ""])
+        csv_file(self.ledger, audit.LEDGER, self.sheet)
+        return row
+
+    def check(self, **options):
+        return audit.reconcile(MONTH, self.folder, self.reports, self.ledger, self.manual, **options)
+
+    def test_g1_pilot_and_current_dry_guest_failure_observation_and_restart_are_separate(self):
+        for pilot in (True, False):
+            for kind in ("not-started", "guest-failed", "observed", "dry-run", "unconfirmed"):
+                self.add(kind, pilot)
+        result = self.check()
+        self.assertEqual((4, 6, 2), (result["rehearsal"], result["launchRequests"], result["verifiedDrills"]))
+        self.assertEqual(2, result["observations"]["unclassifiedRuns"])
+        self.assertEqual(2, result["observations"]["hostOrGuestFailures"])
+        self.assertEqual(2, result["observations"]["interrupted"])
+        self.assertEqual(1000, result["billing"]["reservedYen"])
+
+    def test_g1_thirty_seconds_apart_launch_before_ten_minutes_finish_before_thirty(self):
+        row = outcome(1, "guest-failed")
+        row.update(zeros=[NOW+600, NOW+630], deleted=NOW+650, finished=NOW+1799, sent=NOW+599)
+        closed(row)
+        closed(dict(row, zeros=[NOW+600, NOW+631]))
+        for invalid in (dict(zeros=[NOW+600, NOW+629]), dict(finished=NOW+1800),
+                        dict(sent=NOW+600), dict(zeros=[NOW+600, NOW+651]), dict(deadline=NOW+1801)):
+            with self.subTest(invalid=invalid), self.assertRaises(Refused):
+                closed(dict(row, **invalid))
+
+    def test_g1_japan_month_includes_midnight_and_excludes_previous_second(self):
+        start = int(datetime(2027, 1, 1, tzinfo=JST).timestamp())
+        self.add("dry-run", start=start)
+        self.assertEqual(1, self.check()["rehearsal"])
+        with self.assertRaises(Refused):
+            audit.reconcile("2026-12", self.folder, self.reports, self.ledger, [])
+        self.assertTrue(stamp(start-1).startswith("2026-12"))
+
+    def test_g1_overlapping_windows_are_not_independent(self):
+        self.add("dry-run")
+        self.add("guest-failed", start=NOW+159)
+        with self.assertRaisesRegex(Refused, "overlap"):
+            self.check()
+
+    def test_g1_current_preflight_refusal_is_not_a_successful_rehearsal(self):
+        self.add("not-started", fault="recovery-assume-denied", verdict="recovery-assume-denied")
+        self.assertEqual({"recovery-assume-denied": 1}, self.check()["outcomes"])
+
+    def test_g1_earlier_manual_proof_and_overhead_are_not_automated_operations(self):
+        manual = self.folder / "old.json"
+        self.manual.append(manual)
+        fields = dict(trial="fixture", stage="recorded", sentOnce=True, verified=True, terminated=True,
+                      submitted="2027-01-01T15:00:00+00:00", started="2027-01-02T00:00:30+09:00",
+                      ended="2027-01-02T00:02:00+09:00", elapsed=90, observations=[
+                          "2027-01-02T00:01:00+09:00", "2027-01-02T00:01:30+09:00"],
+                      actual="pending", workflowErrors=0, outcome="failed", template=PIN, reservedJPY=40)
+        write(manual, fields)
+        self.sheet.extend([["個別試行1回", "", "", "", "", "", "40", "40", "40", "", ""],
+                           ["setup", "", "", "", "", "", "", "20", "60", "", ""]])
+        self.add("dry-run", monthTotal=160)
+        result = self.check()
+        self.assertEqual((40, 20, 100), (result["manualReservedYen"], result["overheadReservedYen"],
+                                       result["automatedReservedYen"]))
+        for change in (dict(elapsed=91), dict(verified=False), dict(submitted="2027-01-01T15:00:00"),
+                       dict(submissionCount=2), dict(reservedJPY=41), dict(terminated=False),
+                       dict(priorPendingJPY=0, sumReservedJPY=40, remainingJPY=3000)):
+            write(manual, dict(fields, **change))
+            with self.subTest(change=change), self.assertRaises(Refused):
+                self.check()
+
+    def test_g2_original_sheet_must_be_complete_and_unsettled(self):
+        self.add("dry-run")
+        for column, fake in enumerate(("", "", "", "あり", "observed", "31", "59", "99", "99", "0")):
+            item = self.sheet[0].copy()
+            item[column] = fake
+            csv_file(self.ledger, audit.LEDGER, [item])
+            with self.subTest(column=column), self.assertRaises(Refused):
+                self.check()
+        for invalid in ([], self.sheet*2):
+            csv_file(self.ledger, audit.LEDGER, invalid)
+            with self.assertRaises(Refused):
+                self.check()
+
+    def test_g3_only_checked_observations_can_enter_the_assessment(self):
+        self.add("guest-failed")
+        self.add("observed")
+        basis = self.check()["basis"]
+        cases = csv_file(self.folder / "cases.csv", audit.CASES, [[MONTH, "run2", "save", "観測で判断"]])
+        with self.assertRaisesRegex(Refused, "unverified-basis"):
+            self.check(cases=cases)
+        self.assertEqual(1, self.check(expected=basis, cases=cases)["observations"]["determined"])
+        for invalid in (["2026-12", "run2", "save", "値が不足"], [MONTH, "run1", "save", "値が不足"],
+                        [MONTH, "run2", "", "値が不足"], [MONTH, "run2", "save", "unsure"]):
+            csv_file(cases, audit.CASES, [invalid])
+            with self.assertRaises(Refused):
+                self.check(expected=basis, cases=cases)
+
+    def test_g4_independent_post_and_receipt_must_match_the_same_job(self):
+        a = self.add("dry-run")
+        b = self.add("guest-failed")
+        self.check()
+        for change in (dict(job=a["job"]), dict(release="c"*64), dict(receipt=a["receipt"]),
+                       dict(grant=a["grant"]), dict(stage=None), dict(hold=True), dict(extra="secret"),
+                       dict(dry=False), dict(charge=True), dict(zeros=[]), dict(phase="watching")):
+            write(self.artifact(2, "outcome.json"), dict(b, **change))
+            with self.subTest(field=list(change)), self.assertRaises(Refused):
+                self.check()
+        write(self.artifact(2, "outcome.json"), b)
+        self.reports.write_bytes(self.artifact(1, "reported").read_bytes())
+        with self.assertRaisesRegex(Refused, "ticket-report"):
+            self.check()
+
+    def test_g4_incomplete_journal_and_ambiguous_json_cannot_disappear(self):
+        self.add("dry-run")
+        extra = self.artifact(2, "submit-once")
+        write(extra, {})
+        with self.assertRaisesRegex(Refused, "orphan-journal"):
+            self.check()
+        extra.unlink()
+        self.artifact(1, "json").write_text('{"job":"a","job":"b"}', encoding="ascii")
+        with self.assertRaisesRegex(Refused, "duplicate-field"):
+            self.check()
+
+    def test_g4_pilot_image_sequence_and_inventory_must_agree(self):
+        self.add("observed", pilot=True)
+        self.check()
+        file = self.artifact(1, "frames.json")
+        original = file.read_bytes()
+        inventory = json.loads(original)
+        inventory["frames"].reverse()
+        write(file, inventory)
+        with self.assertRaisesRegex(Refused, "image-inventory"):
+            self.check()
+        file.write_bytes(original)
+        proof = self.folder / f"{1:032x}" / "proof.json"
+        write(proof, dict(json.loads(proof.read_bytes()), receipt="f"*64))
+        with self.assertRaisesRegex(Refused, "image-proof"):
+            self.check()
+
+    def test_g4_unreadable_frame_is_not_a_diagnostic_sample(self):
+        row = self.add("observed")
+        (self.folder / row["job"] / "4.png").write_bytes(b"not a valid image")
+        with self.assertRaisesRegex(Refused, "image-content"):
+            self.check()
+
+    def test_g4_repeat_receipt_refused_even_with_matching_notes(self):
+        self.add("dry-run")
+        self.add("not-started", receipt=f"{1:064x}")
+        with self.assertRaisesRegex(Refused, "duplicate-trial"):
+            self.check()
+
+    def test_g4_repeat_slot_refused_even_with_matching_notes(self):
+        first = self.add("dry-run")
+        self.add("not-started", grant=first["grant"])
+        with self.assertRaisesRegex(Refused, "duplicate-trial"):
+            self.check()
+
+    def test_g4_cannot_strip_drill_or_inherit_rehearsal_from_another_release(self):
+        self.add("dry-run")
+        row = self.add("unconfirmed", pilot=True, release="a"*64)
+        with self.assertRaisesRegex(Refused, "drill-rehearsal"):
+            self.check()
+        row.pop("drill")
+        write(self.artifact(2, "outcome.json"), row)
+        with self.assertRaisesRegex(Refused, "drill-markers"):
+            self.check()
+
+    def test_g4_restart_must_follow_verification_and_precede_stop(self):
+        self.add("dry-run")
+        self.add("unconfirmed")
+        self.check()
+        mark = self.artifact(2, "stop-once")
+        before = json.loads(self.artifact(2, "restart-at").read_bytes())
+        after = json.loads(mark.read_bytes())
+        for invalid in (dict(process=before["process"]), dict(nonce=before["nonce"]),
+                        dict(at=NOW+341), dict(snapshot=dict(after["snapshot"], binding="1"*64))):
+            write(mark, dict(after, **invalid))
+            with self.subTest(field=list(invalid)), self.assertRaises(Refused):
+                self.check()
+
+    def test_g4_pinned_basis_detects_changes_outside_the_reported_fields(self):
+        row = self.add("dry-run")
+        basis = self.check()["basis"]
+        write(self.artifact(1, "outcome.json"), dict(row, deleted=row["deleted"]-1))
+        with self.assertRaisesRegex(Refused, "basis-changed"):
+            self.check(expected=basis)
+
+    def cli(self, code, *options):
+        args = ["reconcile", "--jobs", str(self.folder), "--month", MONTH,
+                "--reports", str(self.reports), "--ledger", str(self.ledger), *map(str, options)]
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(sys, "argv", args), redirect_stdout(out), redirect_stderr(err):
+            self.assertEqual(code, audit.main())
+        text = out.getvalue() + err.getvalue()
+        for private in ("secret", str(self.folder), PIN, f"{1:032x}"):
+            self.assertNotIn(private, text)
+        if code == 2:
+            self.assertEqual("", out.getvalue())
+            self.assertRegex(err.getvalue(), "^HOLD [a-z-]+\n$")
+        else:
+            return json.loads(out.getvalue())
+
+    def test_g5_pending_matched_over_and_invalid_are_private_and_read_only(self):
+        self.add("dry-run")
+        original = {p: p.read_bytes() for p in self.folder.iterdir()}
+        basis = self.cli(3)["basis"]
+        bills = self.folder / "secret.csv"
+        for amount, code in (("", 3), ("0", 0), ("100.00000001", 1), ("=secret", 2)):
+            csv_file(bills, audit.BILLS, [[MONTH, "run1", "試験", "secret", amount]])
+            snapshot = bills.read_bytes()
+            self.cli(code, "--expected", basis, "--bills", bills)
+            self.assertEqual(snapshot, bills.read_bytes())
+        bills.unlink()
+        self.cli(2, "--expected", basis, "--bills", bills)
+        self.assertEqual(original, {p: p.read_bytes() for p in self.folder.iterdir()})
+
+
+class AllocationAndCauses(unittest.TestCase):
+    costs = {"setup": (10, None), "vm": (100, 80)}
+
+    def test_g2_unknown_zero_excluded_and_unallocated_are_distinct(self):
+        bills = [[MONTH, "setup", "試験", "", ""], [MONTH, "", "対象外", "other", "1000"]]
+        result = audit.settle(MONTH, self.costs, bills)
+        self.assertEqual((2, None, None), (result["unknownRows"], result["confirmedYen"], result["totalBilledYen"]))
+        self.assertEqual([2, 3], result["unknownLedgerRows"])
+        self.assertEqual((1, 80), (result["estimatedRows"], result["estimatedYen"]))
+        self.assertEqual(1, result["excluded"])
+        bills[0][-2:] = ["a", "0"]
+        bills.append([MONTH, "vm", "試験", "b", "75.50"])
+        result = audit.settle(MONTH, self.costs, bills)
+        self.assertEqual(Decimal("75.5"), result["totalBilledYen"])
+        self.assertEqual(Decimal("-4.5"), result["differenceFromEstimateYen"])
+        self.assertEqual(Decimal("-34.5"), result["differenceFromReserveYen"])
+        result = audit.settle(MONTH, self.costs, bills + [[MONTH, "", "帰属未確認", "c", ""]])
+        self.assertEqual("pending", result["status"])
+        self.assertIsNone(result["totalBilledYen"])
+
+    def test_g2_excess_is_not_offset_by_another_allocation(self):
+        result = audit.settle(MONTH, self.costs, [
+            [MONTH, "setup", "試験", "ref1", "0"], [MONTH, "vm", "試験", "ref2", "101"]])
+        self.assertEqual([3], result["overLedgerRows"])
+        self.assertEqual("over-reservation", result["status"])
+
+    def test_g2_negative_duplicate_foreign_and_unattributed_amounts_cannot_settle(self):
+        entry = [MONTH, "setup", "試験", "a", "0"]
+        invalid = [
+            [MONTH, "vm", "試験", "A", "0"], [MONTH, "setup", "試験", "b", "1"],
+            [MONTH, "vm", "対象外", "c", "8"], [MONTH, "", "帰属未確認", "d", "7"],
+            ["2026-12", "vm", "試験", "e", "4"], [MONTH, "unknown", "試験", "f", "3"],
+            [MONTH, "vm", "試験", "", "0"],
+        ]
+        for text in ("-1", "1.000000001", "1e3", "1000000001", "NaN", " ", "0円", "1,000"):
+            invalid.append([MONTH, "vm", "試験", "g", text])
+        for item in invalid:
+            with self.subTest(item=item), self.assertRaises(Refused):
+                audit.settle(MONTH, self.costs, [entry, item])
+        self.assertEqual(1_000_000_000, audit.yen("1000000000"))
+
+    def test_g3_cause_retries_missing_conflicting_and_actionable_gaps(self):
+        runs = {i: dict(operation="observed") for i in range(9)}
+        cases = [["a", "観測で判断"], ["A", "観測で判断"], ["b", "記録不足"], ["c", "値が不足"],
+                 ["c", "順序が不足"], ["d", "観測で判断"], ["d", "値が不足"], ["e", "順序が不足"]]
+        rows = [[MONTH, i, *item] for i, item in enumerate(cases)]
+        self.assertEqual(dict(observedRuns=9, unclassifiedRuns=1, hostOrGuestFailures=0, interrupted=0,
+                              distinctAssessedCauses=3, determined=1, needFurtherObservation=2,
+                              conflictingCauses=1, incompleteCauses=1), audit.observations(MONTH, runs, rows))
+        with self.assertRaises(Refused):
+            audit.observations(MONTH, runs, rows + [rows[0]])
+
+    def test_g3_cancelled_after_an_observation_stays_out_of_the_sample(self):
+        runs = {"late": dict(operation="observed", cancelled=NOW)}
+        self.assertEqual(0, audit.observations(MONTH, runs, [])["observedRuns"])
+        with self.assertRaises(Refused):
+            audit.observations(MONTH, runs, [[MONTH, "late", "save", "観測で判断"]])
+
+
+if __name__ == "__main__":
+    unittest.main()
