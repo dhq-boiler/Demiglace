@@ -134,13 +134,74 @@ class LocalRecords(unittest.TestCase):
     def check(self, **options):
         return audit.reconcile(MONTH, self.folder, self.reports, self.ledger, self.manual, **options)
 
+    @staticmethod
+    def diagnostic():
+        return dict(taskObserved=True, checkpoint="receipt", exitCode="00000000", runtime=runtime(),
+                    observation=observation(process="seen", processExit="00000000", reason="none"))
+
     def review_samples(self, **changes):
         self.add("dry-run", pilot=True)
-        detail = dict(taskObserved=True, checkpoint="receipt", exitCode="00000000", runtime=runtime(),
-                      observation=observation(process="seen", processExit="00000000", reason="none"))
-        self.add("observed", pilot=True, diagnostic=detail, **changes)
+        self.add("observed", pilot=True, diagnostic=self.diagnostic(), **changes)
         self.add("dry-run")
         self.add("unconfirmed", pilot=True)
+
+    def debugger_samples(self, release="c"*64, issue=54):
+        self.review_samples()
+        self.add("guest-failed")
+        self.add("observed", issue=issue, release=release, diagnostic=self.diagnostic())
+        self.causes = [[MONTH, "run2", "secret", "観測で判断"], [MONTH, "run6", "SECRET", "観測で判断"]]
+        return csv_file(self.folder / "cases.csv", audit.CASES, self.causes)
+
+    def test_review_55_g1_g2_two_verified_captures_count_as_one_cause(self):
+        cases = self.debugger_samples()
+        with patch.object(machine, "playback") as playback:
+            baseline = self.check()
+            playback.reset_mock()
+            data = self.cli(0, "--review-55", "--expected", baseline["basis"], "--cases", cases)
+            playback.assert_called_once()
+        self.assertEqual([50, 54], [row["issue"] for row in data["captures"]])
+        self.assertEqual([0, 8], [row["videoFrames"] for row in data["captures"]])
+        self.assertTrue(all(row["frames"] == 4 and row["stepsMs"] == [210, 470, 690, 760, 770]
+                            for row in data["captures"]))
+        self.assertEqual(dict(observedRuns=2, unclassifiedRuns=0, hostOrGuestFailures=1, interrupted=1,
+                              distinctAssessedCauses=1, determined=1, needFurtherObservation=0,
+                              conflictingCauses=0, incompleteCauses=0), data["observations"])
+        self.assertNotIn("billing", data)
+        self.assertNotIn("SECRET", json.dumps(data))
+        self.assertEqual("pending", baseline["billing"]["status"])
+
+    def test_review_55_g3_missing_conflicting_multiple_or_invalid_causes_cannot_justify_deferral(self):
+        cases = self.debugger_samples()
+        a, b = self.causes
+        with patch.object(machine, "playback"):
+            pin = self.check()["basis"]
+            for rows in ([a], [a, a], [a, [*b[:2], "other", b[3]]],
+                         [a, [*b[:3], "記録不足"]], [a, [*b[:3], "値が不足"]], [a, [*b[:3], "順序が不足"]],
+                         [a, [MONTH, "run4", *b[2:]]], [a, [MONTH, "run5", *b[2:]]]):
+                with self.subTest(rows=rows):
+                    csv_file(cases, audit.CASES, rows)
+                    self.cli(2, "--review-55", "--expected", pin, "--cases", cases)
+
+    def test_review_55_g4_only_checked_inputs_and_the_reviewed_pair_are_accepted(self):
+        cases = self.debugger_samples()
+        with patch.object(machine, "playback"):
+            pin = self.check()["basis"]
+            for args in (["--expected", pin], ["--cases", cases], ["--expected", "0"*64, "--cases", cases],
+                         ["--expected", pin, "--cases", cases, "--operations"],
+                         ["--expected", pin, "--cases", cases, "--review-50"],
+                         ["--expected", pin, "--cases", cases, "--bills", self.ledger]):
+                self.cli(2, "--review-55", *args)
+            (self.folder / f"{6:032x}/capture.mp4").write_bytes(b"changed")
+            self.cli(2, "--review-55", "--expected", pin, "--cases", cases)
+
+    def test_review_55_g4_same_release_is_not_the_two_distinct_fixtures(self):
+        cases = self.debugger_samples(release=PIN)
+        with patch.object(machine, "playback"):
+            self.cli(2, "--review-55", "--expected", self.check()["basis"], "--cases", cases)
+
+    def test_review_55_g4_two_still_image_trials_cannot_substitute_for_the_movie(self):
+        cases = self.debugger_samples(issue=None)
+        self.cli(2, "--review-55", "--expected", self.check()["basis"], "--cases", cases)
 
     def test_review_50_g1_g2_g5_numeric_projection_is_bound_to_save_and_interruption_only(self):
         self.review_samples()

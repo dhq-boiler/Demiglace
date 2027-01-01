@@ -115,6 +115,21 @@ python -B -X utf8 ops/development_review_test.py 50
 
 原因には英数字と `_`、`-` の 64 文字以内の別名を使う。判断は `観測で判断`、`値が不足`、`順序が不足`、`記録不足` のいずれか。原因を特定できない場合は行を省く。同じ原因の再試行は 1 件とし、判断可能と情報不足が衝突した場合は再確認に回す。記録不足しかない原因、衝突、未分類は判定数から除く。`task-exit` の一致だけでは同一原因と判定できない。
 
+### #55 の導入判断を再検査する
+
+2027 年 1 月の判断に用いた 2 回の保存操作を、手順 2 の照合基準と元の原因表で再確認する。#50 と #54 は配布版が異なる。同じ例外を観測した 2 回を 1 原因として扱う根拠と再検討条件は[導入判断](../../docs/design/aws-poc.md#debugger-evidence)に記録した。
+
+```powershell
+$pin = (Get-Content -LiteralPath "$work/basis.sha256" -Raw).Trim()
+$receipt = python @inputs --expected $pin --review-55 --cases "$work/cases.csv"
+if ($LASTEXITCODE -ne 0) { throw '診断記録の照合を停止' }
+$expected = Get-Content -LiteralPath docs/review-55-receipt.json -Raw
+if (($receipt -join "`n") -cne $expected.TrimEnd()) { throw '審査資料が不一致' }
+python -B -X utf8 ops/development_review_test.py 55
+```
+
+原因表は人が確認する入力で、照合基準の対象外。各回の記録と対照し、両方が同じ原因で「観測で判断」の場合だけ審査資料を出力する。片方の記録不足、別原因、値や順序の不足、未分類があれば停止する。通常の集計ではこれらの事例も区別して記録できる。試行名、原因の別名、金額、原本は審査資料に含めない。終了コード 0 は技術資料の生成成功だけを示す。
+
 ## 5. 再照合と停止時の対応
 
 ```powershell

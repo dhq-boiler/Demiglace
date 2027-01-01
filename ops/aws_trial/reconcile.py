@@ -210,6 +210,22 @@ def observations(period, runs, cases):
     )
 
 
+def verified_save(row, timings):
+    detail = row.get("diagnostic", {})
+    observation = detail.get("observation", {})
+    require(detail.get("taskObserved") is True and detail.get("checkpoint") == "receipt"
+            and detail.get("exitCode") == observation.get("processExit") == "00000000"
+            and observation.get("session") == "same" and observation.get("process") == "seen"
+            and detail.get("runtime", {}).get("history") == "restored", "review-diagnostic")
+    capture = timings[row["job"]][0]
+    require(capture, "review-missing")
+    steps, frame_count = capture
+    return dict(frames=frame_count,
+                stepsMs=[steps[k] for k in ("covered", "before", "invoked", "observed", "end")],
+                taskExit=int(detail["exitCode"], 16), processExit=int(observation["processExit"], 16),
+                restored=int(detail["runtime"]["history"] == "restored"))
+
+
 def technical_receipt(jobs, timings):
     """Reduce verified #50 records to counts and relative timings for the technical review."""
     rows = [r for r in jobs if r.get("issue", 50) == 50]
@@ -222,17 +238,9 @@ def technical_receipt(jobs, timings):
         require(index > 0 and rows[index-1]["verdict"] == "dry-run"
                 and rows[index-1]["release"] == row["release"]
                 and rows[index-1]["grant"] != row["grant"], "review-rehearsal")
-    detail = save.get("diagnostic", {})
-    observation = detail.get("observation", {})
-    require(detail.get("taskObserved") is True and detail.get("checkpoint") == "receipt"
-            and detail.get("exitCode") == observation.get("processExit") == "00000000"
-            and observation.get("session") == "same" and observation.get("process") == "seen"
-            and detail.get("runtime", {}).get("history") == "restored", "review-diagnostic")
-    capture = timings[save["job"]][0]
     restart = timings[drill["job"]][1]
     report = drill["drill"]
-    require(capture and restart and drill["verdict"] == "unconfirmed", "review-missing")
-    steps, frame_count = capture
+    require(restart and drill["verdict"] == "unconfirmed", "review-missing")
 
     def cleanup(row):
         start = row["start"]
@@ -245,10 +253,7 @@ def technical_receipt(jobs, timings):
         rehearsals=sum(r["mode"] == "rehearsal" for r in rows),
         failures=sum(r["operation"] == "guest-failed" for r in rows),
         saves=len(saves), drills=len(drills),
-        save=dict(cleanup(save), frames=frame_count,
-                  stepsMs=[steps[k] for k in ("covered", "before", "invoked", "observed", "end")],
-                  taskExit=int(detail["exitCode"], 16), processExit=int(observation["processExit"], 16),
-                  restored=int(detail["runtime"]["history"] == "restored")),
+        save=dict(cleanup(save), **verified_save(save, timings)),
         recovery=dict(cleanup(drill), restart=restart, stopped=drill["cancelled"]-drill["start"],
                       discarded=report["discarded"]-drill["start"], bound=report["bound"]-drill["start"],
                       verified=report["verified"]-drill["start"], cleanupIntent=report["at"]-drill["start"],
@@ -256,12 +261,35 @@ def technical_receipt(jobs, timings):
     )
 
 
+def debugger_receipt(period, runs, cases, timings, manual_count):
+    """Only the two reviewed synthetic saves support the decision in #55."""
+    counts = observations(period, runs, cases)
+    # An incomplete retry can share a cause with a diagnosed run without being evidence itself.
+    require(counts["observedRuns"] == 2 and counts["unclassifiedRuns"] == 0
+            and all(case[3] == "観測で判断" for case in cases)
+            and counts["determined"] == counts["distinctAssessedCauses"] == 1
+            and not (counts["incompleteCauses"] or counts["conflictingCauses"]), "review-causes")
+    first, second = sorted((r for r in runs.values() if observed(r)), key=lambda r: r.get("issue", 50))
+    require(first.get("issue", 50) == 50 and second.get("issue") == 54 and
+            first["release"] != second["release"], "review-versions")
+    captures = []
+    for row in (first, second):
+        captures.append(dict(verified_save(row, timings), issue=row.get("issue", 50),
+                             videoFrames=row.get("movie", {}).get("frames", 0)))
+    return dict(schema=1, issue=55, observations=counts, captures=captures,
+                manualTrials=manual_count, automatedTrials=len(runs),
+                rehearsals=sum(r["mode"] == "rehearsal" for r in runs.values()))
+
+
 def reconcile(period, folder, reports, ledger, manual, *, expected=None, bills=None, cases=None, operations=False,
-              review_50=False):
+              review_50=False, review_55=False):
     require(re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", period), "month")
     if review_50:
         require(expected is not None and bills is None and cases is None and not operations, "review-options")
-    timings = {} if review_50 else None
+    if review_55:
+        require(not review_50 and expected is not None and cases is not None
+                and bills is None and not operations, "review-options")
+    timings = {} if review_50 or review_55 else None
     jobs, pins = trials(folder, period, reports, timings=timings)
     previous = sorted(manual_trial(f, period) for f in manual)
     sheet = table(ledger, LEDGER)
@@ -273,6 +301,8 @@ def reconcile(period, folder, reports, ledger, manual, *, expected=None, bills=N
         require(re.fullmatch(SHA, expected) and expected == basis, "basis-changed")
     if review_50:
         return technical_receipt(jobs, timings)
+    if review_55:
+        return debugger_receipt(period, runs, table(cases, CASES), timings, len(previous))
     manual_reserve = sum(p.reserve for p in previous)
     automatic_reserve = sum(r["charge"] for r in jobs)
     pending = [
@@ -309,16 +339,18 @@ def main():
                         help="compare verified time and cost by trial and release (requires --expected)")
     parser.add_argument("--review-50", action="store_true",
                         help="only #50 technical evidence, no billing verdict (requires --expected)")
+    parser.add_argument("--review-55", action="store_true",
+                        help="only #55 debugger evidence, no billing verdict (requires --expected and --cases)")
     args = parser.parse_args()
     try:
         result = reconcile(args.month, args.jobs, args.reports, args.ledger, args.manual,
                            expected=args.expected, bills=args.bills, cases=args.cases, operations=args.operations,
-                           review_50=args.review_50)
+                           review_50=args.review_50, review_55=args.review_55)
     except Exception as exc:  # Filenames, billing rows and raw SDK diagnostics stay local.
         print("HOLD", str(exc) if isinstance(exc, Refused) else "invalid-input", file=sys.stderr)
         return 2
     print(json.dumps(result, sort_keys=True, indent=2, default=lambda v: format(v, "f")))
-    if args.review_50:
+    if args.review_50 or args.review_55:
         return 0
     return {"matched": 0, "over-reservation": 1, "pending": 3}[result["billing"]["status"]]
 

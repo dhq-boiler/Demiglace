@@ -1,0 +1,50 @@
+{
+  "automatedTrials": 15,
+  "captures": [
+    {
+      "frames": 4,
+      "issue": 50,
+      "processExit": 0,
+      "restored": 1,
+      "stepsMs": [
+        2163,
+        2476,
+        3133,
+        9923,
+        10318
+      ],
+      "taskExit": 0,
+      "videoFrames": 0
+    },
+    {
+      "frames": 4,
+      "issue": 54,
+      "processExit": 0,
+      "restored": 1,
+      "stepsMs": [
+        1510,
+        2952,
+        3758,
+        5352,
+        6310
+      ],
+      "taskExit": 0,
+      "videoFrames": 8
+    }
+  ],
+  "issue": 55,
+  "manualTrials": 2,
+  "observations": {
+    "conflictingCauses": 0,
+    "determined": 1,
+    "distinctAssessedCauses": 1,
+    "hostOrGuestFailures": 4,
+    "incompleteCauses": 0,
+    "interrupted": 1,
+    "needFurtherObservation": 0,
+    "observedRuns": 2,
+    "unclassifiedRuns": 0
+  },
+  "rehearsals": 8,
+  "schema": 1
+}

@@ -18,6 +18,7 @@ def stage(target):
             *(['bin'] if name=='src' else [])))
     for name in ('ops/workspace_display_ux.cjs','docs/design/duties.md',
                  'docs/review-50-receipt.json',
+                 'docs/review-55-receipt.json','docs/design/aws-poc.md',
                  'docs/review-174-receipt.json',
                  'ops/ai_transfer_ux.cjs',
                  'ops/service_management_ux.cjs',
@@ -102,6 +103,8 @@ def stage(target):
     check_implementations(suite,read_catalog(raw))
     from review_50_test import read_receipt
     read_receipt(suite)
+    from review_55_test import read_receipt as read_debugger_receipt
+    read_debugger_receipt(suite)
     return fingerprint(suite)
 
 
