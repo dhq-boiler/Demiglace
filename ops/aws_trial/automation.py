@@ -1,6 +1,7 @@
 """The AWS guardian owns cleanup. Workers cannot advance a job from a recorded send intent."""
 
 from authority import Contended, Refused, require
+from botocore import exceptions as sdk
 
 PREPARE_UNTIL = 240
 LAUNCH_UNTIL = 600
@@ -66,6 +67,71 @@ def hold(trial, row, reason):
     return "hold"
 
 
+def check_failure(step, exc):
+    # Exception messages can contain account identifiers, request parameters and SDK responses.
+    if isinstance(exc, Refused) and str(exc) in ("recovery-policy", "occupied", "foreign-interface"):
+        return str(exc), False
+    if isinstance(exc, (TimeoutError, ConnectionError, sdk.ConnectionError, sdk.HTTPClientError)):
+        return step + "-unavailable", True
+    if isinstance(exc, sdk.ClientError):
+        code = exc.response.get("Error", {}).get("Code")
+        status = exc.response.get("ResponseMetadata", {}).get("HTTPStatusCode")
+        if code in (
+            "AccessDenied",
+            "AccessDeniedException",
+            "UnauthorizedOperation",
+            "Client.UnauthorizedOperation",
+        ):
+            return step + "-denied", False
+        if status in (408, 429, 500, 502, 503, 504) or code in (
+            "Throttling",
+            "ThrottlingException",
+            "RequestLimitExceeded",
+            "TooManyRequestsException",
+            "RequestTimeout",
+            "RequestTimeoutException",
+            "InternalFailure",
+            "InternalError",
+            "ServiceUnavailable",
+        ):
+            return step + "-unavailable", True
+    return step + "-error", False
+
+
+def preflight(trial, cloud, row, network):
+    def drain(reason):
+        trial.update(row, phase="draining", network=network, fault=reason)
+        return "wait"
+
+    candidate = dict(row, network=network)
+    cutoff = row["start"] + LAUNCH_UNTIL
+    if trial.now() >= cutoff:
+        return drain(row.get("lastCheck", "preflight-timeout"))
+    for step, check in (
+        ("inventory", cloud.inventory),
+        ("recovery-simulation", cloud.check_reaper_policy),
+        ("recovery-assume", cloud.check_reaper_session),
+    ):
+        try:
+            result = check(candidate)
+            if step == "inventory":
+                require(result[0] == "absent", "occupied")
+        except Contended:
+            raise
+        except Exception as exc:  # noqa: BLE001 - Only transient reads may be repeated before the cutoff.
+            reason, temporary = check_failure(step, exc)
+            if not temporary or trial.now() >= cutoff:
+                return drain(reason)
+            if row.get("lastCheck") != reason:
+                trial.update(row, lastCheck=reason)
+            return "wait"
+        checked = trial.now()
+        if checked >= cutoff:
+            return drain("preflight-timeout")
+    trial.update(row, protect=True, phase="armed", network=network, armed=checked)
+    return "launch"
+
+
 def preparing(trial, cloud, row, elapsed, authorized):
     if row["phase"] in ("booked", "planning"):
         if not authorized or elapsed >= PREPARE_UNTIL or row.get("fault"):
@@ -86,12 +152,10 @@ def preparing(trial, cloud, row, elapsed, authorized):
         if status == "failed" or trial.now() >= row["deadline"]:
             return hold(trial, row, "stack-" + status)
         return "wait"
-    if not authorized or trial.now() - row["start"] >= LAUNCH_UNTIL or row.get("fault") or row.get("hold"):
+    if not authorized or row.get("fault") or row.get("hold"):
         trial.update(row, phase="draining", network=network)
         return "wait"
-    require(cloud.inventory(dict(row, network=network))[0] == "absent", "occupied")
-    trial.update(row, protect=True, phase="armed", network=network, armed=trial.now())
-    return "launch"
+    return preflight(trial, cloud, row, network)
 
 
 def request_delete(trial, cloud, row, rollback=False):
@@ -244,4 +308,6 @@ def work(trial, cloud, step):
         # After a send intent, only the observer can resolve the outcome.
         if row["phase"] in ("planning", "preflight", "armed"):
             reason = str(exc) if isinstance(exc, Refused) else "preflight-error"
+            if step == "launch" and isinstance(exc, sdk.ClientError) and exc.operation_name == "AssumeRole":
+                reason, _ = check_failure("launch-assume", exc)
             trial.update(row, fault=reason)

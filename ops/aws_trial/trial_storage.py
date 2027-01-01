@@ -146,6 +146,8 @@ class Storage:
                 "plan",
                 "stack",
                 "network",
+                "lastCheck",
+                "fault",
                 "sent",
                 "spec",
                 "ids",

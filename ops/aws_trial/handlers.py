@@ -50,6 +50,7 @@ def result(row):
             "hold",
             "cancelled",
             "fault",
+            "lastCheck",
             "sent",
             "dry",
         )

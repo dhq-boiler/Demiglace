@@ -45,6 +45,23 @@ OUTCOME = {
     "guest-failed": "合成WPFの失敗記録を確認",
     "unconfirmed": "操作未判定",
 }
+PREFLIGHT_FAILURES = {
+    "occupied": "試行前に対象資源が存在。",
+    "foreign-interface": "試行用ネットワークで想定外の接続を検出。",
+    "recovery-policy": "回収権限と対象範囲の一致を確認できず。",
+    "preflight-timeout": "起動前検査の期限（10分）に到達。",
+    "preflight-error": "起動前の処理でエラーが発生。",
+}
+for step, label in (
+    ("inventory", "残存資源の確認"),
+    ("recovery-simulation", "回収権限の検査（SimulatePrincipalPolicy）"),
+    ("recovery-assume", "監視役から回収役への切り替え（AssumeRole）"),
+    ("launch-assume", "起動役への切り替え（AssumeRole）"),
+):
+    PREFLIGHT_FAILURES[step + "-denied"] = label + "が拒否されたため、起動前に停止。"
+    PREFLIGHT_FAILURES[step + "-unavailable"] = label + "で一時障害が発生し、起動前に停止。"
+    PREFLIGHT_FAILURES[step + "-error"] = label + "でエラーが発生したため、起動前に停止。"
+
 STAGES = {
     "identity",
     "download",
@@ -212,16 +229,17 @@ def note(row):
     lines = [f"【AWS自動試験・{mode}】#50 / {job}", status]
     if row.get("dry"):
         lines.append("起動の予行を確認。実機の操作は未判定。")
-    if row.get("sent"):
-        if row.get("zeros"):
-            a, b = row["zeros"]
-            require(type(a) is int and type(b) is int and b - a >= 30, "observations")
-            lines.append(f"VM等の残存ゼロを{b - a}秒間隔で2回確認。")
-        else:
-            require(not finished, "missing-recovery")
-            lines.append("VM等の回収未確認。")
-    else:
+    elif not row.get("sent") and row.get("fault") in PREFLIGHT_FAILURES:
+        lines.append(PREFLIGHT_FAILURES[row["fault"]])
+    if not row.get("sent"):
         lines.append("VMの起動要求なし。")
+    if row.get("zeros"):
+        a, b = row["zeros"]
+        require(type(a) is int and type(b) is int and b - a >= 30, "observations")
+        lines.append(f"VM等の残存ゼロを{b - a}秒間隔で2回確認。")
+    elif row.get("sent"):
+        require(not finished, "missing-recovery")
+        lines.append("VM等の回収未確認。")
     if not finished:
         lines.append("新規試行を停止中。管理者が台帳と対象資源を照合してください。")
     elif row.get("deleted"):

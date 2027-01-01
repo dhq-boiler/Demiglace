@@ -96,19 +96,29 @@ def delegated_policy(spec, kind):
 def delegated(spec, caller, statements, extra=()):
     account = spec["account"]
     tags = ["Project", "Run", "Attempt", "Expires", *extra]
-    trust = dict(
-        StringEquals={"aws:RequestTag/Project": FEATURE},
-        StringLike={
-            "sts:RoleSessionName": "dg50-" + prefix(account) + "?" * 20,
+    tag_conditions = {
+        "StringEquals": {"aws:RequestTag/Project": FEATURE},
+        "StringLike": {
             "aws:RequestTag/Attempt": prefix(account) + "?" * 20,
+            "aws:RequestTag/Run": "?" * 32,
+            "aws:RequestTag/Expires": "?*",
+            **{"aws:RequestTag/" + key: "?*" for key in extra},
         },
-        **{"ForAllValues:StringEquals": {"aws:TagKeys": tags}},
+        "ForAllValues:StringEquals": {"aws:TagKeys": tags},
+    }
+    # TagSession does not provide sts:RoleSessionName. Both authorizations must still bind the same tags.
+    assume = {
+        **tag_conditions,
+        "StringEquals": {
+            **tag_conditions["StringEquals"],
+            "sts:RoleSessionName": "dg50-${aws:RequestTag/Attempt}",
+        },
+    }
+    principal = {"AWS": att(caller)}
+    r = role(principal, statements, assume)
+    r["Properties"]["AssumeRolePolicyDocument"]["Statement"].append(
+        {"Effect": "Allow", "Principal": principal, "Action": "sts:TagSession", "Condition": tag_conditions}
     )
-    r = role({"AWS": att(caller)}, statements, trust)
-    r["Properties"]["AssumeRolePolicyDocument"]["Statement"][0]["Action"] = [
-        "sts:AssumeRole",
-        "sts:TagSession",
-    ]
     return r
 
 

@@ -88,6 +88,12 @@ class Fixture:
         self.put("scan")
         return self.state, IDS if self.state != "absent" else None
 
+    def check_reaper_policy(self, row):
+        self.put("simulate")
+
+    def check_reaper_session(self, row):
+        self.put("assume")
+
     def stage(self, row):
         self.put("stage")
         return {"max": 1}, "pin"
@@ -310,6 +316,37 @@ class Permissions(Scenario):
 
 
 class Lifecycle(Scenario):
+    def test_g3_recheck_ten_minute_boundary_after_inventory(self):
+        self.open(mode="rehearsal")
+        self.assertEqual(self.tick(), "setup")
+        automation.work(self.trial, self.cloud, "setup")
+
+        def slow_scan(row):
+            self.clock += 1
+            return "absent", None
+
+        with patch.object(self.cloud, "inventory", side_effect=slow_scan):
+            self.assertEqual(self.tick(599), "wait")
+        row = self.trial.read()
+        self.assertEqual(row["phase"], "draining")
+        self.assertEqual(row["fault"], "preflight-timeout")
+        self.assertNotIn("armed", row)
+        self.assertNotIn("run", self.cloud.log)
+
+    def test_g2_g4_preflight_unknown_inventory_cannot_authorize_or_delete(self):
+        self.open()
+        self.assertEqual(self.tick(), "setup")
+        automation.work(self.trial, self.cloud, "setup")
+        self.cloud.lost.add("scan")
+        self.assertEqual(self.tick(56), "wait")
+        self.assertEqual(self.trial.read()["lastCheck"], "inventory-unavailable")
+        self.assertEqual(self.tick(545), "wait")
+        self.assertEqual(self.tick(1200), "hold")
+        self.assertEqual(self.trial.read()["fault"], "inventory-unavailable")
+        self.assertNotIn("run", self.cloud.log)
+        self.assertNotIn("delete", self.cloud.log)
+        self.assertEqual(self.store.get(HOME)["busy"], JOB)
+
     def test_g3_ambiguous_sends_never_repeat_and_match_the_same_resources(self):
         self.cloud.lost.update(("create", "run", "terminate", "delete"))
         self.start()
@@ -331,6 +368,8 @@ class Lifecycle(Scenario):
                 "quote",
                 "guard",
                 "create",
+                "simulate",
+                "assume",
                 "stage",
                 "guard",
                 "run",

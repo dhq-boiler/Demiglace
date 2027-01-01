@@ -125,11 +125,15 @@ def reclaim_client(row, cfg, ids):
     return session(row, cfg["REAPER"], scope(row), statements)
 
 
+PROBE_ID = "0123456789abcdef0"
+
+
 def check_reaper(row, cfg):
     iam = api("iam")
-    example = "0123456789abcdef0"
     tags = scope(row)
     for op, kind in (("TerminateInstances", "instance/i-"), ("DeleteVolume", "volume/vol-")):
+        action = "ec2:" + op
+        target = f"arn:aws:ec2:{REGION}:{cfg['ACCOUNT']}:{kind}{PROBE_ID}"
         for same in (True, False):
             ctx = {"aws:RequestedRegion": REGION}
             ctx.update({"aws:PrincipalTag/" + k: v for k, v in tags.items()})
@@ -138,16 +142,32 @@ def check_reaper(row, cfg):
                 ctx["aws:ResourceTag/Attempt"] = "other"
             resp = iam.simulate_principal_policy(
                 PolicySourceArn=cfg["REAPER"],
-                ActionNames=["ec2:" + op],
-                ResourceArns=[f"arn:aws:ec2:{REGION}:{cfg['ACCOUNT']}:{kind}{example}"],
+                ActionNames=[action],
+                ResourceArns=[target],
                 ContextEntries=[
                     {"ContextKeyName": k, "ContextKeyValues": [v], "ContextKeyType": "string"}
                     for k, v in ctx.items()
                 ],
             )
-            (verdict,) = resp["EvaluationResults"]
-            require((verdict["EvalDecision"] == "allowed") == same, "recovery-policy")
-    reclaim_client(row, cfg, {"vm": "i-" + example, "disk": "vol-" + example})
+            results = resp.get("EvaluationResults", [])
+            require(len(results) == 1 and not resp.get("IsTruncated"), "recovery-policy")
+            verdict = results[0]
+            expected = ("allowed",) if same else ("implicitDeny", "explicitDeny")
+            # The aggregate EvalResourceName may be an ARN template, not the requested resource.
+            resources = verdict.get("ResourceSpecificResults", [verdict])
+            require(
+                verdict.get("EvalActionName", "").lower() == action.lower()
+                and not verdict.get("MissingContextValues")
+                and verdict.get("EvalDecision") in expected
+                and len(resources) == 1
+                and resources[0].get("EvalResourceName") == target
+                and not resources[0].get("MissingContextValues")
+                and (
+                    "ResourceSpecificResults" not in verdict
+                    or resources[0].get("EvalResourceDecision") == verdict["EvalDecision"]
+                ),
+                "recovery-policy",
+            )
 
 
 class Cloud:
@@ -208,9 +228,13 @@ class Cloud:
                 ),
                 "foreign-interface",
             )
-            if row["phase"] == "creating":
-                check_reaper(row, self.cfg)
         return result
+
+    def check_reaper_policy(self, row):
+        check_reaper(row, self.cfg)
+
+    def check_reaper_session(self, row):
+        reclaim_client(row, self.cfg, {"vm": "i-" + PROBE_ID, "disk": "vol-" + PROBE_ID})
 
     def stage(self, row):
         require(self.identify(row)[0] == "ready" and not self.storage.keys(row), "not-pristine")

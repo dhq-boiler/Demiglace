@@ -7,6 +7,7 @@ import socket
 import unittest
 from collections import Counter
 from copy import deepcopy
+from fnmatch import fnmatchcase
 from hashlib import sha256
 from io import BytesIO
 from types import SimpleNamespace
@@ -280,6 +281,47 @@ class Infrastructure(Offline):
         self.assertNotIn("*", calls[1].kwargs["Policy"])
         with self.assertRaises(Refused):
             tc.reclaim_client(ROW, CFG, dict(ROW["ids"], vm="*"))
+
+    def test_g1_only_assume_role_can_require_a_session_name_and_both_actions_limit_tags(self):
+        sts = MagicMock()
+        sts.assume_role.return_value = {
+            "Credentials": {"AccessKeyId": "fixture", "SecretAccessKey": "fixture", "SessionToken": "fixture"}
+        }
+        with patch("trial_cloud.api", return_value=sts):
+            tc.reclaim_client(ROW, CFG, ROW["ids"])
+            tc.request_client(ROW, CFG)
+        for (role, caller), call in zip(
+            (("Reaper", "MonitorRole"), ("Launch", "SenderRole")), sts.assume_role.call_args_list, strict=True
+        ):
+            with self.subTest(role=role):
+                doc = self.res[role]["Properties"]["AssumeRolePolicyDocument"]
+                self.assertEqual(doc["Version"], "2012-10-17")
+                self.assertLessEqual(len(canonical(doc)), 2048)
+                self.assertCountEqual(
+                    [s["Action"] for s in doc["Statement"]], ["sts:AssumeRole", "sts:TagSession"]
+                )
+                tags = {item["Key"]: item["Value"] for item in call.kwargs["Tags"]}
+                self.assertEqual(call.kwargs["RoleSessionName"], "dg50-" + tags["Attempt"])
+                for statement in doc["Statement"]:
+                    self.assertEqual(statement["Principal"], {"AWS": {"Fn::GetAtt": [caller, "Arn"]}})
+                    self.assertEqual(statement["Effect"], "Allow")
+                    conditions = statement["Condition"]
+                    self.assertEqual(
+                        set(conditions), {"StringEquals", "StringLike", "ForAllValues:StringEquals"}
+                    )
+                    exact = {"aws:RequestTag/Project": cs.FEATURE}
+                    if statement["Action"] == "sts:AssumeRole":
+                        exact["sts:RoleSessionName"] = "dg50-${aws:RequestTag/Attempt}"
+                    self.assertEqual(conditions["StringEquals"], exact)
+                    self.assertCountEqual(conditions["ForAllValues:StringEquals"]["aws:TagKeys"], tags)
+                    patterns = conditions["StringLike"]
+                    self.assertEqual(set(patterns), {"aws:RequestTag/" + k for k in tags if k != "Project"})
+                    for key, pattern in patterns.items():
+                        self.assertTrue(fnmatchcase(tags[key.split("/")[1]], pattern))
+                        self.assertFalse(fnmatchcase("", pattern))
+                    self.assertFalse(fnmatchcase("f" * 32, patterns["aws:RequestTag/Attempt"]))
+                    self.assertFalse(fnmatchcase(TOKEN[:-1], patterns["aws:RequestTag/Attempt"]))
+                    self.assertFalse(fnmatchcase(TOKEN + "1", patterns["aws:RequestTag/Attempt"]))
 
 
 class StackIdentity(Offline):
@@ -635,7 +677,21 @@ class Integration(Offline):
     def evaluate(self, **args):
         self.validate("iam", "simulate_principal_policy", args)
         allow = all(x["ContextKeyValues"] != ["other"] for x in args["ContextEntries"])
-        return {"EvaluationResults": [{"EvalDecision": "allowed" if allow else "implicitDeny"}]}
+        decision = "allowed" if allow else "implicitDeny"
+        target = args["ResourceArns"][0]
+        return {
+            "EvaluationResults": [
+                {
+                    "EvalActionName": args["ActionNames"][0].lower(),
+                    "EvalResourceName": "*",
+                    "EvalDecision": decision,
+                    "ResourceSpecificResults": [
+                        {"EvalResourceName": target, "EvalResourceDecision": decision}
+                    ],
+                }
+            ],
+            "IsTruncated": False,
+        }
 
     def create_stack(self, **args):
         self.validate("cloudformation", "create_stack", args)
@@ -845,6 +901,204 @@ class Integration(Offline):
         self.assertEqual(handlers.monitor(job, CONTEXT), "done")
         self.assertEqual(Trial(self.store, JOB, PIN).read()["verdict"], "guard-inactive")
         self.cf.create_stack.assert_not_called()
+
+    def ready_for_recovery_check(self, mode="rehearsal"):
+        self.assertEqual(handlers.owner(dict(TERMS, mode=mode), CONTEXT)["grant"], APPROVAL)
+        self.assertEqual(handlers.request(REQUEST, CONTEXT)["phase"], "booked")
+        job = {"job": JOB}
+        self.assertEqual(handlers.monitor(job, CONTEXT), "setup")
+        self.assertEqual(handlers.provision(dict(job, step="setup"), CONTEXT), "observing")
+        self.clock += 56
+        return job
+
+    def test_g2_g4_g5_access_denied_after_four_simulations_drains_once_and_keeps_the_reason(self):
+        job = self.ready_for_recovery_check()
+        self.sts.assume_role.side_effect = ClientError(
+            {"Error": {"Code": "AccessDenied", "Message": "secret " + ACCOUNT}}, "AssumeRole"
+        )
+        self.assertEqual(handlers.monitor(job, CONTEXT), "wait")
+        trial = Trial(self.store, JOB, PIN)
+        self.assertEqual(self.iam.simulate_principal_policy.call_count, 4)
+        self.assertEqual(trial.read()["phase"], "draining")
+        self.assertEqual(trial.read()["fault"], "recovery-assume-denied")
+        handlers.sender(dict(job, step="launch"), CONTEXT)
+        for delay, result in [(12, "wait"), (29, "wait"), (9, "wait"), (14, "done")]:
+            self.clock += delay
+            self.assertEqual(handlers.monitor(job, CONTEXT), result)
+        summary = handlers.request(dict(REQUEST, action="status"), CONTEXT)
+        self.assertEqual(summary["phase"], "closed")
+        self.assertEqual(summary["verdict"], "recovery-assume-denied")
+        self.assertEqual(summary["zeros"][1] - summary["zeros"][0], 38)
+        receipt = json.loads(self.s3.data[(CFG["VAULT"], JOB + "/receipt.json")])
+        self.assertEqual(receipt["fault"], summary["fault"])
+        self.assertEqual(summary["receipt"], digest(receipt))
+        self.assertNotIn("secret", canonical(self.db.items))
+        self.assertNotIn("secret", canonical(receipt))
+        self.assertNotIn(ACCOUNT, canonical(summary))
+        self.assertEqual(self.store.get("control")["busy"], "")
+        self.assertEqual(self.store.get("control")["used"], 1)
+        self.sts.assume_role.assert_called_once()
+        self.ec.run_instances.assert_not_called()
+        self.cf.delete_stack.assert_called_once()
+
+    def test_g2_recovered_transport_error_can_finish_rehearsal_without_sending_a_vm_request(self):
+        job = self.ready_for_recovery_check()
+        self.sts.assume_role.side_effect = TimeoutError("private endpoint")
+        self.assertEqual(handlers.monitor(job, CONTEXT), "wait")
+        self.sts.assume_role.side_effect = None
+        self.clock += 15
+        self.assertEqual(handlers.monitor(job, CONTEXT), "launch")
+        handlers.sender(dict(job, step="launch"), CONTEXT)
+        for expected in ("wait", "wait", "done"):
+            self.clock += 30
+            self.assertEqual(handlers.monitor(job, CONTEXT), expected)
+        status = handlers.request(dict(REQUEST, action="status"), CONTEXT)
+        self.assertEqual(status["verdict"], "dry-run")
+        self.assertTrue(status["dry"])
+        self.assertNotIn("fault", status)
+        self.assertNotIn("sent", status)
+        self.assertEqual(status["lastCheck"], "recovery-assume-unavailable")
+        self.assertNotIn("private endpoint", canonical(self.db.items))
+        self.assertEqual(self.ec.run_instances.call_count, 2)
+        self.assertTrue(all(c.kwargs["DryRun"] for c in self.ec.run_instances.call_args_list))
+        self.assertEqual(
+            [c.kwargs["RoleArn"] for c in self.sts.assume_role.call_args_list],
+            [CFG["REAPER"], CFG["REAPER"], CFG["LAUNCH"]],
+        )
+        self.cf.create_stack.assert_called_once()
+        self.cf.delete_stack.assert_called_once()
+
+    def test_g2_simulation_denial_never_reaches_the_launch_worker(self):
+        job = self.ready_for_recovery_check(mode="wpf")
+        self.iam.simulate_principal_policy.side_effect = error("AccessDenied", "SimulatePrincipalPolicy")
+        self.assertEqual(handlers.monitor(job, CONTEXT), "wait")
+        row = Trial(self.store, JOB, PIN).read()
+        self.assertEqual((row["phase"], row["fault"]), ("draining", "recovery-simulation-denied"))
+        self.sts.assume_role.assert_not_called()
+        self.ec.run_instances.assert_not_called()
+
+    def test_g1_foreign_attempt_permitted_by_simulation_is_a_hard_failure(self):
+        job = self.ready_for_recovery_check()
+
+        def permit_all(**args):
+            return {
+                "EvaluationResults": [
+                    {
+                        "EvalActionName": args["ActionNames"][0],
+                        "EvalResourceName": args["ResourceArns"][0],
+                        "EvalDecision": "allowed",
+                    }
+                ]
+            }
+
+        self.iam.simulate_principal_policy.side_effect = permit_all
+        self.assertEqual(handlers.monitor(job, CONTEXT), "wait")
+        row = Trial(self.store, JOB, PIN).read()
+        self.assertEqual((row["phase"], row["fault"]), ("draining", "recovery-policy"))
+        self.assertEqual(self.iam.simulate_principal_policy.call_count, 2)
+        self.sts.assume_role.assert_not_called()
+        self.ec.run_instances.assert_not_called()
+
+    def test_g1_incomplete_or_mismatched_simulation_is_not_proof_of_isolation(self):
+        for problem in ("page", "action", "target", "extra", "missing", "decision", "unknown"):
+            with self.subTest(problem=problem):
+
+                def corrupt(problem=problem, **args):
+                    reply = self.evaluate(**args)
+                    verdict = reply["EvaluationResults"][0]
+                    if verdict["EvalDecision"] == "allowed":
+                        return reply
+                    detail = verdict["ResourceSpecificResults"][0]
+                    if problem == "page":
+                        reply["IsTruncated"] = True
+                    elif problem == "action":
+                        verdict["EvalActionName"] = "ec2:DeleteVolume"
+                    elif problem == "target":
+                        detail["EvalResourceName"] = "arn:other"
+                    elif problem == "extra":
+                        verdict["ResourceSpecificResults"].append(detail)
+                    elif problem == "missing":
+                        detail["MissingContextValues"] = ["aws:ResourceTag/Attempt"]
+                    elif problem == "decision":
+                        detail["EvalResourceDecision"] = "allowed"
+                    elif problem == "unknown":
+                        verdict["EvalDecision"] = detail["EvalResourceDecision"] = "unavailable"
+                    return reply
+
+                self.iam.simulate_principal_policy.side_effect = corrupt
+                with self.assertRaisesRegex(Refused, "^recovery-policy$"):
+                    tc.check_reaper(ROW, CFG)
+        self.sts.assume_role.assert_not_called()
+
+    def test_g2_sender_denial_is_distinct_from_monitor_denial_and_is_not_retried(self):
+        job = self.ready_for_recovery_check(mode="wpf")
+        self.assertEqual(handlers.monitor(job, CONTEXT), "launch")
+        self.sts.assume_role.side_effect = error("AccessDenied", "AssumeRole")
+        for _ in range(2):
+            self.assertEqual(handlers.sender(dict(job, step="launch"), CONTEXT), "observing")
+        row = Trial(self.store, JOB, PIN).read()
+        self.assertEqual(row["fault"], "launch-assume-denied")
+        self.assertEqual(self.sts.assume_role.call_count, 2)
+        self.assertNotIn("sent", row)
+        self.ec.run_instances.assert_not_called()
+
+    def test_g2_failed_inventory_is_recorded_but_cannot_be_counted_as_an_empty_scan(self):
+        job = self.ready_for_recovery_check()
+        self.ec.describe_snapshots.side_effect = error("UnauthorizedOperation", "DescribeSnapshots")
+        self.assertEqual(handlers.monitor(job, CONTEXT), "wait")
+        trial = Trial(self.store, JOB, PIN)
+        self.assertEqual(trial.read()["fault"], "inventory-denied")
+        self.clock += 40
+        self.assertEqual(handlers.monitor(job, CONTEXT), "wait")
+        self.assertNotIn("firstZero", trial.read())
+        self.iam.simulate_principal_policy.assert_not_called()
+        self.cf.delete_stack.assert_not_called()
+        self.ec.run_instances.assert_not_called()
+
+    def test_g2_throttled_recovery_check_can_recover_before_cutoff(self):
+        job = self.ready_for_recovery_check()
+        self.sts.assume_role.side_effect = error("Throttling", "AssumeRole")
+        self.assertEqual(handlers.monitor(job, CONTEXT), "wait")
+        row = Trial(self.store, JOB, PIN).read()
+        self.assertEqual(row["phase"], "creating")
+        self.assertEqual(row["lastCheck"], "recovery-assume-unavailable")
+        self.assertNotIn("fault", row)
+        self.assertEqual(
+            handlers.request(dict(REQUEST, action="status"), CONTEXT)["lastCheck"], row["lastCheck"]
+        )
+        self.clock = NOW + 599
+        self.sts.assume_role.side_effect = None
+        self.assertEqual(handlers.monitor(job, CONTEXT), "launch")
+        self.assertNotIn("fault", Trial(self.store, JOB, PIN).read())
+        self.cf.create_stack.assert_called_once()
+        self.ec.run_instances.assert_not_called()
+
+    def test_g3_persistent_timeout_does_not_hide_a_failed_recovery_check(self):
+        job = self.ready_for_recovery_check()
+        self.sts.assume_role.side_effect = error("RequestTimeout", "AssumeRole")
+        for second in (56, 599, 600, 601):
+            self.clock = NOW + second
+            self.assertEqual(handlers.monitor(job, CONTEXT), "wait")
+        row = Trial(self.store, JOB, PIN).read()
+        self.assertEqual((row["phase"], row["fault"]), ("draining", "recovery-assume-unavailable"))
+        self.assertEqual(self.sts.assume_role.call_count, 2)
+        self.ec.run_instances.assert_not_called()
+
+    def test_g3_slow_successful_role_switch_at_cutoff_is_not_authority_to_launch(self):
+        job = self.ready_for_recovery_check(mode="wpf")
+        response = self.sts.assume_role.return_value
+
+        def late(**args):
+            self.clock = NOW + 600
+            return response
+
+        self.sts.assume_role.side_effect = late
+        self.assertEqual(handlers.monitor(job, CONTEXT), "wait")
+        self.sts.assume_role.assert_called_once()
+        row = Trial(self.store, JOB, PIN).read()
+        self.assertEqual((row["phase"], row["fault"]), ("draining", "preflight-timeout"))
+        self.assertNotIn("armed", row)
+        self.ec.run_instances.assert_not_called()
 
     def test_g4_guard_lost_after_setup_prevents_paid_launch_and_allows_cleanup(self):
         handlers.owner(TERMS, CONTEXT)

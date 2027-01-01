@@ -248,6 +248,26 @@ class Bridge(unittest.TestCase):
         self.assertIn("管理者", text)
         self.assertNotIn("削除履歴を確認", text)
 
+    def test_g5_denied_assume_role_and_zero_checks_are_reported_without_raw_errors(self):
+        row = dict(
+            DONE,
+            mode="rehearsal",
+            sent=None,
+            operation="unconfirmed",
+            fault="recovery-assume-denied",
+            verdict="recovery-assume-denied",
+        )
+        text = machine.note(row)
+        self.assertIn("回収役", text)
+        self.assertIn("AssumeRole", text)
+        self.assertIn("30秒間隔", text)
+        self.assertIn("起動要求なし", text)
+        self.assertNotIn("予行を確認", text)
+        self.assertNotIn("合格", text)
+        bad = machine.note(dict(row, fault="secret: arn:aws:evil", verdict="secret", lastCheck="secret"))
+        self.assertNotIn("secret", bad)
+        self.assertNotIn("arn:", bad)
+
 
 class Installation(unittest.TestCase):
     def setUp(self):
