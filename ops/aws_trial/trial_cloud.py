@@ -205,6 +205,7 @@ class Cloud:
             "ami": cfg["AMI"],
             "kit": cfg["KIT"],
             "size": int(cfg["SIZE"]),
+            "progressRequired": True,
             "s3": prices["s3"],
             "priced": prices["issued"],
             "priceHash": digest(prices),

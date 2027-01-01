@@ -37,7 +37,8 @@ class Storage:
         )
         raw = contents(response, 360000)
         require(sha256(raw).hexdigest() == proof["received"], "archive-conflict")
-        frames, steps, _ = check_output(raw, row["plan"], row["ids"]["vm"])
+        frames, steps, _, diagnostic = check_output(raw, row["plan"], row["ids"]["vm"])
+        require(diagnostic == proof.get("diagnostic"), "archive-conflict")
         images = []
         for frame in frames:
             # Do not return the raw guest envelope, PNG metadata, VM ID or storage location.
@@ -126,12 +127,15 @@ class Storage:
             reply = self.api.get_object(Bucket=bucket, Key=RESULT, IfMatch=items[RESULT], **self.owner)
             data = contents(reply, 360000)
             try:
-                _, steps, session = check_output(data, plan, row["ids"]["vm"])
+                _, steps, session, diagnostic = check_output(data, plan, row["ids"]["vm"])
                 proof.update(result="observed", steps=steps, session=session)
             except GuestFailure as failure:
                 proof.update(result="guest-failed", stage=failure.phase)
+                diagnostic = failure.diagnostic
             except Halt:
                 raise Refused("invalid-result") from None
+            if diagnostic is not None:
+                proof["diagnostic"] = diagnostic
             proof["received"] = self.seal(row["job"] + "/result.json", data)
         receipt = {
             k: row[k]

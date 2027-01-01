@@ -21,7 +21,7 @@ from botocore.exceptions import ClientError
 from PIL import Image
 
 from build_stack import encode, REGION
-from guest_stages import STAGES
+from guest_stages import BEFORE_DISPATCH, DIAGNOSTICS, STAGES, diagnostic_text, valid_diagnostic
 from quote import collect, JST
 
 BASE = Path.home()/".demiglace-aws"
@@ -37,9 +37,13 @@ class Halt(Exception):
 
 class GuestFailure(Halt):
     """A bound, fixed-format error from the disposable guest, never proof of success."""
-    def __init__(self,phase):
+    def __init__(self,phase,diagnostic=None):
         self.phase=phase
-        super().__init__("guest stopped at "+phase)
+        self.diagnostic=diagnostic
+        detail=""
+        if diagnostic is not None:
+            detail=" "+DIAGNOSTICS.get(phase,"")+diagnostic_text(phase,diagnostic)
+        super().__init__("guest stopped at "+phase+detail)
 
 
 def require(ok, why):
@@ -166,20 +170,30 @@ def check_output(raw,plan,vm):
     require(type(result) is dict,"result envelope")
     require(result.get("attempt")==plan["token"] and result.get("instance")==vm and
             result.get("kit")==plan["kit"],"unbound result")
+    phase=result.get("phase")
+    require(type(phase) is str,"guest phase")
+    legacy="progressRequired" not in plan
+    require(legacy or plan["progressRequired"] is True,"unknown guest protocol")
+    diagnostic=None
+    if "diagnostic" in result:
+        diagnostic=result.pop("diagnostic")
+        require(valid_diagnostic(phase,diagnostic),"invalid task diagnostic")
+    else:
+        require(legacy or phase in BEFORE_DISPATCH or phase=="cleanup","missing task diagnostic")
+        require(phase not in ("task-progress","app-progress-write"),"missing task diagnostic")
     if result.get("ok") is False:
         fields={"attempt","instance","kit","ok","phase"}
-        phase=result.get("phase")
-        require(type(phase) is str and phase in STAGES,"unknown guest failure")
-        if phase=="cleanup" and set(result)==fields|{"steps","frames","session"}:
+        require(phase in STAGES,"unknown guest failure")
+        if legacy and diagnostic is None and phase=="cleanup" and set(result)==fields|{"steps","frames","session"}:
             check_output(json.dumps(dict(result,ok=True,phase="done")).encode(),plan,vm)
         else:
             require(set(result)==fields,"unexpected failure fields")
-        raise GuestFailure(phase)
+        raise GuestFailure(phase,diagnostic)
     require(result.get("ok") is True,"invalid guest verdict")
     require(set(result)=={"attempt","instance","kit","ok","phase","steps","frames","session"} and
           result["phase"]=="done" and type(result["session"]) is int and result["session"]>0,"guest status")
     frames=check_frames(result["steps"],result["frames"])
-    return frames,result["steps"],result["session"]
+    return frames,result["steps"],result["session"],diagnostic
 
 
 def check_frames(steps,images):
@@ -412,9 +426,11 @@ class Trial:
             raw=body.read(360001)
         require(len(raw)==size,"partial evidence")
         try:
-            frames,steps,session=check_output(raw,self.p,vm)
+            frames,steps,session,diagnostic=check_output(raw,self.p,vm)
         except GuestFailure as failure:
             failed=dict(attempt=self.t,kit=self.p["kit"],phase=failure.phase,received=sha256(raw).hexdigest())
+            if failure.diagnostic is not None:
+                failed["diagnostic"]=failure.diagnostic
             receipt=self.f/"failure.json"
             require(not (self.f/"evidence/proof.json").exists(),"conflicting guest results")
             if not receipt.exists():
@@ -436,6 +452,8 @@ class Trial:
             index[path.name]=sha256(path.read_bytes()).hexdigest()
         verified=dict(attempt=self.t,kit=self.p["kit"],session=session,action="SaveFixture",
                       expected="InvalidOperationException",steps=steps,images=index,received=sha256(raw).hexdigest())
+        if diagnostic is not None:
+            verified["diagnostic"]=diagnostic
         proof=out/"proof.json"
         if not proof.exists():
             save(proof,verified)

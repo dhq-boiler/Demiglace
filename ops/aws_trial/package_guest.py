@@ -9,7 +9,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[2]
 INPUTS = {
     'agent-poc/Fixture/Program.cs': 'cf0db4ff4db9d9c057f35d92754c98f4594c0ece91bad1f6f9b1a402a85b8296',
-    'aws-guest/Guest.cs': 'ebe0f5ad0dd79066252bc01503cbb1eb03cd9b3563fe8adca7c8dfd4c46c4fb2',
+    'aws-guest/Guest.cs': '577c7fae98a45964744425f52d9115ba3c2cfafb61c0da4b762dff6bc8c63099',
     'aws-guest/Guest.csproj': 'd51ee44a91fd04244892a0e486005ad972c9435529bdbfa5cc31b88b2c58556a',
 }
 

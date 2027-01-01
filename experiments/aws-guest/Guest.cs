@@ -74,34 +74,62 @@ sealed class Target(Window window, Button button)
 
 static class Guest
 {
-    // A failed output directory cannot carry a diagnostic file. Only guest.ps1 interprets these codes.
+    // The exit code must still identify the failure when the output directory is unusable.
     enum Stage
     {
         Start = 0x445001, Target = 0x445002, Render = 0x445003, Overlay = 0x445004,
         Isolation = 0x445005, Save = 0x445006, Exception = 0x445007, Guard = 0x445008,
         FrameWrite = 0x445009, ReceiptWrite = 0x44500A, OutputExists = 0x44500B,
-        OutputDenied = 0x44500C, Shutdown = 0x44500D
+        OutputDenied = 0x44500C, Shutdown = 0x44500D, ProgressWrite = 0x44500E
     }
 
     static Stage stage = Stage.Start;
     static int? result;
+    static FileStream? progress;
 
     [STAThread]
-    public static int Main()
+    public static int Main(string[] args)
     {
         try
         {
-            Dispatcher.CurrentDispatcher.InvokeAsync(Exercise, DispatcherPriority.ApplicationIdle);
-            Demiglace.Fixture.Program.Main();
-            return result ?? (int)stage;
+            if (args.Length == 0) return RunFixture();
+            if (args.Length != 1 || args[0].Length != 32 ||
+                args[0].AsSpan().IndexOfAnyExcept("0123456789abcdef".AsSpan()) >= 0) return (int)Stage.Start;
+            using (progress = Output("progress.bin", Stage.ProgressWrite, FileShare.Read))
+            {
+                progress.Write(System.Text.Encoding.ASCII.GetBytes(args[0]));
+                Mark('E');
+                stage = Stage.Start;
+                return RunFixture();
+            }
         }
         catch (Exception) { return (int)stage; }
     }
 
-    static FileStream Output(string name, Stage writing)
+    // Keep the entry marker independent of WPF initialization and its JIT dependencies.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    static int RunFixture()
+    {
+        Dispatcher.CurrentDispatcher.InvokeAsync(Exercise, DispatcherPriority.ApplicationIdle);
+        Demiglace.Fixture.Program.Main();
+        return result ?? (int)stage;
+    }
+
+    static void Mark(char checkpoint)
+    {
+        if (progress is null) return;
+        var previous = stage;
+        stage = Stage.ProgressWrite;
+        progress.WriteByte((byte)checkpoint);
+        // Abrupt process termination skips normal stream disposal.
+        progress.Flush(flushToDisk: true);
+        stage = previous;
+    }
+
+    static FileStream Output(string name, Stage writing, FileShare share = FileShare.None)
     {
         stage = writing;
-        try { return new FileStream(name, FileMode.CreateNew, FileAccess.Write, FileShare.None); }
+        try { return new FileStream(name, FileMode.CreateNew, FileAccess.Write, share); }
         catch (IOException) when (File.Exists(name)) { stage = Stage.OutputExists; throw; }
         catch (UnauthorizedAccessException) { stage = Stage.OutputDenied; throw; }
     }
@@ -110,6 +138,7 @@ static class Guest
     {
         stage = Stage.Render;
         var (pixels, png) = target.Render(index);
+        if (index == 0) Mark('R');
         using var stream = Output($"{index}.png", Stage.FrameWrite);
         stream.Write(png);
         return pixels;
@@ -166,11 +195,13 @@ static class Guest
             try
             {
                 target.Invoke();
+                Mark('S');
                 stage = Stage.Exception;
                 await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
             }
             finally { app.DispatcherUnhandledException -= Observe; }
             if (exceptions != 1 || !matched) throw new InvalidOperationException("Unexpected outcome");
+            Mark('V');
             var observed = clock.ElapsedMilliseconds;
             Frame(target, 3);
             stage = Stage.Guard;
@@ -185,6 +216,7 @@ static class Guest
                 System.Text.Json.JsonSerializer.Serialize(stream, new {
                     covered, before, invoked, observed, end = clock.ElapsedMilliseconds
                 });
+            Mark('F');
             result = 0;
         }
         catch (Exception e) { result = (int)(e is TargetLost ? Stage.Target : stage); }

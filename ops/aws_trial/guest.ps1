@@ -16,6 +16,7 @@ $name = 'DG50' + $attempt.Substring(0,10)
 $login = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 $stage = 'identity'
 $report = @{attempt=$attempt;ok=$false}
+$diagnostic = $null
 $wc = [Net.WebClient]::new()
 $wc.Proxy = $null
 
@@ -35,7 +36,24 @@ function Read-Result([string]$leaf, [int]$max) {
     $file = Get-Item -LiteralPath (Join-Path $out $leaf) -Force
     if ($file.Length -lt 1 -or $file.Length -gt $max -or
         ($file.Attributes -band [IO.FileAttributes]::ReparsePoint)) { throw 'shape' }
-    return ,([IO.File]::ReadAllBytes($file.FullName))
+    # The checkpoint writer may still be open at timeout. Read only its flushed prefix.
+    $share = if ($leaf -ceq 'progress.bin') { 'ReadWrite' } else { 'Read' }
+    $stream = [IO.File]::Open($file.FullName,'Open','Read',$share)
+    try {
+        $bytes = [IO.BinaryReader]::new($stream).ReadBytes($file.Length+1)
+        if ($bytes.Length -ne $file.Length) { throw 'changed' }
+        return ,$bytes
+    } finally { $stream.Dispose() }
+}
+function Read-Checkpoint {
+    try {
+        if ((Get-Item -LiteralPath $out).Attributes -band [IO.FileAttributes]::ReparsePoint) { return 'invalid' }
+        if (!(Test-Path -LiteralPath "$out\progress.bin")) { return 'unknown' }
+        $s = [Text.Encoding]::ASCII.GetString((Read-Result 'progress.bin' 37))
+        if ($s.Length -le 32 -or !$s.StartsWith($attempt,[StringComparison]::Ordinal) -or
+            !($attempt+'ERSVF').StartsWith($s,[StringComparison]::Ordinal)) { return 'invalid' }
+        return @('entry','rendered','save-requested','exception','receipt')[$s.Length-33]
+    } catch { return 'invalid' }
 }
 
 try {
@@ -108,7 +126,8 @@ try {
     Clear-TrialLogin
     if ($desk.Count -ne 1 -or ((Get-LocalGroupMember -SID 'S-1-5-32-544').SID -contains $local.SID)) { throw 'user' }
     $stage = 'task-setup'
-    $act = New-ScheduledTaskAction -Execute (Join-Path $root 'app\Guest.exe') -WorkingDirectory $out
+    if (Test-Path -LiteralPath "$out\progress.bin") { throw 'reuse' }
+    $act = New-ScheduledTaskAction -Execute (Join-Path $root 'app\Guest.exe') -WorkingDirectory $out -Argument $attempt
     $principal = New-ScheduledTaskPrincipal -UserId $local.SID.Value -LogonType Interactive -RunLevel Limited
     $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
     $stage = 'task-register'
@@ -116,18 +135,32 @@ try {
     $stage = 'task-check'
     $confirmed = Get-ScheduledTask -TaskName $task
     if ($confirmed.Principal.RunLevel -ne 'Limited' -or $confirmed.Principal.LogonType -ne 'Interactive') { throw 'principal' }
+    if (@($confirmed.Actions).Count -ne 1 -or $confirmed.Actions[0].Arguments -cne $attempt -or
+        $confirmed.Actions[0].Execute -ine $act.Execute -or $confirmed.Actions[0].WorkingDirectory -ine $out) { throw 'action' }
     $stage = 'task-start'
+    $since = (Get-Date).AddSeconds(-2)
     Start-ScheduledTask -TaskName $task
     $stage = 'task-observe'
+    $diagnostic = @{taskObserved=$false;checkpoint='unknown'}
     $limit = (Get-Date).AddSeconds(70)
     do {
         Start-Sleep -Seconds 2
         $state = (Get-ScheduledTask -TaskName $task).State
-        $rc = (Get-ScheduledTaskInfo -TaskName $task).LastTaskResult
+        $info = Get-ScheduledTaskInfo -TaskName $task
+        if ($state -eq 'Running' -or ($info.LastRunTime -is [datetime] -and
+            $info.LastRunTime -ge $since -and $info.LastRunTime -le (Get-Date))) {
+            $diagnostic.taskObserved = $true
+        }
+        $rc = $info.LastTaskResult
         if ($rc -isnot [uint32] -and $rc -isnot [int]) { throw 'fixture' }
-        $receipt = Test-Path -LiteralPath "$out\steps.json" -PathType Leaf
-    } until (($state -eq 'Ready' -and $rc -eq 0 -and $receipt) -or (Get-Date) -gt $limit)
+        $receipt = $false
+        if ($state -eq 'Ready' -and $rc -eq 0) {
+            try { $receipt = Test-Path -LiteralPath "$out\steps.json" -PathType Leaf }
+            catch { $diagnostic.exitCode = '00000000'; $stage = 'task-receipt'; throw }
+        }
+    } until ($receipt -or (Get-Date) -gt $limit)
     if ($state -ne 'Ready') { $stage = 'task-timeout'; throw 'fixture' }
+    $diagnostic.exitCode = ([long]$rc -band 4294967295).ToString('X8')
     if ($rc -ne 0) {
         # Ready can precede dispatch. Classify only the final observation, never an earlier poll.
         $stage = switch ([long]$rc -band 4294967295) {
@@ -149,6 +182,7 @@ try {
             0x44500B    { 'app-output-exists' }
             0x44500C    { 'app-output-denied' }
             0x44500D    { 'app-shutdown' }
+            0x44500E    { 'app-progress-write' }
             default     { 'task-exit' }
         }
         throw 'fixture'
@@ -179,6 +213,10 @@ try {
     $stage = 'done'
 } catch { $report.ok = $false }
 if (!$bound) { exit 1 }
+if ($null -ne $diagnostic) {
+    $diagnostic.checkpoint = Read-Checkpoint
+    if ($report.ok -and $diagnostic.checkpoint -cne 'receipt') { $report.ok = $false; $stage = 'task-progress' }
+}
 try {
     Clear-TrialLogin
     if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
@@ -187,6 +225,7 @@ try {
     if (Get-LocalUser -Name $name -ErrorAction SilentlyContinue) { Disable-LocalUser -Name $name }
 } catch { $report.ok = $false; $stage = 'cleanup' }
 if (!$report.ok) { $report = @{attempt=$attempt;instance=$id.instanceId;kit=$digest;ok=$false} }
+if ($null -ne $diagnostic) { $report.diagnostic = $diagnostic }
 $report.phase = $stage
 $wc.Dispose()
 try {

@@ -1,6 +1,6 @@
 # AWS 試験環境の自動作成と撤去（#50）
 
-**自動予行と実機の回収を確認。合成 WPF の実機検証は未完了。** 初回予行での回収役への切り替えを修正後、VM なしの予行に成功した。次の実機試験は `task-exit` で停止し、一時環境を撤去した。この記録からアプリの起動や失敗原因は特定できない。以下の[工程別の診断](#guest-diagnostics)は[合成試験](#offline)まで。
+**自動予行と実機の回収を確認。合成 WPF の実機検証は未完了。** 工程別の診断を追加した後の実機試験でも `task-exit` で停止し、一時環境を撤去した。当時の証跡には終了値とアプリの到達点がない。両方を残す[新しい診断](#guest-diagnostics)は[合成試験](#offline)まで。
 
 通常の試行では、管理者が先に期間・試行回数・予算と実行モードを指定する。以降は試験を依頼した時点で空き枠を判定し、東京の一時環境を作成して、検査・証跡保全・撤去・課題への記録まで進める。毎回の管理者ログインや CloudShell 操作は不要。依頼がなければ試行を開始せず、余った枠は消化しない。
 
@@ -194,13 +194,24 @@ python -B ops/aws_trial/machine.py run $job
 
 ### Windows のどこで停止したかを確認する
 
-`guest-failed` のときは `stage` と回収結果を別々に確認する。課題には[登録済みの工程名と説明](guest_stages.py)を記録する。失敗時の報告は試行・VM・キットの照合情報、失敗判定、工程名の 5 項目に限る。Windows の数値コード、利用者名、ファイルパス、例外の本文、途中の画像は送らない。
+`guest-failed` のときは、まず課題の `stage` と最終到達点を確認する。たとえば `task-exit`、`0xE0434352`、`save-requested` の組み合わせなら、保存ボタンの呼び出しまで進み、.NET の例外を示す値で終了している。想定した例外を検出できたかは未確認。VM の回収結果は別に確認する。
+
+| 診断欄 | 読み方 |
+| --- | --- |
+| `taskObserved` | 今回のタスクの実行中状態、または開始要求に対応する最終実行時刻を観測したか。アプリの起動は次の欄で確認する。 |
+| `checkpoint` | `entry`（アプリ入口）→ `rendered`（初回描画）→ `save-requested`（保存ボタンの呼び出し）→ `exception`（想定した例外を1回検出）→ `receipt`（結果票完成）のうち、順番に確認できた最後の地点。`unknown` は記録なし、`invalid` は検証不能。 |
+| `exitCode` | 最終観測が `Ready` のときの [LastTaskResult](https://learn.microsoft.com/en-us/windows/win32/taskschd/registeredtask-lasttaskresult)。上位ビットや先頭のゼロを保って16進数8桁で保存し、課題では `0x` を付ける。取得できなければ省略し「未取得」と表示する。 |
+
+[合成アプリ](../../experiments/aws-guest/Guest.cs)は試行 ID と到達順を示す最大37バイトのファイルを新規作成し、各地点でディスクに書き出す。[初期化処理](guest.ps1)は今回の ID と順番が一致する場合だけ最後の地点を返す。失敗時は試行・VM・キットの照合情報、失敗判定、工程名に、タスク開始要求が通った場合だけ `diagnostic` を添える。生の記録ファイル、利用者名、パス、例外本文、途中の画像は送らない。
+
+新しい試行計画は `progressRequired` を有効にする。成功には終了値ゼロ、`receipt` への到達、従来の結果票・時刻・画像4枚の検査がすべて必要。旧計画の診断欄がない証跡も照合できる。未取得の値を推測で補ったり、既に登録した課題記録を再投稿したりしない。
 
 | 工程 | 読み方 |
 | --- | --- |
 | `task-start` / `task-not-run` / `task-timeout` | 開始要求の失敗、待機期限で未実行、実行終了を確認できない状態。開始直後の未実行は確定扱いにしない。 |
 | `task-path` / `task-access` | Windows がファイル・パスの不在またはアクセス拒否を報告。アプリ内のどの操作かは断定できない。 |
-| `task-exit` | 従来の異常終了、または未知の終了コード。アプリの起動有無も不明。既存記録を新しい分類に置き換えない。 |
+| `task-exit` | 個別の工程に対応しない非ゼロの結果。新しい試行では終了値と到達点を併せて読む。 |
+| `app-progress-write` / `task-progress` | 到達点の書き込みに失敗したか、正常終了の値を得ても結果票完成までの記録を検証できなかった。 |
 | `app-start` / `app-target` / `app-render` | 合成アプリに到達。WPF 初期化、対象の特定、描画・PNG 変換のいずれかで停止。 |
 | `app-overlay` / `app-isolation` / `app-guard` | 同名ウィンドウの重なり、重ねる前後の描画一致、対象変更時の収録停止を検査。 |
 | `app-save` / `app-exception` | 保存操作の呼び出し、または想定どおりの例外が 1 回だけ発生したかの検査で停止。 |
@@ -208,7 +219,7 @@ python -B ops/aws_trial/machine.py run $job
 | `app-frame-write` / `app-receipt-write` / `app-shutdown` | 画像の書き込み、結果票の書き込み、アプリ終了のいずれかで停止。 |
 | `task-receipt` / `result-steps` / `result-frames` | 正常終了後に結果票がない、時刻などの内容が不正、画像の読み取りや形式の検査に失敗。 |
 
-出力先に書けない場合も判別できるよう、[合成アプリ](../../experiments/aws-guest/Guest.cs)が工程別の終了コードを返し、[初期化処理](guest.ps1)が固定の名前に変換する。Windows 側の分類は [Task Scheduler の状態コード](https://learn.microsoft.com/en-us/windows/win32/taskschd/task-scheduler-error-and-success-constants)と [Win32 のエラー](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499-)から変換した [HRESULT](https://learn.microsoft.com/en-us/windows/win32/api/winerror/nf-winerror-hresult_from_win32) を参照する。
+出力先に書けない場合も工程を識別できるよう、合成アプリは工程別の終了値を返す。[既知の値の説明](guest_stages.py)は調査の手がかりとして表示する。同じ数値をプロセスが独自に返せるため、原因の断定には使わない。[タスクの状態値](https://learn.microsoft.com/en-us/windows/win32/taskschd/task-scheduler-error-and-success-constants)、[Win32 エラー](https://learn.microsoft.com/en-us/windows/win32/debug/system-error-codes--0-499-)から変換した [HRESULT](https://learn.microsoft.com/en-us/windows/win32/api/winerror/nf-winerror-hresult_from_win32)、[NTSTATUS](https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-erref/596a1078-e883-4972-9bbc-49e60bebca55)、[CLR の例外](https://learn.microsoft.com/en-us/shows/inside/e0434352)を参照する。
 
 次に適用するときは合成キット、制御環境、端末の読み取り処理を同じ版にそろえる。旧版の結果はそのまま照合できる。更新や再試行には別途許可が必要。
 
@@ -240,7 +251,7 @@ python -B -X utf8 ops/aws_trial/operator_test.py -v
 powershell.exe -NoProfile -NonInteractive -File ops/aws_trial/guest_stage_test.ps1
 ```
 
-Windows の対話セッションでは `python -B -X utf8 ops/aws_trial/operator_test.py --build-fixture` で現在の合成アプリを検査できる。.NET 10 用の Windows デスクトップ開発環境、ローカルの NuGet パッケージ、PowerShell 7.5 以降を使う。別々の一時フォルダーで 2 回ビルドし、配布物の一致、4 枚の画像と時刻、出力先の衝突・拒否を確認する。次に[試験専用の画面](guest_faults.ps1)で対象の取り違え、描画の不一致、例外の種類や発生元の相違を検証する。タスク登録、再起動、AWS への接続は行わない。
+Windows の対話セッションでは `python -B -X utf8 ops/aws_trial/operator_test.py --build-fixture` で現在の合成アプリを検査できる。.NET 10 用の Windows デスクトップ開発環境、ローカルの NuGet パッケージ、PowerShell 7.5 以降を使う。別々の一時フォルダーで 2 回ビルドし、配布物の一致、4 枚の画像と時刻、出力先の衝突・拒否を確認する。次に[試験専用の画面](guest_faults.ps1)で対象の取り違え、描画の不一致、例外の種類や発生元の相違、保存要求直後の異常終了で最後の到達点が残ることを検証する。タスク登録、再起動、AWS への接続は行わない。
 
 | 観点 | 試験内容 |
 | --- | --- |

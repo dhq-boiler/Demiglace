@@ -1,5 +1,5 @@
 #requires -Version 7.5
-param([Parameter(Mandatory)][ValidateSet('start','target','bounds','overlay','isolation','missing','wrong','type','origin','duplicate','guard')][string]$Case)
+param([Parameter(Mandatory)][ValidateSet('start','target','bounds','overlay','isolation','missing','wrong','type','origin','duplicate','guard','abrupt')][string]$Case)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -14,7 +14,7 @@ namespace Demiglace.Fixture
         public static int Run(string name)
         {
             scenario = name;
-            return Guest.Main();
+            return Guest.Main(new[] { new string('3', 32) });
         }
 
         public static void Main()
@@ -25,6 +25,7 @@ namespace Demiglace.Fixture
             AutomationProperties.SetAutomationId(button, scenario == "target" ? "OtherButton" : "SaveFixture");
             if (scenario == "bounds") button.Width = 440;
             button.Click += (_, _) => {
+                if (scenario == "abrupt") Environment.Exit(1);
                 if (scenario == "origin") throw new InvalidOperationException("Draft title is empty.");
                 if (scenario == "duplicate") button.Dispatcher.BeginInvoke(new Action(SaveDraft));
                 if (scenario != "missing") SaveDraft();

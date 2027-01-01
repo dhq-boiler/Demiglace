@@ -19,6 +19,7 @@ from authority import (
 from automation import tick, work
 from botocore.exceptions import ClientError
 from build_stack import REGION
+from guest_stages import valid_projection
 from trial_cloud import Cloud, api
 from trial_storage import Storage
 
@@ -62,6 +63,9 @@ def result(row):
         stage=proof.get("stage"),
         receipt=proof.get("receipt"),
     )
+    if "diagnostic" in proof:
+        info["diagnostic"] = proof["diagnostic"]
+    require(valid_projection(info), "invalid-diagnostic")
     return info
 
 

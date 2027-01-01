@@ -263,7 +263,7 @@ if __name__ == "__main__":
     payload = (args.folder/"fixture.zip").read_bytes()
     ranges = json.loads((args.folder/"s3.json").read_text(encoding="utf8"))
     plan = dict(kit=sha256(payload).hexdigest(),size=len(payload),zone=args.zone,until=args.until,s3=ranges,
-                token=uuid4().hex,project=uuid4().hex,run=uuid4().hex)
+                token=uuid4().hex,project=uuid4().hex,run=uuid4().hex,progressRequired=True)
     raw = encode(plan)
     with (args.folder/"plan.json").open("x",encoding="utf8") as out:
         json.dump(plan,out,indent=2)

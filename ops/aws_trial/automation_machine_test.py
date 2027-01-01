@@ -255,7 +255,13 @@ class Bridge(unittest.TestCase):
         )
         for stage, label in DIAGNOSTICS.items():
             with self.subTest(stage=stage):
-                text = machine.note(dict(row, stage=stage))
+                details = {}
+                if stage in ("task-progress", "app-progress-write"):
+                    details["diagnostic"] = dict(
+                        taskObserved=True, checkpoint="invalid",
+                        exitCode="00000000" if stage == "task-progress" else "0044500E",
+                    )
+                text = machine.note(dict(row, stage=stage, **details))
                 self.assertIn(f"合成WPFの失敗記録を確認（{stage}） {label}", text)
                 self.assertNotIn("private log", text)
                 self.assertNotIn("999999", text)
@@ -265,6 +271,59 @@ class Bridge(unittest.TestCase):
                 machine.note(dict(row, stage=stage))
         with self.assertRaisesRegex(Refused, "stage"):
             machine.note(dict(DONE, stage="app-guard"))
+
+    def test_g5_known_results_have_hints_and_unknown_values_keep_all_eight_digits(self):
+        row = dict(DONE, operation="guest-failed", verdict="guest-failed", stage="task-exit")
+        for code, hint in (
+            ("00000001", None), ("00041306", "強制終了"), ("8007010B", "ディレクトリ名が無効"),
+            ("C0000135", "DLL"), ("E0434352", ".NET"), ("FFFFFFFF", None),
+        ):
+            detail = dict(taskObserved=True, exitCode=code, checkpoint="save-requested")
+            text = machine.note(dict(row, diagnostic=detail))
+            self.assertIn("0x" + code, text)
+            self.assertIn("保存ボタンの呼び出し完了", text)
+            if hint:
+                self.assertIn(hint, text)
+                self.assertIn("参考情報", text)
+            else:
+                self.assertNotIn("参考情報", text)
+            self.assertNotIn("合格", text)
+        missing = dict(taskObserved=False, checkpoint="unknown")
+        text = machine.note(dict(row, stage="task-observe", diagnostic=missing))
+        self.assertIn("未確認", text)
+        self.assertIn("未取得", text)
+        self.assertNotIn("0x", text)
+        self.assertIn("起動の有無は不明", text)
+
+    def test_g5_raw_or_inconsistent_diagnostics_are_never_displayed_or_published(self):
+        agent = machine.Agent(INFO, self.files)
+        detail = dict(taskObserved=True, checkpoint="receipt", exitCode="00000000")
+        for change in (dict(log="private"), dict(checkpoint="private"), dict(exitCode="0000000g"),
+                       dict(exitCode="00041306"), dict(checkpoint="entry"), dict(taskObserved=1)):
+            row = dict(DONE, diagnostic=dict(detail, **change))
+            self.aws.invoke.return_value = {"StatusCode": 200, "Payload": BytesIO(canonical(row).encode())}
+            with self.assertRaisesRegex(Refused, "invalid-diagnostic"):
+                agent.invoke(dict(REQUEST, action="status"))
+            with self.assertRaisesRegex(Refused, "invalid-diagnostic"):
+                machine.note(row)
+        for change in (dict(mode="rehearsal"), dict(operation="unconfirmed")):
+            with self.assertRaisesRegex(Refused, "invalid-diagnostic"):
+                machine.note(dict(DONE, diagnostic=detail, **change))
+
+    def test_g5_image_proof_cannot_switch_diagnostics(self):
+        from operator_test import example
+
+        detail = dict(taskObserved=True, checkpoint="receipt", exitCode="00000000")
+        row = dict(DONE, diagnostic=detail)
+        agent = MagicMock()
+        sample = example()
+        agent.invoke.return_value = dict(row, images={k: sample[k] for k in ("steps", "frames")})
+        machine.collect_images(agent, REQUEST, row, self.root)
+        proof = machine.load(self.root / JOB / "proof.json")
+        self.assertEqual(proof["diagnostic"], detail)
+        agent.invoke.return_value["diagnostic"] = dict(detail, taskObserved=False)
+        with self.assertRaisesRegex(Refused, "invalid-diagnostic"):
+            machine.collect_images(agent, REQUEST, row, self.root)
 
     def test_g5_legacy_failure_is_not_posted_again_on_sync(self):
         text = machine.note(dict(DONE, operation="guest-failed", verdict="guest-failed", stage="task-exit"))

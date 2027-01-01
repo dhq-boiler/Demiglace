@@ -16,7 +16,7 @@ from zipfile import ZipFile
 from PIL import Image
 
 import operator_trial as op
-from guest_stages import DIAGNOSTICS, STAGES
+from guest_stages import DIAGNOSTICS, EXIT_PHASES, STAGES
 from stack_test import NOW, PLAN, VM
 
 
@@ -57,6 +57,9 @@ class Safety(unittest.TestCase):
         for phase in STAGES:
             with self.subTest(phase=phase):
                 failure=dict(attempt=PLAN["token"],instance=VM,kit=PLAN["kit"],ok=False,phase=phase)
+                if phase in ("task-progress","app-progress-write"):
+                    failure["diagnostic"]=dict(taskObserved=True,checkpoint="invalid",
+                                               exitCode="00000000" if phase=="task-progress" else "0044500E")
                 with self.assertRaises(op.GuestFailure) as outcome:
                     op.check_output(json.dumps(failure).encode(),PLAN,VM)
                 self.assertEqual(outcome.exception.phase,phase)
@@ -67,17 +70,111 @@ class Safety(unittest.TestCase):
                         op.check_output(json.dumps(dict(failure,**changes)).encode(),PLAN,VM)
                     self.assertNotIsInstance(invalid.exception,op.GuestFailure)
 
+    def test_g2_same_task_exit_preserves_five_distinct_windows_results(self):
+        failure=dict(attempt=PLAN["token"],instance=VM,kit=PLAN["kit"],ok=False,phase="task-exit")
+        for code in ("00000001","00041306","8007010B","C0000135","E0434352"):
+            for milestone in ("unknown","entry","rendered","save-requested","exception","receipt"):
+                with self.subTest(code=code,checkpoint=milestone):
+                    detail=dict(taskObserved=True,checkpoint=milestone,exitCode=code)
+                    with self.assertRaises(op.GuestFailure) as report:
+                        op.check_output(json.dumps(dict(failure,diagnostic=detail)).encode(),PLAN,VM)
+                    self.assertEqual(report.exception.phase,"task-exit")
+                    self.assertEqual(report.exception.diagnostic,detail)
+
+    def test_g2_only_a_final_result_can_carry_a_code_and_only_zero_can_succeed(self):
+        failure=dict(attempt=PLAN["token"],instance=VM,kit=PLAN["kit"],ok=False)
+        cases=[*EXIT_PHASES.items(),("FFFFFFFF","task-exit"),(None,"task-observe"),(None,"task-timeout"),
+               ("00000000","task-receipt"),("00000000","task-progress"),("00000000","result-steps"),
+               ("00000000","result-frames"),("C0000135","cleanup"),(None,"cleanup")]
+        for code,stage in cases:
+            detail=dict(taskObserved=False,checkpoint="unknown")
+            if code is not None:
+                detail["exitCode"]=code
+            with self.subTest(stage=stage,code=code),self.assertRaises(op.GuestFailure) as report:
+                op.check_output(json.dumps(dict(failure,phase=stage,diagnostic=detail)).encode(),PLAN,VM)
+            self.assertEqual(report.exception.diagnostic,detail)
+        good=example()
+        detail=dict(taskObserved=True,checkpoint="receipt",exitCode="00000000")
+        self.assertEqual(op.check_output(json.dumps(dict(good,diagnostic=detail)).encode(),PLAN,VM)[3],detail)
+        for override in (dict(exitCode="00000001"),dict(checkpoint="invalid"),dict(checkpoint="exception"),
+                         dict(checkpoint="unknown"),dict(exitCode="00041301")):
+            with self.assertRaises(op.Halt):
+                op.check_output(json.dumps(dict(good,diagnostic=dict(detail,**override))).encode(),PLAN,VM)
+
+    def test_g3_new_trial_cannot_downgrade_to_a_legacy_receipt(self):
+        plan=dict(PLAN,progressRequired=True)
+        good=example()
+        self.assertIsNone(op.check_output(json.dumps(good).encode(),PLAN,VM)[3])
+        for protocol in (True,False,None,1):
+            with self.assertRaises(op.Halt):
+                op.check_output(json.dumps(good).encode(),dict(PLAN,progressRequired=protocol),VM)
+        failure=dict(attempt=PLAN["token"],instance=VM,kit=PLAN["kit"],ok=False)
+        for phase in ("task-exit","task-progress","app-start","result-frames","task-timeout"):
+            with self.subTest(phase=phase),self.assertRaisesRegex(op.Halt,"missing task diagnostic") as report:
+                op.check_output(json.dumps(dict(failure,phase=phase)).encode(),plan,VM)
+            self.assertNotIsInstance(report.exception,op.GuestFailure)
+        for phase in ("task-register","task-start","cleanup"):
+            with self.subTest(phase=phase),self.assertRaises(op.GuestFailure) as report:
+                op.check_output(json.dumps(dict(failure,phase=phase)).encode(),plan,VM)
+            self.assertIsNone(report.exception.diagnostic)
+        with self.assertRaises(op.Halt) as report:
+            op.check_output(json.dumps(dict(good,ok=False,phase="cleanup")).encode(),plan,VM)
+        self.assertNotIsInstance(report.exception,op.GuestFailure)
+
+    def test_g3_no_foreign_malformed_or_conflicting_progress_becomes_a_receipt(self):
+        detail=dict(taskObserved=True,checkpoint="rendered",exitCode="C0000135")
+        failure=dict(attempt=PLAN["token"],instance=VM,kit=PLAN["kit"],ok=False,phase="task-exit",diagnostic=detail)
+        invalid=[None,[],{},dict(detail,taskObserved=1),dict(detail,checkpoint=[]),
+                 dict(detail,checkpoint="rendered\n"),dict(detail,checkpoint="ERSVF"),
+                 dict(detail,stderr="private"),dict(taskObserved=False,checkpoint="entry")]
+        invalid.extend(dict(detail,exitCode=code) for code in (
+            0,False,None,[],"","0000001","100000000","00000000","80070002","00445001",
+            "C0000135\n","c0000135","０0000001","+0000001","0x000001","8007000Z"))
+        for patch_ in ([dict(diagnostic=d) for d in invalid]+[
+            dict(instance="other"),dict(attempt="other"),dict(kit="other"),dict(phase="task-register"),
+            dict(phase="task-timeout"),dict(phase="app-start"),dict(phase="result"),dict(phase="done"),
+            dict(phase="cleanup",session=1,steps={},frames=[]) ]):
+            with self.subTest(patch=patch_),self.assertRaises(op.Halt) as report:
+                op.check_output(json.dumps(dict(failure,**patch_)).encode(),PLAN,VM)
+            self.assertNotIsInstance(report.exception,op.GuestFailure)
+        duplicate=json.dumps(failure).replace('"exitCode":', '"exitCode": "00000001", "exitCode":')
+        with self.assertRaises(op.Halt) as report:
+            op.check_output(duplicate.encode(),PLAN,VM)
+        self.assertNotIsInstance(report.exception,op.GuestFailure)
+
+    def test_g4_single_use_receipt_preserves_the_result_without_a_second_write(self):
+        t=self.trial
+        t.row=MagicMock(return_value=dict(v=dict(S=json.dumps(dict(vm=VM)))))
+        detail=dict(taskObserved=True,checkpoint="save-requested",exitCode="E0434352")
+        failure=dict(attempt=t.t,instance=VM,kit=t.p["kit"],ok=False,phase="task-exit",diagnostic=detail)
+        def receive(payload):
+            raw=json.dumps(payload).encode()
+            t.objects=MagicMock(return_value={"result.json":len(raw)})
+            t.s3.get_object.return_value={"Body":BytesIO(raw)}
+            return t.retrieve()
+        for _ in range(2):
+            with self.assertRaisesRegex(op.GuestFailure,"0xE0434352"):
+                receive(failure)
+        original=(t.f/"failure.json").read_bytes()
+        self.assertEqual(json.loads(original)["diagnostic"],detail)
+        with self.assertRaisesRegex(op.Halt,"receipt changed"):
+            receive(dict(failure,diagnostic=dict(detail,checkpoint="entry")))
+        self.assertEqual((t.f/"failure.json").read_bytes(),original)
+        self.assertFalse((t.f/"evidence").exists())
+
     def test_guest_exit_codes_are_unique_and_have_matching_publication_names(self):
         folder=Path(__file__).resolve().parent
         source=(folder.parents[1]/"experiments/aws-guest/Guest.cs").read_text(encoding="utf8")
         script=(folder/"guest.ps1").read_text(encoding="ascii")
         codes=re.findall(r"\b(\w+) = (0x4450[0-9A-F]{2})\b",source)
         mapping=re.findall(r"(0x4450[0-9A-F]{2})\s+\{ '(app-[a-z-]+)' \}",script)
-        self.assertEqual(len(codes),13)
+        self.assertEqual(len(codes),14)
         self.assertEqual(len(dict(mapping)),len(codes))
         self.assertEqual(len(mapping),len(codes))
         for name,code in codes:
             self.assertEqual(dict(mapping)[code],"app-"+re.sub(r"(?<!^)(?=[A-Z])","-",name).lower())
+        phases=re.findall(r"(0x[0-9A-F]+)L?\s+\{ '((?:task|app)-[a-z-]+)' \}",script)
+        self.assertEqual({f"{int(code,16):08X}":phase for code,phase in phases},EXIT_PHASES)
         names=set(re.findall(r"\$stage = '([a-z-]+)'",script)) | set(re.findall(r"\{ '([a-z-]+)' \}",script))
         self.assertEqual(names-{"done"},STAGES-{"exercise"})
         self.assertTrue(set(DIAGNOSTICS) <= names)
@@ -356,33 +453,36 @@ def local_guest(kit, p, check_failures=False):
         z.extractall(root)
         work=root/"images"
         work.mkdir()
-        def run(cwd, code):
-            result=subprocess.run([str(root/"Guest.exe")],cwd=cwd,timeout=65,capture_output=True,
+        def run(cwd, code, progress):
+            result=subprocess.run([str(root/"Guest.exe"),p["token"]],cwd=cwd,timeout=65,capture_output=True,
                                   creationflags=subprocess.CREATE_NO_WINDOW)
             if result.returncode!=code or result.stdout or result.stderr:
                 raise AssertionError(f"unexpected guest result for {cwd.name}: {result.returncode}")
-        run(work, 0)
+            if progress and (cwd/"progress.bin").read_bytes()!=(p["token"]+progress).encode("ascii"):
+                raise AssertionError(f"incorrect checkpoint for {cwd.name}")
+        run(work, 0, "ERSVF")
         payload=dict(example(),kit=p["kit"],attempt=p["token"],
+            diagnostic=dict(taskObserved=True,checkpoint="receipt",exitCode="00000000"),
             steps=json.loads((work/"steps.json").read_text()),
             frames=[base64.b64encode((work/f"{i}.png").read_bytes()).decode() for i in range(4)])
-        frames,steps,_=op.check_output(json.dumps(payload).encode(),p,VM)
-        print("Local WPF envelope validated",len(frames),"images",steps)
+        frames,steps,_,detail=op.check_output(json.dumps(payload).encode(),p,VM)
+        print("Local WPF envelope validated",len(frames),"images",steps,detail)
         if check_failures:
-            for leaf in ("0.png","steps.json"):
+            for leaf,progress in (("progress.bin",None),("0.png","ER"),("steps.json","ERSV")):
                 existing=root/("existing-"+leaf)
                 existing.mkdir()
                 (existing/leaf).write_bytes(b"previous trial")
-                run(existing, 0x44500B)
+                run(existing, 0x44500B, progress)
                 if (existing/leaf).read_bytes()!=b"previous trial":
                     raise AssertionError("existing evidence changed")
-                print("PASS collision",leaf,"unchanged, no diagnostic output")
+                print("PASS collision",leaf,"unchanged, no raw output")
             blocked=root/"blocked"
             blocked.mkdir()
             (blocked/"0.png").mkdir()
-            run(blocked, 0x44500C)
+            run(blocked, 0x44500C, "ER")
             if (blocked/"steps.json").exists():
                 raise AssertionError("receipt without frames")
-            print("PASS output denied, no diagnostic output or receipt")
+            print("PASS output denied, no raw output or receipt")
 
 
 def build_local_guest():
@@ -395,14 +495,17 @@ def build_local_guest():
     probe=Path(__file__).resolve().with_name("guest_faults.ps1")
     faults={"start":0x445001,"target":0x445002,"bounds":0x445003,"overlay":0x445004,"isolation":0x445005,
             "missing":0x445007,"wrong":0x445007,"type":0x445007,"origin":0x445007,"duplicate":0x445007,
-            "guard":0x445008}
+            "guard":0x445008,"abrupt":1}
     for fault,code in faults.items():
         with TemporaryDirectory() as folder:
             result=subprocess.run(["pwsh","-NoProfile","-NonInteractive","-STA","-File",str(probe),fault],
                                   cwd=folder,timeout=30,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
             if result.returncode!=code or result.stdout or result.stderr or (Path(folder)/"steps.json").exists():
                 raise AssertionError(f"unexpected WPF result for {fault}: {result.returncode}")
-            print("PASS",fault,"without a success receipt or raw log")
+            checkpoint={0x445004:"ER",0x445005:"ER",0x445007:"ERS",0x445008:"ERSV",1:"ERS"}.get(code,"E")
+            if (Path(folder)/"progress.bin").read_bytes()!=(PLAN["token"]+checkpoint).encode("ascii"):
+                raise AssertionError(f"unexpected checkpoint for {fault}")
+            print("PASS",fault,checkpoint,"without a success receipt or raw log")
 
 
 if __name__=="__main__":

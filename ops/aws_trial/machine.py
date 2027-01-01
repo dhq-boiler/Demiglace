@@ -16,7 +16,7 @@ from pathlib import Path
 import boto3
 from authority import SHA, Refused, canonical, fields, identifier, number, require
 from botocore.config import Config
-from guest_stages import DIAGNOSTICS, STAGES
+from guest_stages import DIAGNOSTICS, STAGES, diagnostic_text, valid_projection
 
 REGION = "ap-northeast-1"
 ROOT = Path.home() / ".demiglace-aws-auto"
@@ -188,6 +188,7 @@ class Agent:
             all(event[k] == result[k] for k in ("grant", "release", "job")) and result.get("phase") in PHASES,
             "mismatched-job",
         )
+        require(valid_projection(result), "invalid-diagnostic")
         return result
 
 
@@ -212,6 +213,10 @@ def note(row):
     if row["operation"] != "unconfirmed":
         require(proof and row.get("sent") and row.get("zeros"), "incomplete-proof")
     lines = [f"【AWS自動試験・{mode}】#50 / {job}", status]
+    require(valid_projection(row), "invalid-diagnostic")
+    if "diagnostic" in row:
+        phase = "done" if row["operation"] == "observed" else stage
+        lines.append(diagnostic_text(phase, row["diagnostic"]))
     if row.get("dry"):
         lines.append("起動の予行を確認。実機の操作は未判定。")
     elif not row.get("sent") and row.get("fault") in PREFLIGHT_FAILURES:
@@ -307,6 +312,14 @@ def collect_images(agent, request, row, folder):
 
     message = agent.invoke(dict(request, action="images"))
     require(message.get("receipt") == row["receipt"] and message.get("phase") == "closed", "archive")
+    proof = {"job": request["job"], "receipt": row["receipt"]}
+    if "diagnostic" in row or "diagnostic" in message:
+        require(
+            row.get("operation") == "observed" and valid_projection(row)
+            and row.get("diagnostic") == message.get("diagnostic"),
+            "invalid-diagnostic",
+        )
+        proof["diagnostic"] = row["diagnostic"]
     data = message["images"]
     fields(data, "frames", "steps")
     # Revalidate the normalized pixels locally, without asking the service for machine identifiers.
@@ -316,9 +329,7 @@ def collect_images(agent, request, row, folder):
     files = {
         str(i) + ".png": base64.b64decode(frame, validate=True) for i, frame in enumerate(data["frames"], 1)
     }
-    files["proof.json"] = canonical(
-        {"job": request["job"], "receipt": row["receipt"], "steps": data["steps"]}
-    ).encode()
+    files["proof.json"] = canonical(dict(proof, steps=data["steps"])).encode()
     for name, raw in files.items():
         path = directory / name
         try:

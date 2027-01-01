@@ -563,26 +563,49 @@ class Proof(Offline):
         self.assertEqual((proof["stage"], proof["result"]), ("task-check", "guest-failed"))
 
     def test_g4_diagnostic_is_bound_and_sealed_once_without_success_images(self):
+        detail = {"taskObserved": True, "checkpoint": "save-requested", "exitCode": "00445007"}
         failure = {
             "ok": False,
             "phase": "app-exception",
             "kit": SPEC["kit"],
             "instance": VM,
             "attempt": TOKEN,
+            "diagnostic": detail,
         }
-        self.s3.data[self.key] = canonical(dict(failure, stderr="sensitive")).encode()
-        with self.assertRaisesRegex(Refused, "invalid-result"):
-            self.files.preserve(self.row)
+        for extra in ({"stderr": "sensitive"}, {"diagnostic": dict(detail, log="sensitive")},
+                      {"diagnostic": dict(detail, exitCode="00000000")}, {"attempt": "other"}):
+            self.s3.data[self.key] = canonical(dict(failure, **extra)).encode()
+            with self.assertRaisesRegex(Refused, "invalid-result"):
+                self.files.preserve(self.row)
         self.assertNotIn((CFG["VAULT"], JOB + "/result.json"), self.s3.data)
         self.s3.data[self.key] = canonical(failure).encode()
         proof = self.files.preserve(self.row)
         self.assertEqual((proof["stage"], proof["result"]), ("app-exception", "guest-failed"))
+        receipt = json.loads(self.s3.data[CFG["VAULT"], JOB + "/receipt.json"])
+        self.assertEqual(receipt["proof"]["diagnostic"], detail)
+        summary = handlers.result(dict(self.row, mode="wpf", proof=proof))
+        self.assertEqual(summary["diagnostic"], detail)
+        self.assertNotIn("instance", summary)
+        for bad in (dict(detail, log="sensitive"), dict(detail, exitCode="C0000135"), None):
+            with self.assertRaisesRegex(Refused, "invalid-diagnostic"):
+                handlers.result(dict(self.row, mode="wpf", proof=dict(proof, diagnostic=bad)))
         self.assertEqual(self.files.preserve(self.row), proof)
         self.assertEqual(self.s3.writes[CFG["VAULT"], JOB + "/receipt.json"], 1)
         self.assertEqual(json.loads(self.s3.data[CFG["VAULT"], JOB + "/result.json"]), failure)
         self.assertNotIn("steps", proof)
         with self.assertRaises(Refused):
             self.files.images(dict(self.row, proof=proof))
+
+    def test_g4_success_and_images_refer_to_the_same_complete_progress(self):
+        detail = dict(taskObserved=True, checkpoint="receipt", exitCode="00000000")
+        self.s3.data[self.key] = canonical(dict(sample(), diagnostic=detail)).encode()
+        proof = self.files.preserve(self.row)
+        row = dict(self.row, mode="wpf", phase="closed", proof=proof)
+        self.assertEqual(handlers.result(row)["diagnostic"], detail)
+        self.assertEqual(len(self.files.images(row)["frames"]), 4)
+        row["proof"]["diagnostic"]["taskObserved"] = False
+        with self.assertRaisesRegex(Refused, "archive-conflict"):
+            self.files.images(row)
 
     def test_g4_unknown_object_not_lost_when_kit_or_result_is_invalid(self):
         self.s3.data[self.bucket, KIT] = b"not the kit"
@@ -1177,12 +1200,15 @@ class Integration(Offline):
         self.clock += 90
         self.assertEqual(handlers.monitor(job, CONTEXT), "wait")
         self.assertEqual(Trial(self.store, JOB, PIN).read().get("ids"), ROW["ids"])
-        self.s3.data[NET["BUCKET"], RESULT] = canonical(sample()).encode()
+        self.assertIs(Trial(self.store, JOB, PIN).read()["plan"]["progressRequired"], True)
+        detail = dict(taskObserved=True, exitCode="00000000", checkpoint="receipt")
+        self.s3.data[NET["BUCKET"], RESULT] = canonical(dict(sample(), diagnostic=detail)).encode()
         for dt, expected in ((60, "wait"), (30, "wait"), (30, "wait"), (25, "done")):
             self.clock += dt
             self.assertEqual(handlers.monitor(job, CONTEXT), expected)
         ready = handlers.request(dict(REQUEST, action="sync"), CONTEXT)
         self.assertEqual((ready["verdict"], ready["phase"]), ("observed", "closed"))
+        self.assertEqual(ready["diagnostic"], detail)
         self.assertEqual(ready["zeros"][1] - ready["zeros"][0], 30)
         self.assertEqual(self.cf.create_stack.call_count, 1)
         self.assertEqual(self.cf.delete_stack.call_count, 1)
@@ -1192,6 +1218,7 @@ class Integration(Offline):
         self.assertEqual(handlers.request(REQUEST, CONTEXT), ready)
         saved = handlers.request(dict(REQUEST, action="images"), CONTEXT)
         self.assertEqual(saved["receipt"], ready["receipt"])
+        self.assertEqual(saved["diagnostic"], detail)
         self.assertEqual(len(saved["images"]["frames"]), 4)
         self.assertEqual(
             handlers.request(dict(REQUEST, action="images", grant="5" * 32), CONTEXT),
