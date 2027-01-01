@@ -11,7 +11,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from authority import SHA, Refused, digest, require
-from trial_evidence import manual_trial, read, stamp, trials
+from trial_evidence import manual_trial, pending_movie, read, stamp, trials
 
 LEDGER = (
     "区分", "受付（日本時間）", "完了（日本時間）", "実機起動要求", "台帳の結果",
@@ -75,7 +75,7 @@ def plan(sheet, jobs, previous):
     return costs, runs
 
 
-def settle(period, costs, bills):
+def settle(period, costs, bills, *, pending_movies=()):
     # Each reference represents one complete allocation. Splitting an aggregate by time is unsafe.
     references, seen = set(), set()
     actual = {}
@@ -107,8 +107,8 @@ def settle(period, costs, bills):
     delta = sum(actual[k] - costs[k][1] for k in matched) if matched else None
     excess = [i for i, k in enumerate(costs, 2) if k in actual and actual[k] > costs[k][0]]
     reserved = sum(v[0] for v in costs.values())
-    complete = not missing and not unattributed
-    return dict(
+    complete = not missing and not unattributed and not pending_movies
+    result = dict(
         status="over-reservation" if excess else "matched" if complete else "pending",
         reservedYen=reserved, estimatedRows=len(estimated), estimatedYen=sum(estimated),
         confirmedRows=len(actual), unknownRows=len(missing), unknownLedgerRows=missing, confirmedYen=paid,
@@ -116,11 +116,14 @@ def settle(period, costs, bills):
         differenceFromEstimateYen=delta, totalBilledYen=paid if complete else None,
         differenceFromReserveYen=paid - reserved if complete else None,
     )
+    if pending_movies:
+        result["pendingMovies"] = pending_movies
+    return result
 
 
 def observations(period, runs, cases):
     # A task exit code describes the host. It does not establish a cause in the program.
-    samples = {k for k, r in runs.items() if r["operation"] == "observed" and "cancelled" not in r}
+    samples = {k for k, r in runs.items() if r["operation"] == r["verdict"] == "observed" and "cancelled" not in r}
     seen, groups = set(), {}
     for month, name, cause, outcome in cases:
         require(month == period and name in samples and name not in seen
@@ -162,7 +165,11 @@ def reconcile(period, folder, reports, ledger, manual, *, expected=None, bills=N
         require(re.fullmatch(SHA, expected) and expected == basis, "basis-changed")
     manual_reserve = sum(p.reserve for p in previous)
     automatic_reserve = sum(r["charge"] for r in jobs)
-    billing = settle(period, costs, table(bills, BILLS))
+    pending = [
+        dict(ledgerRow=i, reason="unprotected" if "movie" in runs[name] else "missing")
+        for i, name in enumerate(costs, 2) if name in runs and pending_movie(runs[name])
+    ]
+    billing = settle(period, costs, table(bills, BILLS), pending_movies=pending)
     return dict(
         month=period, basis=basis, pinned=expected is not None,
         manualTrials=len(previous), automatedTrials=len(runs),

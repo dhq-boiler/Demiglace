@@ -27,6 +27,7 @@ from botocore.session import Session
 from botocore.validate import validate_parameters
 from build_stack import ADDRESS, REGION
 from stack_test import AMI, DISK, EP, NIC, SG, SUB, VM, VPC, sdk_parameters, unpack_user_data
+from trial_evidence import closed
 from trial_storage import KIT, RESULT, Storage, checksum
 
 ACCOUNT = "123456789012"
@@ -1293,7 +1294,7 @@ class Integration(Offline):
         self.assertEqual(handlers.request(request, CONTEXT)["error"], "not-authorized")
         self.sfn.start_execution.assert_not_called()
 
-    def test_g1_to_g5_controller_and_wpf_receipt_without_client_or_live_services(self):
+    def launch_recording(self):
         self.assertEqual(handlers.owner(TERMS, CONTEXT)["grant"], APPROVAL)
         booked = handlers.request(REQUEST, CONTEXT)
         self.assertEqual(booked["phase"], "booked")
@@ -1312,17 +1313,27 @@ class Integration(Offline):
         self.assertIs(Trial(self.store, JOB, PIN).read()["plan"]["progressRequired"], True)
         self.assertIs(Trial(self.store, JOB, PIN).read()["plan"]["observationRequired"], True)
         self.assertIs(Trial(self.store, JOB, PIN).read()["plan"]["runtimeRequired"], True)
+        self.assertIs(Trial(self.store, JOB, PIN).read()["plan"]["movieRequired"], True)
+        return job
+
+    def put_recording(self):
+        from wpf_movie_test import synthetic_video
+
         detail = dict(taskObserved=True, exitCode="00000000", checkpoint="receipt",
                       runtime=operator_test.runtime(),
                       observation=operator_test.observation(process="seen", processExit="00000000"))
-        self.assertIs(Trial(self.store, JOB, PIN).read()["plan"]["movieRequired"], True)
-        from wpf_movie_test import synthetic_video
         self.s3.data[NET["BUCKET"], RESULT] = canonical(dict(sample(), diagnostic=detail, video=synthetic_video())).encode()
+        return detail
+
+    def test_g1_to_g5_controller_and_wpf_receipt_without_client_or_live_services(self):
+        job = self.launch_recording()
+        detail = self.put_recording()
         for dt, expected in ((60, "wait"), (30, "wait"), (30, "wait"), (25, "done")):
             self.clock += dt
             self.assertEqual(handlers.monitor(job, CONTEXT), expected)
         ready = handlers.request(dict(REQUEST, action="sync"), CONTEXT)
         self.assertEqual((ready["verdict"], ready["phase"]), ("observed", "closed"))
+        closed(ready)
         self.assertEqual(ready["diagnostic"], detail)
         self.assertEqual(ready["zeros"][1] - ready["zeros"][0], 30)
         self.assertEqual(self.cf.create_stack.call_count, 1)
@@ -1349,6 +1360,51 @@ class Integration(Offline):
             self.assertNotIn(forbidden, canonical(self.db.items))
         for value in (ACCOUNT, NET["BUCKET"], VM, VPC, "arn:aws:"):
             self.assertNotIn(value, canonical(ready))
+
+    def deadline_recovery(self, late):
+        job = self.launch_recording()
+        trial = Trial(self.store, JOB, PIN)
+        self.clock = NOW + 1469
+        self.assertEqual(handlers.monitor(job, CONTEXT), "wait")
+        self.assertNotIn("terminate", trial.read())
+        self.clock += 1
+        self.assertEqual(handlers.monitor(job, CONTEXT), "wait")
+        self.assertEqual(trial.read()["terminate"], dict(reason="deadline", at=self.clock))
+        if late:
+            self.put_recording()
+            original = self.s3.data[NET["BUCKET"], RESULT]
+        for dt, expected in ((30, "wait"), (30, "wait"), (25, "done")):
+            self.clock += dt
+            self.assertEqual(handlers.monitor(job, CONTEXT), expected)
+        sync = dict(REQUEST, action="sync")
+        ready = handlers.request(sync, CONTEXT)
+        self.assertEqual(handlers.request(sync, CONTEXT), ready)
+        self.assertEqual((ready["issue"], ready["phase"], ready["verdict"]), (54, "closed", "unconfirmed"))
+        self.assertEqual(ready["operation"], "observed" if late else "unconfirmed")
+        self.assertNotIn("protectedAt", ready)
+        self.assertNotIn("cancelled", ready)
+        self.assertEqual("movie" in ready, late)
+        self.assertEqual(ready["zeros"], [NOW + 1500, NOW + 1530])
+        self.assertLessEqual(ready["deleted"], ready["finished"])
+        self.assertLess(ready["finished"], NOW + 1800)
+        self.assertEqual(self.store.get("control")["busy"], "")
+        self.assertEqual(self.cf.delete_stack.call_count, 1)
+        for action in (self.ec.run_instances, self.ec.terminate_instances):
+            self.assertEqual(sum(not call.kwargs.get("DryRun") for call in action.call_args_list), 1)
+        key = (CFG["VAULT"], JOB + "/result.json")
+        if late:
+            self.assertEqual(self.s3.data[key], original)
+        else:
+            self.assertNotIn(key, self.s3.data)
+        self.assertEqual(handlers.request(dict(REQUEST, action="images"), CONTEXT),
+                         {"error": "archive-conflict" if late else "no-images"})
+        closed(ready)
+
+    def test_g1_movie_recovery_when_recording_never_arrives(self):
+        self.deadline_recovery(late=False)
+
+    def test_g2_movie_recovery_when_recording_arrives_after_termination_request(self):
+        self.deadline_recovery(late=True)
 
     def test_g5_interrupted_recovery_without_hold_can_only_replace_its_own_failed_execution(self):
         handlers.owner(TERMS, CONTEXT)

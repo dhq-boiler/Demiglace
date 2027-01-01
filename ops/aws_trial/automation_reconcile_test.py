@@ -37,18 +37,20 @@ def csv_file(path, header, rows):
     return path
 
 
-def outcome(n=1, verdict="dry-run", *, start=NOW):
+def outcome(n=1, verdict="dry-run", *, start=NOW, issue=None):
     row = dict(job=f"{n:032x}", grant=f"{n+100:032x}", release=PIN, receipt=f"{n:064x}",
                start=start, deadline=start+1800, phase="closed", finished=start+160, deleted=start+150,
                zeros=[start+110, start+140], charge=100, monthTotal=n*100, number=1,
                mode="rehearsal", operation="unconfirmed", verdict=verdict, stage=None, estimate=60)
+    if issue is not None:
+        row["issue"] = issue
     if verdict == "dry-run":
         row["dry"] = True
     elif verdict != "not-started":
         row.update(mode="wpf", sent=start+5, operation=verdict)
         if verdict == "guest-failed":
             row["stage"] = "task-exit"
-        if verdict == "unconfirmed":
+        if verdict == "unconfirmed" and issue is None:
             row.update(cancelled=start+40, drill=dict(discarded=start+8, bound=start+11, verified=start+13,
                        binding="f"*64, abnormal=False, at=start+51, reason="stopped"))
     return row
@@ -73,7 +75,7 @@ class LocalRecords(unittest.TestCase):
 
     def add(self, kind, pilot=False, **changes):
         n = 1 + sum(bool(item[1]) for item in self.sheet)
-        row = outcome(n, kind, start=changes.pop("start", NOW+(n-1)*300))
+        row = outcome(n, kind, start=changes.pop("start", NOW+(n-1)*300), issue=changes.pop("issue", None))
         row.update(changes)
         request = {k: row[k] for k in ("job", "grant", "release")}
         write(self.artifact(n, "json"), request)
@@ -129,6 +131,97 @@ class LocalRecords(unittest.TestCase):
 
     def check(self, **options):
         return audit.reconcile(MONTH, self.folder, self.reports, self.ledger, self.manual, **options)
+
+    def late_movie(self, **changes):
+        steps = example()["steps"]
+        movie = dict(sha256=sha256(CLIP).hexdigest(), durationMs=steps["end"], frames=8, stepMs=steps["invoked"])
+        return self.add("unconfirmed", issue=54, operation="observed", movie=movie, **changes)
+
+    def test_g1_movie_recovery_distinguishes_missing_late_and_verified_in_one_month(self):
+        self.sheet.append(["setup", "", "", "", "", "", "", "10", "10", "", ""])
+        self.add("dry-run", issue=54, monthTotal=110)
+        self.add("unconfirmed", issue=54, monthTotal=210)
+        self.late_movie(monthTotal=310)
+        self.add("observed", issue=54, monthTotal=410)
+        with patch.object(machine, "playback") as playback:
+            result = self.check()
+            playback.assert_called_once()
+            self.assertEqual({"dry-run": 1, "observed": 1, "unconfirmed": 2}, result["outcomes"])
+            self.assertEqual((3, 0), (result["launchRequests"], result["observations"]["interrupted"]))
+            self.assertEqual(410, result["billing"]["reservedYen"])
+            self.assertEqual([{"ledgerRow": 4, "reason": "missing"}, {"ledgerRow": 5, "reason": "unprotected"}],
+                             result["billing"]["pendingMovies"])
+            self.assertEqual(1, result["observations"]["observedRuns"])
+            cases = self.folder / "cases.csv"
+            for name in ("run2", "run3"):
+                csv_file(cases, audit.CASES, [[MONTH, name, "save", "観測で判断"]])
+                with self.subTest(name=name), self.assertRaisesRegex(Refused, "case"):
+                    self.check(expected=result["basis"], cases=cases)
+
+    def test_g2_movie_recovery_requires_verified_cleanup_and_exact_outcome_pair(self):
+        row = self.late_movie(zeros=[NOW+1769, NOW+1799], deleted=NOW+1799, finished=NOW+1799)
+        closed(row)
+        for invalid in (dict(zeros=[NOW+1770, NOW+1799]), dict(zeros=[NOW+1769]), dict(deleted=NOW+1798),
+                        dict(finished=NOW+1800), dict(hold="missing"), dict(phase="sealed"), dict(stage="task-exit"),
+                        dict(verdict="late"), dict(verdict="observed"), dict(operation="unconfirmed"),
+                        dict(operation="guest-failed"), dict(movie=dict(row["movie"], frames=7)),
+                        dict(protectedAt=row["sent"]), dict(issue="54"), dict(receipt="")):
+            with self.subTest(change=invalid.keys()), self.assertRaises(Refused):
+                closed(dict(row, **invalid))
+        original = {k: v for k, v in row.items() if k not in ("issue", "movie")}
+        for result in ("unconfirmed", "observed"):
+            with self.subTest(legacy=result), self.assertRaises(Refused):
+                closed(dict(original, operation=result))
+
+    def test_g2_movie_recovery_protection_must_precede_forced_shutdown(self):
+        row = self.add("observed", issue=54, zeros=[NOW+1500, NOW+1530], deleted=NOW+1540, finished=NOW+1545)
+        closed(dict(row, protectedAt=NOW+1469))
+        for at in (NOW+1470, NOW+1500):
+            with self.subTest(at=at), self.assertRaisesRegex(Refused, "movie-protection"):
+                closed(dict(row, protectedAt=at))
+
+    def test_g3_movie_recovery_refuses_unbound_media_changed_notes_and_another_job(self):
+        first = self.add("unconfirmed", issue=54)
+        row = self.late_movie()
+        basis = self.check()["basis"]
+        outcome_path = self.artifact(2, "outcome.json")
+        for invalid in (dict(job=first["job"]), dict(grant=first["grant"]), dict(release="c"*64),
+                        dict(receipt=first["receipt"]), dict(movie=dict(row["movie"], sha256="e"*64))):
+            write(outcome_path, dict(row, **invalid))
+            with self.subTest(field=list(invalid)), self.assertRaises(Refused):
+                self.check()
+        write(outcome_path, row)
+        for job in (first["job"], row["job"]):
+            path = self.folder / job
+            path.mkdir()
+            for file in (path / "proof.json", path / "capture.mp4", path / "1.png", path / "4.png",
+                         self.folder / (job + ".frames.json")):
+                file.write_bytes(CLIP)
+                with self.subTest(file=file.name), self.assertRaisesRegex(Refused, "unexpected-images"):
+                    self.check()
+                file.unlink()
+        self.assertEqual(basis, self.check(expected=basis)["basis"])
+
+    def test_g3_movie_recovery_duplicate_receipt_rejected_even_with_matching_reports(self):
+        first = self.add("unconfirmed", issue=54)
+        self.late_movie(receipt=first["receipt"])
+        with self.assertRaisesRegex(Refused, "duplicate-trial"):
+            self.check()
+
+    def test_g4_movie_recovery_confirmed_amounts_cannot_settle_a_pending_recording(self):
+        self.add("unconfirmed", issue=54)
+        self.late_movie()
+        basis = self.cli(3)["basis"]
+        bills = self.folder / "bills.csv"
+        for amount, code in (("0", 3), ("100", 3), ("101", 1)):
+            csv_file(bills, audit.BILLS, [[MONTH, "run1", "試験", "a", "0"],
+                                          [MONTH, "run2", "試験", "b", amount]])
+            result = self.cli(code, "--expected", basis, "--bills", bills)["billing"]
+            self.assertEqual("pending" if code == 3 else "over-reservation", result["status"])
+            self.assertEqual((2, 0, amount), (result["confirmedRows"], result["unknownRows"], result["confirmedYen"]))
+            self.assertIsNone(result["totalBilledYen"])
+            self.assertIsNone(result["differenceFromReserveYen"])
+            self.assertEqual(2, len(result["pendingMovies"]))
 
     def test_g1_pilot_and_current_dry_guest_failure_observation_and_restart_are_separate(self):
         for pilot in (True, False):
@@ -437,7 +530,7 @@ class AllocationAndCauses(unittest.TestCase):
         self.assertEqual(1_000_000_000, audit.yen("1000000000"))
 
     def test_g3_cause_retries_missing_conflicting_and_actionable_gaps(self):
-        runs = {i: dict(operation="observed") for i in range(9)}
+        runs = {i: dict(operation="observed", verdict="observed") for i in range(9)}
         cases = [["a", "観測で判断"], ["A", "観測で判断"], ["b", "記録不足"], ["c", "値が不足"],
                  ["c", "順序が不足"], ["d", "観測で判断"], ["d", "値が不足"], ["e", "順序が不足"]]
         rows = [[MONTH, i, *item] for i, item in enumerate(cases)]
@@ -448,7 +541,7 @@ class AllocationAndCauses(unittest.TestCase):
             audit.observations(MONTH, runs, rows + [rows[0]])
 
     def test_g3_cancelled_after_an_observation_stays_out_of_the_sample(self):
-        runs = {"late": dict(operation="observed", cancelled=NOW)}
+        runs = {"late": dict(operation="observed", verdict="observed", cancelled=NOW)}
         self.assertEqual(0, audit.observations(MONTH, runs, [])["observedRuns"])
         with self.assertRaises(Refused):
             audit.observations(MONTH, runs, [[MONTH, "late", "save", "観測で判断"]])

@@ -14,7 +14,8 @@ from hashlib import sha256
 from pathlib import Path
 
 import boto3
-from authority import SHA, Refused, canonical, fields, identifier, number, require
+from authority import SHA, WINDOW, Refused, canonical, fields, identifier, number, require
+from automation import STOP_EARLY
 from botocore.config import Config
 from guest_stages import DIAGNOSTICS, STAGES, diagnostic_text, valid_projection
 
@@ -237,6 +238,10 @@ def trial_issue(row):
 def validate_movie(row):
     if trial_issue(row) == 50:
         return 50
+    if row.get("verdict") == "unconfirmed":
+        # An archived operation without pre-termination protection cannot prove a successful recording.
+        require(row.get("mode") == "wpf" and row.get("operation") in ("unconfirmed", "observed")
+                and row.get("stage") is None, "movie-outcome")
     if row.get("operation") == "observed":
         require(row.get("mode") == "wpf", "movie")
         movie = row.get("movie")
@@ -249,9 +254,12 @@ def validate_movie(row):
         require("movie" not in row and row.get("verdict") != "observed", "movie")
     if "protectedAt" in row:
         zeros = row.get("zeros")
-        require(type(zeros) is list and len(zeros) == 2 and type(zeros[0]) is int
-                and type(row.get("sent")) is int and type(row["protectedAt"]) is int
-                and row["sent"] <= row["protectedAt"] <= zeros[0], "movie-protection")
+        start, deadline, sent, at = (row.get(k) for k in ("start", "deadline", "sent", "protectedAt"))
+        require(row.get("operation") == "observed" and row.get("verdict") != "unconfirmed"
+                and type(zeros) is list and len(zeros) == 2 and type(zeros[0]) is int
+                and all(type(t) is int for t in (start, deadline, sent, at))
+                and deadline == start + WINDOW and start <= sent <= at <= zeros[0]
+                and at < deadline - STOP_EARLY, "movie-protection")
     elif row.get("verdict") == "observed":
         raise Refused("movie-protection")
     return 54
@@ -414,11 +422,8 @@ def collect_images(agent, request, row, folder):
     require(validate_movie(message) == issue, "issue")
     proof = {"job": request["job"], "receipt": row["receipt"]}
     if filmed:
-        require(
-            all(message.get(k) == row[k] for k in ("mode", "operation", "verdict", "sent", "zeros", "deleted",
-                                                  "protectedAt", "movie")),
-            "movie-proof",
-        )
+        keys = ("mode", "operation", "verdict", "start", "deadline", "sent", "zeros", "deleted", "protectedAt", "movie")
+        require(all(message.get(k) == row[k] for k in keys), "movie-proof")
         proof.update({k: row[k] for k in ("issue", "movie", "protectedAt")})
     if "diagnostic" in row or "diagnostic" in message:
         require(

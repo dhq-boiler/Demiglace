@@ -113,6 +113,10 @@ def check_post(folder, row, posted):
     return expected
 
 
+def pending_movie(row):
+    return row.get("issue") == 54 and row["mode"] == "wpf" and row["verdict"] == "unconfirmed"
+
+
 def closed(row):
     require(row.keys() <= RESULT_KEYS and "stage" in row, "result-fields")
     start = number(row["start"], 1, 2**34)
@@ -132,6 +136,7 @@ def closed(row):
         require(row["sendIntent"] is ("sent" in row), "intent")
     if "lastCheck" in row:
         require(row["lastCheck"] in machine.PREFLIGHT_FAILURES, "preflight")
+    machine.validate_movie(row)
     if row["mode"] == "rehearsal":
         require("dry" not in row or row["dry"] is True, "dry")
         result = "dry-run" if row.get("dry") else row.get("fault", "not-started")
@@ -139,13 +144,13 @@ def closed(row):
         require(row["verdict"] == result and row["operation"] == "unconfirmed"
                 and not any(k in row for k in ("sent", "drill", "cancelled")), "rehearsal")
     else:
-        require(row["mode"] == "wpf" and "dry" not in row and "fault" not in row
-                and row["operation"] == row["verdict"] in ("observed", "guest-failed", "unconfirmed"), "wpf")
+        require(row["mode"] == "wpf" and "dry" not in row and "fault" not in row, "wpf")
         number(row["sent"], start, min(start + LAUNCH_UNTIL - 1, a))
         if "cancelled" in row:
             number(row["cancelled"], row["sent"], a)
-        require(row["verdict"] != "unconfirmed" or "cancelled" in row, "interruption")
-    machine.validate_movie(row)
+        if not pending_movie(row):
+            require(row["operation"] == row["verdict"] in ("observed", "guest-failed", "unconfirmed"), "wpf")
+            require(row["verdict"] != "unconfirmed" or "cancelled" in row, "interruption")
 
 
 def automatic(folder, path, row, posted):
@@ -164,12 +169,17 @@ def automatic(folder, path, row, posted):
     closed(row)
     for suffix in (".restart-at", ".stop-once"):
         require((folder / (job + suffix)).exists() == ("drill" in row), "drill-markers")
-    if row["operation"] != "observed":
-        require(not (folder / (job + ".frames.json")).exists()
-                and not (folder / job / "proof.json").exists()
-                and not (folder / job / "capture.mp4").exists(), "unexpected-images")
     marker = check_restart(folder, request, row) if "drill" in row else None
-    frames = check_images(folder, row) if row["operation"] == "observed" else None
+    if row["verdict"] == "observed":
+        frames = check_images(folder, row)
+    else:
+        images = folder / job
+        require(images.resolve() == images.absolute(), "unexpected-images")
+        media_files = [folder / (job + ".frames.json"), images / "proof.json", images / "capture.mp4"]
+        media_files.extend(images / f"{i}.png" for i in range(1, 5))
+        for media in media_files:
+            require(not media.exists() and not media.is_symlink(), "unexpected-images")
+        frames = None
     posted_hash = check_post(folder, row, posted)
     return digest([row, marker, frames, posted_hash])
 

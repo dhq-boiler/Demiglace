@@ -49,7 +49,7 @@ DONE = dict(
 
 
 def recorded_result(row, steps, clip):
-    return dict(row, issue=54, protectedAt=row["sent"], movie=dict(
+    return dict(row, issue=54, start=NOW, deadline=NOW+1800, protectedAt=row["sent"], movie=dict(
         sha256=sha256(clip).hexdigest(), durationMs=steps["end"], frames=8, stepMs=steps["invoked"],
     ))
 
@@ -289,12 +289,13 @@ class Bridge(unittest.TestCase):
         with patch.dict(sys.modules, wpf_movie=SimpleNamespace(unpack_video=unpack)), patch.object(
             machine, "playback"
         ) as playback:
-            for missing in ("issue", "movie", "protectedAt"):
+            for missing in ("issue", "movie", "protectedAt", "start", "deadline"):
                 agent.invoke.return_value = {k: v for k, v in message.items() if k != missing}
                 with self.subTest(missing=missing), self.assertRaises(Refused):
                     machine.collect_images(agent, REQUEST, row, self.root)
             for invalid in (dict(issue=54.0), dict(protectedAt=row["sent"] - 1),
                             dict(protectedAt=row["zeros"][0] + 1), dict(job=NEXT),
+                            dict(start=NOW+1, deadline=NOW+1801),
                             dict(movie=dict(row["movie"], frames=7)),
                             dict(images=dict(images, name="desktop.mp4"))):
                 agent.invoke.return_value = dict(message, **invalid)
@@ -343,6 +344,37 @@ class Bridge(unittest.TestCase):
         text = machine.note(row)
         self.assertIn("#54", text)
         self.assertIn("VM終了前の証跡保全は未確認", text)
+
+    def test_g3_movie_recovery_rejects_conflicting_protection_before_reporting(self):
+        row = recorded_result(DONE, example()["steps"], b"clip")
+        for invalid in (dict(row, verdict="unconfirmed"),
+                        dict(DONE, issue=54, start=NOW, deadline=NOW+1800, verdict="unconfirmed", operation="unconfirmed",
+                             protectedAt=DONE["sent"])):
+            with self.subTest(operation=invalid["operation"]), self.assertRaisesRegex(Refused, "movie-protection"):
+                machine.note(invalid)
+
+    def test_g4_movie_recovery_sync_reports_once_and_never_requests_unverified_media(self):
+        row = recorded_result(DONE, example()["steps"], b"clip")
+        row["verdict"] = "unconfirmed"
+        del row["protectedAt"]
+        (self.root / "machine.json").write_text(canonical(INFO))
+        (self.root / "identity.json").write_text(canonical(self.files))
+        jobs = self.root / "jobs"
+        machine.journal(jobs, JOB, APPROVAL, PIN)
+        with (
+            patch.object(sys, "argv", ["machine", "sync", JOB, "--folder", str(self.root)]),
+            redirect_stdout(StringIO()), patch.object(machine, "Agent") as agent,
+        ):
+            agent.return_value.invoke.return_value = row
+            for _ in range(2):
+                with self.assertRaises(SystemExit) as exit_code:
+                    machine.main()
+                self.assertEqual(2, exit_code.exception.code)
+            self.assertEqual([dict(REQUEST, action="sync")] * 2,
+                             [call.args[0] for call in agent.return_value.invoke.call_args_list])
+            self.mocked["run"].assert_called_once()
+            self.assertIn("VM終了前の証跡保全は未確認", self.mocked["run"].call_args.args[0][-1])
+            self.assertFalse((jobs / JOB).exists())
 
     def test_g4_sync_requires_playback_before_reporting_the_recorded_observation(self):
         row = recorded_result(DONE, example()["steps"], b"clip")
