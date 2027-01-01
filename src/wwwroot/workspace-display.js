@@ -4,10 +4,15 @@ const workspaceDisplay=(()=>{
   const name=t('機能の表示レベル','Feature visibility')
   const presets=[
     [t('ライト','Light'),t('課題・カンバン・コメントとAI連携','Issues, board, comments and AI integrations')],
-    [t('独立検証','Independent verification'),t('要件適合チェックと再現手順を追加','Add independent checks and replay')],
-    [t('チーム開発','Team development'),t('開発文書・意思決定・PR・運用などを追加','Add documents, decisions, pull requests and operations')],
-    [t('統治・監査','Governance and audit'),t('憲章・審議・監査・クラウドを含む全機能','All features including the charter, deliberations, audit and cloud')]
-  ]
+    [t('独立検証','Independent verification'),t('要件適合チェックと再現手順を追加','Adds requirements checks and replay')],
+    [t('チーム開発','Team development'),t('開発文書・意思決定・PR・運用などを追加','Adds documents, decisions, pull requests and operations')],
+    [t('統治・監査','Governance and audit'),t('憲章・審議・監査・クラウドを追加（全表示）','Adds the charter, deliberations, audit and cloud (all features)')]
+  ].map(([title,detail],i)=>['Lv.'+(i+1)+' '+title,detail])
+  function includesPrevious(level){
+    if(level===0)return ''
+    const previous=presets[level-1][0]
+    return t(previous+'を含む','Includes '+previous)
+  }
   const features={
     verification:t('要件適合チェック','Requirements checks'),
     replay:t('再現・検証と端末','Replay, testing and devices'),
@@ -31,7 +36,12 @@ const workspaceDisplay=(()=>{
   }
   let active=null,levels=[],dialog=null,expanded=false,pinned=false
   const signature=()=>selected+'|'+(active?.revision??'')
-  const summary=({level,extras})=>presets[level][0]+(extras.length?t(' ＋ '+extras.length+'機能',' + '+extras.length+(extras.length===1?' extra':' extras')):'')
+  function summary({level,extras}){
+    const count=extras.length
+    const added=count?t(' ＋ '+count+'機能',' + '+count+(count===1?' extra':' extras')):''
+    const included=includesPrevious(level)
+    return presets[level][0]+added+(included?t('（'+included+'）',' · '+included):'')
+  }
   const description=()=>active?summary(active)+t('　プロジェクト共通',' · Shared by the project'):t('すべて表示','All features')
   const optional=key=>!!active&&!active.extras.includes(key)&&levels.some((keys,i)=>i>active.level&&keys.includes(key))
   function mark(link,id){
@@ -144,7 +154,7 @@ const workspaceDisplay=(()=>{
       extras.hidden=!list.childElementCount
       preview()
     }
-    presets.forEach(([title,help],index)=>{
+    presets.forEach(([title,detail],index)=>{
       const label=node('label')
       const radio=document.createElement('input')
       radio.type='radio'
@@ -153,7 +163,10 @@ const workspaceDisplay=(()=>{
       radio.checked=index===level
       radio.onchange=()=>{level=index;draw()}
       const text=node('span')
-      text.append(node('strong',title),node('small',help))
+      const help=node('small')
+      if(index>0)help.append(includesPrevious(index),node('br'))
+      help.append(detail)
+      text.append(node('strong',title),help)
       label.append(radio,text)
       cards.append(label)
     })

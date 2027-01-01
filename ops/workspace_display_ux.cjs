@@ -39,7 +39,33 @@ async function fit(p){
 async function snapshot(page,tag){
   await fit(page)
   if(process.env.DG_DISPLAY_CAPTURE==='1')
-    await page.screenshot({path:'artifacts/b200-'+tag+'.png',animations:'disabled'})
+    await page.screenshot({path:'artifacts/workspace-display-'+tag+'.png',animations:'disabled'})
+}
+const currentDisplay='#setting-openWorkspaceDisplay > span'
+async function cumulativeLabels(p,english){
+  const names=english?['Light','Independent verification','Team development','Governance and audit']:
+    ['ライト','独立検証','チーム開発','統治・監査']
+  const expected=names.map((name,i)=>'Lv.'+(i+1)+' '+name)
+  const features=english?['AI integrations','replay','pull requests','cloud']:['AI連携','再現','意思決定','クラウド']
+  assert.deepEqual(await p.locator('.visibilityLevels strong').allTextContents(),expected)
+  const descriptions=await p.locator('.visibilityLevels small').allInnerTexts()
+  assert.equal(descriptions.length,4)
+  for(const [i,text] of descriptions.entries()){
+    assert(text.includes(features[i]),text)
+    if(i===0)assert(!text.includes('Lv.'))
+    else assert.equal(text.split('\n')[0],english?'Includes '+expected[i-1]:expected[i-1]+'を含む')
+  }
+  const cards=await p.locator('.visibilityLevels label').evaluateAll(labels=>labels.map(label=>{
+    const {top,bottom,left}=label.getBoundingClientRect()
+    return {top,bottom,left}
+  }))
+  if(p.viewportSize().width>540){
+    for(const i of [0,2]){
+      assert.equal(cards[i].top,cards[i+1].top)
+      assert.equal(cards[i].bottom,cards[i+1].bottom)
+    }
+  }else assert(cards.every((card,i)=>card.left===cards[0].left&&(!i||card.top>cards[i-1].bottom)))
+  await fit(p)
 }
 async function open(p,n){
   await p.press(edit,'Enter')
@@ -62,10 +88,21 @@ async function legacy(browser){
   await show(p,rail('charter'))
   await show(p,rail('records'))
   await p.click(rail('projectSettings'))
+  await p.emulateMedia({colorScheme:'dark'})
   await open(p,3)
+  await cumulativeLabels(p,false)
   assert(await p.isHidden('.visibilityExtras'))
+  await snapshot(p,'full')
+  for(const width of [541,540,375]){
+    await p.setViewportSize({width,height:800})
+    await cumulativeLabels(p,false)
+  }
+  await snapshot(p,'phone')
+  await p.press(choice(3),'ArrowLeft')
+  assert.match(await p.innerText('.visibilityResult'),/Lv\.3 チーム開発.*Lv\.2 独立検証を含む/)
   await p.keyboard.press('Escape')
   await gone(p,dialog)
+  assert.match(await p.innerText(currentDisplay),/Lv\.4 統治・監査.*Lv\.3 チーム開発を含む/)
   await p.close()
   console.log('PASS G1 upgrade preserved the full menu and all preset indicators')
 }
@@ -83,6 +120,7 @@ async function light(browser){
     assert(await p.isHidden(selector),selector)
   await show(p,rail('decisions'))
   await show(p,'#overviewLinks a[href$="/judges/"]')
+  assert.equal(await p.innerText('.displayGuide strong'),'Lv.1 ライト')
   assert.equal(await p.innerText('#railNav .decisionBadge'),'1')
   await snapshot(p,'light')
   await p.press(rail('decisions'),'Enter')
@@ -115,15 +153,22 @@ async function levels(browser){
   await gone(p,rail('charter'))
   await gone(p,rail('records'))
   await gone(p,rail('cloud'))
+  await p.fill('#settingSearch','Lv.3 チーム開発')
+  await show(p,edit)
   await p.fill('#settingSearch','文明レベル')
   await open(p,0)
+  await cumulativeLabels(p,false)
+  assert.match(await p.innerText('.visibilityResult'),/Lv\.1 ライト ＋ 1機能/)
   await show(p,extra('documents')+':checked')
   await snapshot(p,'choices')
   await p.press(choice(0),'ArrowRight')
   assert(await p.isChecked(choice(1)))
   assert.equal(await p.locator(extra('replay')).count(),0)
   await p.check(extra('pulls'))
+  const preview=await p.innerText('.visibilityResult')
+  assert.match(preview,/Lv\.2 独立検証 ＋ 2機能.*Lv\.1 ライトを含む/)
   await store(p)
+  assert.match(await p.innerText(currentDisplay),/Lv\.2 独立検証 ＋ 2機能.*Lv\.1 ライトを含む/)
   await show(p,rail('pulls'))
   await show(p,rail('devices'))
   await gone(p,rail('operations'))
@@ -134,6 +179,7 @@ async function levels(browser){
   await show(p,rail('operations'))
   await gone(p,rail('cloud'))
   await open(p,2)
+  assert(!/＋/.test(await p.innerText('.visibilityResult')))
   await p.check(choice(3))
   await store(p)
   await show(p,rail('cloud'))
@@ -180,9 +226,12 @@ async function detail(browser){
 async function sharing(browser){
   const p=await visit(browser,'owner',primary+'/settings',true)
   await open(p,0)
+  await cumulativeLabels(p,true)
+  await snapshot(p,'narrow-presets')
   await p.check(choice(1))
   await p.click('.visibilityExtras summary')
   await p.check(extra('records'))
+  assert.match(await p.innerText('.visibilityResult'),/Lv\.2 Independent verification \+ 1 extra.*Includes Lv\.1 Light/)
   await snapshot(p,'narrow')
   assert(await p.locator(save).evaluate(b=>b.getBoundingClientRect().bottom<=innerHeight))
   assert.equal(await p.evaluate(()=>document.documentElement.dataset.theme),'dark')
@@ -201,6 +250,9 @@ async function sharing(browser){
   await p.click('.visibilityExtras summary')
   await p.check(extra('records'))
   await store(p)
+  assert.match(await p.innerText(currentDisplay),/Lv\.2 Independent verification \+ 1 extra.*Includes Lv\.1 Light/)
+  await fit(p)
+  console.log('PASS #201 G1-G4 cumulative labels, extras, preview, saved settings, cancellation and narrow English view')
   await p.press('#menuToggle','Enter')
   await show(p,rail('devices'))
   await p.press('#railNav .documentGroup summary','Enter')
