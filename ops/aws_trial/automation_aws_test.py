@@ -499,6 +499,57 @@ class Proof(Offline):
         self.key = self.bucket, RESULT
         self.s3.data[self.key] = canonical(sample()).encode()
 
+    def test_g2_result_is_read_back_before_shutdown_and_bound_to_the_final_receipt(self):
+        vault = (CFG["VAULT"], JOB + "/result.json")
+        expected = sha256(self.s3.data[self.key]).hexdigest()
+        original = self.s3.get_object
+
+        def disconnect(**args):
+            if (args["Bucket"], args["Key"]) == vault:
+                raise TimeoutError()
+            return original(**args)
+
+        with patch.object(self.s3, "get_object", disconnect), self.assertRaises(TimeoutError):
+            self.files.protect_result(self.row)
+        self.assertIn(self.key, self.s3.data)
+        self.assertNotIn((CFG["VAULT"], JOB + "/receipt.json"), self.s3.data)
+        self.assertEqual(self.files.protect_result(self.row), expected)
+        self.row["terminate"] = dict(reason="result", evidence=expected, at=NOW)
+        proof = self.files.preserve(self.row)
+        self.assertEqual(self.s3.writes[vault], 1)
+        self.assertEqual(proof["received"], expected)
+        self.assertEqual(self.s3.deletes, [])
+
+    def test_g2_a_missing_or_changed_result_never_replaces_the_protected_copy(self):
+        expected = self.files.protect_result(self.row)
+        self.row["terminate"] = dict(reason="result", evidence=expected, at=NOW)
+        original = self.s3.data.pop(self.key)
+        with self.assertRaisesRegex(Refused, "changed-result"):
+            self.files.preserve(self.row)
+        self.s3.data[self.key] = original + b" "
+        with self.assertRaisesRegex(Refused, "changed-result"):
+            self.files.preserve(self.row)
+        self.assertEqual(self.s3.data[CFG["VAULT"], JOB + "/result.json"], original)
+        self.assertEqual(self.s3.deletes, [])
+
+    def test_g4_receipt_and_result_survive_each_delete_and_the_final_observation(self):
+        vault = (CFG["VAULT"], JOB + "/result.json")
+        self.row["proof"] = self.files.preserve(self.row)
+        delete = self.s3.delete_object
+
+        def lose_archive(**args):
+            delete(**args)
+            self.s3.data[vault] = b"changed"
+
+        for count in (1, 2):
+            self.s3.data[vault] = canonical(sample()).encode()
+            with patch.object(self.s3, "delete_object", lose_archive), self.assertRaisesRegex(Refused, "archive-conflict"):
+                self.files.empty(self.row)
+            self.assertEqual(len(self.s3.deletes), count)
+        self.s3.data[vault] = canonical(sample()).encode()
+        self.files.empty(self.row)
+        self.assertEqual(len(self.s3.deletes), 2)
+
     def test_g5_interrupted_drill_seals_the_loss_and_cancellation_without_a_wpf_result(self):
         del self.s3.data[self.key]
         evidence = dict(recoveryDrill=True, discarded=NOW + 1, bound=NOW + 2, verified=NOW + 3, cancelled=NOW + 4)

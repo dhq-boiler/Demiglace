@@ -13,6 +13,7 @@ from uuid import UUID
 from botocore.exceptions import ClientError
 
 from aws_transfer import collect, validate
+from replay_media import playback
 
 MOVIE_LIMIT = 1048576
 FILES = (("capture.mp4", "video/mp4", MOVIE_LIMIT), ("steps.json", "application/json", 16384))
@@ -134,7 +135,10 @@ class Evidence:
         return info, clip, (video_tag,tag)
 
     def check_environment(self,info,hashes,environment):
-        pass
+        build = hashes.get("Fixture.dll")
+        if (environment.get("recording") is not True or type(build) is not str
+                or not re.fullmatch(r"[0-9a-f]{64}",build) or environment.get("buildHash")!=build):
+            raise ValueError("Recording disabled or wrong fixture build")
 
     def commit(self, digest, variant, hashes, send, environment, verify, journal):
         if journal.exists():
@@ -142,6 +146,7 @@ class Evidence:
         info,clip,tags = self.recover(digest,variant,hashes)
         self.check_environment(info,hashes,environment)
         movie = validate(info,clip,self.attempt,variant,hashes)
+        playback(clip,movie["durationMs"],frames=info.get("decoded"))
         proof = {key:movie[key] for key in ("durationMs","stepMs","reason")}
         proof["sha256"] = info["sha256"]
         intent = dict(bucket=self.bucket,attempt=str(self.attempt),digest=digest,
@@ -188,6 +193,21 @@ class Evidence:
             raise ValueError("Invalid movie proof")
         return receipt
 
+    def verify_playback(self, journal, verify, *, digest, variant, hashes, environment, info):
+        """Reopen the independent vault copy using the controller's original attempt and recipe."""
+        receipt = self._receipt(journal)
+        proof = receipt["movie"]
+        self.check_environment(info,hashes,environment)
+        if (receipt["digest"]!=digest or receipt["context"]!=transfer_context(variant,hashes,environment)
+                or proof["sha256"]!=info["sha256"] or proof["durationMs"]!=info["durationMs"]
+                or proof["stepMs"]!=info["invokeMs"] or receipt["release"]!=(4 if variant=="Exit" else 6)):
+            raise ValueError("Playback context changed")
+        metadata = {k:proof[k] for k in ("durationMs","stepMs","reason")}
+        clip = _check_movie(verify(metadata,proof["sha256"]),proof)
+        validate(info,clip,self.attempt,variant,hashes)
+        decoded = playback(clip,proof["durationMs"],frames=info.get("decoded"))
+        return dict(proof,decoded=decoded)
+
     def recover_local(self, journal):
         """Read only the held MP4 without sending events or changing either store."""
         with _protected_movie(journal,self._receipt(journal)) as clip:
@@ -218,7 +238,10 @@ class Evidence:
             return _check_movie(verify(metadata,proof["sha256"]),proof)
 
         # Vault reads and S3 deletes cannot commit atomically. Keep a recoverable movie until both agree.
-        with _protected_movie(journal,receipt,readback()):
+        clip = readback()
+        # A prior controller may only have checked the SHA-256 of a non-playable payload.
+        playback(clip,proof["durationMs"])
+        with _protected_movie(journal,receipt,clip):
             for name,tag in self._remaining(receipt["tags"]):
                 readback()
                 self.client.delete_object(**self._key(name),IfMatch=tag)

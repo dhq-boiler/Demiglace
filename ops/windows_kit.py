@@ -58,7 +58,7 @@ def build(target, *, session_lab=False):
     if session_lab:
         files["ops/aws_session_portable.ps1"] = Path(__file__).parent/"session-kit"/"portable.ps1"
     else:
-        for name in ("aws_session_test.py", "aws_session_task.ps1", "aws_session_guard_test.ps1"):
+        for name in ("aws_session_test.py", "replay_media.py", "aws_session_task.ps1", "aws_session_guard_test.ps1"):
             del files["ops/"+name]
     files["python/python311._pth"] = b".\nDLLs\nLib\n..\\ops\n"
     files["ops/smoke.py"] = Path(__file__).with_name("windows_kit_smoke.py").read_bytes()

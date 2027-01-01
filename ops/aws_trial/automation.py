@@ -1,8 +1,9 @@
 """The AWS guardian owns cleanup. Workers cannot advance a job from a recorded send intent."""
 
+import re
 from contextlib import contextmanager, nullcontext
 
-from authority import Contended, Refused, require
+from authority import SHA, Contended, Refused, require
 from botocore import exceptions as sdk
 
 PREPARE_UNTIL = 240
@@ -224,6 +225,9 @@ def audit_delete(trial, cloud, row):
 
 def close(trial, row):
     verdict = row.get("proof", {}).get("result", "unconfirmed")
+    if verdict == "observed" and not row.get("terminate", {}).get("evidence"):
+        # A receipt recovered after an emergency stop cannot establish when it was secured.
+        verdict = "unconfirmed"
     if row.get("dry"):
         verdict = "dry-run"
     if not row.get("sent") and not row.get("dry"):
@@ -242,8 +246,10 @@ def drained(trial, cloud, row, now):
         return "wait"
     if not row.get("zeros"):
         row = trial.update(row, zeros=[row["firstZero"], now], phase="preserving")
+    proof = row.get("proof") or cloud.preserve(row)
+    expected = row.get("terminate", {}).get("evidence")
+    require(expected is None or expected == proof.get("received"), "changed-result")
     if not row.get("proof"):
-        proof = cloud.preserve(row)
         row = trial.update(row, proof=proof, phase="sealed")
     cloud.empty(row)
     return request_delete(trial, cloud, row)
@@ -280,21 +286,31 @@ def reclaim(trial, cloud, row):
         orphan = state == "orphan"
         action = "removeDisk" if orphan else "terminate"
         if not row.get(action):
+            evidence = None
             if orphan:
                 reason = "orphan"
-            elif now >= row["deadline"] - STOP_EARLY:
+            elif trial.now() >= row["deadline"] - STOP_EARLY:
                 reason = "deadline"
             elif not allowed(trial, row):
                 reason = "stopped"
             elif row.get("halt"):
                 reason = "safety"
-            elif cloud.has_result(row):
-                reason = "result"
             else:
-                return "wait"
+                # Presence in the guest bucket does not prove a durable, readable copy exists.
+                evidence = cloud.protect_result(row)
+                if evidence is None:
+                    return "wait"
+                require(isinstance(evidence, str) and re.fullmatch(SHA, evidence), "invalid-evidence")
+                reason = "result"
             execute = cloud.check_reclaim(row, action)
-            require(trial.now() - now < 25, "stale-inventory")
-            trial.update(row, **{action: {"reason": reason, "at": trial.now()}})
+            at = trial.now()
+            require(at - now < 25, "stale-inventory")
+            if reason == "result" and at >= row["deadline"] - STOP_EARLY:
+                reason = "deadline"
+            intent = {"reason": reason, "at": at}
+            if reason == "result":
+                intent["evidence"] = evidence
+            trial.update(row, protect=reason == "result", **{action: intent})
             execute()
             return "wait"
     # An empty lookup after RunInstances is not proof that the VM never existed.

@@ -138,9 +138,10 @@ if __name__=="__main__":
                 with self.subTest(session_zip=session_zip), TemporaryDirectory() as folder:
                     journal=Path(folder)/"receipt.json"
                     attempt,lease=uuid4(),str(uuid4())
-                    clip=b"stored recording"
+                    from aws_s3_test import sample
+                    clip=sample()
                     digest,video,tag="a"*64,sha256(clip).hexdigest(),'"'+'c'*32+'"'
-                    metadata=dict(durationMs=100,stepMs=1,reason="interrupted" if variant=="Exit" else None)
+                    metadata=dict(durationMs=1000,stepMs=1,reason="interrupted" if variant=="Exit" else None)
                     intent=dict(bucket="test",attempt=str(attempt),digest=digest,context=transfer_context(variant,{},{}),
                                 tags=[tag] if session_zip else [tag,tag],movie=dict(metadata,sha256=video))
                     journal.write_text(json.dumps(dict(intent,release=release)),encoding="utf8")

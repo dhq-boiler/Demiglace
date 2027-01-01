@@ -177,6 +177,10 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
                 assert [e["sequence"] for e in events]==list(range(release))
                 assert sum(e["action"]=="recording" for e in events)==1
                 assert store[0].list_objects_v2(Bucket=store[1])["KeyCount"]==0
+                assert not root.exists()
+                checked = remote.verify_playback(journal,verify_stored,digest=checksum,variant=variant,
+                                                 hashes=digests,environment=env,info=info)
+                assert checked["decoded"]==info["decoded"] and checked["sha256"]==info["sha256"]
                 result=send("released",release)
                 print("PASS session ZIP replayed once across two controller exits, bucket empty",flush=True)
             else:
@@ -304,6 +308,10 @@ def exercise(compose,folder,store=None,*,inbox=None,session_fixture=False,restar
             else:
                 release = collect(send,info,clip,attempt,variant,digests,env,verify)
         assert not root.exists()
+        if store:
+            checked = transfer.verify_playback(journal,verify_stored,digest=digest,variant=variant,
+                                               hashes=digests,environment=env,info=info)
+            assert checked["decoded"]>0 and checked["sha256"]==info["sha256"]
         result = send("released",release)
         verdict = dict(Original="reproduced",Fixed="notReproduced",Exit="inconclusive")[variant]
         assert result["run"]["verdict"]==verdict and result["run"]["cleanup"]=="released"

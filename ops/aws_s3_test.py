@@ -1,7 +1,9 @@
 """Synthetic evidence transport failures, no desktop or AWS account required."""
+from functools import cache
 from hashlib import sha256
 import json
 import os
+import subprocess
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
@@ -14,6 +16,15 @@ from aws_s3 import Evidence
 from aws_s3_mock import bucket
 
 
+@cache
+def sample():
+    with TemporaryDirectory() as tmp:
+        path = Path(tmp)/"sample.mp4"
+        subprocess.run(["ffmpeg","-nostdin","-v","error","-f","lavfi","-i","testsrc2=size=160x90:rate=10",
+                        "-frames:v","10","-c:v","libx264","-an",path],check=True,timeout=15)
+        return path.read_bytes()
+
+
 class Transfer(unittest.TestCase):
     def setUp(self):
         self.client,self.name = self.enterContext(bucket())
@@ -24,13 +35,15 @@ class Transfer(unittest.TestCase):
         self.backup = self.root/"cleanup.json.recovery"
         self.clip = self.root/"capture.mp4"
         self.summary = self.root/"steps.json"
-        self.clip.write_bytes(b"test payload")
+        self.clip.write_bytes(sample())
+        self.hashes = {"Fixture.dll":sha256(b"test build").hexdigest()}
+        self.environment = dict(recording=True,buildHash=self.hashes["Fixture.dll"],dpi=96)
         self.vault = self.clip.read_bytes()
         self.info = dict(attempt=str(self.attempt),variant="Exit",exitCode=73,outcome=None,
                          agent=dict(transport="named-pipe",actions=["ResetFixture","SaveFixture"],
                                     attempt=str(self.attempt),exitCode=73),
-                         hashes={},sha256=sha256(self.clip.read_bytes()).hexdigest(),
-                         firstFrameMs=0,invokeMs=1,observedMs=2,endMs=3,durationMs=3,
+                         hashes=self.hashes,decoded=10,sha256=sha256(self.clip.read_bytes()).hexdigest(),
+                         firstFrameMs=0,invokeMs=1,observedMs=2,endMs=1000,durationMs=1000,
                          epoch="2026-12-27T00:00:00+00:00")
         self.summary.write_text(json.dumps(self.info))
         self.addCleanup(self.clear)
@@ -43,16 +56,72 @@ class Transfer(unittest.TestCase):
         return [x["Key"] for x in self.client.list_objects_v2(Bucket=self.name).get("Contents",[])]
 
     def stage(self):
-        return self.store.stage(self.root,"Exit",{})
+        return self.store.stage(self.root,"Exit",self.hashes)
 
     def commit(self, digest, verify):
-        return self.store.commit(digest,"Exit",{},lambda *a,**kw: None,{},verify,self.journal)
+        return self.store.commit(digest,"Exit",self.hashes,lambda *a,**kw: None,self.environment,verify,self.journal)
 
     def readback(self, movie, digest):
         self.assertEqual(digest,self.info["sha256"])
         if self.vault is None:
             raise TimeoutError("No vault")
         return self.vault
+
+    def test_unplayable_bytes_with_matching_digest_cannot_release_the_only_copy(self):
+        self.vault = b"test payload"
+        self.clip.write_bytes(self.vault)
+        self.info["sha256"] = sha256(self.vault).hexdigest()
+        self.summary.write_text(json.dumps(self.info))
+        digest = self.stage()
+        sent = []
+        with self.assertRaises(ValueError):
+            self.store.commit(digest,"Exit",self.hashes,lambda *a,**kw:sent.append(a[0]),
+                              self.environment,self.readback,self.journal)
+        self.assertEqual(sent,[])
+        self.assertEqual(len(self.keys()),2)
+        self.assertFalse(self.journal.exists())
+
+    def test_only_a_complete_silent_h264_mp4_can_be_played_back(self):
+        from replay_media import playback
+        sample_file = self.root/"other.mp4"
+        for reason, options in (
+                ("quicktime",["-c:v","copy","-f","mov"]),
+                ("audio",["-f","lavfi","-i","anullsrc","-shortest","-c:v","copy","-c:a","aac"]),
+                ("codec",["-c:v","mpeg4"])):
+            with self.subTest(reason=reason):
+                subprocess.run(["ffmpeg","-nostdin","-y","-v","error","-i",self.clip,*options,sample_file],
+                               check=True,timeout=15)
+                with self.assertRaises(ValueError):
+                    playback(sample_file.read_bytes(),1000)
+        with self.assertRaises(ValueError):
+            playback(self.clip.read_bytes()[:500],1000)
+
+    def test_wrong_duration_or_frame_count_cannot_authorize_cleanup(self):
+        for change in ({"durationMs":990},{"decoded":9}):
+            with self.subTest(change=change):
+                self.summary.write_text(json.dumps(dict(self.info,**change)))
+                digest = self.stage()
+                with self.assertRaises(ValueError):
+                    self.commit(digest,self.readback)
+                self.assertEqual(len(self.keys()),2)
+                self.assertFalse(self.journal.exists())
+                self.clear()
+
+    def test_only_positive_integer_frame_counts_are_accepted_when_supplied(self):
+        for value in (True,None,0,10.0):
+            with self.subTest(value=value),self.assertRaisesRegex(ValueError,"frame count"):
+                self.summary.write_text(json.dumps(dict(self.info,decoded=value)))
+                self.stage()
+        self.assertEqual(self.keys(),[])
+
+    def test_unrelated_build_or_disabled_recording_stops_before_dispatch(self):
+        digest = self.stage()
+        for change in ({"buildHash":"0"*64},{"recording":False},{"recording":1}):
+            with self.subTest(change=change),self.assertRaises(ValueError):
+                self.store.commit(digest,"Exit",self.hashes,self.fail,dict(self.environment,**change),
+                                  self.readback,self.journal)
+        self.assertFalse(self.journal.exists())
+        self.assertEqual(len(self.keys()),2)
 
     def test_lost_put_response_and_explicit_resume(self):
         put = self.client.put_object
@@ -63,12 +132,44 @@ class Transfer(unittest.TestCase):
             self.stage()
         self.assertEqual(self.keys(),[self.store.prefix+"capture.mp4"])
         with self.assertRaises(ClientError):
-            self.store.recover("","Exit",{})
+            self.store.recover("","Exit",self.hashes)
         digest = self.stage()
         self.assertEqual(self.stage(),digest)
         self.assertEqual(self.commit(digest,self.readback),4)
         self.assertFalse(self.keys())
         self.assertFalse(self.backup.exists())
+
+    def test_playback_requires_the_exact_attempt_build_timing_and_collection_receipt(self):
+        digest = self.stage()
+        self.assertEqual(self.commit(digest,self.readback),4)
+        self.clip.unlink()
+        self.summary.unlink()
+        expected = dict(digest=digest,variant="Exit",hashes=self.hashes,environment=self.environment,info=self.info)
+        proof = self.store.verify_playback(self.journal,self.readback,**expected)
+        self.assertEqual(proof["decoded"],10)
+        self.assertEqual(proof["reason"],"interrupted")
+        for change in (dict(digest="0"*64),dict(variant="Fixed"),dict(hashes={"Fixture.dll":"a"*64}),
+                       dict(environment=dict(self.environment,dpi=144)),
+                       dict(info=dict(self.info,invokeMs=2)),dict(info=dict(self.info,attempt=str(uuid4())))):
+            with self.subTest(fields=list(change)),self.assertRaises(ValueError):
+                self.store.verify_playback(self.journal,self.readback,**dict(expected,**change))
+        with self.assertRaisesRegex(ValueError,"readback mismatch"):
+            self.store.verify_playback(self.journal,lambda *_: b"changed",**expected)
+
+    def test_legacy_receipt_cannot_delete_unplayable_media_on_restart(self):
+        digest = self.stage()
+        with patch.object(self.client,"delete_object",side_effect=TimeoutError),self.assertRaises(TimeoutError):
+            self.commit(digest,self.readback)
+        self.vault = b"not a video"
+        self.info["sha256"] = sha256(self.vault).hexdigest()
+        for path in (self.journal,self.root/"cleanup.json.pending"):
+            data = json.loads(path.read_bytes())
+            data["movie"]["sha256"] = self.info["sha256"]
+            path.write_text(json.dumps(data),encoding="utf8")
+        with self.assertRaisesRegex(ValueError,"playback"):
+            self.store.resume_cleanup(self.journal,self.readback)
+        self.assertEqual(len(self.keys()),2)
+        self.assertTrue(self.backup.exists())
 
     def test_restart_after_delete_reply_lost(self):
         delete = self.client.delete_object
@@ -81,7 +182,7 @@ class Transfer(unittest.TestCase):
         with self.assertRaises(ValueError):
             Evidence(self.client,self.name,uuid4()).resume_cleanup(self.journal,self.fail)
         restarted = Evidence(self.client,self.name,self.attempt)
-        metadata=dict(durationMs=3,stepMs=1,reason="interrupted")
+        metadata=dict(durationMs=1000,stepMs=1,reason="interrupted")
         def lost_video(movie,digest):
             self.assertEqual(movie,metadata)
             self.assertEqual(digest,self.info["sha256"])
@@ -105,10 +206,10 @@ class Transfer(unittest.TestCase):
 
     def test_conflicting_summary_preserves_original(self):
         digest = self.stage()
-        self.summary.write_text(json.dumps(dict(self.info,endMs=4)))
+        self.summary.write_text(json.dumps(dict(self.info,endMs=999)))
         with self.assertRaises(ClientError):
             self.stage()
-        self.assertEqual(self.store.recover(digest,"Exit",{})[0],self.info)
+        self.assertEqual(self.store.recover(digest,"Exit",self.hashes)[0],self.info)
 
     def test_verification_failure_retains_both_objects(self):
         def unavailable(*_):
@@ -119,7 +220,7 @@ class Transfer(unittest.TestCase):
         self.assertEqual(len(self.keys()),2)
         self.assertFalse(self.journal.exists())
         with self.assertRaisesRegex(ValueError,"context changed"):
-            self.store.commit(digest,"Exit",{},self.fail,{"dpi":144},self.fail,self.journal)
+            self.store.commit(digest,"Exit",self.hashes,self.fail,dict(self.environment,dpi=144),self.fail,self.journal)
         self.assertEqual(len(self.keys()),2)
         self.assertEqual(self.commit(digest,self.readback),4)
 
@@ -142,8 +243,8 @@ class Transfer(unittest.TestCase):
         for wrong in (None,True,b"",b"not the recording"):
             sent = []
             with self.subTest(value=wrong),self.assertRaisesRegex(ValueError,"readback mismatch"):
-                self.store.commit(digest,"Exit",{},lambda action,*a,**kw:sent.append(action),
-                                  {},lambda *_:wrong,self.journal)
+                self.store.commit(digest,"Exit",self.hashes,lambda action,*a,**kw:sent.append(action),
+                                  self.environment,lambda *_:wrong,self.journal)
             self.assertEqual(sent,["recording"])
             self.assertFalse(self.journal.exists())
             self.assertFalse(self.backup.exists())
@@ -376,7 +477,7 @@ class Transfer(unittest.TestCase):
 
     def test_interrupted_journal_write_never_dispatches(self):
         with patch("aws_s3.os.fsync",side_effect=OSError("full")),self.assertRaisesRegex(OSError,"full"):
-            self.store.commit(self.stage(),"Exit",{},self.fail,{},self.fail,self.journal)
+            self.store.commit(self.stage(),"Exit",self.hashes,self.fail,self.environment,self.fail,self.journal)
         self.assertEqual(set(self.root.iterdir()),{self.clip,self.summary})
         self.assertEqual(len(self.keys()),2)
 
@@ -393,15 +494,15 @@ class Transfer(unittest.TestCase):
     def test_digest_and_clip_mismatch(self):
         digest = self.stage()
         with self.assertRaises(ValueError):
-            self.store.recover("0"*64,"Exit",{})
+            self.store.recover("0"*64,"Exit",self.hashes)
         self.client.put_object(Bucket=self.name,Key=self.store.prefix+"capture.mp4",
                                Body=b"wrong",ContentType="video/mp4")
         with self.assertRaises(ValueError):
-            self.store.recover(digest,"Exit",{})
+            self.store.recover(digest,"Exit",self.hashes)
 
     def test_other_attempt_and_oversize_rejected_before_upload(self):
         with self.assertRaises(ValueError):
-            Evidence(self.client,self.name,uuid4()).stage(self.root,"Exit",{})
+            Evidence(self.client,self.name,uuid4()).stage(self.root,"Exit",self.hashes)
         self.clip.write_bytes(bytes(1048577))
         with self.assertRaises(ValueError):
             self.stage()

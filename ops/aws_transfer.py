@@ -27,10 +27,13 @@ def validate(info, clip, attempt, variant, hashes):
     agent = info["agent"]
     if (not attempt.int or info["attempt"]!=str(attempt) or agent["attempt"]!=str(attempt)
             or agent["transport"]!="named-pipe" or info["variant"]!=variant or info["hashes"]!=hashes
-            or agent["actions"]!=["ResetFixture","SaveFixture"] or agent["exitCode"]!=code
+            or agent["actions"]!=["ResetFixture","SaveFixture"] or type(agent["exitCode"]) is not int
+            or agent["exitCode"]!=code or type(info["exitCode"]) is not int
             or info["exitCode"]!=code or info["outcome"]!=expected[variant]
             or not 0<len(clip)<=1048576 or hashlib.sha256(clip).hexdigest()!=info["sha256"]):
         raise ValueError("Evidence binding mismatch")
+    if "decoded" in info and (type(info["decoded"]) is not int or info["decoded"]<1):
+        raise ValueError("Invalid decoded frame count")
     if "Fixture.pdb" in hashes:
         import guest_fixture
         if hashes!=guest_fixture.FILES or "exception" not in info:

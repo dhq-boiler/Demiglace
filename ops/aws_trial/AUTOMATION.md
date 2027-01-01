@@ -172,8 +172,8 @@ python -B ops/aws_trial/machine.py run $job
 2. AWS の [Step Functions](https://docs.aws.amazon.com/step-functions/latest/dg/connect-stepfunctions.html) で監視を先に起動する。監視が進行中の試行だけ別の処理に準備と起動を依頼する。手元の PC は監視と回収に不要。
 3. AWS 公開単価、東京の S3 範囲、ECB 為替から再試算する。条件不足や試算超過なら環境を作らない。許可の有効性、版、起動先、回収権限、分離、機種の許可・不許可、合成キットを再確認する。
 4. 受付から 4 分以内に一時環境の作成を要求する。起動は受付から 10 分未満、監視が確認した条件が 90 秒未満の間だけ。作成・起動・終了・孤立ディスク削除・スタック削除は意図を先に台帳に保存する。応答がなくても同じ操作を再送しない。ポーリングと再照合で判定する。
-5. 結果到着、停止、権限失効、安全検査の失敗、受付後 24 分 30 秒のいずれかで回収に移る。対象の識別に成功した場合だけ VM の終了、必要時は孤立した元のディスクの削除を要求する。新規試行の禁止中でも回収は続ける。
-6. 残存ゼロを 30 秒以上離して 2 回確認する。結果と受領記録を専用保管先で読み戻し、検査済みの一時オブジェクトだけを削除する。スタック ID、作成時の内容、[削除履歴](https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_DescribeStacks.html)、[操作トークン](https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_StackEvent.html)を照合する。名前の消失だけでは完了にしない。
+5. 通常終了時は VM・試行・検体に対応した結果を確認し、専用保管先に退避する。読み戻した内容の SHA-256 を終了要求と一緒に記録する。停止、権限失効、安全検査の失敗、受付後 24 分 30 秒のいずれかでは退避を待たず回収に移る。対象を識別した場合だけ VM の終了、必要時は孤立した元のディスクの削除を要求する。後で結果を発見しても、終了前の退避を確認できなければ試行の判定は未確認とする。
+6. 残存ゼロを 30 秒以上離して 2 回確認する。終了前に退避した結果があればハッシュを照合する。検査済みの各一時オブジェクトの削除直前と残存ゼロの確認後に、専用保管先の受領記録と退避した結果を再照合する。スタック ID、作成時の内容、[削除履歴](https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_DescribeStacks.html)、[操作トークン](https://docs.aws.amazon.com/AWSCloudFormation/latest/APIReference/API_StackEvent.html)を照合する。名前の消失だけでは完了にしない。
 7. 端末は `#50` の内部コメントに結果、確保額、残存確認、削除履歴の確認状況を要約する。画像や認証情報は投稿しない。操作が確認できた場合は端末側でも再検査し、`jobs/<試行ID>/` に合成ウィンドウの PNG 4 枚と `proof.json` を保管する。PC が停止したままなら復帰後に `sync` する。課題の完了、PMO 判定、一般公開は行わない。
 
 <a id="recovery-drill"></a>

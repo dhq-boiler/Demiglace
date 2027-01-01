@@ -104,8 +104,10 @@ class Fixture:
         self.state = "live"
         self.put("run")
 
-    def has_result(self, row):
-        return self.received
+    def protect_result(self, row):
+        if self.received:
+            self.put("readback")
+            return PIN
 
     def check_reclaim(self, row, action):
         self.put("dry-" + action)
@@ -118,7 +120,9 @@ class Fixture:
 
     def preserve(self, row):
         self.put("protect")
-        return {"result": self.status if self.received else "unconfirmed", "receipt": PIN}
+        if self.received:
+            return {"result": self.status, "received": PIN, "receipt": PIN}
+        return {"result": "unconfirmed", "receipt": PIN}
 
     def empty(self, row):
         if "proof" not in row:
@@ -316,6 +320,89 @@ class Permissions(Scenario):
 
 
 class Lifecycle(Scenario):
+    def test_g4_cancel_during_sealing_invalidates_the_observation_and_prevents_resend(self):
+        self.start()
+        self.cloud.received = True
+
+        def cancel(row):
+            self.trial.stop()
+            return PIN
+
+        with patch.object(self.cloud, "protect_result", cancel):
+            self.assertEqual(self.tick(), "wait")
+            self.assertNotIn("terminate", self.cloud.log)
+        self.tick()
+        self.tick(1)
+        row = self.finish()
+        self.assertEqual(row["terminate"]["reason"], "stopped")
+        self.assertEqual(row["verdict"], "unconfirmed")
+        self.assertEqual(self.cloud.log.count("terminate"), 1)
+
+    def test_g4_crossing_the_reserve_boundary_during_sealing_prioritizes_reclaim(self):
+        self.start()
+        self.clock = NOW + 1469
+
+        def slow(row):
+            self.clock += 1
+            return PIN
+
+        with patch.object(self.cloud, "protect_result", slow):
+            self.tick()
+        self.assertEqual(self.trial.read()["terminate"], dict(at=NOW + 1470, reason="deadline"))
+        self.assertEqual(self.cloud.log.count("terminate"), 1)
+
+    def test_g4_invalid_or_unavailable_evidence_does_not_block_protective_shutdown(self):
+        self.start()
+        with patch.object(self.cloud, "protect_result", return_value=True):
+            self.tick(60)
+            self.assertEqual(self.trial.read()["halt"], "invalid-evidence")
+            self.assertNotIn("terminate", self.cloud.log)
+            self.tick(1)
+        self.assertEqual(self.trial.read()["terminate"]["reason"], "safety")
+        self.tick()
+        self.assertEqual(self.finish()["verdict"], "unconfirmed")
+
+    def test_g2_missing_readback_blocks_ordinary_termination_until_recovery(self):
+        self.start()
+        self.cloud.received = True
+        self.cloud.lost.add("readback")
+        self.tick(1)
+        self.assertNotIn("terminate", self.cloud.log)
+        self.assertNotIn("terminate", self.trial.read())
+        self.cloud.lost.clear()
+        self.trial = self.job()
+        self.tick(10)
+        self.assertEqual(self.trial.read()["terminate"]["evidence"], PIN)
+        self.tick()
+        self.assertEqual(self.finish()["verdict"], "observed")
+        for action in ("run", "terminate", "delete"):
+            self.assertEqual(self.cloud.log.count(action), 1)
+
+    def test_g4_readback_failure_cannot_delay_deadline_or_produce_confirmed_success(self):
+        self.start()
+        self.cloud.received = True
+        self.cloud.lost.add("readback")
+        self.clock = NOW + 1470
+        self.tick()
+        self.assertNotIn("readback", self.cloud.log)
+        self.assertEqual(self.trial.read()["terminate"]["reason"], "deadline")
+        self.tick(1)
+        result = self.finish()
+        self.assertEqual(result["verdict"], "unconfirmed")
+        self.assertEqual(result["proof"]["received"], PIN)
+        self.assertLess(result["finished"], result["deadline"])
+
+    def test_g4_mismatched_post_termination_evidence_prevents_source_cleanup(self):
+        self.start()
+        self.cloud.received = True
+        self.tick()
+        self.tick(1)
+        with patch.object(self.cloud, "preserve", return_value=dict(result="observed", received="d"*64, receipt=PIN)):
+            self.assertEqual(self.tick(30), "hold")
+        self.assertNotIn("empty", self.cloud.log)
+        self.assertNotIn("delete", self.cloud.log)
+        self.assertEqual(self.store.get(HOME)["busy"], JOB)
+
     def test_g3_recheck_ten_minute_boundary_after_inventory(self):
         self.open(mode="rehearsal")
         self.assertEqual(self.tick(), "setup")
@@ -374,6 +461,7 @@ class Lifecycle(Scenario):
                 "guard",
                 "run",
                 "dry-terminate",
+                "readback",
                 "dry-terminate",
                 "terminate",
                 "protect",

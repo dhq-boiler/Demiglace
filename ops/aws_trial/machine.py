@@ -235,6 +235,8 @@ def note(row):
     if row["operation"] != "unconfirmed":
         require(proof and row.get("sent") and row.get("zeros"), "incomplete-proof")
     lines = [f"【AWS自動試験・{mode}】#50 / {job}", status]
+    if row["operation"] == "observed" and row.get("verdict") == "unconfirmed":
+        lines.append("VM終了前の証跡保全は未確認。試行の判定は保留。")
     require(valid_projection(row), "invalid-diagnostic")
     if "drill" in row:
         drill = validate_drill(row)

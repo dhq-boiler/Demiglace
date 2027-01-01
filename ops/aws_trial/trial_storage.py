@@ -111,32 +111,47 @@ class Storage:
         reply = self.api.get_object(Bucket=self.cfg["VAULT"], Key=key, **self.owner)
         require(sha256(contents(reply, 400000)).hexdigest() == hexdigest, "archive-conflict")
 
+    def protect_result(self, row):
+        return self.result_proof(row, self.keys(row)).get("received")
+
+    def result_proof(self, row, items):
+        expected = row.get("terminate", {}).get("evidence")
+        if RESULT not in items:
+            require(expected is None, "changed-result")
+            return {"result": "unconfirmed"}
+        require(row.get("sent") and row.get("ids"), "unexpected-result")
+        reply = self.api.get_object(Bucket=row["network"]["BUCKET"], Key=RESULT, IfMatch=items[RESULT], **self.owner)
+        data = contents(reply, 360000)
+        require(expected is None or sha256(data).hexdigest() == expected, "changed-result")
+        try:
+            _, steps, session, diagnostic = check_output(data, row["plan"], row["ids"]["vm"])
+            proof = dict(result="observed", steps=steps, session=session)
+        except GuestFailure as failure:
+            proof = dict(result="guest-failed", stage=failure.phase)
+            diagnostic = failure.diagnostic
+        except Halt:
+            raise Refused("invalid-result") from None
+        if diagnostic is not None:
+            proof["diagnostic"] = diagnostic
+        key = row["job"] + "/result.json"
+        if expected is None:
+            expected = self.seal(key, data)
+        else:
+            self.verify(key, expected)
+        proof["received"] = expected
+        return proof
+
     def preserve(self, row):
         items = self.keys(row)
         bucket = row["network"]["BUCKET"]
         plan = row["plan"]
-        proof = {"result": "unconfirmed", "items": items}
         if KIT in items:
             head = self.head(bucket, KIT)
             require(head["ETag"] == items[KIT], "changed-kit")
             self.check_kit(head, plan)
         elif row.get("sent") or row.get("dry"):
             raise Refused("missing-kit")
-        if RESULT in items:
-            require(row.get("sent") and row.get("ids"), "unexpected-result")
-            reply = self.api.get_object(Bucket=bucket, Key=RESULT, IfMatch=items[RESULT], **self.owner)
-            data = contents(reply, 360000)
-            try:
-                _, steps, session, diagnostic = check_output(data, plan, row["ids"]["vm"])
-                proof.update(result="observed", steps=steps, session=session)
-            except GuestFailure as failure:
-                proof.update(result="guest-failed", stage=failure.phase)
-                diagnostic = failure.diagnostic
-            except Halt:
-                raise Refused("invalid-result") from None
-            if diagnostic is not None:
-                proof["diagnostic"] = diagnostic
-            proof["received"] = self.seal(row["job"] + "/result.json", data)
+        proof = dict(self.result_proof(row, items), items=items)
         receipt = {
             k: row[k]
             for k in (
@@ -171,9 +186,12 @@ class Storage:
 
     def empty(self, row):
         bucket, job, proof = row["network"]["BUCKET"], row["job"], row["proof"]
-        self.verify(job + "/receipt.json", proof["receipt"])
-        if "received" in proof:
-            self.verify(job + "/result.json", proof["received"])
+
+        def readback():
+            self.verify(job + "/receipt.json", proof["receipt"])
+            if "received" in proof:
+                self.verify(job + "/result.json", proof["received"])
+
         require(
             self.api.get_bucket_versioning(Bucket=bucket, **self.owner).get("Status") is None,
             "versioned-bucket",
@@ -189,5 +207,7 @@ class Storage:
                 reply = self.api.get_object(Bucket=bucket, Key=key, IfMatch=etag, **self.owner)
                 require(sha256(contents(reply, 360000)).hexdigest() == proof["received"], "changed-result")
         for key, etag in items.items():
+            readback()
             self.api.delete_object(Bucket=bucket, Key=key, IfMatch=etag, **self.owner)
         require(not self.keys(row), "not-empty")
+        readback()

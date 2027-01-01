@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
+from unittest.mock import patch
 from zipfile import ZipFile
 
 from windows_kit import BASE, build
@@ -44,11 +45,20 @@ def exercise(*, evidence_only=False):
     env = dict(os.environ, PATH=os.pathsep.join(map(str, (system, system.parent, shell.parent))),
                PSModulePath=str(shell.parent / "Modules"))
     with TemporaryDirectory(dir=folder, prefix="session lab ") as tmp:
+        normal = Path(tmp) / "normal.zip"
+        with patch("windows_kit.runtime_files", return_value=()):
+            build(normal)
+        with ZipFile(normal) as bundle:
+            if "ops/replay_media.py" in bundle.namelist() or b"  ops/replay_media.py\n" in bundle.read("SHA256SUMS"):
+                raise AssertionError("Session decoder in unrelated replay kit")
         archive = Path(tmp) / "lab.zip"
         digest = build(archive, session_lab=True)
         staging = Path(tmp) / "staging"
         with ZipFile(archive) as zip_file:
+            if "ops/replay_media.py" not in zip_file.namelist() or b"  ops/replay_media.py\n" not in zip_file.read("SHA256SUMS"):
+                raise AssertionError("Missing session recording decoder")
             zip_file.extractall(staging)
+        print("PASS session recording decoder only in lab archive and manifest")
         script = staging / "ops/aws_session_portable.ps1"
 
         def probe(reason=None):

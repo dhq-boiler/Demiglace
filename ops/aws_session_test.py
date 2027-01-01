@@ -6,13 +6,13 @@ from io import BytesIO
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 from tempfile import TemporaryDirectory, NamedTemporaryFile
 from uuid import UUID
 from zipfile import ZipFile, ZIP_STORED
 
 from aws_recorder import FILES, QUEUE_MOVIE_BYTES, SUBJECT, record
+from replay_media import playback
 
 LIMITS = {"steps.json": 1024**2, "agent.json": 65536, "capture.mp4": 128*1024**2}
 
@@ -53,7 +53,7 @@ def check_timeline(info):
 
 
 def verify_entries(source, trial):
-    with ZipFile(source) as bundle, TemporaryDirectory() as tmp:
+    with ZipFile(source) as bundle:
         entries = bundle.infolist()
         if len(entries) != len(LIMITS) or set(bundle.namelist()) != set(LIMITS):
             raise ValueError("Unexpected evidence files")
@@ -79,19 +79,10 @@ def verify_entries(source, trial):
                 or info["outcome"] != "保存失敗  ·  Draft title is empty."
                 or info["hashes"] != {name:digest(SUBJECT/name) for name in FILES}):
             raise ValueError("Replay evidence mismatch")
-        movie = Path(tmp)/"capture.mp4"
-        movie.write_bytes(bundle.read("capture.mp4"))
-        if digest(movie) != info["sha256"]:
+        clip = bundle.read("capture.mp4")
+        if hashlib.sha256(clip).hexdigest() != info["sha256"]:
             raise ValueError("Recording digest mismatch")
-        probe = subprocess.check_output(["ffprobe","-v","error","-count_frames","-show_streams",
-                                         "-of","json",movie], timeout=30)
-        stream, = json.loads(probe)["streams"]
-        if (stream["codec_name"] != "h264" or stream["codec_type"] != "video"
-                or round(float(stream["duration"])*1000) != info["durationMs"]
-                or int(stream["nb_read_frames"]) != info["decoded"]):
-            raise ValueError("Recording properties mismatch")
-        subprocess.run(["ffmpeg","-nostdin","-v","error","-xerror","-i",movie,"-f","null","-"],
-                       check=True, timeout=30)
+        playback(clip,info["durationMs"],frames=info["decoded"])
         return info
 
 

@@ -14,7 +14,7 @@ from authority import canonical, digest, require
 from botocore.config import Config
 from build_stack import ADDRESS, REGION
 from trial_stack import Stacks, template
-from trial_storage import RESULT, Storage
+from trial_storage import Storage
 
 SINGLE = Config(
     retries={"total_max_attempts": 1}, ignore_configured_endpoint_urls=True, connect_timeout=3, read_timeout=6
@@ -255,8 +255,8 @@ class Cloud:
         client, args = spec
         client.run_instances(**args)
 
-    def has_result(self, row):
-        return RESULT in self.storage.keys(row)
+    def protect_result(self, row):
+        return self.storage.protect_result(row)
 
     def check_reclaim(self, row, action):
         ids = row["ids"]

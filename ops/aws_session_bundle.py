@@ -10,7 +10,7 @@ from aws_recorder import AGENT, SUBJECT, FILES, ROOT
 
 BASE = ROOT.parent
 SCRIPTS = ("aws_session_identity.ps1", "aws_session_task.ps1", "aws_session_test.ps1",
-           "aws_session_guard_test.ps1", "aws_session_test.py", "aws_recorder.py")
+           "aws_session_guard_test.ps1", "aws_session_test.py", "aws_recorder.py", "replay_media.py")
 BINARIES = (
     "Agent.deps.json", "Agent.dll", "Agent.exe", "Agent.runtimeconfig.json", "Recorder.dll",
     "FlaUI.Core.dll", "FlaUI.UIA3.dll", "Interop.UIAutomationClient.dll",
