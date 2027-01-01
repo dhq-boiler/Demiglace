@@ -17,6 +17,7 @@ def stage(target):
         shutil.copytree(root/name,suite/name,ignore=shutil.ignore_patterns('__pycache__','obj','*.user','.vs',
             *(['bin'] if name=='src' else [])))
     for name in ('ops/workspace_display_ux.cjs','docs/design/duties.md',
+                 'docs/review-50-receipt.json',
                  'docs/review-174-receipt.json',
                  'ops/ai_transfer_ux.cjs',
                  'ops/service_management_ux.cjs',
@@ -99,6 +100,8 @@ def stage(target):
     if hashlib.sha256(raw).hexdigest()!=CATALOG_DIGEST:
         raise ValueError('Catalog changed during staging')
     check_implementations(suite,read_catalog(raw))
+    from review_50_test import read_receipt
+    read_receipt(suite)
     return fingerprint(suite)
 
 

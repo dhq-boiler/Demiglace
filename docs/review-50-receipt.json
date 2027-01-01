@@ -1,0 +1,48 @@
+{
+  "drills": 1,
+  "failures": 4,
+  "issue": 50,
+  "recovery": {
+    "bound": 78,
+    "cleanupIntent": 92,
+    "closed": 222,
+    "deleted": 222,
+    "discarded": 72,
+    "empty": [
+      170,
+      209
+    ],
+    "observedSaves": 0,
+    "restart": [
+      82,
+      84
+    ],
+    "sent": 71,
+    "stopped": 84,
+    "verified": 78
+  },
+  "rehearsals": 7,
+  "reports": 13,
+  "save": {
+    "closed": 508,
+    "deleted": 508,
+    "empty": [
+      456,
+      494
+    ],
+    "frames": 4,
+    "processExit": 0,
+    "restored": 1,
+    "sent": 57,
+    "stepsMs": [
+      2163,
+      2476,
+      3133,
+      9923,
+      10318
+    ],
+    "taskExit": 0
+  },
+  "saves": 1,
+  "schema": 1
+}

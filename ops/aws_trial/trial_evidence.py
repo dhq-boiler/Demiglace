@@ -76,7 +76,7 @@ def check_images(folder, row):
     if "sendIntent" in row or inventory.exists():
         expected = dict(frames=frame_hashes, steps=proof["steps"], receipt=row["receipt"])
         require(digest(record(inventory)) == digest(expected), "image-inventory")
-    return digest([proof, frame_hashes])
+    return digest([proof, frame_hashes]), (steps, len(frame_hashes))
 
 
 def check_restart(folder, request, row):
@@ -97,7 +97,7 @@ def check_restart(folder, request, row):
     recovery_drill.verify(request, row, *marks)
     require(max(row["drill"]["verified"], row["drill"]["discarded"]) <= marks[0]["at"]
             and marks[1]["at"] <= row["cancelled"], "restart-time")
-    return digest(marks)
+    return digest(marks), [m["at"] - row["start"] for m in marks]
 
 
 def check_post(folder, row, posted):
@@ -153,7 +153,7 @@ def closed(row):
             require(row["verdict"] != "unconfirmed" or "cancelled" in row, "interruption")
 
 
-def automatic(folder, path, row, posted):
+def automatic(folder, path, row, posted, timings=None):
     job = identifier(path.name.removesuffix(".outcome.json"))
     request = record(folder / (job + ".json"))
     fields(request, "job", "grant", "release")
@@ -169,9 +169,11 @@ def automatic(folder, path, row, posted):
     closed(row)
     for suffix in (".restart-at", ".stop-once"):
         require((folder / (job + suffix)).exists() == ("drill" in row), "drill-markers")
-    marker = check_restart(folder, request, row) if "drill" in row else None
+    marker = restart = capture = None
+    if "drill" in row:
+        marker, restart = check_restart(folder, request, row)
     if row["verdict"] == "observed":
-        frames = check_images(folder, row)
+        frames, capture = check_images(folder, row)
     else:
         images = folder / job
         require(images.resolve() == images.absolute(), "unexpected-images")
@@ -181,6 +183,9 @@ def automatic(folder, path, row, posted):
             require(not media.exists() and not media.is_symlink(), "unexpected-images")
         frames = None
     posted_hash = check_post(folder, row, posted)
+    if timings is not None:
+        # Reopening the files after verifying the basis could mix in a different run.
+        timings[job] = (capture, restart)
     return digest([row, marker, frames, posted_hash])
 
 
@@ -188,7 +193,7 @@ def stamp(epoch):
     return datetime.fromtimestamp(epoch, JST).strftime("%Y-%m-%d %H:%M:%S")
 
 
-def trials(folder, period, reports):
+def trials(folder, period, reports, *, timings=None):
     posted = hashes(reports)
     rows = []
     pins = []
@@ -202,7 +207,7 @@ def trials(folder, period, reports):
         row = record(path)
         if stamp(row["start"])[:7] != period:
             continue
-        pins.append(automatic(folder, path, row, posted))
+        pins.append(automatic(folder, path, row, posted, timings))
         slot = (row["grant"], row["number"])
         require(slot not in slots and row["receipt"] not in receipts, "duplicate-trial")
         slots.add(slot)

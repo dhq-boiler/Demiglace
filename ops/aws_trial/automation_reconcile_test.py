@@ -20,7 +20,7 @@ import reconcile as audit
 import recovery_drill
 from authority import JST, Refused
 from automation_test import NOW, PIN
-from operator_test import example
+from operator_test import example, observation, runtime
 from trial_evidence import closed, stamp
 
 MONTH = "2027-01"
@@ -97,6 +97,8 @@ class LocalRecords(unittest.TestCase):
             frames = [base64.b64decode(frame) for frame in proof["frames"]]
             frame_hashes = [sha256(frame).hexdigest() for frame in frames]
             local = dict(job=row["job"], receipt=row["receipt"], steps=proof["steps"])
+            if "diagnostic" in row:
+                local["diagnostic"] = row["diagnostic"]
             if row.get("issue") == 54:
                 row.update(protectedAt=row["sent"], movie=dict(
                     sha256=sha256(CLIP).hexdigest(), durationMs=proof["steps"]["end"],
@@ -131,6 +133,63 @@ class LocalRecords(unittest.TestCase):
 
     def check(self, **options):
         return audit.reconcile(MONTH, self.folder, self.reports, self.ledger, self.manual, **options)
+
+    def review_samples(self, **changes):
+        self.add("dry-run", pilot=True)
+        detail = dict(taskObserved=True, checkpoint="receipt", exitCode="00000000", runtime=runtime(),
+                      observation=observation(process="seen", processExit="00000000", reason="none"))
+        self.add("observed", pilot=True, diagnostic=detail, **changes)
+        self.add("dry-run")
+        self.add("unconfirmed", pilot=True)
+
+    def test_review_50_g1_g2_g5_numeric_projection_is_bound_to_save_and_interruption_only(self):
+        self.review_samples()
+        self.add("dry-run", issue=54)
+        self.add("guest-failed", issue=54)
+        baseline = self.cli(3)
+        receipt = self.cli(0, "--expected", baseline["basis"], "--review-50")
+        self.assertEqual(receipt, {
+            "schema": 1, "issue": 50, "reports": 4, "rehearsals": 2, "failures": 0, "saves": 1, "drills": 1,
+            "save": dict(sent=5, empty=[110, 140], deleted=150, closed=160, frames=4,
+                         stepsMs=[210, 470, 690, 760, 770], taskExit=0, processExit=0, restored=1),
+            "recovery": dict(sent=5, discarded=8, bound=11, verified=13, restart=[21, 22], stopped=40,
+                             cleanupIntent=51, empty=[110, 140], deleted=150, closed=160, observedSaves=0),
+        })
+        self.assertEqual(baseline["billing"]["status"], "pending")
+        self.assertEqual(self.cli(3), baseline)
+
+    def test_review_50_g4_no_receipt_on_missing_pin_different_release_or_changed_restart(self):
+        self.review_samples()
+        pin = self.check()["basis"]
+        self.cli(2, "--review-50")
+        self.cli(2, "--review-50", "--expected", "f"*64)
+        self.cli(2, "--review-50", "--expected", pin, "--operations")
+        self.cli(2, "--review-50", "--expected", pin, "--bills", self.ledger)
+        path = self.artifact(4, "stop-once")
+        mark = json.loads(path.read_bytes())
+        mark["snap"]["binding"] = "b"*64
+        write(path, mark)
+        self.cli(2, "--review-50", "--expected", pin)
+
+    def test_review_50_g4_even_valid_legacy_images_without_runtime_are_insufficient(self):
+        self.add("dry-run")
+        self.add("observed")
+        self.add("dry-run")
+        self.add("unconfirmed")
+        with self.assertRaisesRegex(Refused, "review-diagnostic"):
+            self.check(expected=self.check()["basis"], review_50=True)
+
+    def test_review_50_g3_g4_rehearsal_for_another_release_cannot_substitute(self):
+        self.review_samples(release="7"*64)
+        with self.assertRaisesRegex(Refused, "review-rehearsal"):
+            self.check(expected=self.check()["basis"], review_50=True)
+
+    def test_review_50_g4_no_selection_between_competing_observations(self):
+        self.review_samples()
+        self.add("dry-run")
+        self.add("observed")
+        with self.assertRaisesRegex(Refused, "review-coverage"):
+            self.check(expected=self.check()["basis"], review_50=True)
 
     def late_movie(self, **changes):
         steps = example()["steps"]

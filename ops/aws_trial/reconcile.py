@@ -210,9 +210,59 @@ def observations(period, runs, cases):
     )
 
 
-def reconcile(period, folder, reports, ledger, manual, *, expected=None, bills=None, cases=None, operations=False):
+def technical_receipt(jobs, timings):
+    """Reduce verified #50 records to counts and relative timings for the technical review."""
+    rows = [r for r in jobs if r.get("issue", 50) == 50]
+    saves = [r for r in rows if observed(r)]
+    drills = [r for r in rows if "drill" in r]
+    require(len(saves) == len(drills) == 1, "review-coverage")
+    save, drill = saves[0], drills[0]
+    for row in (save, drill):
+        index = rows.index(row)
+        require(index > 0 and rows[index-1]["verdict"] == "dry-run"
+                and rows[index-1]["release"] == row["release"]
+                and rows[index-1]["grant"] != row["grant"], "review-rehearsal")
+    detail = save.get("diagnostic", {})
+    observation = detail.get("observation", {})
+    require(detail.get("taskObserved") is True and detail.get("checkpoint") == "receipt"
+            and detail.get("exitCode") == observation.get("processExit") == "00000000"
+            and observation.get("session") == "same" and observation.get("process") == "seen"
+            and detail.get("runtime", {}).get("history") == "restored", "review-diagnostic")
+    capture = timings[save["job"]][0]
+    restart = timings[drill["job"]][1]
+    report = drill["drill"]
+    require(capture and restart and drill["verdict"] == "unconfirmed", "review-missing")
+    steps, frame_count = capture
+
+    def cleanup(row):
+        start = row["start"]
+        return dict(sent=row["sent"]-start, empty=[t-start for t in row["zeros"]],
+                    deleted=row["deleted"]-start, closed=row["finished"]-start)
+
+    # No arbitrary keys, strings, hashes, wall-clock times, or identifying or financial data.
+    return dict(
+        schema=1, issue=50, reports=len(rows),
+        rehearsals=sum(r["mode"] == "rehearsal" for r in rows),
+        failures=sum(r["operation"] == "guest-failed" for r in rows),
+        saves=len(saves), drills=len(drills),
+        save=dict(cleanup(save), frames=frame_count,
+                  stepsMs=[steps[k] for k in ("covered", "before", "invoked", "observed", "end")],
+                  taskExit=int(detail["exitCode"], 16), processExit=int(observation["processExit"], 16),
+                  restored=int(detail["runtime"]["history"] == "restored")),
+        recovery=dict(cleanup(drill), restart=restart, stopped=drill["cancelled"]-drill["start"],
+                      discarded=report["discarded"]-drill["start"], bound=report["bound"]-drill["start"],
+                      verified=report["verified"]-drill["start"], cleanupIntent=report["at"]-drill["start"],
+                      observedSaves=int(observed(drill))),
+    )
+
+
+def reconcile(period, folder, reports, ledger, manual, *, expected=None, bills=None, cases=None, operations=False,
+              review_50=False):
     require(re.fullmatch(r"[0-9]{4}-(0[1-9]|1[0-2])", period), "month")
-    jobs, pins = trials(folder, period, reports)
+    if review_50:
+        require(expected is not None and bills is None and cases is None and not operations, "review-options")
+    timings = {} if review_50 else None
+    jobs, pins = trials(folder, period, reports, timings=timings)
     previous = sorted(manual_trial(f, period) for f in manual)
     sheet = table(ledger, LEDGER)
     costs, runs = plan(sheet, jobs, previous)
@@ -221,6 +271,8 @@ def reconcile(period, folder, reports, ledger, manual, *, expected=None, bills=N
         require(bills is None and cases is None and not operations, "unverified-basis")
     else:
         require(re.fullmatch(SHA, expected) and expected == basis, "basis-changed")
+    if review_50:
+        return technical_receipt(jobs, timings)
     manual_reserve = sum(p.reserve for p in previous)
     automatic_reserve = sum(r["charge"] for r in jobs)
     pending = [
@@ -255,14 +307,19 @@ def main():
     parser.add_argument("--cases", type=Path, help="reviewed cause groups for the synthetic WPF sample")
     parser.add_argument("--operations", action="store_true",
                         help="compare verified time and cost by trial and release (requires --expected)")
+    parser.add_argument("--review-50", action="store_true",
+                        help="only #50 technical evidence, no billing verdict (requires --expected)")
     args = parser.parse_args()
     try:
         result = reconcile(args.month, args.jobs, args.reports, args.ledger, args.manual,
-                           expected=args.expected, bills=args.bills, cases=args.cases, operations=args.operations)
+                           expected=args.expected, bills=args.bills, cases=args.cases, operations=args.operations,
+                           review_50=args.review_50)
     except Exception as exc:  # Filenames, billing rows and raw SDK diagnostics stay local.
         print("HOLD", str(exc) if isinstance(exc, Refused) else "invalid-input", file=sys.stderr)
         return 2
     print(json.dumps(result, sort_keys=True, indent=2, default=lambda v: format(v, "f")))
+    if args.review_50:
+        return 0
     return {"matched": 0, "over-reservation": 1, "pending": 3}[result["billing"]["status"]]
 
 
