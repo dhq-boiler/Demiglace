@@ -10,6 +10,7 @@ from authority import (
     Trial,
     active,
     canonical,
+    digest,
     fields,
     grant,
     identifier,
@@ -27,6 +28,21 @@ from trial_storage import Storage
 def ledger():
     require(os.environ["AWS_REGION"] == REGION, "region")
     return Dynamo(api("dynamodb"), os.environ["TABLE"])
+
+
+def drill_report(row):
+    # The terminal can compare a binding across restarts without receiving AWS resource IDs.
+    report = {k: row[k] for k in ("discarded", "bound", "verified") if type(row.get(k)) is int}
+    ids = row.get("ids")
+    if ids and set(ids) == {"vm", "disk", "nic"} and all(ids.values()):
+        report["binding"] = digest([row["job"], ids])
+    term = row.get("terminate")
+    if term and type(term.get("at")) is int:
+        report["at"] = term["at"]
+        reason = term.get("reason")
+        report["reason"] = reason if reason in ("result", "stopped", "safety", "deadline") else "other"
+    report["abnormal"] = any(row.get(k) for k in ("halt", "hold", "resolvedHold", "recovery", "fault"))
+    return report
 
 
 def result(row):
@@ -65,6 +81,8 @@ def result(row):
     )
     if "diagnostic" in proof:
         info["diagnostic"] = proof["diagnostic"]
+    if row.get("recoveryDrill") is True:
+        info["drill"] = drill_report(row)
     require(valid_projection(info), "invalid-diagnostic")
     return info
 
@@ -102,13 +120,16 @@ def dispatch(store, pin, event):
         fields(event, "action", "release")
         auth = active(store, store.get(HOME), int(time.time()))
         require(event["release"] == pin == auth["release"], "release")
-        return {"grant": auth["id"], "release": pin, "mode": auth["mode"]}
+        window = {"grant": auth["id"], "release": pin, "mode": auth["mode"]}
+        if "recoveryDrill" in auth:
+            window["drillJob"] = auth["recoveryDrill"]["job"]
+        return window
     fields(event, "action", "job", "grant", "release")
-    require(event["release"] == pin and action in ("submit", "status", "sync", "stop", "images"), "request")
+    require(event["release"] == pin and action in ("submit", "submit-drill", "status", "sync", "stop", "images"), "request")
     trial = Trial(store, event["job"], pin)
     grant_id = identifier(event["grant"])
-    if action == "submit":
-        row = trial.book(grant_id)
+    if action in ("submit", "submit-drill"):
+        row = trial.book(grant_id, drill=action == "submit-drill")
         if row["phase"] == "booked":
             start_guardian(row)
     else:

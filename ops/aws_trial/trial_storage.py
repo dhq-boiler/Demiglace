@@ -162,6 +162,8 @@ class Storage:
             )
             if k in row
         }
+        if row.get("recoveryDrill") is True:
+            receipt.update({k: row[k] for k in ("recoveryDrill", "discarded", "cancelled", "bound", "verified") if k in row})
         proof["receipt"] = self.seal(
             row["job"] + "/receipt.json", canonical(dict(receipt, proof=proof)).encode()
         )

@@ -158,6 +158,25 @@ class Bridge(unittest.TestCase):
             with self.assertRaisesRegex(Refused, "mismatched"):
                 agent.invoke(dict(REQUEST, action="sync"))
 
+    def test_g1_recovery_window_is_exclusive_and_carries_only_the_bound_job(self):
+        agent = machine.Agent(INFO, self.files)
+        event = dict(action="window", release=PIN)
+        window = dict(grant=APPROVAL, release=PIN, mode="wpf", drillJob=JOB)
+
+        def reply(row):
+            self.aws.invoke.return_value = {"StatusCode": 200, "Payload": BytesIO(canonical(row).encode())}
+
+        reply(window)
+        self.assertEqual(agent.invoke(event), window)
+        reply(window)
+        with self.assertRaisesRegex(Refused, "drill-scope"):
+            machine.prepare(agent, self.root, JOB)
+        self.assertFalse((self.root / (JOB + ".json")).exists())
+        for change in (dict(drillJob="other"), dict(mode="rehearsal"), dict(identifiers=["private"])):
+            reply(dict(window, **change))
+            with self.subTest(change=change), self.assertRaises(Refused):
+                agent.invoke(event)
+
     def test_g5_journal_is_durable_before_send_and_cannot_be_rebound(self):
         path = machine.journal(self.root, JOB, APPROVAL, PIN)
         self.assertEqual(machine.load(path), REQUEST)

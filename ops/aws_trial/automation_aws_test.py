@@ -499,6 +499,19 @@ class Proof(Offline):
         self.key = self.bucket, RESULT
         self.s3.data[self.key] = canonical(sample()).encode()
 
+    def test_g5_interrupted_drill_seals_the_loss_and_cancellation_without_a_wpf_result(self):
+        del self.s3.data[self.key]
+        evidence = dict(recoveryDrill=True, discarded=NOW + 1, bound=NOW + 2, verified=NOW + 3, cancelled=NOW + 4)
+        self.row.update(evidence, terminate={"at": NOW + 5, "reason": "stopped"})
+        proof = self.files.preserve(self.row)
+        self.assertEqual(proof["result"], "unconfirmed")
+        receipt = self.s3.data[CFG["VAULT"], JOB + "/receipt.json"]
+        self.assertEqual(sha256(receipt).hexdigest(), proof["receipt"])
+        saved = json.loads(receipt)
+        self.assertEqual({k: saved[k] for k in evidence}, evidence)
+        self.assertEqual(saved["terminate"]["reason"], "stopped")
+        self.assertNotIn("received", proof)
+
     def test_g4_if_none_match_and_independent_receipt_precede_delete(self):
         proof = self.files.preserve(self.row)
         self.assertEqual(proof["result"], "observed")

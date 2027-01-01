@@ -1,5 +1,7 @@
 """The AWS guardian owns cleanup. Workers cannot advance a job from a recorded send intent."""
 
+from contextlib import contextmanager, nullcontext
+
 from authority import Contended, Refused, require
 from botocore import exceptions as sdk
 
@@ -7,6 +9,47 @@ PREPARE_UNTIL = 240
 LAUNCH_UNTIL = 600
 STOP_EARLY = 330
 QUIET = 30
+
+
+class DiscardedReply(TimeoutError):
+    """Only the dedicated recovery trial discards a successful launch reply."""
+
+
+def discard_success(http_response, model, **kwargs):
+    # The SDK has finished its single request. Do not read or log the response body or IDs.
+    if model.name == "RunInstances" and http_response.status_code == 200:
+        raise DiscardedReply()
+
+
+@contextmanager
+def response_loss(spec):
+    client, args = spec
+    require(
+        args["MinCount"] == args["MaxCount"] == 1 and not args.get("DryRun")
+        and client.meta.config.retries.get("total_max_attempts") == 1,
+        "single-send",
+    )
+    events = client.meta.events
+    event = "after-call.ec2.RunInstances"
+    events.register_last(event, discard_success)
+    try:
+        yield
+    finally:
+        events.unregister(event, discard_success)
+
+
+def record_loss(trial):
+    # The independent inventory can bind the instance while the sender is still returning.
+    for _ in range(3):
+        row = trial.read()
+        if (row.get("recoveryDrill") is not True or row["phase"] != "watching" or not row.get("sent")
+                or row.get("discarded") or row.get("terminate") or row.get("cancelled")):
+            return
+        try:
+            trial.update(row, discarded=trial.now())
+            return
+        except Contended:
+            continue
 
 
 def allowed(trial, row):
@@ -56,9 +99,13 @@ def launch_once(trial, cloud):
         trial.update(row, phase="draining", dry=True, spec=fingerprint)
         return
     require(row["mode"] == "wpf", "mode")
-    row = trial.update(row, protect=True, phase="watching", sent=trial.now(), spec=fingerprint)
-    before_send(trial, row, "watching", LAUNCH_UNTIL)
-    cloud.send(spec)
+    with response_loss(spec) if row.get("recoveryDrill") else nullcontext():
+        row = trial.update(row, protect=True, phase="watching", sent=trial.now(), spec=fingerprint)
+        before_send(trial, row, "watching", LAUNCH_UNTIL)
+        try:
+            cloud.send(spec)
+        except DiscardedReply:
+            record_loss(trial)
 
 
 def hold(trial, row, reason):

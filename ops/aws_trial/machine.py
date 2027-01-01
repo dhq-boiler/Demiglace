@@ -178,7 +178,12 @@ class Agent:
             reason = result["error"]
             raise Refused(reason if re.fullmatch("[a-z-]{1,40}", reason) else "invalid-response")
         if event["action"] == "window":
-            fields(result, "grant", "release", "mode")
+            if "drillJob" in result:
+                fields(result, "grant", "release", "mode", "drillJob")
+                identifier(result["drillJob"])
+                require(result["mode"] == "wpf", "window")
+            else:
+                fields(result, "grant", "release", "mode")
             require(
                 result["release"] == event["release"] and result["mode"] in ("rehearsal", "wpf"), "window"
             )
@@ -189,7 +194,24 @@ class Agent:
             "mismatched-job",
         )
         require(valid_projection(result), "invalid-diagnostic")
+        if "drill" in result:
+            validate_drill(result)
         return result
+
+
+def validate_drill(row):
+    report = row["drill"]
+    require(
+        row["mode"] == "wpf" and row["number"] == 1 and type(report) is dict
+        and type(report.get("abnormal")) is bool
+        and report.keys() <= {"abnormal", "discarded", "bound", "verified", "binding", "at", "reason"}
+        and all(type(report[k]) is int for k in ("discarded", "bound", "verified", "at") if k in report)
+        and (("at" in report) == ("reason" in report))
+        and ("reason" not in report or report["reason"] in ("result", "stopped", "safety", "deadline", "other"))
+        and ("binding" not in report or isinstance(report["binding"], str) and re.fullmatch(SHA, report["binding"])),
+        "invalid-drill",
+    )
+    return report
 
 
 def note(row):
@@ -214,6 +236,12 @@ def note(row):
         require(proof and row.get("sent") and row.get("zeros"), "incomplete-proof")
     lines = [f"【AWS自動試験・{mode}】#50 / {job}", status]
     require(valid_projection(row), "invalid-diagnostic")
+    if "drill" in row:
+        drill = validate_drill(row)
+        if drill.get("discarded"):
+            lines.append("回収試験のため、起動担当内でEC2の起動成功応答を破棄。")
+        if row.get("cancelled") and drill.get("reason") == "stopped":
+            lines.append("中断要求を受けて回収を開始。制御プロセス再起動の成否は端末の証跡と照合。")
     if "diagnostic" in row:
         phase = "done" if row["operation"] == "observed" else stage
         lines.append(diagnostic_text(phase, row["diagnostic"]))
@@ -339,7 +367,7 @@ def collect_images(agent, request, row, folder):
             require(path.read_bytes() == raw, "local-conflict")
 
 
-def follow(agent, request, action, report=record, wait=time.sleep, clock=time.monotonic):
+def follow(agent, request, action, report=record, wait=time.sleep, clock=time.monotonic, *, stop_when=None):
     limit = clock() + 2450
     last = None
     while True:
@@ -351,7 +379,7 @@ def follow(agent, request, action, report=record, wait=time.sleep, clock=time.mo
             if action == "status" or clock() >= limit:
                 raise
             # An interrupted submit may already own a slot. Poll its ID without issuing a new request.
-            if action != "stop":
+            if action != "stop" or stop_when is not None:
                 action = "sync"
             wait(15)
             continue
@@ -364,6 +392,10 @@ def follow(agent, request, action, report=record, wait=time.sleep, clock=time.mo
             report(note(row))
             return row
         require(clock() < limit, "resume-by-job")
+        if stop_when is not None and stop_when(row):
+            # The drill journals the decision before sending. A lost reply is followed by sync only.
+            action = "stop"
+            continue
         action = "sync"
         wait(15)
 
@@ -376,7 +408,9 @@ def prepare(agent, folder, job, requested_grant=None):
         if path.exists():
             requested_grant = load(path)["grant"]
         else:
-            requested_grant = agent.invoke({"action": "window", "release": release})["grant"]
+            window = agent.invoke({"action": "window", "release": release})
+            require("drillJob" not in window, "drill-scope")
+            requested_grant = window["grant"]
     return journal(folder, job, requested_grant, release)
 
 

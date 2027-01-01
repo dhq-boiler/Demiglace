@@ -108,7 +108,41 @@ def active(store, home, now):
     return auth
 
 
+def check_rehearsal(store, home, request, now):
+    scope = request["recoveryDrill"]
+    fields(scope, "job", "rehearsal", "receipt")
+    job = identifier(scope["job"])
+    prior = identifier(scope["rehearsal"])
+    require(
+        request["mode"] == "wpf" and request["count"] == 1 and request["perAttempt"] == request["budget"]
+        and len({request["id"], job, prior}) == 3 and not store.get("trial/" + job)["version"],
+        "drill-scope",
+    )
+    # A previous release or an earlier window must not qualify a newly installed controller.
+    previous = home.get("grant", {})
+    dry = store.get("trial/" + prior)
+    require(
+        previous.get("mode") == "rehearsal" and dry.get("grant") == previous["id"]
+        and dry.get("job") == prior and dry.get("release") == request["release"] == previous["release"]
+        and dry.get("number") == home["used"] and dry.get("mode") == "rehearsal"
+        and dry.get("phase") == "closed" and dry.get("dry") is True and dry.get("verdict") == "dry-run"
+        and not any(dry.get(k) for k in ("sent", "ids", "hold", "resolvedHold", "cancelled", "fault", "recovery"))
+        and isinstance(scope["receipt"], str) and re.fullmatch(SHA, scope["receipt"])
+        and dry.get("proof", {}).get("receipt") == scope["receipt"],
+        "drill-rehearsal",
+    )
+    zeros = dry.get("zeros")
+    require(
+        type(zeros) is list and len(zeros) == 2 and all(type(n) is int for n in zeros)
+        and dry["start"] <= zeros[0] <= zeros[1] - 30
+        and zeros[1] <= dry.get("deleted", 0) <= dry["finished"] <= min(now, request["start"])
+        and dry["finished"] < dry["deadline"] == dry["start"] + WINDOW,
+        "drill-cleanup",
+    )
+
+
 def grant(store, pin, request, now):
+    optional = ("recoveryDrill",) if "recoveryDrill" in request else ()
     fields(
         request,
         "action",
@@ -124,6 +158,7 @@ def grant(store, pin, request, now):
         "otherYen",
         "reservedExclusively",
         "mode",
+        *optional,
     )
     key = identifier(request["id"])
     require(request["action"] == "grant" and request["release"] == pin, "release")
@@ -141,6 +176,8 @@ def grant(store, pin, request, now):
     home = store.get(HOME)
     require(not home.get("busy"), "busy")
     require(not home.get("grant") or home.get("revoked") or now >= home["grant"]["end"], "active-grant")
+    if "recoveryDrill" in request:
+        check_rehearsal(store, home, request, now)
     # A new approval cannot erase unsettled trials or a previously reserved external ceiling.
     spent = 0
     if home.get("month") == month(now):
@@ -171,16 +208,20 @@ class Trial:
         self.pin = pin
         self.now = clock
 
-    def book(self, grant_id):
+    def book(self, grant_id, *, drill=False):
         grant_id = identifier(grant_id)
         old = self.store.get(self.key)
         if old["version"]:
             require(old["grant"] == grant_id and old["release"] == self.pin, "replayed-id")
+            require(old.get("recoveryDrill", False) is drill, "drill-scope")
             return old
         home = self.store.get(HOME)
         now = self.now()
         auth = active(self.store, home, now)
         require(auth["id"] == grant_id and auth["release"] == self.pin, "wrong-grant")
+        require(("recoveryDrill" in auth) is drill, "drill-scope")
+        if drill:
+            require(auth["recoveryDrill"]["job"] == self.job and not home["used"], "drill-scope")
         require(not home["busy"], "busy")
         require(now + WINDOW <= auth["end"], "insufficient-time")
         require(home["used"] < auth["count"], "count")
@@ -207,6 +248,8 @@ class Trial:
             "monthTotal": home["committed"] + home["other"],
             "trail": [["booked", now]],
         }
+        if drill:
+            row["recoveryDrill"] = True
         self.store.save({HOME: home, self.key: row})
         return self.read()
 
@@ -227,6 +270,12 @@ class Trial:
             "stopped",
         )
         require(row["start"] <= now < row["deadline"], "expired")
+        if "recoveryDrill" in auth or "recoveryDrill" in row:
+            require(
+                row.get("recoveryDrill") is True and auth.get("recoveryDrill", {}).get("job") == row["job"] == self.job
+                and row["mode"] == auth["mode"] == "wpf" and row["number"] == auth["count"] == 1,
+                "drill-scope",
+            )
         return home
 
     def update(self, row, *, protect=False, **values):
