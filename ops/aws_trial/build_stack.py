@@ -189,10 +189,10 @@ def make(plan):
               "SIZE":str(plan["size"]),"DIGEST":plan["kit"]}
     script = (HERE/"guest.ps1").read_text(encoding="ascii")
     # Inlining the plain script exceeds the template limit with a full S3 range list.
-    packed = base64.b64encode(zlib.compress(script.encode("ascii"), 9)).decode("ascii")
+    packed = base64.b85encode(zlib.compress(script.encode("ascii"), 9)).decode("ascii")
     launch = (HERE/"launch.py").read_text(encoding="utf8").replace(
         "GUEST = None  # replaced by build_stack.py",
-        f"import zlib\nGUEST = zlib.decompress(base64.b64decode({packed!r})).decode('ascii')")
+        f"import zlib\nGUEST = zlib.decompress(base64.b85decode({packed!r})).decode('ascii')")
     observer = (HERE/"watch.py").read_text(encoding="utf8")
     for key, handler, role_name, env in [
         ("Observer",observer,"MonitorRole",dict(values,REAPER=att("ReclaimRole"))),
@@ -263,7 +263,7 @@ if __name__ == "__main__":
     payload = (args.folder/"fixture.zip").read_bytes()
     ranges = json.loads((args.folder/"s3.json").read_text(encoding="utf8"))
     plan = dict(kit=sha256(payload).hexdigest(),size=len(payload),zone=args.zone,until=args.until,s3=ranges,
-                token=uuid4().hex,project=uuid4().hex,run=uuid4().hex,progressRequired=True)
+                token=uuid4().hex,project=uuid4().hex,run=uuid4().hex,progressRequired=True,observationRequired=True)
     raw = encode(plan)
     with (args.folder/"plan.json").open("x",encoding="utf8") as out:
         json.dump(plan,out,indent=2)

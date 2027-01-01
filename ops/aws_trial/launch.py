@@ -1,6 +1,8 @@
 """CloudFormation inlines this handler. Only a named Standard execution can reach the single send."""
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
+from io import BytesIO
+from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 import base64
 import os
 import re
@@ -41,7 +43,14 @@ def parameters(deadline, E=E, guest=None):
     user = ("version: 1.1\ntasks:\n- task: executeScript\n  inputs:\n  - frequency: once\n"
             "    type: powershell\n    runAs: localSystem\n    content: |\n" +
             "".join("      "+line+"\n" for line in script.splitlines()))
-    need(len(user.encode("ascii")) < 16384)
+    # EC2Launch v2 accepts a single zipped document. A fixed timestamp keeps probe and send identical.
+    output = BytesIO()
+    with ZipFile(output, "w") as archive:
+        entry = ZipInfo("user-data.yml")
+        entry.create_system = 3
+        archive.writestr(entry, user.encode("ascii"), compress_type=ZIP_DEFLATED)
+    user = output.getvalue()
+    need(len(user) < 16384)
     return dict(ImageId=E["AMI"], InstanceType="t3.medium", MinCount=1, MaxCount=1,
                 ClientToken=E["ATTEMPT"], CreditSpecification={"CpuCredits": "standard"},
                 Placement={"AvailabilityZone": E["ZONE"], "Tenancy": "default"},
@@ -137,7 +146,7 @@ def handle(event, context):
 
     current()
     db.put_item(TableName=E["TABLE"], Item={"k":{"S":"sent"}, "at":{"N":str(start)},
-                "digest":{"S":sha256(payload["UserData"].encode()).hexdigest()}},
+                "digest":{"S":sha256(payload["UserData"]).hexdigest()}},
                 ConditionExpression="attribute_not_exists(k)")
     current()
     # Drop the creation response intentionally. Recovery must independently prove ownership.

@@ -206,6 +206,7 @@ class Cloud:
             "kit": cfg["KIT"],
             "size": int(cfg["SIZE"]),
             "progressRequired": True,
+            "observationRequired": True,
             "s3": prices["s3"],
             "priced": prices["issued"],
             "priceHash": digest(prices),
@@ -247,7 +248,7 @@ class Cloud:
         launch.dry(client, dict(args, InstanceType="t3.large"), "UnauthorizedOperation")
         self.storage.stage(row)
         require(self.context.get_remaining_time_in_millis() > 12000, "stage-time")
-        return (client, args), sha256(args["UserData"].encode()).hexdigest()
+        return (client, args), sha256(args["UserData"]).hexdigest()
 
     def send(self, spec):
         client, args = spec

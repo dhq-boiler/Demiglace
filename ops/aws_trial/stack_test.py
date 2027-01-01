@@ -1,17 +1,22 @@
 """Single-use trial tests. The SDK cannot contact an endpoint or source real credentials."""
 import base64
 from datetime import datetime, timezone
+from io import BytesIO
 import json
 import os
+import random
 import socket
 from types import SimpleNamespace
 import time
 import unittest
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs
+from zipfile import ZipFile
 
 import boto3
 import yaml
 from botocore.exceptions import ClientError
+from botocore.handlers import base64_encode_user_data
 from botocore.validate import validate_parameters
 
 import build_stack
@@ -38,6 +43,20 @@ CONTEXT = SimpleNamespace(get_remaining_time_in_millis=lambda:25000)
 
 def fault(code):
     return ClientError({"Error":{"Code":code}}, "trial")
+
+
+def unpack_user_data(raw):
+    with ZipFile(BytesIO(raw)) as archive:
+        if archive.namelist() != ["user-data.yml"]:
+            raise AssertionError("unexpected EC2Launch files")
+        return archive.read("user-data.yml").decode("ascii")
+
+
+def sdk_parameters(args):
+    # EC2's registered handler converts bytes to a string before service-model validation.
+    wire = args.copy()
+    base64_encode_user_data(wire)
+    return wire
 
 
 class Stack(unittest.TestCase):
@@ -107,7 +126,7 @@ class Stack(unittest.TestCase):
             build_stack.check_values({"Definition":flow})
 
     def test_single_use_template_fits_the_full_range_list_and_preserves_guest_bytes(self):
-        ranges = [f"52.219.{n}.0/24" for n in range(48)]
+        ranges = [f"123.123.123.{100+n}/32" for n in range(48)]
         raw = build_stack.encode(dict(PLAN, s3=ranges))
         self.assertLessEqual(len(raw), 51200)
         resources = json.loads(raw)["Resources"]
@@ -119,7 +138,12 @@ class Stack(unittest.TestCase):
         self.assertEqual(ns["GUEST"], script)
         payload = ns["parameters"](EXPIRES, ENV)
         self.assertEqual(payload, launch.parameters(EXPIRES, ENV, script))
-        self.assertLess(len(payload["UserData"].encode("ascii")), 16384)
+        self.assertLess(len(payload["UserData"]), 16384)
+        body=yaml.safe_load(unpack_user_data(payload["UserData"]))["tasks"][0]["inputs"][0]["content"]
+        expected=script.replace("@DEADLINE@",str(EXPIRES))
+        for name in ("ATTEMPT","DIGEST","BUCKET","AMI","ADDRESS"):
+            expected=expected.replace("@"+name+"@",ENV[name])
+        self.assertEqual(body,expected)
 
     def test_no_relaunch_on_unknown_and_two_clean_reads(self):
         flow = json.loads(self.r["Flow"]["Properties"]["DefinitionString"])
@@ -153,7 +177,7 @@ class Contract(unittest.TestCase):
     def test_sdk_accepts_only_one_pinned_window(self):
         args = launch.parameters(EXPIRES)
         shape = self.sdk._session.get_service_model("ec2").operation_model("RunInstances").input_shape
-        validate_parameters(args,shape)
+        validate_parameters(sdk_parameters(args),shape)
         self.assertEqual(args["MinCount"],1)
         self.assertEqual(args["MaxCount"],1)
         self.assertEqual(args["ClientToken"],PLAN["token"])
@@ -164,11 +188,12 @@ class Contract(unittest.TestCase):
         self.assertFalse(args["NetworkInterfaces"][0]["AssociatePublicIpAddress"])
         self.assertTrue(args["BlockDeviceMappings"][0]["Ebs"]["DeleteOnTermination"])
         self.assertTrue(args["BlockDeviceMappings"][0]["Ebs"]["Encrypted"])
-        self.assertIn(PLAN["kit"],args["UserData"])
+        data=unpack_user_data(args["UserData"])
+        self.assertIn(PLAN["kit"],data)
         for marker in ("@DEADLINE@", "@ADDRESS@", "@BUCKET@", "@AMI@", "@DIGEST@", "@ATTEMPT@", "<persist>"):
-            self.assertNotIn(marker,args["UserData"])
-        self.assertLess(len(args["UserData"].encode()),16384)
-        task,=yaml.safe_load(args["UserData"])["tasks"]
+            self.assertNotIn(marker,data)
+        self.assertLess(len(args["UserData"]),16384)
+        task,=yaml.safe_load(data)["tasks"]
         self.assertEqual(task["task"],"executeScript")
         script,=task["inputs"]
         self.assertEqual((script["runAs"],script["frequency"],script["type"]),("localSystem","once","powershell"))
@@ -176,6 +201,24 @@ class Contract(unittest.TestCase):
         self.assertIn("x-amz-meta-return",script["content"])
         self.assertIn("Headers.Add('If-None-Match','*')",script["content"])
         self.assertIn("$put.AllowAutoRedirect=$false",script["content"])
+
+    def test_sdk_encodes_exactly_one_deterministic_zip_without_sending_any_request(self):
+        client=self.sdk.client("ec2")
+        args=launch.parameters(EXPIRES)
+        self.assertEqual(args,launch.parameters(EXPIRES))
+        def inspect(request,**kwargs):
+            body=request.body if isinstance(request.body,str) else request.body.decode("ascii")
+            encoded,=parse_qs(body)["UserData"]
+            self.assertEqual(base64.b64decode(encoded,validate=True),args["UserData"])
+            raise RuntimeError("offline interception")
+        client.meta.events.register("before-send.ec2.RunInstances",inspect)
+        with self.assertRaisesRegex(RuntimeError,"offline interception"):
+            client.run_instances(DryRun=True,**args)
+
+    def test_oversized_compressed_guest_is_rejected_before_the_probe(self):
+        noise = random.Random(50).randbytes(20000).hex()
+        with self.assertRaisesRegex(ValueError, "preflight"):
+            launch.parameters(EXPIRES, ENV, noise)
 
     def test_cap_expiry_budget_and_month(self):
         launch.fresh(REQUEST,NOW+899)

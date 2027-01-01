@@ -26,7 +26,7 @@ from botocore.exceptions import ClientError
 from botocore.session import Session
 from botocore.validate import validate_parameters
 from build_stack import ADDRESS, REGION
-from stack_test import AMI, DISK, EP, NIC, SG, SUB, VM, VPC
+from stack_test import AMI, DISK, EP, NIC, SG, SUB, VM, VPC, sdk_parameters, unpack_user_data
 from trial_storage import KIT, RESULT, Storage, checksum
 
 ACCOUNT = "123456789012"
@@ -596,6 +596,30 @@ class Proof(Offline):
         with self.assertRaises(Refused):
             self.files.images(dict(self.row, proof=proof))
 
+    def test_g4_launch_observation_is_required_before_preservation_and_bound_to_the_receipt(self):
+        self.row["plan"].update(progressRequired=True, observationRequired=True)
+        observed = operator_test.observation(
+            process="seen", processExit="C0000135", session="different", reason="terminated"
+        )
+        detail = dict(taskObserved=True, checkpoint="unknown", exitCode="00041306")
+        failure = dict(ok=False, phase="task-exit", kit=SPEC["kit"], instance=VM, attempt=TOKEN)
+        for invalid in (detail, dict(detail, observation=dict(observed, commandLine="private"))):
+            self.s3.data[self.key] = canonical(dict(failure, diagnostic=invalid)).encode()
+            with self.assertRaisesRegex(Refused, "invalid-result"):
+                self.files.preserve(self.row)
+        self.assertNotIn((CFG["VAULT"], JOB + "/result.json"), self.s3.data)
+        detail["observation"] = observed
+        self.s3.data[self.key] = canonical(dict(failure, diagnostic=detail)).encode()
+        proof = self.files.preserve(self.row)
+        sealed = json.loads(self.s3.data[CFG["VAULT"], JOB + "/receipt.json"])
+        self.assertEqual(sealed["proof"]["diagnostic"], detail)
+        summary = handlers.result(dict(self.row, mode="wpf", proof=proof))
+        self.assertEqual((summary["operation"], summary["stage"]), ("guest-failed", "task-exit"))
+        self.assertEqual(summary["diagnostic"], detail)
+        self.assertNotIn("frames", summary)
+        self.assertEqual(self.files.preserve(self.row), proof)
+        self.assertEqual(self.s3.writes[CFG["VAULT"], JOB + "/receipt.json"], 1)
+
     def test_g4_success_and_images_refer_to_the_same_complete_progress(self):
         detail = dict(taskObserved=True, checkpoint="receipt", exitCode="00000000")
         self.s3.data[self.key] = canonical(dict(sample(), diagnostic=detail)).encode()
@@ -856,14 +880,15 @@ class Integration(Offline):
         ec.describe_instance_type_offerings.return_value = {"InstanceTypeOfferings": [{}]}
 
     def run_instances(self, **args):
-        self.validate("ec2", "run_instances", args)
+        self.validate("ec2", "run_instances", sdk_parameters(args))
         if args.get("DryRun"):
             code = "DryRunOperation" if args["InstanceType"] == "t3.medium" else "UnauthorizedOperation"
             raise error(code, "RunInstances")
         self.assertEqual((args["MinCount"], args["MaxCount"], args["ClientToken"]), (1, 1, TOKEN))
         self.assertFalse(args["NetworkInterfaces"][0]["AssociatePublicIpAddress"])
-        self.assertNotIn("X-Amz-", args["UserData"])
-        self.assertIn(SPEC["kit"], args["UserData"])
+        script = unpack_user_data(args["UserData"])
+        self.assertNotIn("X-Amz-", script)
+        self.assertIn(SPEC["kit"], script)
         tags = args["TagSpecifications"][0]["Tags"]
         self.vm = {
             "InstanceId": VM,
@@ -1201,7 +1226,9 @@ class Integration(Offline):
         self.assertEqual(handlers.monitor(job, CONTEXT), "wait")
         self.assertEqual(Trial(self.store, JOB, PIN).read().get("ids"), ROW["ids"])
         self.assertIs(Trial(self.store, JOB, PIN).read()["plan"]["progressRequired"], True)
-        detail = dict(taskObserved=True, exitCode="00000000", checkpoint="receipt")
+        self.assertIs(Trial(self.store, JOB, PIN).read()["plan"]["observationRequired"], True)
+        detail = dict(taskObserved=True, exitCode="00000000", checkpoint="receipt",
+                      observation=operator_test.observation(process="seen", processExit="00000000"))
         self.s3.data[NET["BUCKET"], RESULT] = canonical(dict(sample(), diagnostic=detail)).encode()
         for dt, expected in ((60, "wait"), (30, "wait"), (30, "wait"), (25, "done")):
             self.clock += dt

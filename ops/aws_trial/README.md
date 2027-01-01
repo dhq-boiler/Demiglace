@@ -59,9 +59,9 @@
 | `invalid` | 信号がない、または形式が正しくない |
 | `unverified` | 対象の終了権限を確認した記録がない |
 
-Windows 側の失敗は[工程名・タスクの終了値・合成アプリの最終到達点](AUTOMATION.md#guest-diagnostics)で確認する。`diagnostic.exitCode` は16進数8桁で保存する。`diagnostic.checkpoint` が `unknown` なら、アプリが起動したかは分からない。[模擬試験](guest_stage_test.ps1)は登録・起動・待機の判定と、書き込み中の到達記録の読み取りを確認する。結果が届かなかった場合は操作の成否を未判定とし、回収の成否とは別に記録する。
+Windows 側の失敗は[タスクとプロセスの起動診断](AUTOMATION.md#guest-diagnostics)で確認する。タスクの最終結果は `diagnostic.exitCode`、観測できた `Guest.exe` の終了値は `diagnostic.observation.processExit` に16進数8桁で保存する。`diagnostic.checkpoint` が `unknown` の場合も、プロセスの起動や Windows 側の停止理由を個別に確認する。[模擬試験](guest_stage_test.ps1)はタスクを登録せず、プロセスの取り違え、対話セッション、停止理由、到達記録を検査する。結果が届かなかった場合は操作の成否を未判定とし、回収の成否とは別に記録する。
 
-単発用テンプレートには [guest.ps1](guest.ps1) を圧縮して格納し、起動処理が元の内容に戻してから試行固有の値を埋める。[合成試験](stack_test.py)では接続先 48 件の構成でテンプレートの大きさと展開後の内容、Windows に渡す初期化処理の一致を照合する。
+単発用テンプレートには [guest.ps1](guest.ps1) を圧縮して格納し、起動処理が元の内容に戻してから試行固有の値を埋める。単発・自動ともに、起動時は [EC2Launch v2 の圧縮ユーザーデータ](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2launch-v2-settings.html)として YAML 1件を固定日時の ZIP に格納する。ZIP が16 KiB 以上なら送信前に止める。[合成試験](stack_test.py)では接続先48件のテンプレートサイズと、SDK が送信する直前のデータを復号・展開した初期化処理の一致を照合する。
 
 ### 途中で停止する場合
 

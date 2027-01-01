@@ -16,7 +16,7 @@ from zipfile import ZipFile
 from PIL import Image
 
 import operator_trial as op
-from guest_stages import DIAGNOSTICS, EXIT_PHASES, STAGES
+from guest_stages import DIAGNOSTICS, EXIT_PHASES, STAGES, diagnostic_text, valid_diagnostic
 from stack_test import NOW, PLAN, VM
 
 
@@ -33,6 +33,11 @@ def example():
     return dict(attempt=PLAN["token"],instance=VM,kit=PLAN["kit"],ok=True,session=3,phase="done",
                  steps=dict(covered=210,before=470,invoked=690,observed=760,end=770),
                  frames=[png(i) for i in range(4)])
+
+
+def observation(**changes):
+    return dict(dict(running=False, recent=True, firstReady="early", process="unseen",
+                     session="same", reason="unavailable"), **changes)
 
 
 class Safety(unittest.TestCase):
@@ -57,6 +62,9 @@ class Safety(unittest.TestCase):
         for phase in STAGES:
             with self.subTest(phase=phase):
                 failure=dict(attempt=PLAN["token"],instance=VM,kit=PLAN["kit"],ok=False,phase=phase)
+                if phase=="task-conflict":
+                    failure["diagnostic"]=dict(taskObserved=True,checkpoint="receipt",exitCode="00000000",
+                                               observation=observation(process="seen",processExit="FFFFFFFF"))
                 if phase in ("task-progress","app-progress-write"):
                     failure["diagnostic"]=dict(taskObserved=True,checkpoint="invalid",
                                                exitCode="00000000" if phase=="task-progress" else "0044500E")
@@ -69,6 +77,72 @@ class Safety(unittest.TestCase):
                     with self.assertRaises(op.Halt) as invalid:
                         op.check_output(json.dumps(dict(failure,**changes)).encode(),PLAN,VM)
                     self.assertNotIsInstance(invalid.exception,op.GuestFailure)
+
+    def test_bug_50_time_only_and_running_are_distinct_for_the_same_scheduler_termination(self):
+        plan=dict(PLAN,progressRequired=True,observationRequired=True)
+        failure=dict(attempt=PLAN["token"],instance=VM,kit=PLAN["kit"],ok=False,phase="task-exit")
+        base=dict(taskObserved=True,checkpoint="unknown",exitCode="00041306")
+        texts=set()
+        for running,recent,bucket in ((False,True,"early"),(True,True,"middle"),
+                                      (True,True,"near"),(True,False,"late")):
+            detail=dict(base,observation=observation(running=running,recent=recent,firstReady=bucket))
+            with self.assertRaises(op.GuestFailure) as report:
+                op.check_output(json.dumps(dict(failure,diagnostic=detail)).encode(),plan,VM)
+            self.assertEqual(report.exception.diagnostic,detail)
+            text=diagnostic_text("task-exit",detail)
+            self.assertIn("実行中を観測" if running else "実行時刻のみ",text)
+            self.assertNotIn("タスク起動は確認済み",text)
+            self.assertIn("0x00041306",text)
+            self.assertIn("未観測",text)
+            texts.add(text)
+        self.assertEqual(len(texts),4)
+        self.assertEqual(diagnostic_text("task-exit",base),
+            "タスク起動は確認済み。終了値は0x00041306（参考情報・タスクの強制終了）。合成アプリの最終到達点は記録なし（起動の有無は不明）。")
+
+    def test_g3_separate_process_result_cannot_turn_a_conflict_into_success(self):
+        plan=dict(PLAN,progressRequired=True,observationRequired=True)
+        detail=dict(taskObserved=True,checkpoint="receipt",exitCode="00000000")
+        good=example()
+        for process in (observation(process="seen",processExit="00000000"),observation(),
+                        observation(process="seen"),observation(process="unavailable")):
+            diag=dict(detail,observation=process)
+            self.assertEqual(op.check_output(json.dumps(dict(good,diagnostic=diag)).encode(),plan,VM)[3],diag)
+        for process in (observation(process="seen",processExit="8000809A"),observation(process="ambiguous"),
+                        observation(reason="limit"),observation(reason="terminated")):
+            diag=dict(detail,observation=process)
+            self.assertFalse(valid_diagnostic("done",diag))
+            self.assertTrue(valid_diagnostic("task-conflict",diag))
+        for wrong in (None,False,1,"yes"):
+            with self.assertRaises(op.Halt):
+                op.check_output(json.dumps(dict(good,diagnostic=detail)).encode(),dict(plan,observationRequired=wrong),VM)
+        with self.assertRaises(op.Halt):
+            op.check_output(json.dumps(dict(good,diagnostic=detail)).encode(),plan,VM)
+        self.assertEqual(op.check_output(json.dumps(dict(good,diagnostic=detail)).encode(),
+                                         dict(PLAN,progressRequired=True),VM)[3],detail)
+        self.assertFalse(valid_diagnostic("task-conflict",detail))
+        self.assertFalse(valid_diagnostic("task-conflict",dict(detail,observation=observation())))
+
+    def test_g5_observation_rejects_free_text_and_impossible_or_incomplete_results(self):
+        detail=dict(taskObserved=True,checkpoint="unknown",exitCode="00041306")
+        for key in observation():
+            partial=observation()
+            del partial[key]
+            for invalid in (partial,observation(**{key:[]}),observation(**{key:"private"})):
+                self.assertFalse(valid_diagnostic("task-exit",dict(detail,observation=invalid)))
+        for invalid in (None,[],observation(running=1),observation(recent=0),observation(pid=123),
+                        observation(reason="111"),observation(path="private"),observation(recent=False),
+                        observation(processExit="00000000"),observation(process="ambiguous",processExit="FFFFFFFF"),
+                        *(observation(process="seen",processExit=v) for v in
+                          (1,None,"0","00041306\n","ffffffff","0x00000000","E04343520"))):
+            self.assertFalse(valid_diagnostic("task-exit",dict(detail,observation=invalid)))
+        self.assertFalse(valid_diagnostic("task-exit",dict(detail,taskObserved=False,observation=observation(recent=False))))
+        code=dict(detail,observation=observation(process="seen",processExit="E0434352",session="different",reason="limit"))
+        text=diagnostic_text("task-exit",code)
+        for needle in ("0xE0434352","0x00041306","別セッション","時間超過",".NET の例外","Main 到達は不明"):
+            self.assertIn(needle,text)
+        self.assertNotIn("起動の有無は不明",text)
+        both=dict(detail,observation=observation(process="seen",processExit="00041306"))
+        self.assertEqual(diagnostic_text("task-exit",both).count("タスクの強制終了"),1)
 
     def test_g2_same_task_exit_preserves_five_distinct_windows_results(self):
         failure=dict(attempt=PLAN["token"],instance=VM,kit=PLAN["kit"],ok=False,phase="task-exit")

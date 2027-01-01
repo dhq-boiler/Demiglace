@@ -174,13 +174,16 @@ def check_output(raw,plan,vm):
     require(type(phase) is str,"guest phase")
     legacy="progressRequired" not in plan
     require(legacy or plan["progressRequired"] is True,"unknown guest protocol")
+    observe="observationRequired" in plan
+    require(not observe or (not legacy and plan["observationRequired"] is True),"unknown guest protocol")
     diagnostic=None
     if "diagnostic" in result:
         diagnostic=result.pop("diagnostic")
         require(valid_diagnostic(phase,diagnostic),"invalid task diagnostic")
+        require(not observe or "observation" in diagnostic,"missing launch observation")
     else:
         require(legacy or phase in BEFORE_DISPATCH or phase=="cleanup","missing task diagnostic")
-        require(phase not in ("task-progress","app-progress-write"),"missing task diagnostic")
+        require(phase not in ("task-progress","app-progress-write","task-conflict"),"missing task diagnostic")
     if result.get("ok") is False:
         fields={"attempt","instance","kit","ok","phase"}
         require(phase in STAGES,"unknown guest failure")

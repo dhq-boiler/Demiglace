@@ -20,6 +20,91 @@ $diagnostic = $null
 $wc = [Net.WebClient]::new()
 $wc.Proxy = $null
 
+function Find-GuestProcess($observation, $image, $session, $started) {
+    $found = $null
+    try {
+        foreach ($p in [Diagnostics.Process]::GetProcessesByName('Guest')) {
+            try {
+                if ($p.SessionId -ne $session) { continue }
+                # Pin the process before comparing its path and start time. A PID can be reused.
+                $null = $p.SafeHandle
+                if ($p.StartTime -lt $started -or $p.MainModule.FileName -ine $image) { continue }
+                if ($found) {
+                    $found.Dispose()
+                    $found = $null
+                    $observation.process = 'ambiguous'
+                } elseif ($observation.process -ne 'ambiguous') { $found = $p }
+            } catch {
+                if ($observation.process -ne 'ambiguous') { $observation.process = 'unavailable' }
+            } finally {
+                if ($p -ne $found) { $p.Dispose() }
+            }
+        }
+    } catch { $observation.process = 'unavailable' }
+    if ($found) { $observation.process = 'seen' }
+    return $found
+}
+
+function Read-GuestSession($owner, $session) {
+    try {
+        $shell = @(Get-Process -Name explorer -IncludeUserName -ErrorAction Stop |
+            Where-Object { $_.SessionId -gt 0 -and $_.UserName -ieq $owner })
+        if (!$shell.Count) { return 'absent' }
+        if ($shell.Count -ne 1) { return 'unknown' }
+        if ($shell[0].SessionId -eq $session) { return 'same' }
+        return 'different'
+    } catch {
+        if ($_.FullyQualifiedErrorId -like 'NoProcessFoundForGivenName,*') { return 'absent' }
+        return 'unknown'
+    }
+}
+
+function Read-StopReason($task, $started, $image) {
+    $log = 'Microsoft-Windows-TaskScheduler/Operational'
+    $reason = @{103='start-failed';203='action-failed';327='battery';328='idle';329='limit';330='request'}
+    try {
+        if (!(Get-WinEvent -ListLog $log).IsEnabled) { return 'unavailable' }
+        $time = $started.ToUniversalTime().ToString('o')
+        $query = "*[System[TimeCreated[@SystemTime>='$time']] and EventData[Data[@Name='TaskName']='\$task']]"
+        $events = @(Get-WinEvent -LogName $log -FilterXPath $query -MaxEvents 33 -ErrorAction Stop)
+        if ($events.Count -gt 32) { return 'unmatched' }
+        $instance = $null
+        $startSeen = $false
+        $result = 'none'
+        foreach ($event in $events) {
+            $n = $event.Id
+            if ($n -notin 100,110,111 -and !$reason.ContainsKey($n)) { continue }
+            $data = @{}
+            foreach ($d in ([xml]$event.ToXml()).Event.EventData.Data) {
+                $data[$d.GetAttribute('Name')] = $d.InnerText
+            }
+            $key = if ($n -in 100,103,110,111) { 'InstanceId' } else { 'TaskInstanceId' }
+            $id = [guid]$data[$key]
+            if ($id -eq [guid]::Empty -or ($instance -and $id -ne $instance) -or
+                $data.TaskName -ine "\$task" -or ($n -eq 203 -and $data.ActionName -ine $image)) { return 'unmatched' }
+            $instance = $id
+            if ($n -in 100,110) { $startSeen = $true }
+            elseif ($n -eq 111) {
+                # Event 111 alone does not identify a time limit or the party requesting a stop.
+                if ($result -eq 'none') { $result = 'terminated' }
+            } elseif ($result -in 'none','terminated',$reason[$n]) { $result = $reason[$n] }
+            else { return 'unmatched' }
+        }
+        if (!$startSeen -and $result -ne 'none') { return 'unmatched' }
+        return $result
+    } catch {
+        if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound,*') { return 'none' }
+        return 'unavailable'
+    }
+}
+
+function Get-ReadyBucket($milliseconds) {
+    if ($milliseconds -le 5000) { return 'early' }
+    if ($milliseconds -lt 55000) { return 'middle' }
+    if ($milliseconds -lt 66000) { return 'near' }
+    return 'late'
+}
+
 function Check-Time {
     if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -ge $deadline-330) { throw 'cutoff' }
 }
@@ -135,30 +220,62 @@ try {
     $stage = 'task-check'
     $confirmed = Get-ScheduledTask -TaskName $task
     if ($confirmed.Principal.RunLevel -ne 'Limited' -or $confirmed.Principal.LogonType -ne 'Interactive') { throw 'principal' }
+    $user = $confirmed.Principal.UserId
+    if ($user -ieq $name -or $user -ieq "$env:COMPUTERNAME\$name") {
+        $user = [Security.Principal.NTAccount]::new($user).Translate([Security.Principal.SecurityIdentifier]).Value
+    }
+    if ($user -ine $local.SID.Value) { throw 'principal' }
     if (@($confirmed.Actions).Count -ne 1 -or $confirmed.Actions[0].Arguments -cne $attempt -or
         $confirmed.Actions[0].Execute -ine $act.Execute -or $confirmed.Actions[0].WorkingDirectory -ine $out) { throw 'action' }
     $stage = 'task-start'
-    $since = (Get-Date).AddSeconds(-2)
+    $started = Get-Date
+    $since = $started.AddSeconds(-2)
+    $timer = [Diagnostics.Stopwatch]::StartNew()
     Start-ScheduledTask -TaskName $task
     $stage = 'task-observe'
-    $diagnostic = @{taskObserved=$false;checkpoint='unknown'}
-    $limit = (Get-Date).AddSeconds(70)
-    do {
-        Start-Sleep -Seconds 2
-        $state = (Get-ScheduledTask -TaskName $task).State
-        $info = Get-ScheduledTaskInfo -TaskName $task
-        if ($state -eq 'Running' -or ($info.LastRunTime -is [datetime] -and
-            $info.LastRunTime -ge $since -and $info.LastRunTime -le (Get-Date))) {
-            $diagnostic.taskObserved = $true
+    $o = @{running=$false;recent=$false;firstReady='none';process='unseen';session='unknown';reason='unavailable'}
+    $diagnostic = @{taskObserved=$false;checkpoint='unknown';observation=$o}
+    $target = $null
+    $session = $desk[0].SessionId
+    try {
+        while ($true) {
+            if (!$target -and $o.process -ne 'ambiguous') {
+                $target = Find-GuestProcess $o $act.Execute $session $started
+                # A failed apphost can disappear before the first scheduler poll.
+                if (!$target -and $timer.ElapsedMilliseconds -lt 2000) {
+                    Start-Sleep -Milliseconds 50
+                    continue
+                }
+            }
+            $state = (Get-ScheduledTask -TaskName $task).State
+            if ($state -eq 'Running') { $o.running = $true }
+            $info = Get-ScheduledTaskInfo -TaskName $task
+            if ($info.LastRunTime -is [datetime] -and $info.LastRunTime -ge $since -and
+                $info.LastRunTime -le (Get-Date)) { $o.recent = $true }
+            $rc = $info.LastTaskResult
+            if ($rc -isnot [uint32] -and $rc -isnot [int]) { throw 'fixture' }
+            $receipt = $false
+            if ($state -eq 'Ready') {
+                if ($o.firstReady -eq 'none' -and ($o.running -or $o.recent) -and $rc -notin 0x41301,0x41303) {
+                    $o.firstReady = Get-ReadyBucket $timer.ElapsedMilliseconds
+                }
+                if ($rc -eq 0) {
+                    try { $receipt = Test-Path -LiteralPath "$out\steps.json" -PathType Leaf }
+                    catch { $diagnostic.exitCode = '00000000'; $stage = 'task-receipt'; throw }
+                }
+            }
+            if ($receipt -or $timer.ElapsedMilliseconds -gt 70000) { break }
+            Start-Sleep -Seconds 2
         }
-        $rc = $info.LastTaskResult
-        if ($rc -isnot [uint32] -and $rc -isnot [int]) { throw 'fixture' }
-        $receipt = $false
-        if ($state -eq 'Ready' -and $rc -eq 0) {
-            try { $receipt = Test-Path -LiteralPath "$out\steps.json" -PathType Leaf }
-            catch { $diagnostic.exitCode = '00000000'; $stage = 'task-receipt'; throw }
+    } finally {
+        $diagnostic.taskObserved = $o.running -or $o.recent
+        if ($target) {
+            try { if ($target.HasExited) { $o.processExit = $target.ExitCode.ToString('X8') } }
+            catch { } finally { $target.Dispose() }
         }
-    } until ($receipt -or (Get-Date) -gt $limit)
+        $o.session = Read-GuestSession "$env:COMPUTERNAME\$name" $session
+        $o.reason = Read-StopReason $task $started $act.Execute
+    }
     if ($state -ne 'Ready') { $stage = 'task-timeout'; throw 'fixture' }
     $diagnostic.exitCode = ([long]$rc -band 4294967295).ToString('X8')
     if ($rc -ne 0) {
@@ -188,6 +305,11 @@ try {
         throw 'fixture'
     }
     if (!$receipt) { $stage = 'task-receipt'; throw 'fixture' }
+    if ($o.process -eq 'ambiguous' -or ($o.ContainsKey('processExit') -and $o.processExit -cne '00000000') -or
+        $o.reason -notin 'unavailable','none','unmatched') {
+        $stage = 'task-conflict'
+        throw 'fixture'
+    }
     $stage = 'result'
     if ((Get-Item -LiteralPath $out).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'link' }
     $stage = 'result-steps'

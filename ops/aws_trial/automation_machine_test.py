@@ -22,6 +22,7 @@ from automation_aws_test import ACCOUNT, ANCHOR, REGION, SPEC
 from automation_test import APPROVAL, JOB, NEXT, NOW, PIN, TERMS
 from botocore.exceptions import ClientError
 from guest_stages import DIAGNOSTICS
+from operator_test import observation
 
 INFO = {
     "Request": f"arn:aws:lambda:{REGION}:{ACCOUNT}:function:DG50-Control-Request",
@@ -256,6 +257,11 @@ class Bridge(unittest.TestCase):
         for stage, label in DIAGNOSTICS.items():
             with self.subTest(stage=stage):
                 details = {}
+                if stage == "task-conflict":
+                    details["diagnostic"] = dict(
+                        taskObserved=True, checkpoint="receipt", exitCode="00000000",
+                        observation=observation(process="seen", processExit="00000001"),
+                    )
                 if stage in ("task-progress", "app-progress-write"):
                     details["diagnostic"] = dict(
                         taskObserved=True, checkpoint="invalid",
@@ -295,10 +301,24 @@ class Bridge(unittest.TestCase):
         self.assertNotIn("0x", text)
         self.assertIn("起動の有無は不明", text)
 
+    def test_g5_issue_distinguishes_scheduler_result_from_process_and_missing_checkpoint(self):
+        detail = dict(taskObserved=True, checkpoint="unknown", exitCode="00041306",
+                      observation=observation(process="seen", processExit="C0000135",
+                                              session="different", reason="terminated"))
+        row = dict(DONE, operation="guest-failed", verdict="guest-failed", stage="task-exit", diagnostic=detail)
+        text = machine.note(row)
+        for expected in ("実行時刻のみ一致", "0x00041306", "0xC0000135", "必要な DLL", "別セッション",
+                         "強制終了（理由不明）", "Main 到達は不明"):
+            self.assertIn(expected, text)
+        for incorrect in ("起動の有無は不明", "実行時間超過", "合格"):
+            self.assertNotIn(incorrect, text)
+
     def test_g5_raw_or_inconsistent_diagnostics_are_never_displayed_or_published(self):
         agent = machine.Agent(INFO, self.files)
         detail = dict(taskObserved=True, checkpoint="receipt", exitCode="00000000")
         for change in (dict(log="private"), dict(checkpoint="private"), dict(exitCode="0000000g"),
+                       dict(observation=observation(reason="private")), dict(observation=observation(pid=1)),
+                       dict(observation=observation(process="seen",processExit="00041306")),
                        dict(exitCode="00041306"), dict(checkpoint="entry"), dict(taskObserved=1)):
             row = dict(DONE, diagnostic=dict(detail, **change))
             self.aws.invoke.return_value = {"StatusCode": 200, "Payload": BytesIO(canonical(row).encode())}
