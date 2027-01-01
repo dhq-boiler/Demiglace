@@ -9,6 +9,10 @@ import tempfile
 from public_directory_test import compose, env, files, project_api, root
 
 
+# A tag can be reassigned between staging and review. Use the local 28b67fb image by ID.
+REVIEW_BASE = 'sha256:6445f848c89243d206a40978ce995ab9eff6048850083231345785dd7823268b'
+
+
 def exercise(folder, legacy, ui):
     compose('build', 'silverhamu', 'web')
 
@@ -66,6 +70,17 @@ def exercise(folder, legacy, ui):
     issue_path = first + '/issues/' + issue['id']
     original = call(owner, issue_path)['item']
     flow = call(owner, first + '/issue-flow')
+    pending = call(owner, first + '/issues', 'POST', dict(fields=dict(title='Needs a review')))
+    pending_path = first + '/issues/' + pending['id']
+    for rev, step in enumerate(['start', 'review'], 1):
+        call(owner, pending_path + '/transition', 'POST', dict(revision=rev, action=step))
+
+    def review_access():
+        return [call(keys[name], pending_path + '/rechecks') for name in ('owner', 'reader')]
+
+    review = review_access()
+    assert all(item['eligible'] and item['total'] == 0 for item in review)
+    assert review[0]['canRequest'] and not review[1]['canRequest']
     for name, status in [('reader', 403), ('auditor', 403), ('invited', 404), ('foreign', 404), ('admin', 404)]:
         call(keys[name], path, expect=200 if status == 403 else 404)
         call(keys[name], path, 'PUT', dict(initial, level=3), status)
@@ -88,6 +103,8 @@ def exercise(folder, legacy, ui):
         assert call(owner, path, 'PUT', actual) == view('reader', first) == actual
         call(owner, path, 'PUT', request, 409)
         assert view('owner', second) == initial
+        assert review_access() == review
+    print('PASS G3 owner and reader review conditions unchanged on all four levels')
     print('PASS G2 four levels, every additional feature, malformed settings and stale edits')
     assert call(owner, first + '/members') == before
     assert call(owner, issue_path)['item'] == original and call(owner, first + '/issue-flow') == flow
@@ -108,9 +125,6 @@ def exercise(folder, legacy, ui):
         assert view('owner', old)['level'] == 3
     print('PASS G4 shared setting persisted after restart, other projects unchanged')
     if ui:
-        pending = call(owner, first + '/issues', 'POST', dict(fields=dict(title='Needs a review')))
-        for rev, step in enumerate(['start', 'review'], 1):
-            call(owner, first + '/issues/' + pending['id'] + '/transition', 'POST', dict(revision=rev, action=step))
         call(owner, second + '/documents', 'POST', dict(origin='basic', latest=0, reason='Synthetic proposal',
              changes=[dict(kind='basic', body='# Test proposal')]))
         assert call(owner, second + '/documents/notifications')['task']['number'] == 1
