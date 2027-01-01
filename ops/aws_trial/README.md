@@ -59,7 +59,9 @@
 | `invalid` | 信号がない、または形式が正しくない |
 | `unverified` | 対象の終了権限を確認した記録がない |
 
-Windows 側の失敗は[タスクとプロセスの起動診断](AUTOMATION.md#guest-diagnostics)で確認する。タスクの最終結果は `diagnostic.exitCode`、観測できた `Guest.exe` の終了値は `diagnostic.observation.processExit` に16進数8桁で保存する。`diagnostic.checkpoint` が `unknown` の場合も、プロセスの起動や Windows 側の停止理由を個別に確認する。[模擬試験](guest_stage_test.ps1)はタスクを登録せず、プロセスの取り違え、対話セッション、停止理由、到達記録を検査する。結果が届かなかった場合は操作の成否を未判定とし、回収の成否とは別に記録する。
+Windows 側の失敗は[タスクとプロセスの起動診断](AUTOMATION.md#guest-diagnostics)で確認する。タスクの最終結果は `diagnostic.exitCode`、観測できた `Guest.exe` の終了値は `diagnostic.observation.processExit` に16進数8桁で保存する。`diagnostic.checkpoint` が `unknown` のときは、`diagnostic.observation.reason` と `diagnostic.runtime` から停止理由、プロセスの実行時間、.NET の読み込み状況を確認する。結果が届かなかった場合は操作の成否を未判定とし、回収の成否とは別に記録する。
+
+試験専用 VM でタスク履歴が無効なら、試行中だけ有効にして復元を確認する。復元を確認できない試行は失敗とする。[模擬試験](guest_stage_test.ps1)では手元の履歴設定に触れず、タスクを登録せずに、起動時の照合、停止理由、120秒の設定と130秒の監視、履歴復元と撤去を検査する。
 
 単発用テンプレートには [guest.ps1](guest.ps1) を圧縮して格納し、起動処理が元の内容に戻してから試行固有の値を埋める。単発・自動ともに、起動時は [EC2Launch v2 の圧縮ユーザーデータ](https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2launch-v2-settings.html)として YAML 1件を固定日時の ZIP に格納する。ZIP が16 KiB 以上なら送信前に止める。[合成試験](stack_test.py)では接続先48件のテンプレートサイズと、SDK が送信する直前のデータを復号・展開した初期化処理の一致を照合する。
 

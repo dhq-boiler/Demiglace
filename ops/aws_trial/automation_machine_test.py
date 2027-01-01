@@ -22,7 +22,7 @@ from automation_aws_test import ACCOUNT, ANCHOR, REGION, SPEC
 from automation_test import APPROVAL, JOB, NEXT, NOW, PIN, TERMS
 from botocore.exceptions import ClientError
 from guest_stages import DIAGNOSTICS
-from operator_test import observation
+from operator_test import observation, runtime
 
 INFO = {
     "Request": f"arn:aws:lambda:{REGION}:{ACCOUNT}:function:DG50-Control-Request",
@@ -262,6 +262,14 @@ class Bridge(unittest.TestCase):
                         taskObserved=True, checkpoint="receipt", exitCode="00000000",
                         observation=observation(process="seen", processExit="00000001"),
                     )
+                if stage == "task-history-restore":
+                    with self.assertRaisesRegex(Refused, "invalid-diagnostic"):
+                        machine.note(dict(row, stage=stage))
+                    details["diagnostic"] = dict(
+                        taskObserved=True, checkpoint="receipt", exitCode="00000000",
+                        observation=observation(process="seen", processExit="00000000"),
+                        runtime=runtime(history="failed"),
+                    )
                 if stage in ("task-progress", "app-progress-write"):
                     details["diagnostic"] = dict(
                         taskObserved=True, checkpoint="invalid",
@@ -329,6 +337,26 @@ class Bridge(unittest.TestCase):
         for change in (dict(mode="rehearsal"), dict(operation="unconfirmed")):
             with self.assertRaisesRegex(Refused, "invalid-diagnostic"):
                 machine.note(dict(DONE, diagnostic=detail, **change))
+
+    def test_g5_issue_separates_process_lifetime_from_late_poll_without_rewriting_previous_notes(self):
+        detail = dict(taskObserved=True, checkpoint="unknown", exitCode="00041306",
+                      observation=observation(running=True, recent=False, firstReady="late", process="seen",
+                                              processExit="0000042B", reason="unavailable"))
+        row = dict(DONE, operation="guest-failed", verdict="guest-failed", stage="task-exit", diagnostic=detail)
+        old = machine.note(row)
+        self.assertNotIn("タスク制限", old)
+        detail["runtime"] = runtime(firstReadyMs=68000, lastAliveMs=60000, exitSeenMs=66000, durationMs=61017,
+                                    modules={"clr":105,"fxr":94}, moduleRead="partial", maxPollGapMs=6000)
+        text = machine.note(row)
+        for label in ("復元済み","初回終了候補68000ms","最大照会間隔6000ms","プロセス実行時間61017ms",
+                      "一部照会不能","hostfxr 94ms、CoreCLR 105ms","Main 到達は不明"):
+            self.assertIn(label,text)
+        self.assertNotIn("実行時間超過", text)
+        detail["runtime"]["modules"]["private"] = 50
+        with self.assertRaisesRegex(Refused, "invalid-diagnostic"):
+            machine.note(row)
+        del detail["runtime"]
+        self.assertEqual(machine.note(row),old)
 
     def test_g5_image_proof_cannot_switch_diagnostics(self):
         from operator_test import example

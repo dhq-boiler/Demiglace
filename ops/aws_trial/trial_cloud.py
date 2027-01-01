@@ -207,6 +207,7 @@ class Cloud:
             "size": int(cfg["SIZE"]),
             "progressRequired": True,
             "observationRequired": True,
+            "runtimeRequired": True,
             "s3": prices["s3"],
             "priced": prices["issued"],
             "priceHash": digest(prices),

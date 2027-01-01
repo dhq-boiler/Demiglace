@@ -196,7 +196,9 @@ python -B ops/aws_trial/machine.py run $job
 
 `guest-failed` のときは課題の `stage`、タスクの結果、`Guest.exe` の終了値、アプリの到達点を順に読む。VM の回収結果は別に確認する。
 
-たとえば `task-exit` でタスクが `0x00041306`、到達点が `unknown` なら、タスクの強制終了を示す値が残り、アプリの入口は未確認。プロセスが `seen` なら少なくとも実行ファイルの起動は観測できている。`unseen` の場合、短時間で終了した可能性も残る。前回の実機のようにプロセス欄がない記録からは、起動の有無を判断できない。
+たとえば `task-exit` でタスクが `0x00041306`、到達点が `unknown` なら、タスクの強制終了を示す値が残り、アプリの入口は未確認。プロセスが `seen` なら少なくとも実行ファイルの起動は観測できている。`unseen` の場合、短時間で終了した可能性も残る。プロセス欄がない旧記録からは、起動の有無を判断できない。
+
+停止原因は `observation.reason` から調べる。`limit` は時間超過、`request` は停止要求、`terminated` は理由不明の強制終了。たとえば `durationMs` が61,017、`firstReadyMs` が68,000なら、プロセスの実行時間は約61秒、終了候補を観測したのは開始要求の68秒後。時刻の差には起動と照会の遅れが含まれる。終了値や経過時間だけでは停止原因は決まらない。
 
 | 診断欄 | 読み方 |
 | --- | --- |
@@ -206,21 +208,37 @@ python -B ops/aws_trial/machine.py run $job
 | `observation.process` | 試行専用パス、対話セッション、開始時刻が合う `Guest.exe` を照合。`seen` は観測済み、`unseen` は未観測、`unavailable` は照合不能、`ambiguous` は複数一致。 |
 | `observation.processExit` | 同じプロセスのハンドルを保持し、終了を確認できた場合だけ16進数8桁で記録。未取得時は省略。 |
 | `observation.session` | 観測終了時の試験ユーザーのシェルを起動前と照合。`same` は同一セッション、`different` は別セッション、`absent` は未検出、`unknown` は不明。途中の切断や再接続の有無は判断できない。 |
-| `observation.reason` | Windows のタスク履歴から確認できた停止・失敗理由。履歴が無効または取得不能なら `unavailable`、該当なしは `none`、今回の実行と照合できなければ `unmatched`。 |
+| `observation.reason` | Windows のタスク履歴から確認できた停止・失敗理由。照会時に履歴が無効なら `disabled`、取得不能なら `unavailable`、該当なしは `none`、今回の実行と照合できなければ `unmatched`。旧版は履歴無効も `unavailable`。 |
+| `runtime.history` | `kept` は開始前から有効で変更なし、`restored` は一時的に有効化して復元を確認、`failed` は復元未確認。 |
+| `runtime.limitSeconds` / `cleanupStop` | 登録後に読み戻した制限は120秒。観測終了後、撤去のために停止要求を出した場合だけ `cleanupStop` が真。 |
+| `runtime.firstReadyMs` / `maxPollGapMs` | 開始要求から初回の終了候補までと、タスク照会の最大間隔（最初の照会までを含む）。単位はミリ秒。 |
+| `runtime.lastAliveMs` / `exitSeenMs` / `durationMs` | 開始要求から最後に生存を観測するまで、最初に終了を観測するまで、OS が記録したプロセスの開始から終了まで。いずれもミリ秒。取得できたものだけ記録。 |
+| `runtime.moduleRead` / `modules` | DLL の照会状態は `none`（未観測）、`ok`（照会済み）、`partial`（一部照会不能）、`unavailable`（照会不能）。`modules` は開始要求から各 DLL を初めて確認するまでのミリ秒。 |
 | `checkpoint` | `entry`（アプリ入口）→ `rendered`（初回描画）→ `save-requested`（保存ボタンの呼び出し）→ `exception`（想定した例外を1回検出）→ `receipt`（結果票完成）のうち、順番に確認できた最後の地点。`unknown` は記録なし、`invalid` は検証不能。 |
 | `exitCode` | 最終観測が `Ready` のときの [LastTaskResult](https://learn.microsoft.com/en-us/windows/win32/taskschd/registeredtask-lasttaskresult)。上位ビットや先頭のゼロを保って16進数8桁で保存し、課題では `0x` を付ける。取得できなければ省略し「未取得」と表示する。 |
 
 [合成アプリ](../../experiments/aws-guest/Guest.cs)は試行 ID と到達順を示す最大37バイトのファイルを新規作成し、各地点でディスクに書き出す。[初期化処理](guest.ps1)は今回の ID と順番が一致する場合だけ最後の地点を返す。失敗時は試行・VM・キットの照合情報、失敗判定、工程名に、タスク開始要求が通った場合だけ `diagnostic` を添える。生の記録ファイル、利用者名、パス、例外本文、途中の画像は送らない。
 
-開始直後の2秒間は最短50ミリ秒間隔でプロセスを探し、その後も未検出なら約2秒ごとに照合する。終了候補を観測した時刻には照会の遅れが含まれる。Microsoft の[実行時間制限の仕様](https://learn.microsoft.com/en-us/windows/win32/api/taskschd/nf-taskschd-itasksettings-get_executiontimelimit)では、要求に応じて開始したタスクは制限の適用外。1分前後に停止しても、経過時間だけで時間切れとは判定しない。
+#### 起動から結果票までの時間
 
-タスク履歴は設定を変えず、開始要求以降の試行専用タスクを最大32件まで照合する。開始記録（100 または 110）と同じ実行 ID について、103 はタスク開始失敗、203 は対象アクションの開始失敗、327 はバッテリー移行、328 はアイドル終了、329 は時間超過、330 は停止要求。111 だけで分かるのは強制終了まで。記録が多すぎる場合や実行 ID・理由の混在は `unmatched` とする。イベント本文、プロセス ID、コマンドラインは送らない。
+タスクの実行制限を120秒に設定する。Microsoft の[実行時間制限の仕様](https://learn.microsoft.com/en-us/windows/win32/api/taskschd/nf-taskschd-itasksettings-get_executiontimelimit)では、要求に応じて開始したタスクは制限の適用外。そこで開始要求から130秒以内に終了と結果票を確認する。アプリ内の合成操作は従来どおり60秒以内。期限までに監視130秒、後片付けと返送60秒、独立回収330秒を確保できるよう、残り520秒以下なら開始しない。
 
-新しい試行計画は `progressRequired` と `observationRequired` を有効にする。成功にはタスク結果ゼロ、`receipt` への到達、従来の結果票・時刻・画像4枚の検査、取得できた観測内容との整合が必要。旧計画の診断欄がない証跡も照合できる。未取得の値を推測で補ったり、既に登録した課題記録を再投稿したりしない。
+開始直後の2秒間は最短50ミリ秒間隔でプロセスを探し、その後も未検出なら約2秒ごとに照合する。対象のハンドルを取得後、タスクの照会間にも約500ミリ秒間隔で読み込みを調べる。試行専用のアプリ配置先にある `hostfxr.dll`（`fxr`）、`hostpolicy.dll`（`policy`）、`coreclr.dll`（`clr`）、`clrjit.dll`（`jit`）、`Guest.dll`（`guest`）、`PresentationFramework.dll`（`wpf`）、`wpfgfx_cor3.dll`（`graphics`）だけを照合する。短時間の読み込みを見逃すことがある。`guest` まで確認できても `Main` への到達は `checkpoint` で判断する。
+
+#### 試験専用 VM のタスク履歴
+
+今回の試行と VM、使い捨て利用者、タスクの実行者と操作を照合後、`Microsoft-Windows-TaskScheduler/Operational` が無効のときだけ一時的に有効にして再照会する。開始失敗や例外を含め、変更を試みた場合は終了処理で無効に戻して再照会する。既存のイベントは消去しない。もともと有効な場合は設定を書き換えない。手元の端末では模擬試験だけを使う。
+
+開始要求以降の試行専用タスクを最大32件まで照合する。開始記録（100 または 110）と同じ実行 ID について、103 はタスク開始失敗、203 は対象アクションの開始失敗、327 はバッテリー移行、328 はアイドル終了、329 は時間超過、330 は停止要求。111 だけで分かるのは強制終了まで。記録が多すぎる場合や実行 ID・理由の混在は `unmatched` とする。イベント本文、プロセス ID、コマンドライン、DLL 一覧は送らない。撤去で停止が必要なら、観測結果を確定してから実行者と操作を再照合し、該当するタスクだけを停止・削除して消失を確認する。
+
+新しい試行計画は `progressRequired`、`observationRequired`、`runtimeRequired` を有効にする。成功にはタスク結果ゼロ、観測した対象プロセスの終了、`receipt` への到達、従来の結果票・時刻・画像4枚の検査、取得できた観測内容との整合、変更した履歴設定の復元と後片付けの確認が必要。旧計画の診断欄がない証跡も照合できる。未取得の値を推測で補ったり、既に登録した課題記録を再投稿したりしない。
 
 | 工程 | 読み方 |
 | --- | --- |
-| `task-start` / `task-not-run` / `task-timeout` | 開始要求の失敗、待機期限で未実行、実行終了を確認できない状態。開始直後の未実行は確定扱いにしない。 |
+| `task-window` / `task-history` | 時間不足またはタスク履歴の有効化が確認できず、起動を見送り。 |
+| `task-history-rollback` / `task-history-restore` | 開始要求の成立が未確認の段階、または成立後に履歴設定の復元を確認できなかった。成功画像は送らない。 |
+| `task-start` / `task-not-run` / `task-timeout` | 開始要求の失敗、待機期限で未実行、期限内に終了や結果票を確認できない状態。開始直後の未実行は確定扱いにしない。 |
+| `cleanup` | 専用タスクの削除や使い捨て利用者の無効化などを確認できなかった。履歴の復元結果も確認する。 |
 | `task-path` / `task-access` | Windows がファイル・パスの不在またはアクセス拒否を報告。アプリ内のどの操作かは断定できない。 |
 | `task-exit` | 個別の工程に対応しない非ゼロの結果。新しい試行では終了値と到達点を併せて読む。 |
 | `task-conflict` | タスク結果がゼロで結果票があっても、複数のプロセスが一致、実プロセスが非ゼロで終了、または同じ実行の停止・失敗記録あり。成功画像は送らない。 |

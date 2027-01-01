@@ -7,30 +7,70 @@ $raw=$raw.Replace($line,'    if ($scenario -eq ''setup'') {throw ''fixture''}'+[
 $i=$raw.IndexOf('$stage = ''task-setup''')
 $j=$raw.IndexOf('$stage = ''result''')
 $body=$raw.Substring($i,$j-$i).Replace('[Diagnostics.Stopwatch]::StartNew()', '$script:clock')
-$resolve='[Security.Principal.NTAccount]::new($user).Translate([Security.Principal.SecurityIdentifier]).Value'
-if (!$body.Contains($resolve)){throw 'missing principal check'}
-$body=$body.Replace($resolve,'$script:resolvedSid')
+$a=$raw.IndexOf('function Read-TrialTask')
+$b=$raw.IndexOf('function Clear-TrialLogin')
+$helpers=$raw.Substring($a,$b-$a)
+$a=$raw.IndexOf('finally {'+[char]10+'    if ($restoreLog)')
+$b=$raw.IndexOf('if (!$bound)', $a)
+$body="try {"+[char]10+$body+[char]10+'$stage = ''result''} '+$raw.Substring($a,$b-$a)
+$a=$raw.IndexOf('try {'+[char]10+'    if ($ownedTask)')
+$b=$raw.IndexOf('try {',$a+5)
+$cleanupBlock=[scriptblock]::Create($raw.Substring($a,$b-$a))
 # Bind outside operations to fakes so no task is registered and no process is created.
-$names=[ordered]@{'Register-ScheduledTask'='Save-SyntheticTask';'Start-ScheduledTask'='Start-SyntheticTask';'Get-ScheduledTaskInfo'='Get-SyntheticInfo';'Get-ScheduledTask'='Get-SyntheticTask';'Test-Path'='Test-SyntheticPath';'Start-Sleep'='Wait-SyntheticStep';'Get-Date'='Get-SyntheticTime'}
-foreach($op in $names.Keys){if (!$body.Contains($op)){throw 'missing fake'};$body=$body.Replace($op,$names[$op])}
-$block=[scriptblock]::Create($body)
-foreach($cmd in $block.Ast.FindAll({param($n) $n -is [System.Management.Automation.Language.CommandAst]},$true)){
- if (($names.Values -notcontains $cmd.GetCommandName()) -and $cmd.GetCommandName() -notin @('New-ScheduledTaskAction','New-ScheduledTaskPrincipal','New-ScheduledTaskSettingsSet','Join-Path','New-TimeSpan','Out-Null','Find-GuestProcess','Get-ReadyBucket','Read-GuestSession','Read-StopReason')){throw ('unmocked command '+$cmd.GetCommandName())}
+$names=[ordered]@{
+ 'Register-ScheduledTask'='Save-SyntheticTask';'Start-ScheduledTask'='Start-SyntheticTask'
+ 'Stop-ScheduledTask'='Stop-SyntheticTask';'Unregister-ScheduledTask'='Remove-SyntheticTask'
+ 'Get-ScheduledTaskInfo'='Get-SyntheticInfo';'Get-ScheduledTask'='Get-SyntheticTask'
+ 'Test-Path'='Test-SyntheticPath';'Start-Sleep'='Wait-SyntheticStep';'Get-Date'='Get-SyntheticTime'
+ 'Get-Process '='Get-SyntheticShell ';'Get-WinEvent '='Get-SyntheticEvent '
+ '[Security.Principal.NTAccount]::new($user).Translate([Security.Principal.SecurityIdentifier]).Value'='$script:resolvedSid'
+ "[Diagnostics.Process]::GetProcessesByName('Guest')"='(Get-SyntheticProcesses)'
+ '[System.Diagnostics.Eventing.Reader.EventLogConfiguration]::new($channel)'='(New-SyntheticLog $channel)'
+ '[DateTimeOffset]::UtcNow.ToUnixTimeSeconds()'='$script:nowSeconds'
 }
-$a=$raw.IndexOf('function Find-GuestProcess')
-$b=$raw.IndexOf('function Check-Time')
-$helpers=$raw.Substring($a,$b-$a).Replace("[Diagnostics.Process]::GetProcessesByName('Guest')",'(Get-SyntheticProcesses)').Replace('Get-Process ','Get-SyntheticShell ').Replace('Get-WinEvent ','Get-SyntheticEvent ')
-if ($helpers.Contains('[Diagnostics.Process]')) {throw 'unexpected process lookup'}
+foreach($op in $names.Keys){
+ if (!$body.Contains($op) -and !$helpers.Contains($op)){throw "missing fake $op"}
+ $body=$body.Replace($op,$names[$op])
+ $suffix=if ($op -eq 'Get-ScheduledTask'){' '}else{''}
+ $helpers=$helpers.Replace($op+$suffix,$names[$op]+$suffix)
+}
+if ($helpers -match 'Diagnostics\.Process|EventLogConfiguration' -or !$helpers.Contains('(New-SyntheticLog $channel)')) {throw 'unexpected lookup'}
+$block=[scriptblock]::Create($body)
 $observers=[scriptblock]::Create($helpers)
-foreach($cmd in $observers.Ast.FindAll({param($n) $n -is [System.Management.Automation.Language.CommandAst]},$true)){
- if ($cmd.GetCommandName() -notin 'Get-SyntheticProcesses','Get-SyntheticShell','Get-SyntheticEvent','Where-Object'){throw 'unmocked observer'}
+$allow=@('New-ScheduledTaskAction','New-ScheduledTaskPrincipal','New-ScheduledTaskSettingsSet','Join-Path',
+ 'New-TimeSpan','Out-Null','Find-GuestProcess','Get-ReadyBucket','Read-GuestSession','Read-StopReason',
+ 'Read-TrialTask','Read-TrialProcess','Read-HistoryEnabled','Set-TrialHistory','Check-Time','Remove-TrialTask',
+ 'Get-SyntheticProcesses','Get-SyntheticShell','Get-SyntheticEvent','Where-Object','New-SyntheticLog')
+foreach($part in $block,$observers,$cleanupBlock){
+ foreach($cmd in $part.Ast.FindAll({param($n) $n -is [System.Management.Automation.Language.CommandAst]},$true)){
+  if (($names.Values -notcontains $cmd.GetCommandName()) -and $cmd.GetCommandName() -notin $allow){throw ('unmocked command '+$cmd.GetCommandName())}
+ }
 }
 . $observers
+$channel='Microsoft-Windows-TaskScheduler/Operational'
+$deadline=1000
+$script:nowSeconds=0
+$script:enabled=$true
+$script:logSaves=0
+$script:logDisposals=0
+function New-SyntheticLog ($log) {
+ if ($log -cne $channel){throw 'wrong event log'}
+ $config=[pscustomobject]@{IsEnabled=$script:enabled}
+ $config|Add-Member -MemberType ScriptMethod -Name SaveChanges -Value {
+  $script:logSaves++
+  if ($scenario -in 'restore-failed','rollback-failed' -and !$this.IsEnabled){return}
+  if ($scenario -eq 'window-changed' -and $this.IsEnabled){$script:nowSeconds=$deadline-520}
+  $script:enabled=$this.IsEnabled
+  if ($scenario -eq 'enable-lost' -and $this.IsEnabled){throw 'private save response'}
+ }
+ $config|Add-Member -MemberType ScriptMethod -Name Dispose -Value {$script:logDisposals++}
+ return $config
+}
 $name='synthetic'
 $desk=@([pscustomobject]@{SessionId=3})
 function Get-SyntheticProcesses {
  if ($scenario -eq 'lookup-denied') {throw 'private lookup error'}
- if ($scenario -notin 'captured','conflict','multiple','not-exited','other-session','wrong-path','old-process','late-process','same-name') {return}
+ if ($scenario -notin 'captured','conflict','multiple','not-exited','other-session','wrong-path','old-process','late-process','same-name','runtime','modules-denied','modules-partial','exit-during-read','short-app') {return}
  if ($scenario -eq 'late-process' -and $script:elapsed -lt 4) {return}
  $times=if ($scenario -in 'multiple','same-name'){2}else{1}
  for($p=1;$p -le $times;$p++){
@@ -43,6 +83,25 @@ function Get-SyntheticProcesses {
    Disposed=$false
   }
   $process|Add-Member -MemberType ScriptMethod -Name Dispose -Value {$this.Disposed=$true}
+  if ($scenario -in 'runtime','modules-denied','modules-partial','exit-during-read','short-app') {
+   $process.PSObject.Properties.Remove('HasExited')
+   $end=if ($scenario -eq 'short-app'){1550}else{77626}
+   $process|Add-Member -MemberType ScriptProperty -Name HasExited -Value {$script:clock.ElapsedMilliseconds -ge $this.Duration}
+   $process|Add-Member -NotePropertyName Duration -NotePropertyValue $end
+   $process|Add-Member -NotePropertyName ExitTime -NotePropertyValue $started.AddMilliseconds($end)
+   $process|Add-Member -NotePropertyName Modules -NotePropertyValue @()
+   $process|Add-Member -MemberType ScriptMethod -Name Refresh -Value {
+    if ($scenario -eq 'modules-denied' -or ($scenario -eq 'modules-partial' -and $script:elapsed -eq 2)){throw 'private trace'}
+    $this.Modules=@()
+    foreach ($dll in 'hostfxr.dll','hostpolicy.dll','coreclr.dll','clrjit.dll','Guest.dll','PresentationFramework.dll','wpfgfx_cor3.dll','private.dll'){
+     $beforeApp=if ($scenario -eq 'short-app'){$script:elapsed -lt 0.35}else{$script:elapsed -lt 75}
+     if ($beforeApp -and $dll -notin 'hostfxr.dll','hostpolicy.dll','coreclr.dll'){continue}
+     $this.Modules+=[pscustomobject]@{ModuleName=$dll;FileName="$root\app\$dll"}
+    }
+    $this.Modules+=[pscustomobject]@{ModuleName='Guest.dll';FileName='C:\private\Guest.dll'}
+    if ($scenario -eq 'exit-during-read'){$script:elapsed=78;$script:clock.ElapsedMilliseconds=78000}
+   }
+  }
   $script:handles.Add($process)
   $process
  }
@@ -54,7 +113,11 @@ function Get-SyntheticShell ($Name,[switch]$IncludeUserName,$ErrorAction) {
  [pscustomobject]@{SessionId=$(if($scenario -eq 'changed-session'){4}else{3});UserName="$env:COMPUTERNAME\synthetic"}
 }
 function Get-SyntheticEvent ($ListLog,$LogName,$FilterXPath,$MaxEvents,$ErrorAction) {
- if($ListLog){return [pscustomobject]@{IsEnabled=($scenario -ne 'disabled')}}
+ if($ListLog){
+  if($scenario -eq 'history-denied'){throw 'private history error'}
+  if($scenario -eq 'history-changed' -and $script:launches){return [pscustomobject]@{IsEnabled=$false}}
+  return [pscustomobject]@{IsEnabled=$script:enabled}
+ }
  if($MaxEvents -ne 33 -or !$FilterXPath.Contains("\$task'") -or !$FilterXPath.Contains('TimeCreated')){throw 'not scoped'}
  if($scenario -eq 'event-denied'){throw 'private event error'}
  if($scenario -eq 'too-many'){return @(1..33)}
@@ -84,23 +147,46 @@ function Get-SyntheticEvent ($ListLog,$LogName,$FilterXPath,$MaxEvents,$ErrorAct
   $row
  }
 }
-function Save-SyntheticTask ($TaskName,$Action,$Principal,$Settings) {
+function Save-SyntheticTask ($TaskName,$TaskPath,$Action,$Principal,$Settings) {
+ if ($TaskPath -cne '\' -or $TaskName -cne $task -or $script:definition){throw 'task scope'}
  if ($Action.Arguments -cne $attempt){throw 'unbound task'}
+ $script:registeredAction=$Action
  $script:definition=New-ScheduledTask -Action $Action -Principal $Principal -Settings $Settings
  if($scenario -eq 'registration'){throw 'fixture registration'}
 }
-function Get-SyntheticTask ($TaskName) {
+function Get-SyntheticTask ($TaskName,$TaskPath,$ErrorAction) {
+ if ($TaskPath -cne '\'){throw 'task path'}
+ if ($TaskName -ceq $task -and !$script:definition -and $ErrorAction -ceq 'Stop'){
+  if ($scenario -eq 'readback-denied'){throw 'access denied'}
+  throw [Management.Automation.ErrorRecord]::new([Exception]::new('absent'),'CmdletizationQuery_NotFound,Get-ScheduledTask','ObjectNotFound',$null)
+ }
+ if ($TaskName -cne $task -or !$script:definition){throw 'task identity'}
  if ($scenario -eq 'principal'){return [pscustomobject]@{Principal=[pscustomobject]@{LogonType='S4U';RunLevel='Limited'}}}
  if ($scenario -eq 'foreign') { $script:definition.Actions[0].Arguments='2'*32 }
  if ($scenario -eq 'foreign-user') { $script:definition.Principal.UserId='S-1-5-18' }
  if ($scenario -eq 'foreign-domain') { $script:definition.Principal.UserId="other\$name" }
  if ($scenario -eq 'qualified-user') { $script:definition.Principal.UserId="$env:COMPUTERNAME\$name" }
  if ($scenario -eq 'short-user') { $script:definition.Principal.UserId=$name }
- $running=$scenario -eq 'timeout' -or ($scenario -like 'stop-*' -and $script:elapsed -lt [int]($scenario.Split('-')[1]))
- return [pscustomobject]@{Principal=$script:definition.Principal;Actions=$script:definition.Actions;State=$(if($running){'Running'}else{'Ready'})}
+ if ($scenario -like 'limit-*'){$script:definition.Settings.ExecutionTimeLimit='PT'+$scenario.Split('-')[1]+'S'}
+ $running=$scenario -eq 'timeout' -or ($scenario -eq 'short-app' -and $script:elapsed -lt 1.55) -or
+  ($scenario -like 'stop-*' -and $script:elapsed -lt [double]($scenario.Split('-')[1])) -or
+  ($scenario -in 'runtime','modules-denied','modules-partial','exit-during-read' -and $script:elapsed -lt 77.626)
+ return [pscustomobject]@{Principal=$script:definition.Principal;Actions=$script:definition.Actions;Triggers=$null
+  Settings=$script:definition.Settings;State=$(if($running -and !$script:stopCount){'Running'}else{'Ready'})}
 }
-function Start-SyntheticTask ($TaskName) {if ($scenario -eq 'dispatch'){throw 'fixture dispatch'}}
-function Get-SyntheticInfo ($TaskName) {
+function Start-SyntheticTask ($TaskName,$TaskPath) {
+ if ($TaskPath -cne '\' -or $TaskName -cne $task -or !$script:enabled -or $script:launches++){throw 'bad start'}
+ if ($scenario -in 'dispatch','rollback-failed'){throw 'fixture dispatch'}
+}
+function Stop-SyntheticTask ($TaskName,$TaskPath) {
+ if ($TaskPath -cne '\' -or $TaskName -cne $task -or $script:stopCount++){throw 'bad stop'}
+}
+function Remove-SyntheticTask ($TaskName,$TaskPath,[switch]$Confirm) {
+ if ($TaskPath -cne '\' -or $TaskName -cne $task -or $Confirm){throw 'bad unregister'}
+ if ($scenario -ne 'still-registered'){$script:definition=$null}
+}
+function Get-SyntheticInfo ($TaskName,$TaskPath) {
+ if ($TaskPath -cne '\' -or $TaskName -cne $task){throw 'wrong task'}
  if ($scenario -eq 'observe'){throw 'fixture'}
  $last=[datetime]::new(2027,1,1)
  if ($scenario -eq 'delayed' -and $script:elapsed -lt 6) {return [pscustomobject]@{LastTaskResult=0x41303;LastRunTime=$last.AddDays(-1)}}
@@ -110,6 +196,10 @@ function Get-SyntheticInfo ($TaskName) {
 }
 function Test-SyntheticPath ($LiteralPath, $PathType) {
  if ($LiteralPath -like '*\progress.bin') {return $scenario -eq 'stale'}
+ if ($scenario -eq 'late-receipt'){
+  if ($script:elapsed -lt 130){return $false}
+  Wait-SyntheticStep -Milliseconds 1
+ }
  if ($scenario -eq 'unreadable-receipt'){throw 'fixture'}
  if ($scenario -eq 'unreadable-failure'){throw 'unexpected receipt access'}
  return $scenario -ne 'no-receipt'
@@ -117,7 +207,7 @@ function Test-SyntheticPath ($LiteralPath, $PathType) {
 function Wait-SyntheticStep ($Seconds,$Milliseconds) {
  $script:clock.ElapsedMilliseconds+=1000*$Seconds+$Milliseconds
  $script:elapsed=$script:clock.ElapsedMilliseconds/1000
- if ($script:elapsed -gt 74){throw 'unbounded wait'}
+ if ($script:elapsed -gt 136){throw 'unbounded wait'}
 }
 function Get-SyntheticTime { return [datetime]::new(2027,1,1).AddSeconds($script:elapsed) }
 $local=[pscustomobject]@{SID=[pscustomobject]@{Value='S-1-5-21-80000000-80000000-80000000-1100'}}
@@ -126,23 +216,28 @@ $out=Join-Path $root 'result'
 $task='Unregistered'
 $attempt='3'*32
 function Assert-Stage ($scenario, $expected, $code=0) {
+ $script:enabled=$scenario -notin 'disabled','enable-lost','restore-failed','rollback-failed','window-changed','dispatch','observe'
+ $script:logSaves=$script:logDisposals=$script:stopCount=$script:launches=0
+ $ownedTask=$restoreLog=$false
+ $report=@{ok=$false}
  $script:elapsed=0
  $script:clock=[pscustomobject]@{ElapsedMilliseconds=0}
  $script:handles=[System.Collections.Generic.List[object]]::new()
  $script:definition=$null
  $stage='sentinel'
  $diagnostic=$null
- try {. $block; $stage='result'}catch{
-  if ($_.Exception.Message -notin @('fixture registration','principal','action','fixture dispatch','fixture','reuse')){throw}
+ try {. $block}catch{
+  if ($_.Exception.Message -notin @('fixture registration','principal','action','fixture dispatch','fixture','reuse','limit','cutoff','private history error') -and
+      !($scenario -eq 'enable-lost' -and $_.Exception.Message.Contains('private save response'))){throw}
  }
  if ($stage -cne $expected){throw "$scenario expected $expected, got $stage"}
  if (@($script:handles | Where-Object {!$_.Disposed}).Count){throw 'leaked handle'}
  $script:latest=$diagnostic
- if ($stage -in 'task-setup','task-register','task-check','task-start') {
+ if ($stage -in 'task-setup','task-register','task-check','task-start','task-window','task-history','task-history-rollback') {
   if ($null -ne $diagnostic){throw 'result before dispatch'}
  } else {
   if ($diagnostic.taskObserved -ne ($scenario -notin 'observe','never-ran','unobserved','future')){throw "$scenario wrong dispatch observation"}
-  if ($stage -eq 'task-observe' -or $scenario -eq 'timeout') {
+  if ($stage -eq 'task-observe' -or ($stage -eq 'task-timeout' -and $scenario -ne 'running')) {
    if ($diagnostic.ContainsKey('exitCode')){throw 'unconfirmed exit'}
   } else {
    $hex=[BitConverter]::ToString([BitConverter]::GetBytes($code)[3..0]).Replace('-','')
@@ -154,6 +249,28 @@ function Assert-Stage ($scenario, $expected, $code=0) {
  Write-Output "$scenario -> $stage (no final value)"
 }
 Assert-Stage ok result
+# BUG-50/G2: a delayed but valid receipt at the next poll after 77.626s must not be lost.
+Assert-Stage stop-78 result
+if ($script:elapsed -ne 78) {throw 'G2 late receipt'}
+Assert-Stage late-receipt task-timeout
+Assert-Stage not-exited task-timeout
+foreach ($t in @(@('stop-129.999','result'),@('stop-130','result'),@('stop-130.001','task-timeout'))){
+ Assert-Stage $t[0] $t[1]
+ if ($script:elapsed -ne 130 -or $script:latest.runtime.limitSeconds -ne 120){throw 'G2 observer bound'}
+}
+foreach ($seconds in 119,120,121) {
+ $expect=if ($seconds -eq 120){'result'}else{'task-check'}
+ Assert-Stage "limit-$seconds" $expect
+ if ($script:launches -ne [int]($seconds -eq 120)){throw 'G2 settings not enforced'}
+}
+# 330s for the guardian, 130s for the observer, 60s to clean up and send.
+foreach ($left in 519,520,521) {
+ $script:nowSeconds=$deadline-$left
+ $expect=if ($left -gt 520){'result'}else{'task-window'}
+ Assert-Stage ok $expect
+ if ($script:launches -ne [int]($left -gt 520)){throw 'G2 recovery budget'}
+}
+$script:nowSeconds=0
 Assert-Stage delayed result
 Assert-Stage observe task-observe
 Assert-Stage setup task-setup
@@ -213,7 +330,7 @@ foreach($test in @(
  Assert-Stage $test[0] task-exit 0x41306
  $o=$script:latest.observation
  if ($o.running -ne $test[1] -or $o.recent -ne $test[2] -or $o.firstReady -ne $test[3] -or
-     $script:elapsed -ne 72){throw "G1 merged scheduler observations $($test[0])"}
+     $script:elapsed -ne 130){throw "G1 merged scheduler observations $($test[0])"}
 }
 foreach($t in @(@(4999,'early'),@(5000,'early'),@(5001,'middle'),@(54999,'middle'),@(55000,'near'),
                  @(55001,'near'),@(65999,'near'),@(66000,'late'),@(66001,'late'))){
@@ -256,7 +373,7 @@ foreach($case in @{
  termination='terminated';requested='request';limit='limit';battery='battery';idle='idle'
  'action-failed'='action-failed';'start-failed'='start-failed';'other-action'='unmatched'
  'other-task'='unmatched';'other-instance'='unmatched';orphan='unmatched';contradiction='unmatched'
- 'too-many'='unmatched';trigger='none';disabled='unavailable';'event-denied'='unavailable'
+ 'too-many'='unmatched';trigger='none';disabled='none';'event-denied'='unavailable'
 }.GetEnumerator()){
  Assert-Stage $case.Key task-exit 0x41306
  if ($script:latest.observation.reason -cne $case.Value){throw "G5 wrong event $($case.Key) -> $($script:latest.observation.reason)"}
@@ -265,6 +382,64 @@ foreach($case in @{
  }
 }
 Write-Output 'PASS BUG-50, G1-G5: scheduler, process identity, distinct results, session and event scope'
+
+# Only fixed names from the deployed directory count. Refresh must observe later modules.
+Assert-Stage short-app result
+if ($script:latest.runtime.modules.wpf -ne 500 -or $script:latest.runtime.firstReadyMs -ne 2000){
+ throw 'G3 missed WPF between scheduler polls'
+}
+foreach ($case in 'runtime','modules-partial','modules-denied','exit-during-read') {
+ Assert-Stage $case result
+ $rt=$script:latest.runtime
+ if ($rt.durationMs -ne 77626 -or $rt.exitSeenMs -ne 78000 -or $rt.firstReadyMs -ne 78000){throw 'G3 process time'}
+ if ($case -eq 'exit-during-read'){
+  if ($rt.modules.Count -or $rt.moduleRead -ne 'none' -or $rt.maxPollGapMs -ne 78000){throw 'G3 exited process'}
+ } elseif ($case -eq 'modules-denied'){
+  if ($rt.modules.Count -or $rt.moduleRead -ne 'unavailable'){throw 'G3 inaccessible modules'}
+ } else {
+  $expected=if ($case -eq 'runtime'){'ok'}else{'partial'}
+  if ($rt.moduleRead -ne $expected -or $rt.maxPollGapMs -ne 2000 -or $rt.lastAliveMs -ne 76000 -or
+      $rt.modules.Count -ne 7 -or $rt.modules.clr -ne 0 -or $rt.modules.guest -ne 75000 -or $rt.modules.graphics -ne 75000){
+   throw 'G3 stale or unrelated modules'
+  }
+ }
+ if (($script:latest | ConvertTo-Json -Compress -Depth 5) -match 'private|synthetic|\.dll|\.exe'){throw 'G4 raw module data'}
+}
+foreach ($case in 'ok','disabled','enable-lost','history-denied','dispatch','observe','restore-failed','history-changed','rollback-failed','window-changed'){
+ $expect=switch ($case){
+  'rollback-failed'{'task-history-rollback'} 'window-changed'{'task-window'}
+  'dispatch'{'task-start'} 'observe'{'task-observe'} 'restore-failed'{'task-history-restore'}
+  'history-changed'{'task-conflict'} 'history-denied'{'task-history'} 'enable-lost'{'task-history'} default{'result'}
+ }
+ Assert-Stage $case $expect
+ $changed=$case -notin 'ok','history-denied','history-changed'
+ if ($script:logSaves -ne 2*[int]$changed -or $script:logSaves -ne $script:logDisposals){throw "G5 $case channel writes"}
+ if ($script:enabled -ne (!$changed -or $case -in 'restore-failed','rollback-failed')){throw "G5 $case history not restored"}
+ if ($script:launches -ne [int]($expect -notin 'task-history','task-window')){throw "G5 $case dispatch count"}
+ $script:nowSeconds=0
+ if ($script:latest) {
+  $expected=if (!$changed){'kept'}elseif ($case -eq 'restore-failed'){'failed'}else{'restored'}
+  if ($script:latest.runtime.history -cne $expected){throw "G5 $case history status"}
+ }
+}
+foreach ($scenario in 'timeout','foreign','ok','readback-denied','still-registered') {
+ $code=if ($scenario -eq 'timeout'){0x41301}else{0}
+ $expect=switch($scenario){'timeout'{'task-timeout'}'foreign'{'task-check'}default{'result'}}
+ Assert-Stage $scenario $expect
+ $ownedTask=$true
+ $act=$script:registeredAction
+ $diagnostic=$script:latest
+ $report=@{ok=$expect -eq 'result'}
+ $stage=$expect
+ . $cleanupBlock
+ if ($scenario -eq 'foreign') {
+  if (!$script:definition -or $script:stopCount -or $stage -ne 'cleanup'){throw 'G5 foreign task modified'}
+ } elseif ($scenario -in 'readback-denied','still-registered'){
+  if ($stage -ne 'cleanup' -or $report.ok){throw 'G5 unverified removal'}
+ } elseif ($script:definition -or $stage -ne $expect -or $script:stopCount -ne [int]($scenario -eq 'timeout') -or
+           $diagnostic.runtime.cleanupStop -ne ($scenario -eq 'timeout')){throw "G5 $scenario cleanup, stage $stage, stops $script:stopCount"}
+}
+Write-Output 'PASS G1-G5: history rollback, runtime, receipt timing and scoped cleanup'
 
 # Exercise the real projection without touching the guest account, task, network or filesystem.
 $end=$raw.IndexOf('$stage = ''done''')+'$stage = ''done'''.Length
@@ -276,7 +451,7 @@ $start=$raw.IndexOf('function Read-Checkpoint')
 $end=$raw.IndexOf('try {'+[char]10+'    Check-Time')
 $helper=[scriptblock]::Create($raw.Substring($start,$end-$start).Replace('Get-Item ','Get-SyntheticDirectory ').Replace('Test-Path ','Test-CheckpointPath ').Replace('Read-Result ','Read-SyntheticMarker '))
 $start=$raw.IndexOf('if ($null -ne $diagnostic)')
-$end=$raw.IndexOf('try {'+[char]10+'    Clear-TrialLogin',$start)
+$end=$raw.IndexOf('try { Clear-TrialLogin',$start)
 $check=[scriptblock]::Create($raw.Substring($start,$end-$start))
 $read=[scriptblock]::Create($resultBody)
 foreach($part in @($read,$finish,$helper,$check)){

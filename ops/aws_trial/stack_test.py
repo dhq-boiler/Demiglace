@@ -125,6 +125,10 @@ class Stack(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,"Send/Catch/0/ResultPath"):
             build_stack.check_values({"Definition":flow})
 
+    def test_g5_inline_source_must_preserve_indentation_inside_string_literals(self):
+        with self.assertRaisesRegex(ValueError, "unsafe inline indentation"):
+            build_stack.inline_handler('body = """first\n    second"""')
+
     def test_single_use_template_fits_the_full_range_list_and_preserves_guest_bytes(self):
         ranges = [f"123.123.123.{100+n}/32" for n in range(48)]
         raw = build_stack.encode(dict(PLAN, s3=ranges))

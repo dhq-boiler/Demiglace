@@ -21,7 +21,7 @@ from botocore.exceptions import ClientError
 from PIL import Image
 
 from build_stack import encode, REGION
-from guest_stages import BEFORE_DISPATCH, DIAGNOSTICS, STAGES, diagnostic_text, valid_diagnostic
+from guest_stages import BEFORE_DISPATCH, DIAGNOSTICS, REQUIRE_DIAGNOSTIC, STAGES, diagnostic_text, valid_diagnostic
 from quote import collect, JST
 
 BASE = Path.home()/".demiglace-aws"
@@ -176,14 +176,17 @@ def check_output(raw,plan,vm):
     require(legacy or plan["progressRequired"] is True,"unknown guest protocol")
     observe="observationRequired" in plan
     require(not observe or (not legacy and plan["observationRequired"] is True),"unknown guest protocol")
+    runtime="runtimeRequired" in plan
+    require(not runtime or (observe and plan["runtimeRequired"] is True),"unknown guest protocol")
     diagnostic=None
     if "diagnostic" in result:
         diagnostic=result.pop("diagnostic")
         require(valid_diagnostic(phase,diagnostic),"invalid task diagnostic")
         require(not observe or "observation" in diagnostic,"missing launch observation")
+        require(not runtime or "runtime" in diagnostic,"missing runtime observation")
     else:
         require(legacy or phase in BEFORE_DISPATCH or phase=="cleanup","missing task diagnostic")
-        require(phase not in ("task-progress","app-progress-write","task-conflict"),"missing task diagnostic")
+        require(phase not in REQUIRE_DIAGNOSTIC,"missing task diagnostic")
     if result.get("ok") is False:
         fields={"attempt","instance","kit","ok","phase"}
         require(phase in STAGES,"unknown guest failure")

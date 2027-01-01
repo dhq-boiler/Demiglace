@@ -17,8 +17,63 @@ $login = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 $stage = 'identity'
 $report = @{attempt=$attempt;ok=$false}
 $diagnostic = $null
+$ownedTask = $false
+$restoreLog = $false
+$channel = 'Microsoft-Windows-TaskScheduler/Operational'
 $wc = [Net.WebClient]::new()
 $wc.Proxy = $null
+
+function Read-TrialTask {
+    $confirmed = Get-ScheduledTask -TaskPath '\' -TaskName $task
+    if ($confirmed.Principal.RunLevel -ne 'Limited' -or $confirmed.Principal.LogonType -ne 'Interactive') { throw 'principal' }
+    $user = $confirmed.Principal.UserId
+    if ($user -ieq $name -or $user -ieq "$env:COMPUTERNAME\$name") {
+        $user = [Security.Principal.NTAccount]::new($user).Translate([Security.Principal.SecurityIdentifier]).Value
+    }
+    if ($user -ine $local.SID.Value) { throw 'principal' }
+    if (@($confirmed.Actions).Count -ne 1 -or $confirmed.Actions[0].Arguments -cne $attempt -or
+        $confirmed.Actions[0].Execute -ine $act.Execute -or $confirmed.Actions[0].WorkingDirectory -ine $out -or
+        $confirmed.Triggers -or $confirmed.Settings.MultipleInstances -ne 'IgnoreNew') { throw 'action' }
+    return $confirmed
+}
+
+function Remove-TrialTask {
+    $current = Read-TrialTask
+    if ($current.State -in 'Running','Queued') {
+        # Read-StopReason has already captured the original outcome, before our own stop.
+        if ($diagnostic) { $diagnostic.runtime.cleanupStop = $true }
+        Stop-ScheduledTask -TaskPath '\' -TaskName $task | Out-Null
+        for ($i = 0; $i -lt 20; $i++) {
+            Start-Sleep -Milliseconds 250
+            $current = Read-TrialTask
+            if ($current.State -eq 'Ready') { break }
+        }
+    }
+    if ($current.State -ne 'Ready') { throw 'still active' }
+    Unregister-ScheduledTask -TaskPath '\' -TaskName $task -Confirm:$false
+    try {
+        if (Get-ScheduledTask -TaskPath '\' -TaskName $task -ErrorAction Stop) { throw 'still registered' }
+    } catch {
+        if ($_.FullyQualifiedErrorId -cne 'CmdletizationQuery_NotFound,Get-ScheduledTask') { throw }
+    }
+}
+
+function Read-HistoryEnabled {
+    $enabled = (Get-WinEvent -ListLog $channel -ErrorAction Stop).IsEnabled
+    if ($enabled -isnot [bool]) { throw 'history' }
+    return $enabled
+}
+
+function Set-TrialHistory([bool]$enabled) {
+    $config = [System.Diagnostics.Eventing.Reader.EventLogConfiguration]::new($channel)
+    try {
+        if ($config.IsEnabled -ne $enabled) {
+            $config.IsEnabled = $enabled
+            $config.SaveChanges()
+        }
+    } finally { $config.Dispose() }
+    if ((Read-HistoryEnabled) -ne $enabled) { throw 'history' }
+}
 
 function Find-GuestProcess($observation, $image, $session, $started) {
     $found = $null
@@ -45,6 +100,38 @@ function Find-GuestProcess($observation, $image, $session, $started) {
     return $found
 }
 
+function Read-TrialProcess($p, $runtime, $timer) {
+    if ($runtime.ContainsKey('exitSeenMs')) { return }
+    try {
+        if ($p.HasExited) {
+            $runtime.exitSeenMs = $timer.ElapsedMilliseconds
+            $duration = ($p.ExitTime.ToUniversalTime() - $p.StartTime.ToUniversalTime()).TotalMilliseconds
+            if ($duration -ge 0 -and $duration -le 1800000) { $runtime.durationMs = [long]$duration }
+            return
+        }
+        $runtime.lastAliveMs = $timer.ElapsedMilliseconds
+    } catch { return }
+    $names = @{'hostfxr.dll'='fxr';'hostpolicy.dll'='policy';'coreclr.dll'='clr';'clrjit.dll'='jit'
+               'Guest.dll'='guest';'PresentationFramework.dll'='wpf';'wpfgfx_cor3.dll'='graphics'}
+    try {
+        # Process.Modules otherwise keeps the first snapshot, even across runtime startup.
+        $p.Refresh()
+        $seen = @()
+        foreach ($dll in $p.Modules) {
+            $leaf = $dll.ModuleName
+            if ($names.ContainsKey($leaf) -and $dll.FileName -ieq "$root\app\$leaf") { $seen += $names[$leaf] }
+        }
+        if ($p.HasExited) { return }
+        $at = $timer.ElapsedMilliseconds
+        foreach ($key in $seen) {
+            if (!$runtime.modules.ContainsKey($key)) { $runtime.modules[$key] = $at }
+        }
+        $runtime.moduleRead = if ($runtime.moduleRead -in 'none','ok') { 'ok' } else { 'partial' }
+    } catch {
+        $runtime.moduleRead = if ($runtime.moduleRead -in 'none','unavailable') { 'unavailable' } else { 'partial' }
+    }
+}
+
 function Read-GuestSession($owner, $session) {
     try {
         $shell = @(Get-Process -Name explorer -IncludeUserName -ErrorAction Stop |
@@ -60,13 +147,12 @@ function Read-GuestSession($owner, $session) {
 }
 
 function Read-StopReason($task, $started, $image) {
-    $log = 'Microsoft-Windows-TaskScheduler/Operational'
     $reason = @{103='start-failed';203='action-failed';327='battery';328='idle';329='limit';330='request'}
     try {
-        if (!(Get-WinEvent -ListLog $log).IsEnabled) { return 'unavailable' }
+        if (!(Read-HistoryEnabled)) { return 'disabled' }
         $time = $started.ToUniversalTime().ToString('o')
         $query = "*[System[TimeCreated[@SystemTime>='$time']] and EventData[Data[@Name='TaskName']='\$task']]"
-        $events = @(Get-WinEvent -LogName $log -FilterXPath $query -MaxEvents 33 -ErrorAction Stop)
+        $events = @(Get-WinEvent -LogName $channel -FilterXPath $query -MaxEvents 33 -ErrorAction Stop)
         if ($events.Count -gt 32) { return 'unmatched' }
         $instance = $null
         $startSeen = $false
@@ -105,8 +191,8 @@ function Get-ReadyBucket($milliseconds) {
     return 'late'
 }
 
-function Check-Time {
-    if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -ge $deadline-330) { throw 'cutoff' }
+function Check-Time([int]$reserve=0) {
+    if ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() -ge $deadline-330-$reserve) { throw 'cutoff' }
 }
 function Clear-TrialLogin {
     if ((Get-ItemProperty -LiteralPath $login -Name DefaultUserName -ErrorAction SilentlyContinue).DefaultUserName -ceq $name) {
@@ -214,27 +300,34 @@ try {
     if (Test-Path -LiteralPath "$out\progress.bin") { throw 'reuse' }
     $act = New-ScheduledTaskAction -Execute (Join-Path $root 'app\Guest.exe') -WorkingDirectory $out -Argument $attempt
     $principal = New-ScheduledTaskPrincipal -UserId $local.SID.Value -LogonType Interactive -RunLevel Limited
-    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 1) -MultipleInstances IgnoreNew
+    $taskSeconds = 120
+    $observeMs = ($taskSeconds + 10) * 1000
+    $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Seconds $taskSeconds) -MultipleInstances IgnoreNew
     $stage = 'task-register'
-    Register-ScheduledTask -TaskName $task -Action $act -Principal $principal -Settings $settings | Out-Null
+    Register-ScheduledTask -TaskPath '\' -TaskName $task -Action $act -Principal $principal -Settings $settings | Out-Null
+    $ownedTask = $true
     $stage = 'task-check'
-    $confirmed = Get-ScheduledTask -TaskName $task
-    if ($confirmed.Principal.RunLevel -ne 'Limited' -or $confirmed.Principal.LogonType -ne 'Interactive') { throw 'principal' }
-    $user = $confirmed.Principal.UserId
-    if ($user -ieq $name -or $user -ieq "$env:COMPUTERNAME\$name") {
-        $user = [Security.Principal.NTAccount]::new($user).Translate([Security.Principal.SecurityIdentifier]).Value
-    }
-    if ($user -ine $local.SID.Value) { throw 'principal' }
-    if (@($confirmed.Actions).Count -ne 1 -or $confirmed.Actions[0].Arguments -cne $attempt -or
-        $confirmed.Actions[0].Execute -ine $act.Execute -or $confirmed.Actions[0].WorkingDirectory -ine $out) { throw 'action' }
+    $confirmed = Read-TrialTask
+    if ([Xml.XmlConvert]::ToTimeSpan($confirmed.Settings.ExecutionTimeLimit).TotalSeconds -ne $taskSeconds) { throw 'limit' }
+    # The independent guardian can reclaim the VM before the local deadline.
+    $stage = 'task-window'
+    Check-Time ($observeMs / 1000 + 60)
+    $stage = 'task-history'
+    $restoreLog = !(Read-HistoryEnabled)
+    if ($restoreLog) { Set-TrialHistory $true }
+    $stage = 'task-window'
+    Check-Time ($observeMs / 1000 + 60)
     $stage = 'task-start'
     $started = Get-Date
     $since = $started.AddSeconds(-2)
     $timer = [Diagnostics.Stopwatch]::StartNew()
-    Start-ScheduledTask -TaskName $task
+    Start-ScheduledTask -TaskPath '\' -TaskName $task
     $stage = 'task-observe'
     $o = @{running=$false;recent=$false;firstReady='none';process='unseen';session='unknown';reason='unavailable'}
-    $diagnostic = @{taskObserved=$false;checkpoint='unknown';observation=$o}
+    $rt = @{limitSeconds=$taskSeconds;history='kept';moduleRead='none';modules=@{};maxPollGapMs=0;cleanupStop=$false}
+    if ($restoreLog) { $rt.history = 'failed' }
+    $diagnostic = @{taskObserved=$false;checkpoint='unknown';observation=$o;runtime=$rt}
+    $lastPoll = 0L
     $target = $null
     $session = $desk[0].SessionId
     try {
@@ -247,9 +340,13 @@ try {
                     continue
                 }
             }
-            $state = (Get-ScheduledTask -TaskName $task).State
+            if ($target) { Read-TrialProcess $target $rt $timer }
+            $state = (Get-ScheduledTask -TaskPath '\' -TaskName $task).State
             if ($state -eq 'Running') { $o.running = $true }
-            $info = Get-ScheduledTaskInfo -TaskName $task
+            $info = Get-ScheduledTaskInfo -TaskPath '\' -TaskName $task
+            $now = $timer.ElapsedMilliseconds
+            $rt.maxPollGapMs = [Math]::Max([long]$rt.maxPollGapMs, [long]($now - $lastPoll))
+            $lastPoll = $now
             if ($info.LastRunTime -is [datetime] -and $info.LastRunTime -ge $since -and
                 $info.LastRunTime -le (Get-Date)) { $o.recent = $true }
             $rc = $info.LastTaskResult
@@ -257,20 +354,39 @@ try {
             $receipt = $false
             if ($state -eq 'Ready') {
                 if ($o.firstReady -eq 'none' -and ($o.running -or $o.recent) -and $rc -notin 0x41301,0x41303) {
-                    $o.firstReady = Get-ReadyBucket $timer.ElapsedMilliseconds
+                    $rt.firstReadyMs = $now
+                    $o.firstReady = Get-ReadyBucket $now
                 }
                 if ($rc -eq 0) {
                     try { $receipt = Test-Path -LiteralPath "$out\steps.json" -PathType Leaf }
                     catch { $diagnostic.exitCode = '00000000'; $stage = 'task-receipt'; throw }
                 }
             }
-            if ($receipt -or $timer.ElapsedMilliseconds -gt 70000) { break }
-            Start-Sleep -Seconds 2
+            if ($receipt -and $target) { Read-TrialProcess $target $rt $timer }
+            $left = $observeMs - $timer.ElapsedMilliseconds
+            # Ready can race the process exit, and the receipt query itself can overrun.
+            if ($receipt -and $left -ge 0 -and (!$target -or $rt.ContainsKey('exitSeenMs'))) { break }
+            if ($left -le 0) {
+                if ($receipt) { $stage = 'task-timeout'; throw 'fixture' }
+                break
+            }
+            # Short WPF runs can load and unload between two expensive scheduler queries.
+            $next = [Math]::Min([long]$observeMs, $now + 2000L)
+            while ($target -and !$rt.ContainsKey('exitSeenMs') -and $rt.modules.Count -lt 7 -and
+                   $next - $timer.ElapsedMilliseconds -gt 500) {
+                Start-Sleep -Milliseconds 500
+                Read-TrialProcess $target $rt $timer
+            }
+            $wait = $next - $timer.ElapsedMilliseconds
+            if ($wait -gt 0) { Start-Sleep -Milliseconds $wait }
         }
     } finally {
         $diagnostic.taskObserved = $o.running -or $o.recent
         if ($target) {
-            try { if ($target.HasExited) { $o.processExit = $target.ExitCode.ToString('X8') } }
+            try {
+                Read-TrialProcess $target $rt $timer
+                if ($target.HasExited) { $o.processExit = $target.ExitCode.ToString('X8') }
+            }
             catch { } finally { $target.Dispose() }
         }
         $o.session = Read-GuestSession "$env:COMPUTERNAME\$name" $session
@@ -334,16 +450,30 @@ try {
     $report.ok = $true
     $stage = 'done'
 } catch { $report.ok = $false }
+finally {
+    if ($restoreLog) {
+        try {
+            Set-TrialHistory $false
+            if ($diagnostic) { $diagnostic.runtime.history = 'restored' }
+        } catch {
+            $report.ok = $false
+            $stage = if ($diagnostic) { 'task-history-restore' } else { 'task-history-rollback' }
+        }
+    }
+}
 if (!$bound) { exit 1 }
 if ($null -ne $diagnostic) {
     $diagnostic.checkpoint = Read-Checkpoint
     if ($report.ok -and $diagnostic.checkpoint -cne 'receipt') { $report.ok = $false; $stage = 'task-progress' }
 }
+try { Clear-TrialLogin } catch { $report.ok = $false; $stage = 'cleanup' }
 try {
-    Clear-TrialLogin
-    if (Get-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue) {
-        Unregister-ScheduledTask -TaskName $task -Confirm:$false
+    if ($ownedTask) {
+        Remove-TrialTask
+        if ($diagnostic -and $diagnostic.runtime.cleanupStop -and $report.ok) { throw 'unexpected stop' }
     }
+} catch { $report.ok = $false; $stage = 'cleanup' }
+try {
     if (Get-LocalUser -Name $name -ErrorAction SilentlyContinue) { Disable-LocalUser -Name $name }
 } catch { $report.ok = $false; $stage = 'cleanup' }
 if (!$report.ok) { $report = @{attempt=$attempt;instance=$id.instanceId;kit=$digest;ok=$false} }

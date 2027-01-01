@@ -1,5 +1,6 @@
 """Make one reviewable, owner-applied stack. Generation and linting are entirely offline."""
 import argparse
+import ast
 import base64
 import ipaddress
 from datetime import datetime, timezone
@@ -50,6 +51,14 @@ def role(principal, statements, trust=None, **extra):
         assume["Condition"] = trust
     return resource("IAM::Role", AssumeRolePolicyDocument=policy(assume),
                     Policies=[dict(PolicyName="TrialOnly",PolicyDocument=policy(*statements))], **extra)
+
+
+def inline_handler(source):
+    # Keep the handlers readable in the 51,200-byte template without an executable archive.
+    compact = re.sub(r"(?m)^ +", lambda m: " " * ((len(m[0]) + 3) // 4), source)
+    if ast.dump(ast.parse(compact)) != ast.dump(ast.parse(source)):
+        raise ValueError("unsafe inline indentation")
+    return compact
 
 
 def workflow(token):
@@ -198,7 +207,7 @@ def make(plan):
         ("Observer",observer,"MonitorRole",dict(values,REAPER=att("ReclaimRole"))),
         ("Sender",launch,"LaunchRole",dict(values,RANGES=",".join(plan["s3"])))]:
         resources[key] = resource("Lambda::Function",Runtime="python3.13",Handler="index.handle",
-            Role=att(role_name),MemorySize=256,Timeout=35,Code={"ZipFile":handler},
+            Role=att(role_name),MemorySize=256,Timeout=35,Code={"ZipFile":inline_handler(handler)},
             Environment={"Variables":env})
     machine = "arn:aws:states:"+REGION+":"+acct+":stateMachine:"+prefix
     resources["FlowRole"] = role({"Service":"states.amazonaws.com"},[
@@ -263,7 +272,8 @@ if __name__ == "__main__":
     payload = (args.folder/"fixture.zip").read_bytes()
     ranges = json.loads((args.folder/"s3.json").read_text(encoding="utf8"))
     plan = dict(kit=sha256(payload).hexdigest(),size=len(payload),zone=args.zone,until=args.until,s3=ranges,
-                token=uuid4().hex,project=uuid4().hex,run=uuid4().hex,progressRequired=True,observationRequired=True)
+                token=uuid4().hex,project=uuid4().hex,run=uuid4().hex,progressRequired=True,observationRequired=True,
+                runtimeRequired=True)
     raw = encode(plan)
     with (args.folder/"plan.json").open("x",encoding="utf8") as out:
         json.dump(plan,out,indent=2)

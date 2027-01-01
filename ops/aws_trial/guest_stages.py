@@ -26,6 +26,10 @@ LEGACY = frozenset(
     }
 )
 DIAGNOSTICS = {
+    "task-window": "監視と撤去に必要な残り時間が足りず、起動を見送り。",
+    "task-history": "試験VMでタスク履歴の有効化を確認できず、起動を見送り。",
+    "task-history-rollback": "試験VMで開始要求の成立とタスク履歴の復元を確認できず。",
+    "task-history-restore": "開始要求の成立後、試験VMでタスク履歴の復元を確認できず。",
     "task-not-run": "待機期限までタスクは未実行。",
     "task-path": "Windows がファイルまたはパスの不在を報告。",
     "task-access": "Windows がアクセス拒否を報告。",
@@ -51,8 +55,9 @@ DIAGNOSTICS = {
 STAGES = LEGACY.union(DIAGNOSTICS)
 BEFORE_DISPATCH = frozenset({
     "identity", "download", "digest", "expand", "account", "reboot", "desktop",
-    "task-setup", "task-register", "task-check", "task-start",
+    "task-setup", "task-register", "task-check", "task-start", "task-history", "task-history-rollback", "task-window",
 })
+REQUIRE_DIAGNOSTIC = ("task-progress", "app-progress-write", "task-conflict", "task-history-restore")
 
 CHECKPOINTS = {
     "unknown": "記録なし（起動の有無は不明）",
@@ -116,10 +121,17 @@ SESSION = {
     "absent": "対象シェル未検出", "unknown": "不明",
 }
 REASONS = {
+    "disabled": "照会時に履歴が無効",
     "unavailable": "履歴を取得できず", "none": "該当記録なし", "unmatched": "実行を特定できず",
     "terminated": "強制終了（理由不明）", "limit": "実行時間超過", "request": "停止要求",
     "battery": "バッテリーへ切替", "idle": "アイドル終了",
     "start-failed": "タスク開始失敗", "action-failed": "アクション開始失敗",
+}
+HISTORY = {"kept": "開始前から有効（設定変更なし）", "restored": "一時有効化後に復元済み", "failed": "復元未確認"}
+MODULE_READ = {"none": "未観測", "ok": "照会済み", "partial": "一部照会不能", "unavailable": "照会不能"}
+MODULES = {
+    "fxr": "hostfxr", "policy": "hostpolicy", "clr": "CoreCLR", "jit": "JIT",
+    "guest": "Guest.dll", "wpf": "PresentationFramework", "graphics": "WPF描画ライブラリ",
 }
 
 
@@ -143,6 +155,54 @@ def _valid_observation(data, observed):
         ("firstReady", FIRST_READY), ("process", PROCESS), ("session", SESSION), ("reason", REASONS)))
 
 
+def _milliseconds(value):
+    return type(value) is int and 0 <= value <= 1_800_000
+
+
+def _valid_runtime(phase, runtime, observation):
+    required = {"limitSeconds", "history", "moduleRead", "modules", "maxPollGapMs", "cleanupStop"}
+    process_times = {"lastAliveMs", "exitSeenMs", "durationMs"}
+    if type(runtime) is not dict or not required <= set(runtime) <= required | process_times | {"firstReadyMs"}:
+        return False
+    if type(runtime["limitSeconds"]) is not int or runtime["limitSeconds"] != 120:
+        return False
+    if type(runtime["cleanupStop"]) is not bool or (runtime["cleanupStop"] and phase == "done"):
+        return False
+    history, read = runtime["history"], runtime["moduleRead"]
+    if type(history) is not str or history not in HISTORY or type(read) is not str or read not in MODULE_READ:
+        return False
+    if phase != "cleanup" and (history == "failed") != (phase == "task-history-restore"):
+        return False
+    modules = runtime["modules"]
+    if type(modules) is not dict or not modules.keys() <= MODULES.keys():
+        return False
+    if modules and read not in ("ok", "partial"):
+        return False
+    if not all(_milliseconds(v) for v in modules.values()) or not all(
+        _milliseconds(runtime[k]) for k in (set(runtime) - required) | {"maxPollGapMs"}
+    ):
+        return False
+    ready = runtime.get("firstReadyMs")
+    bucket = ("none" if ready is None else "early" if ready <= 5000 else "middle" if ready < 55000
+              else "near" if ready < 66000 else "late")
+    if bucket != observation["firstReady"]:
+        return False
+    if observation["process"] != "seen" and (read != "none" or process_times.intersection(runtime)):
+        return False
+    if read != "none" and "lastAliveMs" not in runtime:
+        return False
+    if "durationMs" in runtime and "exitSeenMs" not in runtime:
+        return False
+    if "exitSeenMs" in runtime and max([runtime.get("lastAliveMs", 0), *modules.values()]) > runtime["exitSeenMs"]:
+        return False
+    if phase == "done":
+        if observation["process"] == "seen" and "exitSeenMs" not in runtime:
+            return False
+        if any(runtime.get(k, 0) > 130000 for k in ("firstReadyMs", "maxPollGapMs", "exitSeenMs")):
+            return False
+    return True
+
+
 def valid_diagnostic(phase, detail):
     if type(detail) is not dict or type(detail.get("taskObserved")) is not bool:
         return False
@@ -155,14 +215,20 @@ def valid_diagnostic(phase, detail):
         if not _valid_observation(observation, detail["taskObserved"]):
             return False
         fields.add("observation")
+    if "runtime" in detail:
+        if observation is None or not _valid_runtime(phase, detail["runtime"], observation):
+            return False
+        fields.add("runtime")
+    elif phase == "task-history-restore" or (observation and observation["reason"] == "disabled"):
+        return False
     if set(detail) == fields:
-        return phase in ("task-observe", "task-timeout", "cleanup")
+        return phase in ("task-observe", "task-timeout", "cleanup", "task-history-restore")
     if set(detail) != fields | {"exitCode"}:
         return False
     code = detail["exitCode"]
     if not _hex_code(code):
         return False
-    if phase == "cleanup":
+    if phase in ("cleanup", "task-history-restore"):
         return True
     if code != "00000000":
         return phase == EXIT_PHASES.get(code, "task-exit")
@@ -181,7 +247,7 @@ def valid_diagnostic(phase, detail):
 
 def valid_projection(row):
     if "diagnostic" not in row:
-        return row.get("stage") not in ("task-progress", "app-progress-write", "task-conflict")
+        return row.get("stage") not in REQUIRE_DIAGNOSTIC
     if row.get("mode") != "wpf" or not row.get("sent") or not row.get("receipt"):
         return False
     stage = row.get("stage")
@@ -189,6 +255,23 @@ def valid_projection(row):
         return stage is None and valid_diagnostic("done", row["diagnostic"])
     return (row.get("operation") == "guest-failed" and type(stage) is str
             and stage in STAGES and valid_diagnostic(stage, row["diagnostic"]))
+
+
+def _runtime_text(runtime):
+    if not runtime:
+        return ""
+    pieces = [f"タスク制限{runtime['limitSeconds']}秒", "履歴は" + HISTORY[runtime["history"]]]
+    for k, label in (("firstReadyMs", "初回終了候補"), ("maxPollGapMs", "最大照会間隔"),
+                     ("lastAliveMs", "最終生存観測"), ("exitSeenMs", "終了観測"), ("durationMs", "プロセス実行時間")):
+        if k in runtime:
+            pieces.append(f"{label}{runtime[k]}ms")
+    pieces.append("DLLは" + MODULE_READ[runtime["moduleRead"]])
+    if runtime["modules"]:
+        pieces.append("DLL初回観測 " + "、".join(
+            f"{MODULES[k]} {ms}ms" for k, ms in sorted(runtime["modules"].items(), key=lambda p: (p[1], p[0]))))
+    if runtime["cleanupStop"]:
+        pieces.append("観測後の撤去時に停止要求")
+    return "\n" + "、".join(pieces) + "。"
 
 
 def diagnostic_text(phase, detail):
@@ -227,6 +310,6 @@ def diagnostic_text(phase, detail):
         return (f"タスクは{task[data['running'], data['recent']]}。終了候補の初回観測は{FIRST_READY[data['firstReady']]}。"
                 f"タスクの最終結果は{value}。Guest.exe は{process}、プロセス終了値は{result}。"
                 f"観測終了時の対話環境は{SESSION[data['session']]}。停止・失敗の記録は{REASONS[data['reason']]}。"
-                f"合成アプリの最終到達点は{checkpoint}。")
+                f"合成アプリの最終到達点は{checkpoint}。" + _runtime_text(detail.get("runtime")))
     # Previously posted notes are deduplicated by their exact text.
     return f"タスク起動は{start}。{label}は{value}。合成アプリの最終到達点は{checkpoint}。"

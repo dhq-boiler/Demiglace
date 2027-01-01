@@ -620,6 +620,26 @@ class Proof(Offline):
         self.assertEqual(self.files.preserve(self.row), proof)
         self.assertEqual(self.s3.writes[CFG["VAULT"], JOB + "/receipt.json"], 1)
 
+    def test_g5_runtime_is_checked_before_sealing_and_failed_restoration_never_publishes_images(self):
+        self.row["plan"].update(progressRequired=True, observationRequired=True, runtimeRequired=True)
+        detail = dict(taskObserved=True, checkpoint="receipt", exitCode="00000000",
+                      observation=operator_test.observation(process="seen", processExit="00000000"))
+        failure = dict(ok=False, phase="task-history-restore", kit=SPEC["kit"], instance=VM, attempt=TOKEN)
+        for bad in (detail, dict(detail, runtime=operator_test.runtime(history="failed", raw="private")),
+                    dict(detail, runtime=operator_test.runtime(history="failed", modules={"private.dll": 50}))):
+            self.s3.data[self.key] = canonical(dict(failure, diagnostic=bad)).encode()
+            with self.assertRaisesRegex(Refused, "invalid-result"):
+                self.files.preserve(self.row)
+        self.assertNotIn((CFG["VAULT"], JOB + "/result.json"), self.s3.data)
+        detail["runtime"] = operator_test.runtime(history="failed")
+        self.s3.data[self.key] = canonical(dict(failure, diagnostic=detail)).encode()
+        proof = self.files.preserve(self.row)
+        self.assertEqual(proof["result"], "guest-failed")
+        self.assertEqual(proof["diagnostic"], detail)
+        self.assertEqual(self.files.preserve(self.row), proof)
+        with self.assertRaisesRegex(Refused, "no-images"):
+            self.files.images(dict(self.row, phase="closed", proof=proof))
+
     def test_g4_success_and_images_refer_to_the_same_complete_progress(self):
         detail = dict(taskObserved=True, checkpoint="receipt", exitCode="00000000")
         self.s3.data[self.key] = canonical(dict(sample(), diagnostic=detail)).encode()
@@ -1227,7 +1247,9 @@ class Integration(Offline):
         self.assertEqual(Trial(self.store, JOB, PIN).read().get("ids"), ROW["ids"])
         self.assertIs(Trial(self.store, JOB, PIN).read()["plan"]["progressRequired"], True)
         self.assertIs(Trial(self.store, JOB, PIN).read()["plan"]["observationRequired"], True)
+        self.assertIs(Trial(self.store, JOB, PIN).read()["plan"]["runtimeRequired"], True)
         detail = dict(taskObserved=True, exitCode="00000000", checkpoint="receipt",
+                      runtime=operator_test.runtime(),
                       observation=operator_test.observation(process="seen", processExit="00000000"))
         self.s3.data[NET["BUCKET"], RESULT] = canonical(dict(sample(), diagnostic=detail)).encode()
         for dt, expected in ((60, "wait"), (30, "wait"), (30, "wait"), (25, "done")):

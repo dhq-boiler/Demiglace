@@ -40,6 +40,12 @@ def observation(**changes):
                      session="same", reason="unavailable"), **changes)
 
 
+def runtime(**changes):
+    return dict(dict(limitSeconds=120, history="restored", moduleRead="ok", modules={"fxr":120,"clr":145},
+                     maxPollGapMs=2000, firstReadyMs=2000, lastAliveMs=150, exitSeenMs=2000,
+                     durationMs=1550, cleanupStop=False), **changes)
+
+
 class Safety(unittest.TestCase):
     def setUp(self):
         p=patch.object(socket.socket,"connect",side_effect=AssertionError("offline only"))
@@ -65,6 +71,9 @@ class Safety(unittest.TestCase):
                 if phase=="task-conflict":
                     failure["diagnostic"]=dict(taskObserved=True,checkpoint="receipt",exitCode="00000000",
                                                observation=observation(process="seen",processExit="FFFFFFFF"))
+                if phase=="task-history-restore":
+                    failure["diagnostic"]=dict(taskObserved=True,checkpoint="receipt",exitCode="00000000",
+                                               observation=observation(process="seen"),runtime=runtime(history="failed"))
                 if phase in ("task-progress","app-progress-write"):
                     failure["diagnostic"]=dict(taskObserved=True,checkpoint="invalid",
                                                exitCode="00000000" if phase=="task-progress" else "0044500E")
@@ -121,6 +130,102 @@ class Safety(unittest.TestCase):
                                          dict(PLAN,progressRequired=True),VM)[3],detail)
         self.assertFalse(valid_diagnostic("task-conflict",detail))
         self.assertFalse(valid_diagnostic("task-conflict",dict(detail,observation=observation())))
+
+    def test_g1_history_restore_and_cleanup_can_block_success(self):
+        base=dict(taskObserved=True,checkpoint="receipt",exitCode="00000000",
+                  observation=observation(process="seen",reason="none"))
+        for history in ("kept","restored"):
+            self.assertTrue(valid_diagnostic("done",dict(base,runtime=runtime(history=history))))
+        failed=dict(base,runtime=runtime(history="failed"))
+        self.assertFalse(valid_diagnostic("done",failed))
+        self.assertTrue(valid_diagnostic("task-history-restore",failed))
+        self.assertTrue(valid_diagnostic("cleanup",failed))
+        self.assertFalse(valid_diagnostic("task-history-restore",dict(base,runtime=runtime())))
+        self.assertFalse(valid_diagnostic("done",dict(base,runtime=runtime(cleanupStop=True))))
+        for reason,label in (("limit","実行時間超過"),("request","停止要求"),("disabled","履歴が無効"),
+                             ("unavailable","履歴を取得できず"),("terminated","理由不明")):
+            data=dict(base,exitCode="00041306",checkpoint="unknown",runtime=runtime(),
+                      observation=observation(process="seen",processExit="0000042B",reason=reason))
+            text=diagnostic_text("task-exit",data)
+            self.assertIn(label,text)
+            self.assertEqual("実行時間超過" in text,reason=="limit")
+
+    def test_g2_times_are_bounded_and_agree_with_the_ready_bucket(self):
+        def accepted(ms,bucket,**changes):
+            return valid_diagnostic("task-exit",dict(
+                taskObserved=True,checkpoint="unknown",exitCode="00041306",
+                observation=observation(process="seen",firstReady=bucket),
+                runtime=runtime(firstReadyMs=ms,**changes)))
+        for ms,bucket in ((0,"early"),(4999,"early"),(5000,"early"),(5001,"middle"),(54999,"middle"),
+                          (55000,"near"),(55001,"near"),(65999,"near"),(66000,"late"),(66001,"late"),
+                          (1799999,"late"),(1800000,"late")):
+            self.assertTrue(accepted(ms,bucket))
+            self.assertFalse(accepted(ms,"none"))
+        for ms in (-1,1800001,False,0.5,"0",None,[]):
+            self.assertFalse(accepted(ms,"early" if ms==-1 else "late"))
+            self.assertFalse(accepted(1000,"early",maxPollGapMs=ms))
+            self.assertFalse(accepted(1000,"early",modules={"clr":ms}))
+        for seconds in (119,121,120.0):
+            self.assertFalse(accepted(1000,"early",limitSeconds=seconds))
+
+    def test_g2_only_receipts_confirmed_within_the_observation_window_can_succeed(self):
+        base=dict(taskObserved=True,checkpoint="receipt",exitCode="00000000",
+                  observation=observation(process="seen",firstReady="late"))
+        rt=runtime(firstReadyMs=130000,exitSeenMs=130000,maxPollGapMs=130000)
+        self.assertTrue(valid_diagnostic("done",dict(base,runtime=rt)))
+        for key in ("firstReadyMs","exitSeenMs","maxPollGapMs"):
+            self.assertFalse(valid_diagnostic("done",dict(base,runtime={**rt,key:130001})))
+        del rt["exitSeenMs"],rt["durationMs"]
+        self.assertFalse(valid_diagnostic("done",dict(base,runtime=rt)))
+
+    def test_g5_failed_restore_before_dispatch_preserves_the_stage_without_inventing_a_run(self):
+        plan=dict(PLAN,progressRequired=True,observationRequired=True,runtimeRequired=True)
+        failure=dict(attempt=PLAN["token"],instance=VM,kit=PLAN["kit"],ok=False,phase="task-history-rollback")
+        with self.assertRaises(op.GuestFailure) as failed:
+            op.check_output(json.dumps(failure).encode(),plan,VM)
+        self.assertEqual(failed.exception.phase,"task-history-rollback")
+        self.assertIsNone(failed.exception.diagnostic)
+        with self.assertRaisesRegex(op.Halt,"missing task diagnostic"):
+            op.check_output(json.dumps(dict(failure,phase="task-history-restore")).encode(),plan,VM)
+
+    def test_g3_only_a_pinned_process_may_have_modules_or_times(self):
+        def accepted(rt,process="seen"):
+            return valid_diagnostic("task-exit",dict(taskObserved=True,checkpoint="unknown",exitCode="00041306",
+                                                     runtime=rt,observation=observation(process=process)))
+        missing=runtime(moduleRead="none",modules={})
+        for k in ("lastAliveMs","exitSeenMs","durationMs"):
+            del missing[k]
+        for process in ("unseen","unavailable","ambiguous"):
+            self.assertTrue(accepted(missing,process))
+            self.assertFalse(accepted(runtime(),process))
+        self.assertTrue(accepted(runtime(moduleRead="partial")))
+        self.assertTrue(accepted(runtime(moduleRead="unavailable",modules={})))
+        for k in (*missing,"exitSeenMs","lastAliveMs"):
+            incomplete=runtime()
+            del incomplete[k]
+            self.assertFalse(accepted(incomplete))
+        for bad in (None,[],runtime(argv="private"),runtime(pid=1),runtime(history=[]),runtime(moduleRead={}),
+                    runtime(modules={"private.dll":1}),runtime(modules=["clr"]),runtime(modules={"jit":2001}),
+                    runtime(moduleRead="none"),runtime(moduleRead="unavailable"),runtime(lastAliveMs=2001),
+                    runtime(cleanupStop=0),runtime(durationMs=-1),runtime(durationMs=False)):
+            self.assertFalse(accepted(bad))
+
+    def test_g4_new_runtime_is_required_without_changing_legacy_results(self):
+        old=dict(PLAN,progressRequired=True,observationRequired=True)
+        new=dict(old,runtimeRequired=True)
+        base=dict(taskObserved=True,checkpoint="receipt",exitCode="00000000",
+                  observation=observation(process="seen",processExit="00000000",reason="none"))
+        data=example()
+        def encode(d):
+            return json.dumps(dict(data,diagnostic=d)).encode()
+        self.assertEqual(op.check_output(encode(base),old,VM)[3],base)
+        with self.assertRaisesRegex(op.Halt,"missing runtime"):
+            op.check_output(encode(base),new,VM)
+        good=dict(base,runtime=runtime())
+        self.assertEqual(op.check_output(encode(good),new,VM)[3],good)
+        for plan in (dict(PLAN,runtimeRequired=True),*(dict(old,runtimeRequired=x) for x in (0,1,False,None,[]))):
+            with self.assertRaisesRegex(op.Halt,"protocol"):
+                op.check_output(encode(good),plan,VM)
 
     def test_g5_observation_rejects_free_text_and_impossible_or_incomplete_results(self):
         detail=dict(taskObserved=True,checkpoint="unknown",exitCode="00041306")
@@ -249,7 +354,7 @@ class Safety(unittest.TestCase):
             self.assertEqual(dict(mapping)[code],"app-"+re.sub(r"(?<!^)(?=[A-Z])","-",name).lower())
         phases=re.findall(r"(0x[0-9A-F]+)L?\s+\{ '((?:task|app)-[a-z-]+)' \}",script)
         self.assertEqual({f"{int(code,16):08X}":phase for code,phase in phases},EXIT_PHASES)
-        names=set(re.findall(r"\$stage = '([a-z-]+)'",script)) | set(re.findall(r"\{ '([a-z-]+)' \}",script))
+        names=set(re.findall(r"\$stage = '([a-z-]+)'",script)) | set(re.findall(r"\{ '((?:task|app)-[a-z-]+)' \}",script))
         self.assertEqual(names-{"done"},STAGES-{"exercise"})
         self.assertTrue(set(DIAGNOSTICS) <= names)
 
