@@ -16,6 +16,7 @@ from pathlib import Path
 import boto3
 from authority import SHA, Refused, canonical, fields, identifier, number, require
 from botocore.config import Config
+from guest_stages import DIAGNOSTICS, STAGES
 
 REGION = "ap-northeast-1"
 ROOT = Path.home() / ".demiglace-aws-auto"
@@ -61,27 +62,6 @@ for step, label in (
     PREFLIGHT_FAILURES[step + "-denied"] = label + "が拒否されたため、起動前に停止。"
     PREFLIGHT_FAILURES[step + "-unavailable"] = label + "で一時障害が発生し、起動前に停止。"
     PREFLIGHT_FAILURES[step + "-error"] = label + "でエラーが発生したため、起動前に停止。"
-
-STAGES = {
-    "identity",
-    "download",
-    "digest",
-    "expand",
-    "account",
-    "reboot",
-    "desktop",
-    "exercise",
-    "result",
-    "cleanup",
-    "task-setup",
-    "task-register",
-    "task-check",
-    "task-start",
-    "task-observe",
-    "task-timeout",
-    "task-exit",
-    "task-receipt",
-}
 
 
 def load(path):
@@ -219,9 +199,14 @@ def note(row):
     total = number(row["monthTotal"], reserve, 3000)
     mode = {"wpf": "合成WPF", "rehearsal": "起動なし予行"}[row["mode"]]
     status = OUTCOME[row["operation"]]
-    if row.get("stage"):
-        require(row["stage"] in STAGES, "stage")
-        status += "（" + row["stage"] + "）"
+    stage = row.get("stage")
+    if row["operation"] == "guest-failed":
+        require(type(stage) is str and stage in STAGES, "stage")
+        status += "（" + stage + "）"
+        if stage in DIAGNOSTICS:
+            status += " " + DIAGNOSTICS[stage]
+    else:
+        require(stage is None, "stage")
     proof = row.get("receipt")
     require(proof is None or re.fullmatch(SHA, proof), "receipt")
     if row["operation"] != "unconfirmed":

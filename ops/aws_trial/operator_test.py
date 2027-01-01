@@ -5,10 +5,10 @@ from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 import socket
 import subprocess
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch, MagicMock
 from zipfile import ZipFile
@@ -16,6 +16,7 @@ from zipfile import ZipFile
 from PIL import Image
 
 import operator_trial as op
+from guest_stages import DIAGNOSTICS, STAGES
 from stack_test import NOW, PLAN, VM
 
 
@@ -53,19 +54,42 @@ class Safety(unittest.TestCase):
         self.trial.db=MagicMock()
 
     def test_guest_stops_name_a_fixed_stage_and_cannot_transfer_other_fields(self):
-        stages=("exercise","task-setup","task-register","task-check","task-start",
-                "task-observe","task-timeout","task-exit","task-receipt")
-        for phase in stages:
+        for phase in STAGES:
             with self.subTest(phase=phase):
                 failure=dict(attempt=PLAN["token"],instance=VM,kit=PLAN["kit"],ok=False,phase=phase)
                 with self.assertRaises(op.GuestFailure) as outcome:
                     op.check_output(json.dumps(failure).encode(),PLAN,VM)
                 self.assertEqual(outcome.exception.phase,phase)
                 for changes in (dict(phase="unknown"),dict(phase=["task-start"]),dict(instance="other"),
-                                dict(kit="other"),dict(attempt="other"),dict(log="detail"),dict(frames=[])):
+                                dict(kit="other"),dict(attempt="other"),dict(log="detail"),dict(frames=[]),
+                                dict(exitCode=1),dict(path="local"),dict(ok=True),dict(phase="app-save\n")):
                     with self.assertRaises(op.Halt) as invalid:
                         op.check_output(json.dumps(dict(failure,**changes)).encode(),PLAN,VM)
                     self.assertNotIsInstance(invalid.exception,op.GuestFailure)
+
+    def test_guest_exit_codes_are_unique_and_have_matching_publication_names(self):
+        folder=Path(__file__).resolve().parent
+        source=(folder.parents[1]/"experiments/aws-guest/Guest.cs").read_text(encoding="utf8")
+        script=(folder/"guest.ps1").read_text(encoding="ascii")
+        codes=re.findall(r"\b(\w+) = (0x4450[0-9A-F]{2})\b",source)
+        mapping=re.findall(r"(0x4450[0-9A-F]{2})\s+\{ '(app-[a-z-]+)' \}",script)
+        self.assertEqual(len(codes),13)
+        self.assertEqual(len(dict(mapping)),len(codes))
+        self.assertEqual(len(mapping),len(codes))
+        for name,code in codes:
+            self.assertEqual(dict(mapping)[code],"app-"+re.sub(r"(?<!^)(?=[A-Z])","-",name).lower())
+        names=set(re.findall(r"\$stage = '([a-z-]+)'",script)) | set(re.findall(r"\{ '([a-z-]+)' \}",script))
+        self.assertEqual(names-{"done"},STAGES-{"exercise"})
+        self.assertTrue(set(DIAGNOSTICS) <= names)
+
+    def test_legacy_cleanup_may_contain_only_a_complete_checked_observation(self):
+        legacy=dict(example(),ok=False,phase="cleanup")
+        with self.assertRaises(op.GuestFailure):
+            op.check_output(json.dumps(legacy).encode(),PLAN,VM)
+        for change in (dict(frames=[]),dict(phase="app-save"),dict(path="not allowed")):
+            with self.assertRaises(op.Halt) as invalid:
+                op.check_output(json.dumps(dict(legacy,**change)).encode(),PLAN,VM)
+            self.assertNotIsInstance(invalid.exception,op.GuestFailure)
 
     def test_owner_witness_expires_missing_balance_is_not_zero(self):
         req=dict(attempt=PLAN["token"],free=True,onCall=True,month="2027-01",committed=2500,confirmed=NOW)
@@ -326,24 +350,67 @@ class Safety(unittest.TestCase):
                          ["AccessDenied","ec2:RunInstances"])
 
 
-def local_guest():
-    p,_=op.local()
-    with TemporaryDirectory() as folder, ZipFile(op.FOLDER/"fixture.zip") as z:
+def local_guest(kit, p, check_failures=False):
+    with TemporaryDirectory() as folder, ZipFile(kit) as z:
         root=Path(folder)
         z.extractall(root)
         work=root/"images"
         work.mkdir()
-        subprocess.run([str(root/"Guest.exe")],cwd=work,check=True,timeout=65,capture_output=True)
+        def run(cwd, code):
+            result=subprocess.run([str(root/"Guest.exe")],cwd=cwd,timeout=65,capture_output=True,
+                                  creationflags=subprocess.CREATE_NO_WINDOW)
+            if result.returncode!=code or result.stdout or result.stderr:
+                raise AssertionError(f"unexpected guest result for {cwd.name}: {result.returncode}")
+        run(work, 0)
         payload=dict(example(),kit=p["kit"],attempt=p["token"],
             steps=json.loads((work/"steps.json").read_text()),
             frames=[base64.b64encode((work/f"{i}.png").read_bytes()).decode() for i in range(4)])
         frames,steps,_=op.check_output(json.dumps(payload).encode(),p,VM)
         print("Local WPF envelope validated",len(frames),"images",steps)
+        if check_failures:
+            for leaf in ("0.png","steps.json"):
+                existing=root/("existing-"+leaf)
+                existing.mkdir()
+                (existing/leaf).write_bytes(b"previous trial")
+                run(existing, 0x44500B)
+                if (existing/leaf).read_bytes()!=b"previous trial":
+                    raise AssertionError("existing evidence changed")
+                print("PASS collision",leaf,"unchanged, no diagnostic output")
+            blocked=root/"blocked"
+            blocked.mkdir()
+            (blocked/"0.png").mkdir()
+            run(blocked, 0x44500C)
+            if (blocked/"steps.json").exists():
+                raise AssertionError("receipt without frames")
+            print("PASS output denied, no diagnostic output or receipt")
+
+
+def build_local_guest():
+    from package_guest import package
+    with TemporaryDirectory() as folder:
+        kit=Path(folder)/"fixture.zip"
+        package(kit)
+        local_guest(kit,dict(PLAN,kit=sha256(kit.read_bytes()).hexdigest()),check_failures=True)
+    # Each WPF application requires its own STA and cannot be restarted after shutdown.
+    probe=Path(__file__).resolve().with_name("guest_faults.ps1")
+    faults={"start":0x445001,"target":0x445002,"bounds":0x445003,"overlay":0x445004,"isolation":0x445005,
+            "missing":0x445007,"wrong":0x445007,"type":0x445007,"origin":0x445007,"duplicate":0x445007,
+            "guard":0x445008}
+    for fault,code in faults.items():
+        with TemporaryDirectory() as folder:
+            result=subprocess.run(["pwsh","-NoProfile","-NonInteractive","-STA","-File",str(probe),fault],
+                                  cwd=folder,timeout=30,capture_output=True,creationflags=subprocess.CREATE_NO_WINDOW)
+            if result.returncode!=code or result.stdout or result.stderr or (Path(folder)/"steps.json").exists():
+                raise AssertionError(f"unexpected WPF result for {fault}: {result.returncode}")
+            print("PASS",fault,"without a success receipt or raw log")
 
 
 if __name__=="__main__":
     import sys
     if sys.argv[1:]==["--fixture"]:
-        local_guest()
+        p,_=op.local()
+        local_guest(op.FOLDER/"fixture.zip",p)
+    elif sys.argv[1:]==["--build-fixture"]:
+        build_local_guest()
     else:
         unittest.main()

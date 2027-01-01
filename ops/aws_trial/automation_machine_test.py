@@ -21,6 +21,7 @@ from authority import Refused, canonical
 from automation_aws_test import ACCOUNT, ANCHOR, REGION, SPEC
 from automation_test import APPROVAL, JOB, NEXT, NOW, PIN, TERMS
 from botocore.exceptions import ClientError
+from guest_stages import DIAGNOSTICS
 
 INFO = {
     "Request": f"arn:aws:lambda:{REGION}:{ACCOUNT}:function:DG50-Control-Request",
@@ -247,6 +248,33 @@ class Bridge(unittest.TestCase):
         text = machine.note(dict(DONE, phase="deleting", hold="delete-failed", deleted=None))
         self.assertIn("管理者", text)
         self.assertNotIn("削除履歴を確認", text)
+
+    def test_g5_only_the_known_failure_stage_and_its_explanation_reach_the_issue(self):
+        row = dict(
+            DONE, operation="guest-failed", verdict="guest-failed", error="private log", exitCode=999999
+        )
+        for stage, label in DIAGNOSTICS.items():
+            with self.subTest(stage=stage):
+                text = machine.note(dict(row, stage=stage))
+                self.assertIn(f"合成WPFの失敗記録を確認（{stage}） {label}", text)
+                self.assertNotIn("private log", text)
+                self.assertNotIn("999999", text)
+                self.assertNotIn("合格", text)
+        for stage in (None, "done", "", [], "app-save\nprivate", "app-unknown"):
+            with self.assertRaisesRegex(Refused, "stage"):
+                machine.note(dict(row, stage=stage))
+        with self.assertRaisesRegex(Refused, "stage"):
+            machine.note(dict(DONE, stage="app-guard"))
+
+    def test_g5_legacy_failure_is_not_posted_again_on_sync(self):
+        text = machine.note(dict(DONE, operation="guest-failed", verdict="guest-failed", stage="task-exit"))
+        expected = machine.note(DONE).replace(
+            "合成WPFの操作証跡を確認", "合成WPFの失敗記録を確認（task-exit）"
+        )
+        marker = self.root / (JOB + ".reported")
+        marker.write_bytes(sha256(expected.encode()).hexdigest().encode() + b"\n")
+        machine.deliver(self.root, JOB, text)
+        self.mocked["run"].assert_not_called()
 
     def test_g5_denied_assume_role_and_zero_checks_are_reported_without_raw_errors(self):
         row = dict(

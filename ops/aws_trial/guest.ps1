@@ -124,19 +124,49 @@ try {
         Start-Sleep -Seconds 2
         $state = (Get-ScheduledTask -TaskName $task).State
         $rc = (Get-ScheduledTaskInfo -TaskName $task).LastTaskResult
+        if ($rc -isnot [uint32] -and $rc -isnot [int]) { throw 'fixture' }
         $receipt = Test-Path -LiteralPath "$out\steps.json" -PathType Leaf
     } until (($state -eq 'Ready' -and $rc -eq 0 -and $receipt) -or (Get-Date) -gt $limit)
     if ($state -ne 'Ready') { $stage = 'task-timeout'; throw 'fixture' }
-    if ($rc -ne 0) { $stage = 'task-exit'; throw 'fixture' }
+    if ($rc -ne 0) {
+        # Ready can precede dispatch. Classify only the final observation, never an earlier poll.
+        $stage = switch ([long]$rc -band 4294967295) {
+            0x41303     { 'task-not-run' }
+            0x41301     { 'task-timeout' }
+            0x80070002L { 'task-path' }
+            0x80070003L { 'task-path' }
+            0x80070005L { 'task-access' }
+            0x445001    { 'app-start' }
+            0x445002    { 'app-target' }
+            0x445003    { 'app-render' }
+            0x445004    { 'app-overlay' }
+            0x445005    { 'app-isolation' }
+            0x445006    { 'app-save' }
+            0x445007    { 'app-exception' }
+            0x445008    { 'app-guard' }
+            0x445009    { 'app-frame-write' }
+            0x44500A    { 'app-receipt-write' }
+            0x44500B    { 'app-output-exists' }
+            0x44500C    { 'app-output-denied' }
+            0x44500D    { 'app-shutdown' }
+            default     { 'task-exit' }
+        }
+        throw 'fixture'
+    }
     if (!$receipt) { $stage = 'task-receipt'; throw 'fixture' }
     $stage = 'result'
     if ((Get-Item -LiteralPath $out).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'link' }
+    $stage = 'result-steps'
     $steps = [Text.Encoding]::UTF8.GetString((Read-Result 'steps.json' 1024)) | ConvertFrom-Json
     $data = @{}
+    $previous = 0
     foreach ($k in 'covered','before','invoked','observed','end') {
         if ($steps.$k -isnot [int] -and $steps.$k -isnot [long]) { throw 'timing' }
+        if ($steps.$k -lt $previous -or $steps.$k -gt 60000) { throw 'timing' }
         $data[$k] = $steps.$k
+        $previous = $steps.$k
     }
+    $stage = 'result-frames'
     $frames = @(0..3 | ForEach-Object {
         $frame = Read-Result "$_.png" 65536
         if ([BitConverter]::ToString($frame,0,24) -cne '89-50-4E-47-0D-0A-1A-0A-00-00-00-0D-49-48-44-52-00-00-01-68-00-00-00-D8') { throw 'png' }
@@ -156,6 +186,7 @@ try {
     }
     if (Get-LocalUser -Name $name -ErrorAction SilentlyContinue) { Disable-LocalUser -Name $name }
 } catch { $report.ok = $false; $stage = 'cleanup' }
+if (!$report.ok) { $report = @{attempt=$attempt;instance=$id.instanceId;kit=$digest;ok=$false} }
 $report.phase = $stage
 $wc.Dispose()
 try {

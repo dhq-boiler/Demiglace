@@ -3,7 +3,6 @@ import base64
 from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
 import socket
 from types import SimpleNamespace
 import time
@@ -106,6 +105,21 @@ class Stack(unittest.TestCase):
                 self.assertEqual(task["Catch"],[dict(ErrorEquals=["States.ALL"],ResultPath=None,Next="Pause")])
         with self.assertRaisesRegex(ValueError,"Send/Catch/0/ResultPath"):
             build_stack.check_values({"Definition":flow})
+
+    def test_single_use_template_fits_the_full_range_list_and_preserves_guest_bytes(self):
+        ranges = [f"52.219.{n}.0/24" for n in range(48)]
+        raw = build_stack.encode(dict(PLAN, s3=ranges))
+        self.assertLessEqual(len(raw), 51200)
+        resources = json.loads(raw)["Resources"]
+        self.assertEqual([r["CidrIp"] for r in resources["Group"]["Properties"]["SecurityGroupEgress"]], ranges)
+        code = resources["Sender"]["Properties"]["Code"]["ZipFile"]
+        ns = {}
+        exec(compile(code, "sender.py", "exec"), ns)
+        script = (build_stack.HERE/"guest.ps1").read_text(encoding="ascii")
+        self.assertEqual(ns["GUEST"], script)
+        payload = ns["parameters"](EXPIRES, ENV)
+        self.assertEqual(payload, launch.parameters(EXPIRES, ENV, script))
+        self.assertLess(len(payload["UserData"].encode("ascii")), 16384)
 
     def test_no_relaunch_on_unknown_and_two_clean_reads(self):
         flow = json.loads(self.r["Flow"]["Properties"]["DefinitionString"])

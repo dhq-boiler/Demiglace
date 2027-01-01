@@ -21,6 +21,7 @@ from botocore.exceptions import ClientError
 from PIL import Image
 
 from build_stack import encode, REGION
+from guest_stages import STAGES
 from quote import collect, JST
 
 BASE = Path.home()/".demiglace-aws"
@@ -168,9 +169,7 @@ def check_output(raw,plan,vm):
     if result.get("ok") is False:
         fields={"attempt","instance","kit","ok","phase"}
         phase=result.get("phase")
-        valid={"identity","download","digest","expand","account","reboot","desktop","exercise","result","cleanup",
-               "task-setup","task-register","task-check","task-start","task-observe","task-timeout","task-exit","task-receipt"}
-        require(type(phase) is str and phase in valid,"unknown guest failure")
+        require(type(phase) is str and phase in STAGES,"unknown guest failure")
         if phase=="cleanup" and set(result)==fields|{"steps","frames","session"}:
             check_output(json.dumps(dict(result,ok=True,phase="done")).encode(),plan,vm)
         else:

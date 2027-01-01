@@ -16,6 +16,7 @@ MODULES = (
     "automation.py",
     "build_stack.py",
     "guest.ps1",
+    "guest_stages.py",
     "handlers.py",
     "launch.py",
     "operator_trial.py",

@@ -1,5 +1,6 @@
 """Make one reviewable, owner-applied stack. Generation and linting are entirely offline."""
 import argparse
+import base64
 import ipaddress
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -7,6 +8,7 @@ import json
 from pathlib import Path
 import re
 from uuid import uuid4
+import zlib
 
 HERE = Path(__file__).resolve().parent
 DRAFTS = HERE.parents[1]/"docs/design/aws-iam"
@@ -186,8 +188,11 @@ def make(plan):
               "ATTEMPT":token,"LIMIT":str(int(datetime.fromisoformat(plan["until"]).timestamp())),
               "SIZE":str(plan["size"]),"DIGEST":plan["kit"]}
     script = (HERE/"guest.ps1").read_text(encoding="ascii")
+    # Inlining the plain script exceeds the template limit with a full S3 range list.
+    packed = base64.b64encode(zlib.compress(script.encode("ascii"), 9)).decode("ascii")
     launch = (HERE/"launch.py").read_text(encoding="utf8").replace(
-        "GUEST = None  # replaced by build_stack.py", "GUEST = "+repr(script))
+        "GUEST = None  # replaced by build_stack.py",
+        f"import zlib\nGUEST = zlib.decompress(base64.b64decode({packed!r})).decode('ascii')")
     observer = (HERE/"watch.py").read_text(encoding="utf8")
     for key, handler, role_name, env in [
         ("Observer",observer,"MonitorRole",dict(values,REAPER=att("ReclaimRole"))),

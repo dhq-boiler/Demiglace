@@ -562,6 +562,28 @@ class Proof(Offline):
         proof = self.files.preserve(self.row)
         self.assertEqual((proof["stage"], proof["result"]), ("task-check", "guest-failed"))
 
+    def test_g4_diagnostic_is_bound_and_sealed_once_without_success_images(self):
+        failure = {
+            "ok": False,
+            "phase": "app-exception",
+            "kit": SPEC["kit"],
+            "instance": VM,
+            "attempt": TOKEN,
+        }
+        self.s3.data[self.key] = canonical(dict(failure, stderr="sensitive")).encode()
+        with self.assertRaisesRegex(Refused, "invalid-result"):
+            self.files.preserve(self.row)
+        self.assertNotIn((CFG["VAULT"], JOB + "/result.json"), self.s3.data)
+        self.s3.data[self.key] = canonical(failure).encode()
+        proof = self.files.preserve(self.row)
+        self.assertEqual((proof["stage"], proof["result"]), ("app-exception", "guest-failed"))
+        self.assertEqual(self.files.preserve(self.row), proof)
+        self.assertEqual(self.s3.writes[CFG["VAULT"], JOB + "/receipt.json"], 1)
+        self.assertEqual(json.loads(self.s3.data[CFG["VAULT"], JOB + "/result.json"]), failure)
+        self.assertNotIn("steps", proof)
+        with self.assertRaises(Refused):
+            self.files.images(dict(self.row, proof=proof))
+
     def test_g4_unknown_object_not_lost_when_kit_or_result_is_invalid(self):
         self.s3.data[self.bucket, KIT] = b"not the kit"
         with self.assertRaisesRegex(Refused, "unknown-kit"):
