@@ -736,6 +736,62 @@
 <button type="submit" class="primary" id="issueMcpClient" disabled>MCP キーを発行</button>
 </form>
 </details>
+<details id="mcpPermissionPanel" hidden>
+<summary>機能別の権限（MCP専用）</summary>
+<form id="mcpPermissionForm">
+<p>自分の MCP 連携用に、プロジェクトと機能ごとの権限を設定できます。</p>
+<p>新しいキーの発行や本人確認が必要な操作は Web で行ってください。</p>
+<p><span>接続後は次の順にツールを使います。</span>
+<code>list_projects</code> → <code>list_project_operations</code> → <code>describe_project_operation</code> →
+<code>project_read</code> ／ <code>project_write</code> ／ <code>project_manage</code></p>
+<div class="recipeGrid">
+<div><label>連携名<input id="mcpPermissionName" aria-describedby="mcpPermissionNameHelp" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="例　local-ide"></label>
+<small id="mcpPermissionNameHelp">連携名は小文字の英字で始め、英小文字・数字・ハイフン・下線で32文字以内。</small></div>
+<div class="clientValidity">
+<label class="clientExpiryChoice" id="mcpPermissionNoExpiryChoice" for="mcpPermissionNoExpiry">
+<input id="mcpPermissionNoExpiry" type="checkbox" autocomplete="off" aria-describedby="mcpPermissionExpiryHelp">有効期限を設けない
+</label>
+<p class="clientExpiryWarning" id="mcpPermissionExpiryHelp" hidden><small>無期限のキーは安全に保管し、不要になったら失効してください。</small> <small>所属に期限があるプロジェクトでは、キーもその期限までです。</small></p>
+<div id="mcpPermissionDuration">
+<label for="mcpPermissionMinutes">有効時間（分）</label>
+<input id="mcpPermissionMinutes" type="number" required min="1" max="1440" value="60" aria-describedby="mcpPermissionMinutesHelp">
+<small id="mcpPermissionMinutesHelp">1〜1440分（最大1日）</small>
+</div>
+</div>
+</div>
+<fieldset aria-describedby="mcpPermissionHint">
+<legend>対象プロジェクト</legend>
+<p id="mcpPermissionHint">表示中のプロジェクトを含む1〜16件を対象にし、各プロジェクトで1つ以上の機能を許可してください。</p>
+<p id="mcpPermissionLoadStatus" role="status" tabindex="-1"></p>
+<button type="button" id="retryMcpPermissions" hidden>対象プロジェクトを再取得</button>
+<div id="mcpPermissionEditor" hidden>
+<dl class="mcpPermissionLevels">
+<div><dt translate="no">Read</dt><dd>情報を閲覧します。</dd></div>
+<div><dt translate="no">Write</dt><dd>情報を登録・更新します。</dd></div>
+<div><dt translate="no">Manage</dt><dd>設定などの管理操作を行います。</dd></div>
+</dl>
+<p>上位の権限には同じ機能の下位の権限を含みます。公開・承認はそれぞれ別に選択してください。</p>
+<p>本人の権限と外部AIへの送信設定は引き続き適用されます。</p>
+<div class="mcpPermissionFilters">
+<label>プロジェクト名または ID で絞り込む<input id="mcpPermissionFilter" type="search" autocomplete="off" aria-controls="mcpPermissionProjects"></label>
+<label>機能を検索<input id="mcpPermissionQuery" type="search" autocomplete="off" aria-controls="mcpPermissionProjects"></label>
+</div>
+<div class="mcpPermissionJump">
+<span id="mcpPermissionCount" role="status"></span>
+<button id="reviewMcpSelection" type="button">付与予定の権限を確認</button>
+</div>
+<p id="mcpPermissionFilterStatus" role="status" hidden>一致するプロジェクトはありません。</p>
+<div id="mcpPermissionProjects"></div>
+</div>
+</fieldset>
+<section id="mcpPermissionReview" aria-labelledby="mcpPermissionReviewTitle" hidden>
+<h3 id="mcpPermissionReviewTitle" tabindex="-1">付与予定の権限</h3>
+<p id="mcpPermissionStatus" role="status"></p>
+<ul id="mcpPermissionPreview"></ul>
+</section>
+<button type="submit" class="primary" id="issueMcpPermissionClient" disabled>MCP キーを発行</button>
+</form>
+</details>
 <section id="newKey" hidden>
 <label>連携キー（60秒間だけ表示）<input readonly id="issuedKey" aria-describedby="issuedKeyScopes issuedKeyExpiry issuedKeyExpiryWarning" autocomplete="off" spellcheck="false"></label>
 <p>安全な保管先にコピーしてください。チャットや課題に貼らないでください。</p>
@@ -1095,6 +1151,7 @@
 <script src="/protection.js"></script>
 <script src="/devices.js"></script>
 <script src="/clients.js"></script>
+<script src="/mcp-permissions.js"></script>
 <script src="/agent-members.js"></script>
 <script src="/journal.js"></script>
 <script src="/recipes.js"></script>

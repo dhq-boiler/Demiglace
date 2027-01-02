@@ -49,12 +49,13 @@ sealed partial class Store
         return result;
     }
 
-    public object IssueMcpGroup(Guid current,Human actor,McpProjectRequest input)
+    public object IssueMcpGroup(Guid current,Human actor,McpProjectRequest input,bool features=false)
     {
-        Require(current,actor.Id,"read");
-        if(input.Projects is not {Length:>=2 and <=16} grants ||
-            grants.Any(g=>g==null || g.Project==Guid.Empty || g.Scopes is not {Length:>=1 and <=3} ||
-                !g.Scopes.Contains("read") || g.Scopes.Any(s=>s is not ("read" or "run" or "evidence"))) ||
+        if(features)McpOwner(current,actor.Id); else Require(current,actor.Id,"read");
+        bool ValidScopes(string[] scopes)=>features ? McpFeature.Valid(scopes) :
+            scopes is {Length:>=1 and <=3} && scopes.Contains("read") && scopes.All(s=>s is "read" or "run" or "evidence");
+        if(input.Projects is not {Length:>=1 and <=16} grants || !features && grants.Length<2 ||
+            grants.Any(g=>g==null || g.Project==Guid.Empty || g.Scopes==null || !ValidScopes(g.Scopes)) ||
             !grants.Any(g=>g.Project==current) || grants.DistinctBy(g=>g.Project).Count()!=grants.Length)
             throw new Denied(400);
         var group=Guid.NewGuid();
@@ -69,7 +70,7 @@ sealed partial class Store
 
     public void RevokeMcpGroup(Guid project,Human actor,Guid id)
     {
-        Require(project,actor.Id,"read");
+        McpOwner(project,actor.Id);
         if(!ClientList(project,actor.Id).Items.Contains(id) || Client(id).McpGroup is not Guid group ||
             Load<McpGroup>(McpPath(group)) is not {} record || !record.Clients.Contains(id))throw new Denied(404);
         foreach(var key in record.Clients)
@@ -95,8 +96,10 @@ sealed partial class Store
             var c=Client(id);
             if(c.McpGroup!=group || !Effective(c,user))continue;
             var p=Load<Project>($"project/{c.Project}");
-            if(p==null || !p.Members.TryGetValue(user.Id,out var grant) || !grant.Allows("read") ||
-                c.Scopes.Except(McpScopes(grant)).Any() || AiControl(c.Project).Stopped)continue;
+            if(p==null || !p.Members.TryGetValue(user.Id,out var grant) || (c.FeatureKey
+                ? !McpFeature.Valid(c.Scopes,grant) || !(grant.Allows("read") || grant.Allows("audit"))
+                : !grant.Allows("read") || c.Scopes.Except(McpScopes(grant)).Any()) ||
+                AiControl(c.Project).Stopped)continue;
             targets.Add(new(c,p.Name));
         }
         if(targets.Count==0)throw new Denied(401);
