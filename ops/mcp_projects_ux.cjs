@@ -64,7 +64,7 @@ async function exercise(browser, lang, width) {
   }))
   assert(overflow.every(x=>x<=1),'overflow: '+overflow)
   await panel.scrollIntoViewIfNeeded()
-  await page.locator('#mcpClientPanel').screenshot({path:'artifacts/202-mcp/'+lang+'.png',animations:'disabled'})
+  if (!process.env.DG_TEST_UUID) await page.locator('#mcpClientPanel').screenshot({path:'artifacts/202-mcp/'+lang+'.png',animations:'disabled'})
   await page.press('#issueMcpClient','Enter')
   await page.waitForSelector('#newKey:not([hidden])')
   await ready()

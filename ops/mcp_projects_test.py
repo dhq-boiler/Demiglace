@@ -7,14 +7,14 @@ from pathlib import Path
 import ssl
 import subprocess
 import sys
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from access_test import project_api
 from integration_test import exercise_integration, failed_run, integration_client
 
 root = Path(__file__).resolve().parents[1]
 env = dict(os.environ, DEMIGLACE_PORT="0", NODE_PATH=str(root / "artifacts/ui/node_modules"))
-stack = "dgmcp" + uuid4().hex
+stack = "dgtest" + UUID(os.environ["DG_TEST_UUID"]).hex if "DG_TEST_UUID" in os.environ else "dgmcp" + uuid4().hex
 
 
 def compose(*args, failure=False, stdin=None):
