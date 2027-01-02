@@ -84,6 +84,7 @@ def exercise(folder, legacy, ui):
         issued = datetime.fromisoformat(finite["client"]["expires"]) - timedelta(minutes=minutes)
         assert before-timedelta(seconds=2) <= issued <= now()+timedelta(seconds=2)
         revoke(a, finite)
+        http(finite["token"], "/issues", expect=401)
     personal = api(a, "clients", dict(single, **forever))
     shared = group(forever)
     for issued in (personal, shared):
@@ -121,6 +122,10 @@ def exercise(folder, legacy, ui):
     assert [api(p, "clients") for p in (a, b)] == before
     bot = api(a, "clients", dict(agent, minutes=60))
     assert datetime.fromisoformat(bot["client"]["expires"]) > now()
+    disposable = api(a, "clients", dict(single, **forever))
+    revoke(a, disposable)
+    http(disposable["token"], "/issues", expect=401)
+    rpc(disposable["token"], "tools/list", expect=401)
     print("PASS G2 no implicit extension, invalid durations, agent names and dedicated scopes rejected atomically")
 
     until = (now()+timedelta(minutes=15)).replace(microsecond=0)
@@ -157,6 +162,7 @@ def exercise(folder, legacy, ui):
     revoke(a, mixed, True)
     rpc(mixed["token"], "tools/list", expect=401)
     restart()
+    http(disposable["token"], "/issues", expect=401)
     http(old_single["token"], "/issues")
     http(personal["token"], "/issues")
     assert listed(capped["token"]) == targets
