@@ -119,14 +119,21 @@ sealed class GitHubJob(Guid project,Guid actor,Guid? issue,GitHubLink link,GitHu
 
     public async Task ExecuteAsync(HttpContext c)
     {
+        var (status,result)=await Run(db=>BrowserSession.Authenticate(c,db));
+        c.Response.StatusCode=status;
+        if(status==200)await c.Response.WriteAsJsonAsync(result);
+    }
+
+    internal async Task<(int Status,object? Result)> Run(Func<Store,Human> User,Action<Store,int>? audit=null)
+    {
         var state="failed";
         var status=502;
         object? result=null;
         using var timeout=new CancellationTokenSource(TimeSpan.FromSeconds(7));
         var token=timeout.Token;
-        Human User(Store db)=>BrowserSession.Authenticate(c,db);
         try
         {
+            if(audit!=null)await Transaction(db=>User(db));
             using var get=Request(HttpMethod.Get);
             using var response=await Client.SendAsync(get,token);
             if(response.StatusCode!=System.Net.HttpStatusCode.OK)throw new Denied(502);
@@ -191,7 +198,11 @@ sealed class GitHubJob(Guid project,Guid actor,Guid? issue,GitHubLink link,GitHu
             try{await Transaction(db=>{db.FinishGit(project,actor,issue,link,post,state);return true;});}
             catch(Exception){status=503;}
         }
-        c.Response.StatusCode=status;
-        if(status==200)await c.Response.WriteAsJsonAsync(result);
+        if(audit!=null)
+        {
+            try{await Transaction(db=>{audit(db,status);return true;});}
+            catch(Exception){status=503;}
+        }
+        return (status,result);
     }
 }

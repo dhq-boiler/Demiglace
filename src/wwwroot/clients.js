@@ -2,6 +2,7 @@
 const clientsPath=()=>'/'+selected+'/clients'
 let hideKey
 let controlVersion=null
+let auditClients=false
 let clientsGeneration=0
 let keyGeneration=0
 let mcpProjectRequest
@@ -41,16 +42,18 @@ function displayControl(data){
   el('automationAction').textContent=stopped?dgText('受付を再開'):dgText('緊急停止')
   el('automationAction').classList.toggle('danger',!stopped)
   el('clientForm').hidden=stopped
-  el('mcpClientPanel').hidden=stopped||el('clients').hidden
+  el('mcpPermissionPanel').hidden=el('mcpClientPanel').hidden=stopped||el('clients').hidden
   if(stopped){
     clientsGeneration++
     forgetKey()
     resetClientChoices()
     resetMcpClients()
+    resetMcpPermissions()
     el('clientList').replaceChildren()
   }
 }
 async function refreshControl(){
+  if(auditClients)return listClients()
   const project=selected
   const current=clientContext()
   const data=await api('/'+project+'/automation')
@@ -91,11 +94,14 @@ function initClients(roles=[]){
   el('pendingReplays').hidden=true
   el('automationPanel').hidden=true
   el('automationAction').hidden=!roles.includes('manage')
-  el('clientForm').hidden=false
+  auditClients=roles.includes('audit')
+  el('clientForm').hidden=auditClients
   resetMcpClients()
+  resetMcpPermissions()
   el('clients').open=false
-  el('clients').hidden=!roles.some(role=>['read','write','run','approve'].includes(role))
-  el('mcpClientPanel').hidden=el('clients').hidden
+  el('clients').hidden=!auditClients&&!roles.some(role=>['read','write','run','approve'].includes(role))
+  el('mcpClientPanel').hidden=auditClients||el('clients').hidden
+  el('mcpPermissionPanel').hidden=el('clients').hidden
   el('clientAgent').replaceChildren(new Option(dgText('通常の連携'),''))
   el('agentLimits').textContent=''
   for(const opt of el('clientMode').options)opt.disabled=['govern','impact','inspect','translate','explain','dispatch','handoff','triage'].includes(opt.value)
@@ -167,6 +173,7 @@ el('clients').ontoggle=()=>{
     forgetKey()
     resetClientChoices()
     resetMcpClients()
+    resetMcpPermissions()
   }else if(selected)run(refreshControl)
 }
 el('dismissKey').onclick=forgetKey
@@ -174,7 +181,7 @@ el('issuedKey').onclick=()=>el('issuedKey').select()
 const scopeLabels={triage:dgText('初回タグ設定専用'),handoff:dgText('担当変更専用'),translate:dgText('翻訳専用'),inspect:dgText('要件インスペクション専用'),dispatch:dgText('担当課題の自動着手専用'),explain:dgText('コードの説明専用'),impact:dgText('文書の影響分析専用'),govern:dgText('統治案件の担当操作'),read:dgText('課題閲覧'),run:dgText('再生・取消'),evidence:dgText('機密ログ登録'),observe:dgText('1実行の観測のみ')}
 const clientPermissions={read:dgText('閲覧'),run:dgText('再現実行'),evidence:dgText('証跡登録')}
 function clientScopeSummary(scopes){
-  return scopes.map(scope=>clientPermissions[scope]||scopeLabels[scope]).join(document.documentElement.lang==='en'?', ':'・')
+  return scopes.map(scope=>clientPermissions[scope]||scopeLabels[scope]||scope).join(document.documentElement.lang==='en'?', ':'・')
 }
 async function listClients(){
   const current=clientContext(), path=clientsPath()
@@ -184,8 +191,12 @@ async function listClients(){
   el('clientList').replaceChildren()
   if(!clients.length)el('clientList').textContent=dgText('有効な連携キーはありません。')
   for(const client of clients){
-    const detail=clientScopeSummary(client.scopes)
+    const detail=client.features?client.scopes.map(scope=>{
+      const [id,level]=scope.split(':'), feature=client.features.find(f=>f.id===id)
+      return (feature?.[document.documentElement.lang==='en'?'en':'ja']||id)+' '+(mcpPermissionLevels[level]||level)
+    }).join(document.documentElement.lang==='en'?', ':'・'):clientScopeSummary(client.scopes)
     const grouped=!!client.mcpGroup
+    const granular=grouped&&client.scopes.some(scope=>scope.includes(':'))
     const identity=client.name+dgText(' ／ キー ID ')+(client.mcpGroup||client.id)
     const revoke=(all=false)=>run(async()=>{
       if(!current())return
@@ -211,7 +222,7 @@ async function listClients(){
     const expiry=client.expires===null?' ／ '+clientExpiryLabel(client.expires):dgText(' ／ 期限 ')+clientExpiryLabel(client.expires)
     const entry=row('clientList',(client.agentName?'AI　':'')+identity+' ／ '+detail+expiry+
       (client.scopes.some(x=>x==='handoff'||x==='triage')?dgText(' ／ 課題 ')+client.issue:'')+(client.run?dgText(' ／ 実行 ')+client.run:'')+
-      (grouped?' ／ '+dgText('複数プロジェクト（MCP専用）'):''),...actions)
+      (grouped?' ／ '+dgText(granular?'機能別の権限（MCP専用）':'複数プロジェクト（MCP専用）'):''),...actions)
     entry.dataset.client=client.id
     if(client.expires===null){
       const warning=document.createElement('small')
@@ -241,11 +252,19 @@ form('clientForm',async()=>{
   }
   return issueClient(clientsPath(),body)
 })
-async function issueClient(path,body){
+async function issueClient(path,body,{panel,onIssued}={}){
   forgetKey()
   const current=clientContext(), generation=keyGeneration
-  const issued=await api(path,'POST',body)
-  if(!current()||generation!==keyGeneration||!el('clients').open||(body.projects&&!el('mcpClientPanel').open))return
+  const active=()=>current()&&generation===keyGeneration&&el('clients').open&&(!panel||panel.open&&!panel.hidden)
+  let issued
+  try{
+    issued=await api(path,'POST',body)
+  }catch(error){
+    if(active())throw error
+    return
+  }
+  if(!active())return
+  if(onIssued)onIssued()
   if(!body.projects){
     resetClientChoices()
     if(issued.client.scopes.includes('read')){
@@ -253,9 +272,6 @@ async function issueClient(path,body){
       scopes.textContent=dgText('許可した操作　{actions}').replace('{actions}',clientScopeSummary(issued.client.scopes))
       scopes.hidden=false
     }
-  }else if(body.noExpiry){
-    el('mcpClientNoExpiry').checked=false
-    updateClientExpiry('mcpClient',true)
   }
   el('issuedKey').value=issued.token
   const {expires}=issued.client
@@ -269,7 +285,7 @@ async function issueClient(path,body){
   el('issuedKey').select()
   hideKey=setTimeout(forgetKey,60000)
   await listClients()
-  if(current()&&generation===keyGeneration){
+  if(active()){
     nextFocus=el('issuedKey')
     return dgText('発行しました。キーの表示は今回限りです。')
   }
@@ -378,5 +394,9 @@ form('mcpClientForm',async()=>{
   }))
   return issueClient(clientsPath()+'/mcp-projects',{
     name:el('mcpClientName').value,...clientValidity('mcpClient',true),projects
-  })
+  },{panel:el('mcpClientPanel'),onIssued:()=>{
+    if(!el('mcpClientNoExpiry').checked)return
+    el('mcpClientNoExpiry').checked=false
+    updateClientExpiry('mcpClient',true)
+  }})
 })

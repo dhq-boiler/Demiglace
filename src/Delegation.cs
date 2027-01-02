@@ -8,10 +8,16 @@ record ClientKey(Guid Id,Guid Project,Guid Owner,string Account,string Name,stri
     Guid? Issue=null,string? Model=null,string? AgentName=null,int? HandoffRevision=null,Guid? ModerationTerm=null,
     int? TriageRevision=null,Guid? McpGroup=null)
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool FeatureKey => McpGroup!=null && Scopes.Any(s=>s.Contains(':'));
+
     // Keep the stored deadline non-nullable so a missing legacy field still expires by default.
     public DateTimeOffset? Expiration()=>Expires==DateTimeOffset.MaxValue?null:Expires;
 
-    public object Summary()=>McpGroup==null
+    public object Summary()=>FeatureKey
+        ? new {Id, Name, Scopes, Expires=Expiration(), Batch, Run, Revoked, Issue, Model, AgentName, McpGroup,
+            features = Scopes.Select(s=>McpFeature.ById[s.Split(':')[0]]).Select(f=>new {f.Id,f.Ja,f.En}).ToArray()}
+        : McpGroup==null
         ? new {Id,Name,Scopes,Expires=Expiration(),Batch,Run,Revoked,Issue,Model,AgentName}
         : new {Id,Name,Scopes,Expires=Expiration(),Batch,Run,Revoked,Issue,Model,AgentName,McpGroup};
 }
@@ -35,8 +41,18 @@ sealed partial class Store
 
     ClientKey CreateClient(Guid project,Human actor,ClientRequest input,Guid key,string digest,Guid? group)
     {
-        var grant=Require(project,actor.Id,"read").Members[actor.Id];
+        bool features=group!=null && input.Scopes.Any(s=>s?.Contains(':')==true);
+        var grant=features?McpOwner(project,actor.Id):Require(project,actor.Id,"read").Members[actor.Id];
         if(AiControl(project).Stopped)throw new Denied(409);
+        if(features)
+        {
+            if(!ValidName(input.Name??"") || !McpFeature.Valid(input.Scopes) ||
+                (input.NoExpiry ? input.Minutes!=null : input.Minutes is null or <1 or >1440)) throw new Denied(400);
+            if(!McpFeature.Valid(input.Scopes,grant) || input.AgentName!=null ||
+                Agents(project).Policies?.Any(r=>r.Agent==new IssueAgent(actor.Id,input.Name!))==true)
+                throw new Denied(403);
+            return SaveClient(project,actor,input,key,digest,group,grant,null,null,null);
+        }
         if(!ValidName(input.Name??"") ||
             input.Scopes is not {Length:>0 and <=3} ||
             input.Scopes.Except(["read","run","evidence","observe","govern","impact","explain","inspect","translate","dispatch","handoff","moderate","triage"]).Any() ||
@@ -106,6 +122,12 @@ sealed partial class Store
         else if(moderation==null && triageRevision==null && (input.Batch!=null || input.Run!=null || !input.Scopes.Contains("read"))) throw new Denied(400);
         if((input.Scopes.Contains("run") && !grant.Allows("run")) ||
            (input.Scopes.Contains("evidence") && !grant.Allows("write"))) throw new Denied(403);
+        return SaveClient(project,actor,input,key,digest,group,grant,handoffRevision,moderation,triageRevision);
+    }
+
+    ClientKey SaveClient(Guid project,Human actor,ClientRequest input,Guid key,string digest,Guid? group,
+        Grant grant,int? handoffRevision,Guid? moderation,int? triageRevision)
+    {
         var expires=input.NoExpiry?DateTimeOffset.MaxValue:DateTimeOffset.UtcNow.AddMinutes(input.Minutes.GetValueOrDefault());
         if(grant.Until is {} until && expires>until) expires=until;
         var ids=ClientList(project,actor.Id);
@@ -122,7 +144,7 @@ sealed partial class Store
 
     public object Clients(Guid project,Human actor)
     {
-        Require(project,actor.Id,"read");
+        McpOwner(project,actor.Id);
         return ClientList(project,actor.Id).Items.Select(Client)
             .Where(c=>Effective(c,actor)).Select(c=>c.Summary()).ToArray();
     }
@@ -132,7 +154,7 @@ sealed partial class Store
 
     public void RevokeClient(Guid project,Human actor,Guid id)
     {
-        Require(project,actor.Id,"read");
+        McpOwner(project,actor.Id);
         if(!ClientList(project,actor.Id).Items.Contains(id)) throw new Denied(404);
         Invalidate(Client(id),actor.Id);
     }
@@ -184,6 +206,9 @@ static partial class AccessApi
         group.MapPost("/{id:guid}/automation",(HttpContext c,Guid id,AutomationChange change)=>
             Results.Ok(Db(c).ChangeControl(id,Actor(c),change)));
         var routes=group.MapGroup("/{id:guid}/clients");
+        routes.MapGet("/mcp-permissions",(HttpContext c,Guid id)=>Results.Ok(Db(c).McpPermissionOptions(id,Actor(c))));
+        routes.MapPost("/mcp-permissions",(HttpContext c,Guid id,System.Text.Json.JsonElement input)=>
+            Results.Ok(Db(c).IssueMcpPermissions(id,Actor(c),input)));
         routes.MapGet("/mcp-projects",(HttpContext c,Guid id)=>Results.Ok(Db(c).McpProjects(id,Actor(c))));
         routes.MapPost("/mcp-projects",(HttpContext c,Guid id,McpProjectRequest input)=>
             Results.Ok(Db(c).IssueMcpGroup(id,Actor(c),input)));

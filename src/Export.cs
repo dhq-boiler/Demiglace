@@ -30,7 +30,7 @@ static partial class AccessApi
         };
     }
 
-    static string Report(IssueDetail detail)
+    internal static string Report(IssueDetail detail)
     {
         var issue = detail.Item;
         var f = issue.Fields;

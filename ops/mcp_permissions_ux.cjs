@@ -1,0 +1,185 @@
+'use strict'
+const assert = require('node:assert/strict')
+const {chromium} = require('playwright-core')
+const {port,key,a,b,owner,auditor} = JSON.parse(require('node:fs').readFileSync(0,'utf8'))
+assert.match(port,/^\d+$/)
+const site='https://127.0.0.1:'+port
+
+async function projectList(page, token, expect=200){
+  const response=await page.request.post(site+'/mcp',{headers:{
+    Authorization:'Bearer '+token, Accept:'application/json, text/event-stream',
+    'MCP-Protocol-Version':'2025-06-18'
+  },data:{jsonrpc:'2.0',method:'tools/call',id:1,params:{name:'list_projects',arguments:{}}}})
+  assert.equal(response.status(),expect)
+  if(expect===200){
+    const text=await response.text()
+    const msg=JSON.parse(text.split('\n').find(x=>x.startsWith('data: '))?.slice(6)??text)
+    assert(!msg.result.isError)
+    return JSON.parse(msg.result.content[0].text).projects.map(p=>({project:p.id,scopes:p.scopes}))
+  }
+}
+
+async function exercise(browser,lang,width,manager){
+  const page=await browser.newPage({ignoreHTTPSErrors:true,locale:lang,viewport:{width,height:880},
+    colorScheme:lang==='ja'?'light':'dark',reducedMotion:width<600?'reduce':'no-preference'})
+  page.setDefaultTimeout(12000)
+  const errors=[],bodies=[]
+  page.on('pageerror',e=>errors.push(e.name))
+  page.on('dialog',dialog=>dialog.accept())
+  page.on('request',request=>{
+    const url=new URL(request.url())
+    if(url.protocol==='https:'&&url.origin!==site)errors.push('external request')
+    if(request.method()==='POST'&&url.pathname.endsWith('/clients/mcp-permissions'))bodies.push(request.postDataJSON())
+  })
+  await page.addInitScript(l=>localStorage.setItem('demiglace.language',l),lang)
+  await page.goto(site+'/projects/'+a+'/clients/')
+  await page.fill('#key',manager?owner:key)
+  await page.press('#key','Enter')
+  const ready=()=>page.waitForSelector('#home:not([inert]):not(.loadingProject)')
+  await ready()
+  const panel=page.locator('#mcpPermissionPanel > summary')
+  await panel.waitFor()
+  assert.equal((await panel.innerText()).trim(),lang==='ja'?'機能別の権限（MCP専用）':'Feature permissions (MCP only)')
+  const route='**/clients/mcp-permissions'
+  await page.route(route,r=>r.fulfill({status:503,body:'{}'}),{times:1})
+  await panel.press('Enter')
+  await page.locator('#retryMcpPermissions').waitFor()
+  await page.press('#retryMcpPermissions','Enter')
+  const row=id=>page.locator('#mcpPermissionProjects [data-project="'+id+'"]')
+  const pick=id=>row(id).locator('[name=mcpPermissionProject]')
+  const grant=(id,feature)=>row(id).locator('select[data-feature="'+feature+'"]')
+  const preview=id=>page.locator('#mcpPermissionPreview [data-project="'+id+'"]')
+  const query=page.locator('#mcpPermissionQuery'), filter=page.locator('#mcpPermissionFilter')
+  const issue=page.locator('#issueMcpPermissionClient')
+  await grant(a,'issues').waitFor()
+  assert(await pick(a).isChecked()&&await pick(a).isDisabled())
+  assert(!await pick(b).isChecked())
+  assert(await issue.isDisabled())
+  assert(await row(a).locator('select').evaluateAll(selects=>selects.length>8&&selects.every(s=>s.value===''&&s.labels.length&&s.getAttribute('aria-describedby'))))
+  assert.equal(await grant(a,'issues').locator('option').first().innerText(),lang==='ja'?'許可なし':'No access')
+  assert.equal(await grant(a,'members').count(),manager?1:0)
+  assert.equal(await grant(a,'approvals').locator('[value=write]').count(),manager?1:0)
+  const name='feature-'+lang+width
+  await page.fill('#mcpPermissionName',name)
+  await query.fill(lang==='ja'?'課題':'ISSUES')
+  await query.press('Enter')
+  assert.equal(bodies.length,0)
+  assert(await grant(a,'issues').isVisible()&&!await grant(a,'tags').isVisible())
+  await grant(a,'issues').press('End')
+  assert.equal(await grant(a,'issues').inputValue(),'write')
+  const permissions=['issues:write']
+  if(manager){
+    await query.fill('approval')
+    await grant(a,'approvals').selectOption('write')
+    await query.fill('publication')
+    assert.equal(await grant(a,'publication').inputValue(),'')
+    await grant(a,'publication').selectOption('manage')
+    permissions.push('approvals:write','publication:manage')
+  }
+  assert(await issue.isEnabled())
+  await query.fill('no-such-feature')
+  assert(await row(a).locator('.mcpPermissionNone').isVisible())
+  assert((await preview(a).innerText()).includes('Write'))
+  await query.fill('')
+  await filter.fill(b)
+  assert(!await row(a).isVisible())
+  await pick(b).press('Space')
+  assert(await issue.isDisabled())
+  if(!manager)assert.deepEqual(await grant(b,'issues').locator('option').evaluateAll(r=>r.map(x=>x.value)),['','read'])
+  await grant(b,'issues').selectOption('read')
+  assert(await issue.isEnabled())
+  assert.equal(await preview(a).locator('li').count(),permissions.length)
+  await pick(b).press('Space')
+  await pick(b).press('Space')
+  assert.equal(await grant(b,'issues').inputValue(),'')
+  assert(await issue.isDisabled())
+  const projects=[{project:a,scopes:permissions}]
+  if(manager){
+    await pick(b).press('Space')
+    await page.press('#mcpPermissionNoExpiry','Space')
+    assert(await page.isHidden('#mcpPermissionDuration'))
+  }else{
+    await grant(b,'issues').selectOption('read')
+    projects.push({project:b,scopes:['issues:read']})
+  }
+  await filter.fill(a)
+  await query.fill(manager?'publication':'issue')
+  await grant(a,manager?'publication':'issues').scrollIntoViewIfNeeded()
+  assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1))
+  assert(await page.locator('#mcpPermissionPanel').evaluate(el=>el.scrollWidth<=el.clientWidth+1))
+  assert.equal(await row(a).evaluate(el=>getComputedStyle(el).transitionDuration==='0s'),width<600)
+  if(process.env.DG_205_SHOTS==='1'){
+    await page.locator('#mcpPermissionEditor').screenshot({path:'artifacts/205-permissions/feature-'+lang+width+'.png',animations:'disabled'})
+  }
+  await page.press('#reviewMcpSelection','Enter')
+  assert.equal(await page.evaluate(()=>document.activeElement.id),'mcpPermissionReviewTitle')
+  await issue.press('Enter')
+  await page.waitForSelector('#newKey:not([hidden])')
+  await ready()
+  assert.deepEqual(bodies,[{name,...(manager?{noExpiry:true}:{minutes:60}),projects}])
+  const token=await page.inputValue('#issuedKey')
+  assert(token.startsWith('dg2.'))
+  assert.deepEqual(await projectList(page,token),projects)
+  assert.equal(await grant(a,'issues').inputValue(),'')
+  assert(!await pick(b).isChecked())
+  assert(await issue.isDisabled())
+  await page.click('#dismissKey')
+  assert.equal(await page.inputValue('#issuedKey'),'')
+  const entry=page.locator('#clientList [data-client]').filter({hasText:name})
+  const text=await entry.innerText()
+  assert(!text.includes('dg2.')&&text.includes(lang==='ja'?'課題 Write':'Issues Write'))
+  assert.equal(await entry.locator('[data-revoke]').count(),2)
+  await entry.locator('[data-revoke=group]').press('Enter')
+  await entry.waitFor({state:'detached'})
+  await ready()
+  await projectList(page,token,401)
+  await panel.press('Enter')
+  await page.waitForSelector('#mcpPermissionForm',{state:'hidden'})
+  assert.deepEqual(errors,[])
+  await page.close()
+  console.log('PASS G5',lang,width,manager?'manager':'developer','filters, keyboard, retry, issue, MCP and revoke')
+}
+
+async function auditAccess(browser){
+  const page=await browser.newPage({ignoreHTTPSErrors:true,locale:'ja',viewport:{width:390,height:820}})
+  page.setDefaultTimeout(12000)
+  const errors=[]
+  page.on('pageerror',e=>errors.push(e.name))
+  page.on('dialog',dialog=>dialog.accept())
+  await page.goto(site+'/projects/'+a+'/clients/')
+  await page.fill('#key',auditor)
+  await page.press('#key','Enter')
+  await page.waitForSelector('#home:not([inert]):not(.loadingProject)')
+  await page.waitForSelector('#viewReader:not([hidden])')
+  if(!await page.isVisible('#mcpPermissionPanel > summary'))await page.press('#clients > summary','Enter')
+  for(const selector of ['#clientForm','#mcpClientPanel','#automationPanel'])assert(!await page.isVisible(selector))
+  await page.press('#mcpPermissionPanel > summary','Enter')
+  const selector='#mcpPermissionProjects [data-project="'+a+'"] select'
+  await page.waitForSelector(selector)
+  assert.equal(await page.locator(selector).count(),1)
+  assert.equal(await page.getAttribute(selector,'data-feature'),'audit')
+  await page.fill('#mcpPermissionName','audit-client')
+  await page.selectOption(selector,'read')
+  await page.press('#issueMcpPermissionClient','Enter')
+  await page.waitForSelector('#issuedKey')
+  const token=await page.inputValue('#issuedKey')
+  assert.deepEqual(await projectList(page,token),[{project:a,scopes:['audit:read']}])
+  await page.click('#dismissKey')
+  await page.click('#clientList [data-revoke=project]')
+  await page.waitForSelector('#clientList [data-revoke=project]',{state:'detached'})
+  await projectList(page,token,401)
+  assert.deepEqual(errors,[])
+  await page.close()
+  console.log('PASS G5 audit only, reader preserved, no legacy form or automation actions')
+}
+
+;(async()=>{
+  const browser=await chromium.launch({channel:'chrome'})
+  try{
+    await exercise(browser,'ja',1360,true)
+    await exercise(browser,'en',360,false)
+    await exercise(browser,'ja',320,false)
+    await exercise(browser,'en',1280,true)
+    await auditAccess(browser)
+  }finally{await browser.close()}
+})().catch(error=>{console.error(error);process.exitCode=1})

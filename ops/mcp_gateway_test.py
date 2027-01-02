@@ -1,4 +1,4 @@
-"""#202. Isolated TLS gateway with real, disposable project keys and no cloud access."""
+"""#202, #205. Isolated TLS gateway with real, disposable project keys and no cloud access."""
 import json
 import os
 from pathlib import Path
@@ -36,6 +36,11 @@ def exercise(folder):
         name="multi", minutes=20, projects=[dict(project=project, scopes=["read", "run"]),
                                           dict(project=sibling, scopes=["read"])]))
     token = group["token"]
+    lifetime = dict(noExpiry=True) if os.environ.get("DG_MCP_GATEWAY_NO_EXPIRY") == "1" else dict(minutes=20)
+    feature = call(owner, clients + "/mcp-permissions", "POST", dict(
+        name="per-feature", **lifetime, projects=[dict(project=project, scopes=["issues:read"]),
+                                                  dict(project=sibling, scopes=["comments:write"])]))
+    restricted = feature["token"]
     for p, title in [(project, "FIRST"), (sibling, "SECOND"), (other, "HIDDEN")]:
         call(owner, f"/{p}/issues", "POST", dict(fields=dict(title=title)))
     front = proxy(folder, ca, posting=True)
@@ -77,7 +82,7 @@ def exercise(folder):
         with response:
             assert response.status == status, (path, method, response.status, status)
             data = response.read()
-            assert all(value.encode() not in data for value in [token, old, owner])
+            assert all(value.encode() not in data for value in [token, old, owner, restricted])
             return data
 
     for invalid in (None, owner, "wrong", token[:-1], token + "0", token[:-1] + ("0" if token[-1] != "0" else "1")):
@@ -96,6 +101,18 @@ def exercise(folder):
     tool(token, "list_issues", dict(project=other), 404)
     tool(token, "request_replay", dict(project=sibling), 403)
     print("PASS G2 legacy MCP, scoped project list, project requirement and per-project restrictions")
+    grants = tool(restricted, "list_projects", {})["projects"]
+    assert {p["id"]: p["scopes"] for p in grants} == {project: ["issues:read"], sibling: ["comments:write"]}
+    assert all((p["expires"] is None) == bool(lifetime.get("noExpiry")) for p in grants)
+    page = tool(restricted, "project_read", dict(project=project, operation="list_issues"))
+    assert [i["title"] for i in page["items"]] == ["FIRST"]
+    tool(restricted, "project_read", dict(project=sibling, operation="list_issues"), 403)
+    tool(restricted, "project_read", dict(project=other, operation="list_issues"), 404)
+    tool(restricted, "project_manage", dict(project=project, operation="get_members"), 403)
+    tool(restricted, "list_issues", dict(project=project), 403)
+    request("/mcp", "POST", 403, restricted, {"Origin": "https://example.invalid"})
+    call(owner, clients + "/" + feature["client"]["id"], "DELETE", expect=204)
+    assert [p["id"] for p in tool(restricted, "list_projects", {})["projects"]] == [sibling]
     for method in ("GET", "DELETE", "OPTIONS", "HEAD"):
         request("/mcp", method, 405, token)
     for path in ("/mcp/", "/mcp?arg=1", "/MCP"):
@@ -109,6 +126,7 @@ def exercise(folder):
     tool(token, "list_issues", dict(project=project), 404)
     call(owner, f"/{sibling}/automation", "POST", dict(revision=0, action="stop"))
     rpc(token, "tools/list", expect=401)
+    rpc(restricted, "tools/list", expect=401)
     print("PASS G4 local revocation and emergency stop enforced at the public endpoint")
     assert b"FIRST" not in request("/", "GET", 200, headers={"Accept": "text/html"})
     for path in ("/members.html", "/projects/", "/api/projects", "/api/integration/issues",

@@ -478,7 +478,7 @@ async function refreshProject(id,duty,strict=false){
   el('admin').hidden = true
   el('panel').hidden = false
   initClients(dutyRoles)
-  if(!el("clients").hidden){
+  if(!el("clients").hidden&&!dutyRoles.includes('audit')){
     await loadMyAgents()
     if(dutyRoles.includes('read'))await refreshControl()
   }

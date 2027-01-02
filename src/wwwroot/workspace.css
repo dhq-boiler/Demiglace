@@ -68,6 +68,48 @@ html[lang="ja"] #sessionPending [lang="en"],html[lang="en"] #sessionPending [lan
 .mcpProjectChoice input{flex:none}
 .mcpProjectPermissions{margin:.35rem 0 0}
 .mcpProjectPermissions:disabled{opacity:.65}
+#mcpPermissionPanel{margin:1rem 0}
+#mcpPermissionForm :is(input,select,button){scroll-margin-block:5rem 1rem}
+#mcpPermissionForm>fieldset{display:block}
+#mcpPermissionEditor{display:grid;gap:.45rem}
+#mcpPermissionEditor>p{margin:0}
+#mcpPermissionLoadStatus:empty{display:none}
+#mcpPermissionForm{min-width:0;overflow-wrap:anywhere}
+.mcpPermissionFilters{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(16rem,100%),1fr));gap:.6rem}
+.mcpPermissionFilters label{display:grid;align-content:end;gap:.25rem;min-width:0}
+.mcpPermissionFilters input{width:100%;min-width:0}
+.mcpPermissionJump{display:flex;align-items:center;justify-content:space-between;gap:.45rem;flex-wrap:wrap}
+.mcpPermissionJump span,.mcpPermissionNone{color:var(--muted)}
+#mcpPermissionReviewTitle{scroll-margin-top:6rem}
+.mcpPermissionFeature:has(select option:checked:not([value=""])) label{color:var(--teal)}
+#mcpPermissionFilterStatus{margin:.25rem 0}
+.mcpPermissionLevels{display:flex;flex-wrap:wrap;gap:.5rem 1rem;margin:0 0 .65rem}
+.mcpPermissionLevels dt{font-weight:650}
+.mcpPermissionLevels dd{margin:0;color:var(--muted)}
+#mcpPermissionProjects{display:grid;gap:.65rem;margin:.4rem 0}
+.mcpPermissionChoice{display:block;min-width:0;margin:0;padding:.6rem .8rem .8rem;border:1px solid var(--line);border-radius:.65rem;overflow-wrap:anywhere}
+.mcpPermissionChoice:has([name=mcpPermissionProject]:checked){border-color:var(--teal)}
+.mcpPermissionChoice>legend{max-width:100%;padding:0 .3rem;font-weight:650}
+.mcpPermissionChoice>code{display:block;margin-bottom:.35rem;font-size:.8rem;color:var(--muted)}
+.mcpPermissionInclude{display:flex;align-items:baseline;gap:.55rem}
+.mcpPermissionInclude>input{flex:none}
+.mcpPermissionFeatures{display:grid;gap:.55rem;margin-top:.65rem}
+.mcpPermissionFeature{display:grid;grid-template-columns:minmax(0,1fr) minmax(8rem,12rem);align-items:start;gap:.25rem .75rem;border-top:1px solid var(--line);padding-top:.55rem}
+.mcpPermissionFeature label{font-weight:600}
+.mcpPermissionFeature small{grid-column:1;color:var(--muted)}
+.mcpPermissionFeature select{grid-column:2;grid-row:1 / span 2;min-width:0;width:100%;margin:0}
+#mcpPermissionReview{margin:.8rem 0 1rem;padding:.65rem .8rem;border:1px solid var(--line);border-radius:.65rem;overflow-wrap:anywhere}
+#mcpPermissionReview h3,#mcpPermissionStatus{margin:0 0 .35rem}
+#mcpPermissionPreview,#mcpPermissionPreview ul{padding-inline-start:1.2rem;margin:.35rem 0}
+#mcpPermissionPreview>li+li{margin-top:.45rem}
+@media(max-width:36rem){
+  #mcpPermissionForm .recipeGrid,.mcpPermissionFeature{grid-template-columns:minmax(0,1fr)}
+  .mcpPermissionFeature select{grid-column:1;grid-row:auto;max-width:12rem}
+}
+@media(prefers-reduced-motion:no-preference){
+  #mcpPermissionPanel[open]>form,.mcpPermissionFeatures:not([hidden]){animation:reveal .16s ease-out}
+  .mcpPermissionChoice{transition:border-color .16s ease-out}
+}
 #clientList .item:has([data-revoke]){display:flex;flex-wrap:wrap;gap:.5rem}
 #clientList .item:has([data-revoke])>span{flex-basis:100%}
 @media(max-width:36rem){#mcpClientForm .recipeGrid{grid-template-columns:minmax(0,1fr)}}

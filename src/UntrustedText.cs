@@ -72,7 +72,7 @@ sealed partial class Store
     static TextAlert[] Warnings(CharterInput body)=>UntrustedText.Inspect("基本方針",body.Principles)
         .Concat(UntrustedText.Inspect("改正理由",body.Reason)).ToArray();
 
-    public object PreviewCharter(Guid id,Human actor,CharterInput input)
+    public object PreviewCharter(Guid id,Human actor,CharterInput input,bool allowConfirmation=true)
     {
         Require(id,actor.Id,"manage");
         if(input.Principles is not {Length:>0 and <=8000} || input.Reason is not {Length:>0 and <=500} ||
@@ -81,7 +81,7 @@ sealed partial class Store
         var alerts=Warnings(input);
         bool blocked=alerts.Any(x=>x.Blocked);
         Guid? confirmation=null;
-        if(alerts.Length>0 && !blocked)
+        if(allowConfirmation && alerts.Length>0 && !blocked)
         {
             confirmation=Guid.NewGuid();
             Save(CheckKey(id,actor.Id),new CharterCheck(confirmation.Value,CharterDigest(input),DateTimeOffset.UtcNow.AddMinutes(5)));

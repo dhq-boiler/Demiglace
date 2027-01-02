@@ -101,6 +101,28 @@ record Operation(string Scope,string Description,params string[] Fields)
 
 sealed partial class Store
 {
+    EvidenceReceipt IntegrationEvidence(Human user, ClientKey client, ReplayBatch b, Guid run, Guid requestId, string text)
+    {
+        var project=client.Project;
+        Require(project,user.Id,"write");
+        if(b.Project!=project) throw new Denied(404);
+        if(!b.Runs.Any(r=>r.Id==run)) throw new Denied(404);
+        var data=Encoding.UTF8.GetBytes(text);
+        var digest=Hash(data);
+        var key=$"evidence/{client.Id}/{requestId}";
+        if(Load<EvidenceReceipt>(key) is {} prior)
+        {
+            if(prior.Batch!=b.Id || prior.Run!=run || prior.Digest!=digest) throw new Denied(409);
+            return prior;
+        }
+        var file=Append(project,user,b.Issue,"run-"+run+".log",
+            new FileInput("run-"+run+".log","log",data,"log"),run);
+        var receipt=new EvidenceReceipt(file,b.Id,run,digest);
+        Save(key,receipt);
+        Log(project,user.Id,"run.evidence",run,$"{file} client {client.Id}");
+        return receipt;
+    }
+
     public object Integrate(Principal principal,string action,JsonElement input)
     {
         var (user,client)=principal;
@@ -256,26 +278,7 @@ sealed partial class Store
             return Cancel(project,b.Issue,b.Version,b.Id,user);
         }
         if(action=="register_evidence")
-        {
-            Require(project,user.Id,"write");
-            var b=Scoped(Id("batch"));
-            var run=Id("run");
-            if(!b.Runs.Any(r=>r.Id==run)) throw new Denied(404);
-            var data=Encoding.UTF8.GetBytes(Text("text",16384));
-            var digest=Hash(data);
-            var key=$"evidence/{client.Id}/{Id("requestId")}";
-            if(Load<EvidenceReceipt>(key) is {} prior)
-            {
-                if(prior.Batch!=b.Id || prior.Run!=run || prior.Digest!=digest) throw new Denied(409);
-                return prior;
-            }
-            var file=Append(project,user,b.Issue,"run-"+run+".log",
-                new FileInput("run-"+run+".log","log",data,"log"),run);
-            var receipt=new EvidenceReceipt(file,b.Id,run,digest);
-            Save(key,receipt);
-            Log(project,user.Id,"run.evidence",run,$"{file} client {client.Id}");
-            return receipt;
-        }
+            return IntegrationEvidence(user, client, Scoped(Id("batch")), Id("run"), Id("requestId"), Text("text",16384));
         var issue=Id("issue");
         if(action=="get_issue")
             return new {item=GetIssue(project,issue),github=GitData(project,issue).Links,latest=GetRecipes(project,issue,user.Id).Latest};
