@@ -1002,7 +1002,12 @@
 <dialog id="flowEditor" aria-labelledby="flowHeading">
 <div class="line"><h2 id="flowHeading">状態遷移図</h2><small id="flowVersion"></small><button type="button" id="closeFlow">閉じる</button></div>
 <p>通常の課題に適用されます。状態を2つ順に選ぶと、矢印を追加・解除できます。</p>
-<div id="flowViewport" class="flowViewport" role="region" aria-label="状態と遷移の編集" tabindex="0"><div id="flowGraph" class="flowCanvas"></div></div>
+<div class="flowOrder" role="group" aria-label="状態の表示順" aria-describedby="flowOrderHelp">
+<p id="flowOrderHelp">図で状態を選び、ボタンか、選択した状態の上で左右の矢印キーを使って移動できます。</p>
+<button type="button" id="moveFlowLeft" aria-controls="flowGraph" aria-disabled="true">← 左へ移動</button>
+<button type="button" id="moveFlowRight" aria-controls="flowGraph" aria-disabled="true">右へ移動 →</button>
+</div>
+<div id="flowViewport" class="flowViewport" role="region" aria-label="状態と遷移の編集" aria-describedby="flowOrderHelp" tabindex="0"><div id="flowGraph" class="flowCanvas"></div></div>
 <div class="line flowLegend"><span>実線　通常・承認・終了</span><span>破線　差し戻し・再開</span></div>
 <p id="flowStatus" role="status"></p>
 <section id="reviewOptions" aria-labelledby="reviewOptionsLabel">

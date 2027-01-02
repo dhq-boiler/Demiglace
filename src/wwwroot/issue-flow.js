@@ -2,6 +2,7 @@
 const baseLabels={...states}
 const flowDialog=el('flowEditor')
 let issueFlow,flowViewer,flowDraft,flowSelected,flowPeople=[],flowChanged=false
+let flowOrderAtOpen=[],flowContentChanged=false
 const flowNode=(flow,id)=>flow.nodes.find(n=>n.id===id)
 const isEnd=(flow,id)=>id==='done'||!!flowNode(flow,id)?.terminal
 function flowAction(e,flow=issueFlow){
@@ -60,6 +61,17 @@ function flowStatus(message,error=false){
   el('flowStatus').textContent=message
   el('flowStatus').classList.toggle('error',error)
 }
+function updateFlowOrderControls(){
+  const index=flowDraft.nodes.findIndex(n=>n.id===flowSelected)
+  el('moveFlowLeft').setAttribute('aria-disabled',String(index<=0))
+  el('moveFlowRight').setAttribute('aria-disabled',String(index<0||index===flowDraft.nodes.length-1))
+  for(const b of el('flowGraph').querySelectorAll('button')){
+    const selected=b.dataset.id===flowSelected
+    b.setAttribute('aria-pressed',String(selected))
+    if(selected)b.setAttribute('aria-keyshortcuts','ArrowLeft ArrowRight')
+    else b.removeAttribute('aria-keyshortcuts')
+  }
+}
 function selectFlowNode(id){
   flowSelected=id
   const n=flowDraft.nodes.find(x=>x.id===id)
@@ -71,8 +83,37 @@ function selectFlowNode(id){
   el('applyNode').textContent=n?dgText('状態を更新'):dgText('状態を追加')
   el('clearNode').hidden=!n
   el('removeNode').hidden=!n||!!baseLabels[id]
-  for(const b of el('flowGraph').querySelectorAll('button'))b.setAttribute('aria-pressed',String(b.dataset.id===id))
+  updateFlowOrderControls()
   flowStatus(n?'「'+n.label+dgText('」を選択中。遷移先を選ぶか、下の欄で編集してください。'):dgText('追加した状態は前後の状態と矢印でつないでください。'))
+}
+function moveFlowNode(direction){
+  if(!flowDraft)return
+  const {nodes}=flowDraft
+  const index=nodes.findIndex(n=>n.id===flowSelected),target=index+direction
+  if(index<0||target<0||target>=nodes.length)return
+  const graph=el('flowGraph'),viewport=el('flowViewport')
+  const restoreNodeFocus=graph.contains(document.activeElement)
+  const state=nodes[index]
+  nodes[index]=nodes[target]
+  nodes[target]=state
+  renderFlowDiagram(flowDraft,graph,el('edgeList'),flowPeople)
+  updateFlowOrderControls()
+  markFlowChanged()
+  const moved=graph.querySelector('[aria-pressed="true"]')
+  if(restoreNodeFocus)moved.focus({preventScroll:true})
+  const left=moved.offsetLeft+(moved.offsetWidth-viewport.clientWidth)/2
+  const behavior=matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'
+  viewport.scrollTo({left,behavior})
+  flowStatus(dgText('{state}を移動しました。左から{position}番目（全{total}件）。')
+    .replace('{position}',target+1).replace('{total}',nodes.length).replace('{state}',()=>dgState(state.label)))
+}
+el('moveFlowLeft').onclick=()=>moveFlowNode(-1)
+el('moveFlowRight').onclick=()=>moveFlowNode(1)
+el('flowGraph').onkeydown=event=>{
+  if(event.target.dataset.id!==flowSelected||event.altKey||event.ctrlKey||event.metaKey||event.shiftKey)return
+  if(event.key!=='ArrowLeft'&&event.key!=='ArrowRight')return
+  event.preventDefault()
+  moveFlowNode(event.key==='ArrowLeft'?-1:1)
 }
 const roleNames={approve:dgText('検証'),write:dgText('登録'),run:dgText('再現実行')}
 let editingEdge=null
@@ -197,11 +238,12 @@ function drawCompletion(){
     container.append(row)
   }
 }
-function markFlowChanged(changed){
-  flowChanged=changed
+function markFlowChanged(contentChanged=flowContentChanged){
+  flowContentChanged=contentChanged
+  flowChanged=contentChanged||flowDraft.nodes.some((n,index)=>n.id!==flowOrderAtOpen[index])
   const {revision}=flowDraft
-  el('flowVersion').textContent=dgText('第')+revision+dgText('版')+(changed?dgText(' ・ 未保存'):'')
-  el('saveFlow').disabled=!changed
+  el('flowVersion').textContent=dgText('第')+revision+dgText('版')+(flowChanged?dgText(' ・ 未保存'):'')
+  el('saveFlow').disabled=!flowChanged
 }
 function drawReviewPaths(){
   const enabled=!!flowDraft.reviewStages?.enabled
@@ -335,6 +377,7 @@ async function openFlow(){
   el('flowApprover').replaceChildren(new Option(dgText('なし（通常状態）'),''),
     ...flowPeople.map(m=>new Option(m.name,m.id)))
   flowDraft=data
+  flowOrderAtOpen=data.nodes.map(n=>n.id)
   el('flowCompletionWarning').hidden=true
   el('flowCompletion').open=false
   drawFlow()
@@ -393,21 +436,21 @@ el('saveFlow').onclick=async()=>{
   flowDialog.inert=true
   try{
     const saved=await api('/'+selected+'/issue-flow','PUT',flowDraft)
-    const settingsOnly=saved.revision===flowDraft.revision
+    const orderChanged=saved.orderRevision!==flowDraft.orderRevision
+    const rulesChanged=saved.revision!==flowDraft.revision
+    const reviewChanged=saved.reviewStages?.revision!==flowDraft.reviewStages?.revision
     flowChanged=false
     flowDialog.close()
     await run(async()=>{
-      if(settingsOnly){
-        if(page==='charter')showCharterFlow(saved)
-        if(saved.reviewStages?.revision!==issueFlow?.reviewStages?.revision){
-          if(boardRoles.some(r=>['read','write','run','approve'].includes(r)))await loadRefs()
-          return dgText('レビューの設定を保存しました。')
-        }
-        return dgText('自動遷移の設定を保存しました。')
+      if(page==='charter'){
+        if(orderChanged||rulesChanged)await loadCharterPage()
+        else showCharterFlow(saved)
       }
-      if(page==='charter')await loadCharterPage()
-      if(boardRoles.includes('read')||boardRoles.some(r=>['write','run','approve'].includes(r)))await loadRefs()
-      return dgText('状態遷移図の第')+saved.revision+dgText('版を保存しました。')
+      if((rulesChanged||reviewChanged)&&boardRoles.some(r=>['read','write','run','approve'].includes(r)))await loadRefs()
+      if(rulesChanged)return dgText('状態遷移図の第')+saved.revision+dgText('版を保存しました。')
+      if(orderChanged)return dgText('状態遷移図の変更を保存しました。')
+      if(reviewChanged)return dgText('レビューの設定を保存しました。')
+      return dgText('自動遷移の設定を保存しました。')
     })
   }catch(error){
     el('saveFlow').disabled=false

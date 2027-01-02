@@ -2,7 +2,7 @@
 function showCharterRoutes(host,data,flow){
   const select=node('select'),view=node('div')
   const label=node('label',dgText('経路を表示する種別'),'handoffPicker')
-  for(const type of new Set(data.current.edges.map(e=>e.type)))select.add(new Option(issueTypes[type],type))
+  for(const type of new Set([...data.current.edges,...(data.current.moves||[])].map(e=>e.type)))select.add(new Option(issueTypes[type],type))
   label.append(select)
   host.append(label,view)
   select.onchange=()=>renderHandoffMap(view,data,flow,select.value)
@@ -17,7 +17,7 @@ function showIssueRoutes(){
   // A disabled issue form would also block keyboard navigation between read-only stages.
   if(el('fields').disabled)el('fields').before(panel)
   else el('assigneeHint').after(panel)
-  panel.hidden=!data.current.edges.length&&!current?.reviewTransfer
+  panel.hidden=!data.current.edges.length&&!data.current.moves?.length&&!current?.reviewTransfer
   if(panel.hidden)return
   if(current?.reviewTransfer){
     view.append(reviewTransferRoles(current.reviewTransfer,{...current.fields,assigneeName:persistedAssignee}))
@@ -27,7 +27,7 @@ function showIssueRoutes(){
     view.append(node('p',dgText('種別を変更中です。元の種別に戻すと保存済みの担当経路を確認できます。')))
     return
   }
-  if(!data.current.edges.some(e=>e.type===type)){
+  if(!data.current.edges.some(e=>e.type===type)&&!data.current.moves?.some(e=>e.type===type)){
     if(!current?.reviewTransfer)view.append(node('p',issueTypes[type]+dgText('の担当ルールは未設定です。通常の候補から選べます。')))
     return
   }
@@ -47,7 +47,7 @@ function renderHandoffMap(host,data,flow,type,position,transfer){
   const edges=data.current.edges.filter(e=>e.type===type)
   const graph=node('div','','handoffMap'),list=node('details','','handoffList')
   const caption=node('p',data.stale?dgText('構成の変更により経路は保留中です。管理者の再確認が必要です。'):
-    data.current.reviewHandoff||transfer?dgText('矢印の先の状態を選ぶと、移動先の条件と担当の変更を確認できます。'):
+    data.current.reviewHandoff||transfer||data.current.moves?.some(e=>e.type===type)?dgText('矢印の先の状態を選ぶと、移動先の条件と担当の変更を確認できます。'):
     dgText('担当の交代と状態の変更は別の操作です。矢印の先の状態を選ぶと、移動先の条件を確認できます。'),'handoffCaption')
   const routes=node('ul')
   list.append(node('summary',dgText('経路と条件を一覧で読む')),routes)
@@ -105,6 +105,11 @@ function renderHandoffMap(host,data,flow,type,position,transfer){
       paths.append(row)
     }
     const changes=node('div','','handoffChanges')
+    for(const route of data.current.moves||[]){
+      if(route.type!==type||route.state!==stage.id||now&&(transfer||route.from!==position.key))continue
+      const text=handoffName(data,route.from)+' → '+handoffName(data,route.to)
+      note(dgText('状態変更時の担当　')+(dgState(flowNode(flow,route.nextState)?.label)||dgText('状態を再設定'))+' ／ '+text)
+    }
     for(const edge of flow.edges.filter(e=>e.from===stage.id)){
       const action=flowAction(edge,flow)
       const back=action==='return'||action==='reopen'
