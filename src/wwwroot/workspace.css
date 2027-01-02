@@ -41,6 +41,19 @@ html[lang="ja"] #sessionPending [lang="en"],html[lang="en"] #sessionPending [lan
 #railNav a:is([href="#clients"],[href="#decisions"]){margin-top:.7rem}
 #clients :is(code,#clientList .item){overflow-wrap:anywhere}
 #clients .recipeGrid>*{min-width:0}
+#clientForm{container-type:inline-size}
+#clientForm :is(input,select,button){scroll-margin-block:5rem 1rem}
+#clientAccess:not([hidden]){display:grid;align-items:stretch;grid-template-columns:repeat(3,minmax(0,1fr));gap:.6rem;margin:1rem 0}
+@container (max-width:36rem){#clientAccess:not([hidden]){grid-template-columns:minmax(0,1fr)}}
+#clientAccess legend{margin-bottom:.35rem}
+#clientAccess label{display:grid;align-content:start;grid-template-columns:auto minmax(0,1fr);gap:.3rem .55rem;border:1px solid var(--line);border-radius:.65rem;padding:.75rem;cursor:pointer}
+#clientAccess input{margin:.2rem 0 0}
+#clientAccess small{grid-column:2;color:var(--muted);line-height:1.5}
+#clientAccess .scopeLimit{font-weight:600;color:var(--ink)}
+#clientAccess label:has(:disabled){cursor:default}
+#clientAccess label:has(:enabled):hover,#clientAccess label:has(:checked){border-color:var(--teal)}
+#clientAccess label:has(:checked){background:color-mix(in srgb,var(--teal) 8%,transparent)}
+#clientAccess label:has(:focus-visible){outline:2px solid var(--teal);outline-offset:2px}
 .clientExpiryChoice{display:flex;align-items:baseline;gap:.55rem;cursor:pointer;margin:0 0 .5rem}
 .clientExpiryChoice input{flex:none}
 .clientExpiryWarning{display:block;margin:.35rem 0 .55rem;padding-inline-start:.65rem;border-inline-start:3px solid currentColor}
@@ -61,6 +74,7 @@ html[lang="ja"] #sessionPending [lang="en"],html[lang="en"] #sessionPending [lan
 @media(prefers-reduced-motion:no-preference){
   #mcpClientPanel[open]>form,#clients .clientValidity .clientExpiryWarning:not([hidden]){animation:reveal .16s ease-out}
   .mcpProjectPermissions{transition:opacity .16s ease-out}
+  #clientAccess label{transition:background-color .16s ease-out,border-color .16s ease-out}
 }
 #rail :focus-visible{outline-color:#ffd898}
 .account{margin-top:auto;border-top:1px solid #ffffff28;padding:1.1rem .65rem 0;display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}

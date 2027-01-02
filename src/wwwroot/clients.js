@@ -45,8 +45,7 @@ function displayControl(data){
   if(stopped){
     clientsGeneration++
     forgetKey()
-    el('clientNoExpiry').checked=false
-    updateClientExpiry('client',canIssueClientWithoutExpiry())
+    resetClientChoices()
     resetMcpClients()
     el('clientList').replaceChildren()
   }
@@ -77,6 +76,8 @@ function forgetKey(){
   keyGeneration++
   clearTimeout(hideKey)
   el('issuedKey').value=''
+  el('issuedKeyScopes').hidden=true
+  el('issuedKeyScopes').textContent=''
   el('issuedKeyExpiry').textContent=''
   el('issuedKeyExpiryWarning').textContent=''
   el('issuedKeyExpiryWarning').hidden=true
@@ -101,10 +102,27 @@ function initClients(roles=[]){
   el('clientForm').reset()
   el('clientName').readOnly=false
   el('clientList').replaceChildren()
-  el('clientRun').disabled=!roles.includes('run')
-  el('clientEvidence').disabled=!roles.includes('write')
+  setClientAccess(roles)
   el('clientEndpoint').textContent=location.origin+'/mcp'
   changeClientMode()
+}
+function setClientAccess(roles,agentScopes){
+  for(const [id,role,reason] of [
+    ['clientRun','run','選択中の担当に再現実行の権限がありません。'],
+    ['clientEvidence','write','選択中の担当に課題登録の権限がありません。']
+  ]){
+    const input=el(id), limit=el(id+'Limit')
+    const message=!roles.includes(role)?reason:
+      agentScopes&&!agentScopes.includes(input.value)?'このAIには許可されていません。':''
+    input.disabled=!!message
+    limit.hidden=!message
+    limit.textContent=dgText(message)
+  }
+}
+function resetClientChoices(){
+  el('clientRun').checked=el('clientEvidence').checked=false
+  el('clientNoExpiry').checked=false
+  updateClientExpiry('client',canIssueClientWithoutExpiry())
 }
 function canIssueClientWithoutExpiry(){
   return !el('clientAgent').value&&el('clientMode').value==='project'
@@ -129,32 +147,35 @@ el('clientNoExpiry').onchange=()=>updateClientExpiry('client',canIssueClientWith
 el('mcpClientNoExpiry').onchange=()=>updateClientExpiry('mcpClient',true)
 function changeClientMode(){
   forgetKey()
-  updateClientExpiry('client',canIssueClientWithoutExpiry())
+  resetClientChoices()
   const single=el('clientMode').value==='observe'
   const govern=el('clientMode').value==='govern'
   const triage=el('clientMode').value==='triage'
   el('triageAccess').hidden=el('triageAccess').disabled=!triage
-  el('clientReadHint').hidden=triage
+  el('clientReadHint').hidden=!single
   const issues=triage?refs.filter(r=>!r.classified&&!r.tags?.length&&!r.tagRevision):[]
   el('triageIssue').replaceChildren(new Option(issues.length?dgText('対象の課題を選択'):dgText('初回タグの対象候補はありません。'),''),
     ...issues.map(r=>new Option('#'+r.number+' '+r.title,r.id)))
   el('handoffAccess').hidden=el('handoffAccess').disabled=el('clientMode').value!=='handoff'
   el('clientGovern').hidden=el('clientGovern').disabled=!govern
-  el('clientAccess').hidden=el('clientAccess').disabled=single||govern||['impact','inspect','translate','explain','dispatch','handoff','triage'].includes(el('clientMode').value)
+  el('clientAccess').hidden=el('clientAccess').disabled=el('clientMode').value!=='project'
   el('clientTarget').hidden=el('clientTarget').disabled=!single
 }
 el('clientMode').onchange=changeClientMode
 el('clients').ontoggle=()=>{
   if(!el('clients').open){
     forgetKey()
-    el('clientNoExpiry').checked=false
-    updateClientExpiry('client',canIssueClientWithoutExpiry())
+    resetClientChoices()
     resetMcpClients()
   }else if(selected)run(refreshControl)
 }
 el('dismissKey').onclick=forgetKey
 el('issuedKey').onclick=()=>el('issuedKey').select()
 const scopeLabels={triage:dgText('初回タグ設定専用'),handoff:dgText('担当変更専用'),translate:dgText('翻訳専用'),inspect:dgText('要件インスペクション専用'),dispatch:dgText('担当課題の自動着手専用'),explain:dgText('コードの説明専用'),impact:dgText('文書の影響分析専用'),govern:dgText('統治案件の担当操作'),read:dgText('課題閲覧'),run:dgText('再生・取消'),evidence:dgText('機密ログ登録'),observe:dgText('1実行の観測のみ')}
+const clientPermissions={read:dgText('閲覧'),run:dgText('再現実行'),evidence:dgText('証跡登録')}
+function clientScopeSummary(scopes){
+  return scopes.map(scope=>clientPermissions[scope]||scopeLabels[scope]).join(document.documentElement.lang==='en'?', ':'・')
+}
 async function listClients(){
   const current=clientContext(), path=clientsPath()
   if(!current()||controlVersion?.stopped)return
@@ -163,7 +184,7 @@ async function listClients(){
   el('clientList').replaceChildren()
   if(!clients.length)el('clientList').textContent=dgText('有効な連携キーはありません。')
   for(const client of clients){
-    const detail=client.scopes.map(x=>scopeLabels[x]).join('・')
+    const detail=clientScopeSummary(client.scopes)
     const grouped=!!client.mcpGroup
     const identity=client.name+dgText(' ／ キー ID ')+(client.mcpGroup||client.id)
     const revoke=(all=false)=>run(async()=>{
@@ -216,8 +237,7 @@ form('clientForm',async()=>{
     body.batch=el('clientBatch').value.trim()
     body.run=el('clientRunId').value.trim()
   }else{
-    if(el('clientRun').checked)body.scopes.push('run')
-    if(el('clientEvidence').checked)body.scopes.push('evidence')
+    for(const input of el('clientAccess').querySelectorAll('input:enabled:checked'))body.scopes.push(input.value)
   }
   return issueClient(clientsPath(),body)
 })
@@ -226,10 +246,16 @@ async function issueClient(path,body){
   const current=clientContext(), generation=keyGeneration
   const issued=await api(path,'POST',body)
   if(!current()||generation!==keyGeneration||!el('clients').open||(body.projects&&!el('mcpClientPanel').open))return
-  if(body.noExpiry){
-    const prefix=body.projects?'mcpClient':'client'
-    el(prefix+'NoExpiry').checked=false
-    updateClientExpiry(prefix,true)
+  if(!body.projects){
+    resetClientChoices()
+    if(issued.client.scopes.includes('read')){
+      const scopes=el('issuedKeyScopes')
+      scopes.textContent=dgText('許可した操作　{actions}').replace('{actions}',clientScopeSummary(issued.client.scopes))
+      scopes.hidden=false
+    }
+  }else if(body.noExpiry){
+    el('mcpClientNoExpiry').checked=false
+    updateClientExpiry('mcpClient',true)
   }
   el('issuedKey').value=issued.token
   const {expires}=issued.client
@@ -295,14 +321,14 @@ function mcpProjectChoice(project){
   const permissionLegend=document.createElement('legend')
   permissionLegend.textContent=dgText('許可する操作')
   permissions.append(permissionLegend)
-  for(const [scope,text] of [['read','閲覧（必須）'],['run','再現実行'],['evidence','証跡登録']]){
+  for(const [scope,text] of Object.entries(clientPermissions)){
     if(!project.scopes.includes(scope))continue
     const label=document.createElement('label')
     const input=document.createElement('input')
     input.type='checkbox'
     input.value=scope
     input.checked=input.disabled=scope==='read'
-    label.append(input,dgText(text))
+    label.append(input,scope==='read'?dgText('閲覧（必須）'):text)
     permissions.append(label)
   }
   group.append(legend,id,label,permissions)

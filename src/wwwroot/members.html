@@ -672,7 +672,7 @@
 <h3>単一プロジェクト</h3>
 <label>利用者<select id="clientAgent"><option value="">通常の連携</option></select></label>
 <small id="agentLimits"></small>
-<label>利用目的<select id="clientMode"><option value="project">外部連携 ／ 課題・手順・実行の閲覧</option><option value="observe">調査用 AI ／ 1実行の観測のみ</option><option value="impact" disabled>文書の影響分析専用</option><option value="triage" disabled>初回タグ設定専用 ／ 1課題</option><option value="handoff" disabled>担当変更専用 ／ 1課題</option><option value="dispatch" disabled>担当課題の自動着手専用</option><option value="translate" disabled>翻訳専用</option><option value="inspect" disabled>要件インスペクション専用</option><option value="explain" disabled>コードの説明専用</option><option value="govern" disabled>統治担当 ／ 1課題のみ</option></select></label>
+<label>利用目的<select id="clientMode"><option value="project">外部連携（REST・MCP）</option><option value="observe">調査用 AI ／ 1実行の観測のみ</option><option value="impact" disabled>文書の影響分析専用</option><option value="triage" disabled>初回タグ設定専用 ／ 1課題</option><option value="handoff" disabled>担当変更専用 ／ 1課題</option><option value="dispatch" disabled>担当課題の自動着手専用</option><option value="translate" disabled>翻訳専用</option><option value="inspect" disabled>要件インスペクション専用</option><option value="explain" disabled>コードの説明専用</option><option value="govern" disabled>統治担当 ／ 1課題のみ</option></select></label>
 <div class="recipeGrid">
 <div><label>連携名<input id="clientName" aria-describedby="clientNameHelp" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="例　local-ide"></label>
 <small id="clientNameHelp">連携名は小文字の英字で始め、英小文字・数字・ハイフン・下線で32文字以内。</small></div>
@@ -697,16 +697,31 @@
 <fieldset id="clientGovern" hidden disabled><legend>統治担当</legend>
 <label>課題 ID<input id="clientIssue" required></label><label>モデル名<input id="clientModel" required maxlength="80"></label></fieldset>
 <fieldset id="clientAccess">
-<legend>追加で許可する操作</legend>
-<label><input type="checkbox" id="clientRun">再生予約とこのキーでの予約の取消</label>
-<label><input type="checkbox" id="clientEvidence">機密ログの登録</label>
+<legend>許可する操作</legend>
+<label>
+<input type="checkbox" id="clientRead" value="read" autocomplete="off" checked disabled aria-labelledby="clientReadLabel" aria-describedby="clientReadHelp">
+<strong id="clientReadLabel">閲覧（必須）</strong>
+<small id="clientReadHelp">課題本文、確定した手順、実行結果を読めます。</small>
+</label>
+<label>
+<input type="checkbox" id="clientRun" value="run" autocomplete="off" aria-labelledby="clientRunLabel" aria-describedby="clientRunHelp clientRunLimit">
+<strong id="clientRunLabel">再現実行</strong>
+<small id="clientRunHelp">再現を予約し、このキーでの予約を取り消せます。</small>
+<small id="clientRunLimit" class="scopeLimit" hidden></small>
+</label>
+<label>
+<input type="checkbox" id="clientEvidence" value="evidence" autocomplete="off" aria-labelledby="clientEvidenceLabel" aria-describedby="clientEvidenceHelp clientEvidenceLimit">
+<strong id="clientEvidenceLabel">証跡登録</strong>
+<small id="clientEvidenceHelp">実行に機密ログを追加できます。ログの閲覧はできません。</small>
+<small id="clientEvidenceLimit" class="scopeLimit" hidden></small>
+</label>
 </fieldset>
 <fieldset id="clientTarget" hidden disabled>
 <legend>実行履歴に表示された ID を指定</legend>
 <label>試行群 ID<input required id="clientBatch" maxlength="36"></label>
 <label>実行 ID<input required id="clientRunId" maxlength="36"></label>
 </fieldset>
-<p id="clientReadHint">外部連携は課題本文も読み取れます。調査用 AI には対象実行の状態と選別済みの診断結果だけを渡します。</p>
+<p id="clientReadHint" hidden>調査用 AI には対象実行の状態と選別済みの診断結果だけを渡します。</p>
 <button class="primary">連携キーを発行</button>
 </form>
 <details id="mcpClientPanel" hidden>
@@ -739,8 +754,9 @@
 </form>
 </details>
 <section id="newKey" hidden>
-<label>連携キー（60秒間だけ表示）<input readonly id="issuedKey" aria-describedby="issuedKeyExpiry issuedKeyExpiryWarning" autocomplete="off" spellcheck="false"></label>
+<label>連携キー（60秒間だけ表示）<input readonly id="issuedKey" aria-describedby="issuedKeyScopes issuedKeyExpiry issuedKeyExpiryWarning" autocomplete="off" spellcheck="false"></label>
 <p>安全な保管先にコピーしてください。チャットや課題に貼らないでください。</p>
+<p id="issuedKeyScopes" hidden></p>
 <p id="issuedKeyExpiry"></p>
 <p class="clientExpiryWarning" id="issuedKeyExpiryWarning" hidden></p>
 <button id="dismissKey">キーを隠す</button>
