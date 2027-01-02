@@ -12,6 +12,33 @@ from integration_test import integration_client
 from public_directory_test import compose, files, project_api, proxy
 
 
+def start_gateway(folder, ca):
+    front = proxy(folder, ca, posting=True)
+    cfg = folder / "default.conf"
+    base = cfg.read_text("utf8")
+    route = Path(__file__).with_name("mcp-gateway.nginx.conf").read_text("utf8")
+    allow, limit = [line[2:] for line in route.splitlines()[:2]]
+    assert allow == "~^NONE:/mcp$ 0;"
+    route = route.replace("127.0.0.1:6511", "silverhamu:8443").replace("/opt/demiglace/upstream.pem", "/test/upstream.pem")
+    config = base.replace("    default 1;", "    default 1;\n    " + allow)
+    config = config.replace("server {", limit + "\nserver {")
+    # Keep the pre-existing blanket rejection for non-exact requests, even with a certificate.
+    config = config.rsplit("}", 1)[0] + r"""
+    location ~* ^/(?:mcp|health|api/projects/(?:dispatch|recovery-alerts|runner))(?:/|$) { return 404; }
+""" + route + "}\n"
+    cfg.write_text(config, encoding="utf8")
+    override = folder / "front.json"
+    override.write_text(json.dumps(dict(services=dict(front=front))), encoding="utf8")
+    files.extend(["-f", str(override)])
+    compose("up", "--no-deps", "--no-build", "--wait", "front")
+    compose("exec", "-T", "front", "nginx", "-t")
+    gateway = compose("port", "front", "443").rsplit(":", 1)[1]
+    guest = ssl.create_default_context(cafile=str(folder / "tls.crt"))
+    member = ssl.create_default_context(cafile=str(folder / "tls.crt"))
+    member.load_cert_chain(folder / "tls.crt", folder / "tls.key")
+    return gateway, guest, member
+
+
 def exercise(folder):
     image = os.environ.get("DG_MCP_WEB_IMAGE")
     if image:
@@ -43,29 +70,7 @@ def exercise(folder):
     restricted = feature["token"]
     for p, title in [(project, "FIRST"), (sibling, "SECOND"), (other, "HIDDEN")]:
         call(owner, f"/{p}/issues", "POST", dict(fields=dict(title=title)))
-    front = proxy(folder, ca, posting=True)
-    cfg = folder / "default.conf"
-    base = cfg.read_text("utf8")
-    route = Path(__file__).with_name("mcp-gateway.nginx.conf").read_text("utf8")
-    allow, limit = [line[2:] for line in route.splitlines()[:2]]
-    assert allow == "~^NONE:/mcp$ 0;"
-    route = route.replace("127.0.0.1:6511", "silverhamu:8443").replace("/opt/demiglace/upstream.pem", "/test/upstream.pem")
-    config = base.replace("    default 1;", "    default 1;\n    " + allow)
-    config = config.replace("server {", limit + "\nserver {")
-    # Keep the pre-existing blanket rejection for non-exact requests, even with a certificate.
-    config = config.rsplit("}", 1)[0] + r"""
-    location ~* ^/(?:mcp|health|api/projects/(?:dispatch|recovery-alerts|runner))(?:/|$) { return 404; }
-""" + route + "}\n"
-    cfg.write_text(config, encoding="utf8")
-    override = folder / "front.json"
-    override.write_text(json.dumps(dict(services=dict(front=front))), encoding="utf8")
-    files.extend(["-f", str(override)])
-    compose("up", "--no-deps", "--no-build", "--wait", "front")
-    compose("exec", "-T", "front", "nginx", "-t")
-    gateway = compose("port", "front", "443").rsplit(":", 1)[1]
-    guest = ssl.create_default_context(cafile=str(folder / "tls.crt"))
-    member = ssl.create_default_context(cafile=str(folder / "tls.crt"))
-    member.load_cert_chain(folder / "tls.crt", folder / "tls.key")
+    gateway, guest, member = start_gateway(folder, ca)
     _, rpc, tool = integration_client(gateway, guest)
 
     def request(path, method, status, auth=None, headers=None, context=guest):
