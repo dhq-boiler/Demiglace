@@ -39,6 +39,25 @@ html[lang="ja"] #sessionPending [lang="en"],html[lang="en"] #sessionPending [lan
 #railNav .documentGroup a svg{width:1rem;height:1rem}
 #railNav svg{width:1.2rem;height:1.2rem;stroke:currentColor;fill:none;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;flex:none}
 #railNav a:is([href="#clients"],[href="#decisions"]){margin-top:.7rem}
+#clients :is(code,#clientList .item){overflow-wrap:anywhere}
+#mcpClientPanel{margin:1rem 0}
+#mcpClientForm{min-width:0}
+#mcpClientForm fieldset{display:block}
+#mcpClientProjects{display:grid;gap:.75rem;margin:.65rem 0}
+.mcpProjectChoice{margin:0;padding:.5rem .8rem .75rem;border:1px solid var(--line);border-radius:.65rem;overflow-wrap:anywhere}
+.mcpProjectChoice>legend{max-width:100%;padding:0 .3rem;font-weight:650}
+.mcpProjectChoice>code{display:block;font-size:.8rem;color:var(--muted)}
+.mcpProjectChoice label{display:flex;align-items:baseline;gap:.55rem}
+.mcpProjectChoice input{flex:none}
+.mcpProjectPermissions{margin:.35rem 0 0}
+.mcpProjectPermissions:disabled{opacity:.65}
+#clientList .item:has([data-revoke]){display:flex;flex-wrap:wrap;gap:.5rem}
+#clientList .item:has([data-revoke])>span{flex-basis:100%}
+@media(max-width:36rem){#mcpClientForm .recipeGrid{grid-template-columns:minmax(0,1fr)}}
+@media(prefers-reduced-motion:no-preference){
+  #mcpClientPanel[open]>form{animation:reveal .16s ease-out}
+  .mcpProjectPermissions{transition:opacity .16s ease-out}
+}
 #rail :focus-visible{outline-color:#ffd898}
 .account{margin-top:auto;border-top:1px solid #ffffff28;padding:1.1rem .65rem 0;display:flex;align-items:center;justify-content:space-between;gap:.5rem;flex-wrap:wrap}
 #rail button{background:transparent;color:white;border-color:#537471;font-size:.82rem;padding:.35rem .6rem}

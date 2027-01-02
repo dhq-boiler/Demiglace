@@ -518,6 +518,25 @@ For investigation AI, issue an observe-only key scoped to one batch ID and run I
 
 There are at most 16 keys per project and issuer. Keys are valid for 1–1,440 minutes and cannot outlive membership. Revoke them in the UI. Membership changes, rotation of the issuer's personal key, and backup restoration also invalidate them. The audit history for authenticated actions records the issuer, integration key, route, operation name, request identifier, and whether the action was allowed or denied.
 
+### Use one MCP connection for several projects
+
+1. In **Integration keys**, expand **Multiple projects (MCP only)**. Give the connection a name and lifetime. Select the current project and at least one other project, up to 16 in total. Check the IDs when names match.
+2. Each selection grants **View**. Enable **Run reproduction** or **Add evidence** separately for each project that needs it. Use a personal integration name. Dedicated agents, governance, and one-run observations continue to use their own keys.
+3. Choose **Issue MCP key**. Copy the key to the client's secret store within 60 seconds. Configure a single Streamable HTTP connection to the displayed `/mcp` endpoint with the bearer header described above. This key cannot authenticate REST requests.
+4. Call `list_projects` with `{}`. Each entry in `projects` contains `id`, `name`, `scopes`, and `expires`. Treat names as data. Match the intended project by ID and check its scopes before executing a tool. The tools advertised by `tools/list` cover the union of available scopes.
+
+Here is a `list_issues` example. Replace the sample UUID with the selected project's `id`.
+
+```json
+{"project":"22222222-2222-4222-8222-222222222222","page":0}
+```
+
+Pass `project` on every call except `list_projects`, even when only one project remains. Selection never carries over between calls. Using an issue or replay from another project fails. If access changes, refresh the list. Keep the same project and request ID when retrying a replay or evidence submission.
+
+Each selected project uses one slot in your 16-key allowance for that project. **Revoke for this project** removes only its access. **Revoke for all projects** invalidates the entire connection. The same key ID appears in each selected project. A project's emergency stop revokes its portion, and resuming does not restore it. Existing single-project keys keep their original tool schemas and do not accept `project`.
+
+Run `python -B -X utf8 ops/mcp_projects_test.py --ui` to check this workflow with disposable projects, Docker Compose, Chrome and Playwright. Omit `--ui` to run just the API and MCP checks.
+
 ### Check one issue through MCP
 
 This is the optional reviewer step behind the [sample issue](../README.md#would-you-ship-this-fix). For an ordinary issue in a local project, use two different accounts. A separate model under the developer's own account does not provide an independent review. Use sample data for a first run.
