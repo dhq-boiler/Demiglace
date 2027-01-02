@@ -80,3 +80,56 @@
   .artifactWires{display:none}
 }
 @media(prefers-reduced-motion:no-preference){.artifactCenter,.artifactEdges,.artifactDirections section{animation:reveal .16s ease-out}}
+#handoffCharter{container-type:inline-size;min-width:0}
+.assignmentMatrix{margin-block:1rem;min-width:0}
+.matrixFilters{display:flex;flex-wrap:wrap;align-items:end;gap:.6rem 1rem;margin-bottom:.8rem}
+.matrixFilters label,.matrixInputs label{display:grid;gap:.25rem;font-size:.88rem;min-width:0;font-weight:650}
+.matrixFilters select{min-width:min(11rem,100%);width:auto;max-width:100%}
+.matrixFilters .matrixOnly{display:flex;gap:.45rem;min-height:2.75rem;align-items:center;cursor:pointer}
+.matrixOnly input{width:1.12rem;height:1.12rem;accent-color:var(--teal)}
+.matrixCount{margin-inline-start:auto;align-self:end;color:var(--muted);font-variant-numeric:tabular-nums;padding-block:.65rem;font-size:.9rem}
+.matrixViewport{max-height:min(65dvh,42rem);overflow:auto;border:1px solid var(--line);border-radius:.75rem;scroll-padding-top:3rem}
+.matrixTable{width:100%;border-spacing:0;table-layout:fixed;border-collapse:separate;font-size:.9rem;line-height:1.5}
+.matrixTable :is(th,td){padding:.7rem;text-align:start;vertical-align:top;overflow-wrap:anywhere;white-space:normal}
+.matrixTable th{position:sticky;top:0;z-index:1;color:var(--ink);background:var(--dark-raised,#e8f2ef);border-bottom:1px solid var(--line)}
+.matrixTable th:nth-child(1){width:14%}
+.matrixTable th:is(:nth-child(2),:nth-child(4)){width:17%}
+.matrixTable th:nth-child(3){width:24%}
+.matrixTable tr+tr td{border-top:1px solid var(--line)}
+.matrixTable .handoffRow{display:table-row;background:color-mix(in srgb,var(--teal) 6%,transparent);animation:none}
+.matrixTable .handoffRow td:first-child{box-shadow:inset 3px 0 var(--teal)}
+.matrixTable .handoffRow td:last-child>span,.matrixRule{font-weight:650;color:var(--teal)}
+.matrixTable tr.matrixEditing{background:color-mix(in srgb,var(--teal) 16%,transparent)}
+.matrixTable tr:is(:hover,:focus-within) td{background:color-mix(in srgb,var(--teal) 6%,transparent)}
+.matrixTable small{display:block;font-size:.8rem;line-height:1.5;margin-top:.2rem}
+.matrixMode{color:var(--muted)}
+.matrixActions{display:flex;flex-wrap:wrap;gap:.35rem;margin-top:.5rem}
+.matrixActions button{font-size:.84rem;padding:.34rem .58rem;min-height:2.25rem}
+.assignmentDiagram summary{color:var(--teal);font-weight:650;cursor:pointer;margin-block:.7rem}
+#handoffCharter .handoffEditor{grid-template-columns:minmax(0,1fr)}
+.matrixInputs{display:grid;gap:.6rem;grid-template-columns:repeat(5,minmax(0,1fr))}
+.matrixInputs select{min-height:2.65rem}
+@container (max-width:52rem){
+  .matrixInputs{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .matrixInputs label:first-child{grid-column:1/-1}
+  .matrixTable thead{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+  .matrixTable,.matrixTable tbody{display:block}
+  .matrixTable tbody tr,.matrixTable tbody tr.handoffRow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.45rem .75rem;padding:.8rem;border:0}
+  .matrixTable tbody tr+tr{border-top:1px solid var(--line)}
+  .matrixTable tbody tr td,.matrixTable .handoffRow td:first-child{display:block;min-width:0;padding:0;border:0;box-shadow:none}
+  .matrixTable td::before{content:attr(data-label);display:block;font-size:.78rem;color:var(--muted)}
+  .matrixTable td:first-child{grid-column:1/-1;font-weight:700}
+  .matrixTable td:first-child::before{display:inline;margin-right:.6rem;font-weight:400}
+  .matrixTable td:nth-child(3){grid-column:1;grid-row:3}
+  .matrixTable td:nth-child(4){grid-column:2;grid-row:2}
+}
+@container (max-width:25rem){
+  .matrixInputs{grid-template-columns:minmax(0,1fr)}
+  .matrixFilters label:not(.matrixOnly){width:100%}
+  .matrixFilters select{width:100%}
+}
+@media(prefers-reduced-motion:no-preference){
+  .matrixTable tbody{animation:matrixFade .14s ease-out}
+  .matrixTable td{transition:background-color .14s ease-out}
+  @keyframes matrixFade{from{opacity:.65}to{opacity:1}}
+}

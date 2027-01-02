@@ -71,14 +71,18 @@ sealed partial class Store
     {
         var rule = AssignmentRule(p.Id);
         if (change.RequirementRevision is int expected && expected != rule.Revision) throw new Denied(409);
-        if (!rule.Enabled || next.State == "open" || next.State == old.State || old.ReviewTransfer != null) return next;
-        if (old.Fields.Assignee != null && !ActiveAssignee(p, old.Fields)) throw AssignmentBlocked();
+        if (next.State == "open" || next.State == old.State || old.ReviewTransfer != null) return next;
         var type = old.Fields.Type;
         var original = AssigneeKey(old.Fields);
-        if (original != "" && next.State != "working") return next;
         var table = Handoffs(p.Id);
-        var triage = TagTriageFor(p.Id);
         if (change.HandoffRevision is int revision && revision != table.Revision) throw new Denied(409);
+        var route = table.Moves?.SingleOrDefault(x => x.Type == type && x.State == old.State &&
+            x.From == original && x.NextState == next.State);
+        if (route != null) return ApplyMoveAssignment(p, actor, old, next, table, route);
+        if (!rule.Enabled) return next;
+        if (old.Fields.Assignee != null && !ActiveAssignee(p, old.Fields)) throw AssignmentBlocked();
+        if (original != "" && next.State != "working") return next;
+        var triage = TagTriageFor(p.Id);
         if (!table.Edges.Any(e => e.Type == type))
         {
             if (original == "" || next.State == "working" &&

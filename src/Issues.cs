@@ -70,7 +70,7 @@ sealed partial class Store
             .ToArray();
         var book=GuestAt(project);
         var requirement=page==0?AssignmentRule(project):null;
-        return new { listStamp=ListStamp(project), requirement, handoffRevision=requirement?.Enabled==true?(int?)Handoffs(project).Revision:null,
+        return new { listStamp=ListStamp(project), requirement, handoffRevision=page==0?(int?)Handoffs(project).Revision:null,
             items = summaries, agents, viewer=actor,flow=page==0?Flow(project) with {ReviewStages=StageSettings(project)}:null, more = count > (long)end*PageSize,
             guest=page==0?GuestAccess(p,actor,book):null,translatedTitles=MemberTitles(p,book,summaries),
             tags = page == 0 ? VisibleTags(p,actor) : null,

@@ -93,6 +93,12 @@ function explain(){
   if(moving.reviewTransfer&&['return','reopen'].includes(action)){
     el('explanation').textContent+=' '+dgText('担当は次の実装責任者に戻ります。')+' '+implementerLabel(moving.reviewTransfer)
   }
+  if(edge&&moving.fields&&moving.id===current?.id&&!moving.reviewTransfer){
+    const rule=assignmentGuide?.current.moves?.find(e=>e.type===moving.fields.type&&e.state===moving.state&&
+      e.nextState===edge.to&&e.from===ownerValue(moving.fields.assignee,moving.fields.agentName))
+    if(rule)el('explanation').textContent+=' '+(assignmentGuide.stale?dgText('構成の変更により経路は保留中です。管理者の再確認が必要です。'):
+      dgText('状態変更時の担当　')+handoffName(assignmentGuide,rule.to))
+  }
   if(action==='review'&&moving.state==='working'&&moving.fields&&moving.id===current?.id&&
     reviewHandoffTarget(assignmentGuide,moving.fields.type,ownerValue(moving.fields.assignee,moving.fields.agentName))){
     el('explanation').textContent+=' '+dgText('現在の担当はPMOへ移り、これまでの担当を実装責任者として記録します。')
@@ -110,7 +116,7 @@ el('transition').onsubmit=event=>{
   el('move').close()
   run(async()=>{
     const next=await api(issueRoot()+'/'+x.id+'/transition','POST',{revision:x.revision,action,reason,flowRevision:issueFlow.revision,reviewId:x.reviewStage?.id,
-      requirementRevision:plan?.requirement?.revision,handoffRevision:plan?.requirement?.enabled?plan.handoffRevision:undefined})
+      requirementRevision:plan?.requirement?.revision,handoffRevision:plan?.handoffRevision})
     await loadRefs()
     if(current?.id===x.id){
       await openReport(next.id,true,false)

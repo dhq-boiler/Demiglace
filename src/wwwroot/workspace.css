@@ -541,6 +541,10 @@ kbd{font-family:inherit;padding:0 .35rem;border-radius:.2rem;background:#edf2f1;
 .flowCanvas small{color:inherit;font-size:.74rem}
 .flowCanvas strong{font-size:.9rem}
 .flowLegend{font-size:.82rem;color:#42605d;justify-content:space-between;padding:.4rem 0}
+.flowOrder{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin:.45rem 0}
+.flowOrder p{flex-basis:100%;margin:0;font-size:.9rem}
+.flowOrder button{min-height:2.5rem}
+.flowOrder button[aria-disabled=true]{opacity:.6;cursor:default}
 #flowStatus{margin:.3rem 0;font-size:.9rem}
 #flowStatus.error{color:#9e3020}
 #flowNodeForm{display:flex;flex-wrap:wrap;align-items:end;gap:.55rem}

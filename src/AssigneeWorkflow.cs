@@ -1,8 +1,9 @@
 using System.Text.Json;
 
 record HandoffEdge(string Type,string State,string From,string To);
+record HandoffMove(string Type,string State,string From,string NextState,string To);
 record AssigneeFlow(int Revision,int FlowRevision,int Directory,HandoffEdge[] Edges,
-    bool ReviewHandoff=false,bool StartReview=false);
+    bool ReviewHandoff=false,bool StartReview=false,HandoffMove[]? Moves=null);
 record HandoffMember(string Key,string Name,bool Agent,string[] States,bool CanPass);
 
 sealed partial class Store
@@ -43,7 +44,9 @@ sealed partial class Store
         var flow=ReadFlow(id,actor.Id);
         var agents=Agents(id);
         var members=HandoffMembers(p,flow,agents);
+        var moveTargets=manage?MoveTargets(p,flow,agents,members):null;
         var current=Handoffs(id);
+        current=current with {Moves=current.Moves??[]};
         if(input!=null)
         {
             if(!manage)throw new Denied(403);
@@ -59,14 +62,18 @@ sealed partial class Store
                     e.To!="" && (!members.TryGetValue(e.To,out var m) || !m.States.Contains(e.State)))
                     throw new Denied(422);
             }
+            // Clients predating transition assignments only replace same-state handoffs.
+            input=input with {Moves=input.Moves??current.Moves};
             ValidateReviewHandoff(p,input);
+            ValidateMoves(flow,input,members,moveTargets!);
             current=input with {Revision=checked(input.Revision+1)};
             Save(HandoffPath(id),current);
-            if(AssignmentRule(id).Enabled)ChangeList(id);
+            ChangeList(id);
             Save($"{HandoffPath(id)}/{current.Revision}",current);
             Log(id,actor.Id,"assignee-flow.save",id,$"v{current.Revision} "+Hash(JsonSerializer.SerializeToUtf8Bytes(current)));
         }
-        var used=current.Edges.SelectMany(e=>new[]{e.From,e.To}).ToHashSet();
+        var used=current.Edges.SelectMany(e=>new[]{e.From,e.To})
+            .Concat(current.Moves!.SelectMany(e=>new[]{e.From,e.To})).ToHashSet();
         var routes=RoutesFor(id);
         var dispatch=routes.Targets.Where(pair=>used.Contains(AssigneeKey(pair.Value.Owner,pair.Value.Name)) && AgentAllowed(p,pair.Value))
             .ToDictionary(pair=>pair.Key,pair=>AssigneeKey(pair.Value.Owner,pair.Value.Name));
@@ -74,11 +81,66 @@ sealed partial class Store
         var approvers=flow.Nodes.Where(n=>n.Approver!=null).ToDictionary(n=>n.Id,n=>
             p.Members.TryGetValue(n.Approver!.Value,out var g) && g.Allows("approve") &&
             members.TryGetValue(AssigneeKey(n.Approver,null),out var member)?member.Name:null);
-        return new {current,requirement=AssignmentRule(id),manage,flowRevision=flow.Revision,directory=agents.Revision,dispatch,approvers,
+        return new {current,requirement=AssignmentRule(id),manage,flowRevision=flow.Revision,directory=agents.Revision,dispatch,approvers,moveTargets,
             coordinator=pmo!=null && used.Contains(pmo)?pmo:null,
-            stale=current.Edges.Length!=0 && (current.FlowRevision!=flow.Revision || current.Directory!=agents.Revision),
+            stale=(current.Edges.Length!=0 || current.Moves!.Length!=0) &&
+                (current.FlowRevision!=flow.Revision || current.Directory!=agents.Revision),
             stages=flow.Nodes.Where(n=>HandoffStage(flow,n)).Select(n=>n.Id).ToArray(),
             members=members.Values.Where(m=>manage || used.Contains(m.Key)).ToArray()};
+    }
+
+    static bool OrdinaryMove(IssueFlow flow,string from,string to)=>
+        from!="review" && flow.Edges.Any(e=>e.From==from && e.To==to) &&
+        HandoffStage(flow,flow.Node(from)) && HandoffStage(flow,flow.Node(to));
+
+    Dictionary<string,string[]> MoveTargets(Project p,IssueFlow flow,IssueAgents agents,Dictionary<string,HandoffMember> members)
+    {
+        var triage=TagTriageFor(p.Id);
+        var triagers=triage.Enabled?TagTriagers(p,agents).Select(t=>t.Key).Intersect(triage.Targets).ToHashSet():[];
+        bool Eligible(string state,HandoffMember member)
+        {
+            if(!member.States.Contains(state) || member.Key.EndsWith(":"+PmoAgent,StringComparison.Ordinal))return false;
+            if(state=="working")return !(triage.Enabled && triage.Targets.Contains(member.Key)) &&
+                (member.Agent || p.Members[Guid.Parse(member.Key)].Allows("write"));
+            return !triage.Enabled || state!=triage.State || triagers.Contains(member.Key);
+        }
+        return flow.Edges.Where(e=>OrdinaryMove(flow,e.From,e.To)).Select(e=>e.To).Distinct()
+            .ToDictionary(s=>s,s=>members.Values.Where(m=>Eligible(s,m)).Select(m=>m.Key).ToArray());
+    }
+
+    static void ValidateMoves(IssueFlow flow,AssigneeFlow table,Dictionary<string,HandoffMember> members,
+        Dictionary<string,string[]> targets)
+    {
+        var moves=table.Moves!;
+        if(moves.Length>128 || moves.Any(x=>x==null) ||
+            moves.DistinctBy(x=>(x.Type,x.State,x.From,x.NextState)).Count()!=moves.Length)throw new Denied(400);
+        foreach(var route in moves)
+        {
+            if(route.Type is not ("bug" or "feature" or "improvement" or "task") ||
+                route.From==null || string.IsNullOrEmpty(route.To) || route.From==route.To ||
+                !OrdinaryMove(flow,route.State,route.NextState))throw new Denied(400);
+            if(route.From!="" && !members.ContainsKey(route.From) || !targets[route.NextState].Contains(route.To) ||
+                route.NextState=="review" && route.State=="working" && table.ReviewHandoff &&
+                table.Edges.Any(e=>PmoEdge(e) && e.Type==route.Type && e.From==route.From))throw new Denied(422);
+        }
+    }
+
+    Issue ApplyMoveAssignment(Project p,Human actor,Issue old,Issue next,AssigneeFlow table,HandoffMove route)
+    {
+        var flow=Flow(p.Id);
+        var agents=Agents(p.Id);
+        if(table.FlowRevision!=flow.Revision || table.Directory!=agents.Revision ||
+            !OrdinaryMove(flow,old.State,next.State))throw new Denied(409);
+        if(old.Fields.Assignee!=null && !ActiveAssignee(p,old.Fields) ||
+            !MoveTargets(p,flow,agents,HandoffMembers(p,flow,agents))[next.State].Contains(route.To) || Control(p.Id).Stopped ||
+            Governance(p.Id,old.Id)!=null || LockedForApproval(p.Id,old) ||
+            LatestOrder(p.Id,old.Id)?.Running==true || JobFor(p.Id,old.Id)?.State=="started")throw AssignmentBlocked();
+        var parts=route.To.Split(':');
+        var fields=next.Fields with {Assignee=Guid.Parse(parts.Length==1?parts[0]:parts[1]),
+            AgentName=parts.Length==1?null:parts[2]};
+        Log(p.Id,actor.Id,"issue.auto-assign",next.Id,
+            $"v{next.Revision} {old.State} -> {next.State} handoff={table.Revision} from={route.From} to={route.To}");
+        return next with {Fields=fields};
     }
 
     string[] HandoffTargets(Project p,AssigneeFlow policy,string type,string state,string from)
