@@ -45,6 +45,8 @@ function displayControl(data){
   if(stopped){
     clientsGeneration++
     forgetKey()
+    el('clientNoExpiry').checked=false
+    updateClientExpiry('client',canIssueClientWithoutExpiry())
     resetMcpClients()
     el('clientList').replaceChildren()
   }
@@ -75,6 +77,9 @@ function forgetKey(){
   keyGeneration++
   clearTimeout(hideKey)
   el('issuedKey').value=''
+  el('issuedKeyExpiry').textContent=''
+  el('issuedKeyExpiryWarning').textContent=''
+  el('issuedKeyExpiryWarning').hidden=true
   el('newKey').hidden=true
 }
 function initClients(roles=[]){
@@ -101,8 +106,30 @@ function initClients(roles=[]){
   el('clientEndpoint').textContent=location.origin+'/mcp'
   changeClientMode()
 }
+function canIssueClientWithoutExpiry(){
+  return !el('clientAgent').value&&el('clientMode').value==='project'
+}
+function updateClientExpiry(prefix,eligible){
+  const choice=el(prefix+'NoExpiry')
+  el(prefix+'NoExpiryChoice').hidden=choice.disabled=!eligible
+  if(!eligible)choice.checked=false
+  const noExpiry=choice.checked
+  el(prefix+'Duration').hidden=el(prefix+'Minutes').disabled=noExpiry
+  el(prefix+'ExpiryHelp').hidden=!noExpiry
+}
+function clientValidity(prefix,eligible){
+  if(eligible&&el(prefix+'NoExpiry').checked)return {noExpiry:true}
+  return {minutes:Number(el(prefix+'Minutes').value)}
+}
+function clientExpiryLabel(expires){
+  return expires===null?dgText('無期限'):localDate(expires)
+}
+const noExpiryWarning=()=>dgText('無期限のキーは安全に保管し、不要になったら失効してください。')
+el('clientNoExpiry').onchange=()=>updateClientExpiry('client',canIssueClientWithoutExpiry())
+el('mcpClientNoExpiry').onchange=()=>updateClientExpiry('mcpClient',true)
 function changeClientMode(){
   forgetKey()
+  updateClientExpiry('client',canIssueClientWithoutExpiry())
   const single=el('clientMode').value==='observe'
   const govern=el('clientMode').value==='govern'
   const triage=el('clientMode').value==='triage'
@@ -120,6 +147,8 @@ el('clientMode').onchange=changeClientMode
 el('clients').ontoggle=()=>{
   if(!el('clients').open){
     forgetKey()
+    el('clientNoExpiry').checked=false
+    updateClientExpiry('client',canIssueClientWithoutExpiry())
     resetMcpClients()
   }else if(selected)run(refreshControl)
 }
@@ -158,15 +187,22 @@ async function listClients(){
       all.dataset.revoke='group'
       actions.push(all)
     }
-    const entry=row('clientList',(client.agentName?'AI　':'')+identity+' ／ '+detail+dgText(' ／ 期限 ')+localDate(client.expires)+
+    const expiry=client.expires===null?' ／ '+clientExpiryLabel(client.expires):dgText(' ／ 期限 ')+clientExpiryLabel(client.expires)
+    const entry=row('clientList',(client.agentName?'AI　':'')+identity+' ／ '+detail+expiry+
       (client.scopes.some(x=>x==='handoff'||x==='triage')?dgText(' ／ 課題 ')+client.issue:'')+(client.run?dgText(' ／ 実行 ')+client.run:'')+
       (grouped?' ／ '+dgText('複数プロジェクト（MCP専用）'):''),...actions)
     entry.dataset.client=client.id
+    if(client.expires===null){
+      const warning=document.createElement('small')
+      warning.className='clientExpiryWarning'
+      warning.textContent=noExpiryWarning()
+      entry.firstElementChild.append(warning)
+    }
   }
 }
 el('refreshClients').onclick=()=>run(listClients)
 form('clientForm',async()=>{
-  const body={name:el('clientName').value,minutes:Number(el('clientMinutes').value),scopes:['read']}
+  const body={name:el('clientName').value,...clientValidity('client',canIssueClientWithoutExpiry()),scopes:['read']}
   if(el('clientMode').value==='triage')body.issue=el('triageIssue').value.trim()
   if(el('clientMode').value==='handoff')body.issue=el('handoffIssue').value.trim()
   if(el('clientAgent').value)body.agentName=el('clientAgent').value
@@ -190,7 +226,19 @@ async function issueClient(path,body){
   const current=clientContext(), generation=keyGeneration
   const issued=await api(path,'POST',body)
   if(!current()||generation!==keyGeneration||!el('clients').open||(body.projects&&!el('mcpClientPanel').open))return
+  if(body.noExpiry){
+    const prefix=body.projects?'mcpClient':'client'
+    el(prefix+'NoExpiry').checked=false
+    updateClientExpiry(prefix,true)
+  }
   el('issuedKey').value=issued.token
+  const {expires}=issued.client
+  const expiry=body.projects?dgText('表示中のプロジェクトの有効期限　{expiry}'):dgText('有効期限　{expiry}')
+  el('issuedKeyExpiry').textContent=expiry.replace('{expiry}',clientExpiryLabel(expires))
+  const warning=el('issuedKeyExpiryWarning')
+  warning.hidden=!body.noExpiry&&expires!==null
+  warning.textContent=expires===null?noExpiryWarning():
+    body.noExpiry?dgText('無期限を選択しましたが、表示中のプロジェクトでは所属の期限が適用されています。'):''
   el('newKey').hidden=false
   el('issuedKey').select()
   hideKey=setTimeout(forgetKey,60000)
@@ -205,6 +253,7 @@ function resetMcpClients(){
   mcpProjectChoices=[]
   el('mcpClientPanel').open=false
   el('mcpClientForm').reset()
+  updateClientExpiry('mcpClient',true)
   el('mcpClientProjects').replaceChildren()
   el('mcpClientStatus').textContent=''
   el('retryMcpProjects').hidden=true
@@ -302,6 +351,6 @@ form('mcpClientForm',async()=>{
     project:id,scopes:['read',...[...permissions.querySelectorAll('input:checked:not(:disabled)')].map(input=>input.value)]
   }))
   return issueClient(clientsPath()+'/mcp-projects',{
-    name:el('mcpClientName').value,minutes:Number(el('mcpClientMinutes').value),projects
+    name:el('mcpClientName').value,...clientValidity('mcpClient',true),projects
   })
 })

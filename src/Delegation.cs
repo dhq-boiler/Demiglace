@@ -1,16 +1,19 @@
 using System.Security.Cryptography;
 using System.Text;
 
-record ClientRequest(string Name,string[] Scopes,int Minutes,Guid? Batch=null,Guid? Run=null,
-    Guid? Issue=null,string? Model=null,string? AgentName=null);
+record ClientRequest(string Name,string[] Scopes,int? Minutes,Guid? Batch=null,Guid? Run=null,
+    Guid? Issue=null,string? Model=null,string? AgentName=null,bool NoExpiry=false);
 record ClientKey(Guid Id,Guid Project,Guid Owner,string Account,string Name,string[] Scopes,
     DateTimeOffset Expires,Guid? Batch,Guid? Run,string Digest,string Credential,DateTimeOffset? Revoked=null,
     Guid? Issue=null,string? Model=null,string? AgentName=null,int? HandoffRevision=null,Guid? ModerationTerm=null,
     int? TriageRevision=null,Guid? McpGroup=null)
 {
+    // Keep the stored deadline non-nullable so a missing legacy field still expires by default.
+    public DateTimeOffset? Expiration()=>Expires==DateTimeOffset.MaxValue?null:Expires;
+
     public object Summary()=>McpGroup==null
-        ? new {Id,Name,Scopes,Expires,Batch,Run,Revoked,Issue,Model,AgentName}
-        : new {Id,Name,Scopes,Expires,Batch,Run,Revoked,Issue,Model,AgentName,McpGroup};
+        ? new {Id,Name,Scopes,Expires=Expiration(),Batch,Run,Revoked,Issue,Model,AgentName}
+        : new {Id,Name,Scopes,Expires=Expiration(),Batch,Run,Revoked,Issue,Model,AgentName,McpGroup};
 }
 record ClientIds(List<Guid> Items);
 record Principal(Human User,ClientKey Client);
@@ -34,12 +37,19 @@ sealed partial class Store
     {
         var grant=Require(project,actor.Id,"read").Members[actor.Id];
         if(AiControl(project).Stopped)throw new Denied(409);
-        if(!ValidName(input.Name??"") || input.Minutes is <1 or >1440 ||
+        if(!ValidName(input.Name??"") ||
             input.Scopes is not {Length:>0 and <=3} ||
             input.Scopes.Except(["read","run","evidence","observe","govern","impact","explain","inspect","translate","dispatch","handoff","moderate","triage"]).Any() ||
             input.Scopes.Distinct().Count()!=input.Scopes.Length) throw new Denied(400);
         bool govern=input.Scopes.Contains("govern");
         var rule=Agents(project).Policies?.Find(r=>r.Agent==new IssueAgent(actor.Id,input.Name!));
+        if(input.NoExpiry)
+        {
+            if(input.Minutes!=null || input.AgentName!=null || rule!=null ||
+                input.Scopes.Any(s=>s is not ("read" or "run" or "evidence")))
+                throw new Denied(400);
+        }
+        else if(input.Minutes is null or <1 or >1440)throw new Denied(400);
         Guid? moderation=null;
         int? triageRevision=null;
         if(input.Scopes.Contains("triage"))
@@ -96,8 +106,7 @@ sealed partial class Store
         else if(moderation==null && triageRevision==null && (input.Batch!=null || input.Run!=null || !input.Scopes.Contains("read"))) throw new Denied(400);
         if((input.Scopes.Contains("run") && !grant.Allows("run")) ||
            (input.Scopes.Contains("evidence") && !grant.Allows("write"))) throw new Denied(403);
-        var now=DateTimeOffset.UtcNow;
-        var expires=now.AddMinutes(input.Minutes);
+        var expires=input.NoExpiry?DateTimeOffset.MaxValue:DateTimeOffset.UtcNow.AddMinutes(input.Minutes.GetValueOrDefault());
         if(grant.Until is {} until && expires>until) expires=until;
         var ids=ClientList(project,actor.Id);
         ids.Items.RemoveAll(id=>!Effective(Client(id),actor));
@@ -107,7 +116,7 @@ sealed partial class Store
         ids.Items.Add(key);
         Save(ClientPath(key),client);
         Save(ClientIndex(project,actor.Id),ids);
-        Log(project,actor.Id,"client.issue",key,$"{client.Name} {string.Join(',',client.Scopes)} {expires:O} {input.Run}");
+        Log(project,actor.Id,"client.issue",key,$"{client.Name} {string.Join(',',client.Scopes)} {client.Expiration()?.ToString("O")??"no-expiry"} {input.Run}");
         return client;
     }
 

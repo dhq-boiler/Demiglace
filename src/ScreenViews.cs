@@ -42,7 +42,7 @@ sealed partial class Store
             case "clients":
                 return Slice(Keys("delegations/"+id).SelectMany(key=>Load<ClientIds>(key)?.Items??[])
                     .Select(Client).Where(c=>c.Project==id).OrderByDescending(c=>c.Expires).ThenBy(c=>c.Id)
-                    .Skip(start).Select(c=>new {c.Account,c.Name,c.Scopes,c.Expires,c.Revoked}));
+                    .Skip(start).Select(c=>new {c.Account,c.Name,c.Scopes,Expires=c.Expiration(),c.Revoked}));
             case "inbox":
                 var inbox=$"inbox/{id}/{actor.Id}";
                 return Slice(Descending(inbox).Select(n=>{

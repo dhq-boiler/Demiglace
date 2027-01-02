@@ -672,12 +672,22 @@
 <h3>単一プロジェクト</h3>
 <label>利用者<select id="clientAgent"><option value="">通常の連携</option></select></label>
 <small id="agentLimits"></small>
-<div class="recipeGrid">
-<label>連携名<input id="clientName" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="例　local-ide"></label>
-<label>有効時間（分）<input id="clientMinutes" type="number" required min="1" max="1440" value="60"></label>
-</div>
-<small>連携名は小文字の英字で始め、英小文字・数字・ハイフン・下線で32文字以内。有効時間は最大1日です。</small>
 <label>利用目的<select id="clientMode"><option value="project">外部連携 ／ 課題・手順・実行の閲覧</option><option value="observe">調査用 AI ／ 1実行の観測のみ</option><option value="impact" disabled>文書の影響分析専用</option><option value="triage" disabled>初回タグ設定専用 ／ 1課題</option><option value="handoff" disabled>担当変更専用 ／ 1課題</option><option value="dispatch" disabled>担当課題の自動着手専用</option><option value="translate" disabled>翻訳専用</option><option value="inspect" disabled>要件インスペクション専用</option><option value="explain" disabled>コードの説明専用</option><option value="govern" disabled>統治担当 ／ 1課題のみ</option></select></label>
+<div class="recipeGrid">
+<div><label>連携名<input id="clientName" aria-describedby="clientNameHelp" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="例　local-ide"></label>
+<small id="clientNameHelp">連携名は小文字の英字で始め、英小文字・数字・ハイフン・下線で32文字以内。</small></div>
+<div class="clientValidity">
+<label class="clientExpiryChoice" id="clientNoExpiryChoice" for="clientNoExpiry">
+<input id="clientNoExpiry" type="checkbox" autocomplete="off" aria-describedby="clientExpiryHelp">有効期限を設けない
+</label>
+<p class="clientExpiryWarning" id="clientExpiryHelp" hidden><small>無期限のキーは安全に保管し、不要になったら失効してください。</small> <small>所属に期限があるプロジェクトでは、キーもその期限までです。</small></p>
+<div id="clientDuration">
+<label for="clientMinutes">有効時間（分）</label>
+<input id="clientMinutes" type="number" required min="1" max="1440" value="60" aria-describedby="clientMinutesHelp">
+<small id="clientMinutesHelp">1〜1440分（最大1日）</small>
+</div>
+</div>
+</div>
 <fieldset id="triageAccess" hidden disabled><legend>初回タグ設定専用</legend>
 <label>初回タグを付ける課題<select id="triageIssue" required></select></label>
 <p>対象のタグ候補を取得し、初回のタグをまとめて保存すると失効します。本文の取得や状態変更はできません。</p></fieldset>
@@ -704,10 +714,20 @@
 <form id="mcpClientForm">
 <p>自分の MCP 連携向けに発行します。接続後は <code>list_projects</code> <span>で対象を確認し、各ツールの</span> <code>project</code> <span>にプロジェクト ID を指定してください。</span></p>
 <div class="recipeGrid">
-<label>連携名<input id="mcpClientName" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="例　local-ide"></label>
-<label>有効時間（分）<input id="mcpClientMinutes" type="number" required min="1" max="1440" value="60"></label>
+<div><label>連携名<input id="mcpClientName" aria-describedby="mcpClientNameHelp" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="例　local-ide"></label>
+<small id="mcpClientNameHelp">連携名は小文字の英字で始め、英小文字・数字・ハイフン・下線で32文字以内。</small></div>
+<div class="clientValidity">
+<label class="clientExpiryChoice" id="mcpClientNoExpiryChoice" for="mcpClientNoExpiry">
+<input id="mcpClientNoExpiry" type="checkbox" autocomplete="off" aria-describedby="mcpClientExpiryHelp">有効期限を設けない
+</label>
+<p class="clientExpiryWarning" id="mcpClientExpiryHelp" hidden><small>無期限のキーは安全に保管し、不要になったら失効してください。</small> <small>所属に期限があるプロジェクトでは、キーもその期限までです。</small></p>
+<div id="mcpClientDuration">
+<label for="mcpClientMinutes">有効時間（分）</label>
+<input id="mcpClientMinutes" type="number" required min="1" max="1440" value="60" aria-describedby="mcpClientMinutesHelp">
+<small id="mcpClientMinutesHelp">1〜1440分（最大1日）</small>
 </div>
-<small>連携名は小文字の英字で始め、英小文字・数字・ハイフン・下線で32文字以内。有効時間は最大1日です。</small>
+</div>
+</div>
 <fieldset aria-describedby="mcpClientHint mcpClientStatus">
 <legend>対象プロジェクト</legend>
 <p id="mcpClientHint">表示中のプロジェクトを含む2〜16件を選択してください。</p>
@@ -719,8 +739,10 @@
 </form>
 </details>
 <section id="newKey" hidden>
-<label>連携キー（60秒間だけ表示）<input readonly id="issuedKey" autocomplete="off" spellcheck="false"></label>
+<label>連携キー（60秒間だけ表示）<input readonly id="issuedKey" aria-describedby="issuedKeyExpiry issuedKeyExpiryWarning" autocomplete="off" spellcheck="false"></label>
 <p>安全な保管先にコピーしてください。チャットや課題に貼らないでください。</p>
+<p id="issuedKeyExpiry"></p>
+<p class="clientExpiryWarning" id="issuedKeyExpiryWarning" hidden></p>
 <button id="dismissKey">キーを隠す</button>
 </section>
 <button id="refreshClients">自分の有効なキーを確認</button>

@@ -516,7 +516,11 @@ Standard integration keys default to read. They expose issue bodies, so give the
 
 For investigation AI, issue an observe-only key scoped to one batch ID and run ID. It exposes the specified run's status and verdict and, if available, the SaveFixture exception and stack. It grants no access to issue bodies, other runs, evidence registration, replay, or approval. The on-device automated investigation described above requires no integration key.
 
-There are at most 16 keys per project and issuer. Keys are valid for 1–1,440 minutes and cannot outlive membership. Revoke them in the UI. Membership changes, rotation of the issuer's personal key, and backup restoration also invalidate them. The audit history for authenticated actions records the issuer, integration key, route, operation name, request identifier, and whether the action was allowed or denied.
+**Key lifetime** defaults to 60 minutes in the UI. For a personal integration, enter 1–1,440 minutes or select **No expiration** when issuing a new key. The choice applies to both single-project REST/MCP keys and multi-project MCP keys. The form returns to a timed key after each issuance. Existing keys keep their original deadlines. Dedicated AI, governance and single-run observation keys always require a finite lifetime.
+
+For API clients, send either `"minutes": 60` or `"noExpiry": true` and omit the other field. A project membership deadline always caps access for that project. The returned `expires` is the effective deadline for the current project, or `null` for no deadline. Use `list_projects` to check each project's deadline separately.
+
+A lost key with no expiration can remain usable until you revoke it. Store it in the client's secret store. Revoke unused keys in **Integration keys**. Each issuer can have up to 16 active keys per project. Emergency stop revokes all keys for the stopped project. Resuming does not reactivate them. Removing membership or reducing permissions, rotating the issuer's personal key, and restoring a backup invalidate affected keys. The audit history for authenticated actions records the issuer, integration key, route, operation name, request identifier, and whether the action was allowed or denied.
 
 ### Use one MCP connection for several projects
 
