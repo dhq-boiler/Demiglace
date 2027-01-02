@@ -50,19 +50,25 @@ def supervise():
         output.write(raw)
         output.flush()
         os.fsync(output.fileno())
-    if stage in ("committed","accepted"):
-        request["LookupOnly"] = stage=="accepted"
-        with (proof/"context.sha256").open("xb") as output:
-            output.write(hashlib.sha256(raw).digest())
-            output.flush()
-            os.fsync(output.fileno())
-        child = subprocess.run(CLIENT+["--dispatch-loopback"], input=json.dumps(request)+"\n",
-                               text=True, capture_output=True, timeout=25, check=True)
-        if child.stdout.strip()!=stage:
-            raise RuntimeError("Unexpected dispatch checkpoint")
-    # No handoff bytes are passed to the test orchestrator before the forced termination.
-    (root/stage).touch(exist_ok=False)
-    sys.stdin.readline()
+        if "Kit" in request:
+            # The pre-armed Windows observer must not race the sender for the journal lock.
+            # Windows releases this byte even when the controller never signals a handoff.
+            import msvcrt
+            output.seek(0)
+            msvcrt.locking(output.fileno(), msvcrt.LK_NBLCK, 1)
+        if stage in ("committed","accepted"):
+            request["LookupOnly"] = stage=="accepted"
+            with (proof/"context.sha256").open("xb") as seal:
+                seal.write(hashlib.sha256(raw).digest())
+                seal.flush()
+                os.fsync(seal.fileno())
+            child = subprocess.run(CLIENT+["--dispatch-loopback"], input=json.dumps(request)+"\n",
+                                   text=True, capture_output=True, timeout=25, check=True)
+            if child.stdout.strip()!=stage:
+                raise RuntimeError("Unexpected dispatch checkpoint")
+        # No handoff bytes are passed to the test orchestrator before the forced termination.
+        (root/stage).touch(exist_ok=False)
+        sys.stdin.readline()
 
 
 def interrupt(request, stage):

@@ -18,6 +18,8 @@ public sealed partial class FleetInventory : IDisposable
     readonly TrialRequest trial;
     readonly string account;
     readonly HashSet<string> assigned;
+    // The workload allowlist cannot vouch for resources in a separate trial network group.
+    internal Func<TrialRequest,bool>? AzureDependenciesAbsent {get;init;}
     string AzureVmId=>$"/subscriptions/{account}/resourceGroups/dg-{plan.Key.Id:N}/providers/Microsoft.Compute/virtualMachines/dg-{plan.Key.Id:N}";
     Uri AzureVmUri=>new($"https://management.azure.com{AzureVmId}?api-version=2025-04-01");
     readonly SemaphoreSlim gate=new(1);
@@ -75,6 +77,7 @@ public sealed partial class FleetInventory : IDisposable
             var started=clock.GetUtcNow();
             var tick=clock.GetTimestamp();
             var found=new List<Resource>();
+            bool dependenciesClear=true;
             using var budget=CancellationTokenSource.CreateLinkedTokenSource(token);
             budget.CancelAfter(Interval);
             try
@@ -89,6 +92,7 @@ public sealed partial class FleetInventory : IDisposable
                         if(!assigned.Contains(AzureVmId))throw new InvalidDataException();
                         using var vm=await ReadPage(AzureVmUri,accessToken,budget.Token,null,true);
                         if(vm!=null)throw new InvalidDataException();
+                        dependenciesClear=AzureDependenciesAbsent?.Invoke(trial)??true;
                     }
                 }
                 else
@@ -103,6 +107,7 @@ public sealed partial class FleetInventory : IDisposable
                 token.ThrowIfCancellationRequested();
                 return new(new(Presence.Unknown,false,creationSettled,found),"incomplete");
             }
+            if(!dependenciesClear)return new(new(Presence.Unknown,false,true,[]),"dependencies");
             if(found.Count!=0)
                 return new(new(Presence.Present,true,creationSettled,found),
                     found.Any(r=>r.Owner==null)?"ownership":"remaining");

@@ -2,21 +2,28 @@
 from base64 import b64encode
 from hashlib import sha256
 from io import BytesIO
+from itertools import accumulate
 import json
 import os
 from pathlib import Path
+import stat
+from struct import unpack_from
 import subprocess
 from uuid import UUID
 
 from PIL import Image
 
 from aws_trial.package_guest import INPUTS, ROOT
-from aws_trial.wpf_movie import COUNT, LIMIT, SIZE, profile, unpack_video
+from aws_trial.wpf_movie import COUNT, LIMIT, SIZE, TIMES, header, profile, unpack_video
 from guest_fixture import read_file
 from replay_media import playback
 
 STEPS = ("covered", "before", "invoked", "observed", "end")
 FILES = {"Guest.dll", "Guest.pdb", "Guest.runtimeconfig.json", "Guest.deps.json"}
+DESKTOP_VERSION = "10.0.16"
+DESKTOP_FRAMEWORKS = ("Microsoft.NETCore.App", "Microsoft.WindowsDesktop.App")
+DESKTOP_FILES = 239
+DESKTOP_PAYLOAD = "a126f94c4e8b8e2199bb30e37db1561185e39885714fe8d39626aa674a8cdaf5"
 EXPECTED_FAULT = dict(method="SaveDraft", exception="InvalidOperationException", count=1)
 
 
@@ -36,7 +43,8 @@ def write_once(path, data):
         os.fsync(output.fileno())
 
 
-def build(folder):
+def build(folder, *, self_contained=False):
+    folder = folder.absolute()
     for name, expected in INPUTS.items():
         content = read_file(ROOT / "experiments" / name, 64 * 1024)
         require(sha256(content).hexdigest() == expected, "Unreviewed WPF source")
@@ -46,18 +54,65 @@ def build(folder):
     require((folder / "aws-guest/WpfMovie.b64").read_bytes() == b64encode(profile()) + b"\n",
             "Unexpected recording format")
     out = folder / "out"
+    host = ([f"-p:RuntimeFrameworkVersion={DESKTOP_VERSION}", "-p:UseAppHost=true",
+             "-p:AppHostDotNetSearch=AppLocal", "-p:SatelliteResourceLanguages=en"]
+            if self_contained else ["-p:UseAppHost=false"])
     subprocess.run(["dotnet", "publish", "aws-guest/Guest.csproj", "-c", "Release", "-r", "win-x64",
-                    "--self-contained", "false", "--source", str(Path.home() / ".nuget/packages"),
-                    "-p:UseAppHost=false", "-p:UseSharedCompilation=false", "-p:NuGetAudit=false",
+                    "--self-contained", str(self_contained).lower(),
+                    "--source", str(Path.home() / ".nuget/packages"), *host,
+                    "-p:UseSharedCompilation=false", "-p:NuGetAudit=false",
                     "-p:EnableSourceLink=false", "-p:EmbedAllSources=false", "-p:DebugType=portable",
                     f"-p:PathMap={folder}=/fixture", "-o", out, "--nologo", "-v:q"],
-                   cwd=folder, check=True, timeout=150)
+                   cwd=folder, check=True, timeout=150,
+                   env=dict(os.environ, DOTNET_CLI_TELEMETRY_OPTOUT="1",
+                            DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE="true"))
     return out, identify(out)
 
 
 def identify(out):
-    require({p.name for p in out.iterdir()} == FILES, "Unexpected guest files")
-    files = {name: read_file(out / name, 2**20) for name in FILES}
+    return _identify(out)[0]
+
+
+def _identify(out):
+    entry = out.lstat()
+    require(stat.S_ISDIR(entry.st_mode) and
+            not (getattr(entry, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT),
+            "Expected a regular guest directory")
+    names = {p.name for p in out.iterdir()}
+    bundled = names != FILES
+    app = FILES | {"Guest.exe"} if bundled else FILES
+    runtime = names - app
+    require(app <= names and (not bundled or len(runtime) == DESKTOP_FILES and
+            all(name.endswith(".dll") or name == "createdump.exe" for name in runtime)),
+            "Unexpected guest files")
+    markers = (str(ROOT), str(Path.home()), str(out.absolute().parent))
+    if bundled:
+        markers += ("C:\\Users\\", "BEGIN PRIVATE KEY", "aws_secret_access_key=")
+    private = {form.lower().encode(enc) for path in markers
+               for form in (path, path.replace("\\", "/")) for enc in ("utf-8", "utf-16le")}
+    package = {}
+    for name in names:
+        data = read_file(out / name, 2**25 if name in runtime else 2**20)
+        lower = data.lower()
+        require(not any(marker in lower for marker in private), "Local path or secret in WPF payload")
+        package[name] = sha256(data).hexdigest()
+        if name == "Guest.exe":
+            pe = int.from_bytes(data[60:64], "little")
+            require(data.startswith(b"MZ") and data[pe:pe+6] == b"PE\0\0\x64\x86",
+                    "Expected a win-x64 guest apphost")
+        if name == "Guest.runtimeconfig.json":
+            options = json.loads(data, object_pairs_hook=unique)["runtimeOptions"]
+            if bundled:
+                frameworks = [dict(name=framework, version=DESKTOP_VERSION) for framework in DESKTOP_FRAMEWORKS]
+                require(options.get("tfm") == "net10.0" and options.get("includedFrameworks") == frameworks and
+                        "framework" not in options and "frameworks" not in options and
+                        "additionalProbingPaths" not in options, "Unexpected bundled desktop framework")
+            else:
+                require("includedFrameworks" not in options, "Missing bundled desktop runtime")
+    if bundled:
+        # The release's own deps file cannot vouch for the runtime files beside it.
+        require(sha256(encode({name: package[name] for name in runtime})).hexdigest() == DESKTOP_PAYLOAD,
+                "Bundled desktop runtime content mismatch")
     symbols = json.loads(subprocess.check_output(
         ["pwsh", "-NoProfile", "-NonInteractive", "-File", ROOT / "ops/Test-GuestSymbols.ps1",
          "-Directory", out, "-AzureMovie"], stderr=subprocess.PIPE, timeout=30))
@@ -66,14 +121,10 @@ def identify(out):
         require(symbols.pop(generated + name, None), "Missing generated WPF document")
     require(symbols == {"/fixture/" + k: v for k, v in INPUTS.items() if k.endswith(".cs")},
             "Guest symbols do not match the reviewed source")
-    for data in files.values():
-        for private in (str(ROOT), str(Path.home()), str(out.parent)):
-            require(all(private.lower().encode(enc) not in data.lower() for enc in ("utf-8", "utf-16le")),
-                    "Local path in WPF payload")
-    pdb = files.pop("Guest.pdb")
-    package = {name: sha256(data).hexdigest() for name, data in files.items()}
-    return dict(Artifact=sha256(encode(package)).hexdigest(), Symbols=sha256(pdb).hexdigest(),
-                Recipe=sha256(encode(INPUTS)).hexdigest())
+    pdb = package.pop("Guest.pdb")
+    kit = dict(Artifact=sha256(encode(package)).hexdigest(), Symbols=pdb,
+               Recipe=sha256(encode(INPUTS)).hexdigest())
+    return kit, bundled
 
 
 def unique(pairs):
@@ -108,9 +159,21 @@ def extract(work, attempt):
 
 
 def protect(out, work, archive, binding, *, withhold=False):
-    require(identify(out) == binding["kit"], "Guest release changed before start")
+    out = out.absolute()
+    kit, bundled = _identify(out)
+    require(kit == binding["kit"], "Guest release changed before start")
+    command = ["dotnet", out / "Guest.dll"]
+    env = None
+    if bundled:
+        command = [out / "Guest.exe"]
+        # A shared runtime, inherited profiler or credentials must not play a part in this rehearsal.
+        # Without ProgramData some display drivers put their own files in the evidence directory.
+        allowed = {"SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA",
+                   "APPDATA", "PROGRAMDATA"}
+        env = {key: value for key, value in os.environ.items() if key.upper() in allowed}
+        env["DOTNET_DISABLE_GUI_ERRORS"] = "1"
     work.mkdir()
-    proc = subprocess.run(["dotnet", out / "Guest.dll", UUID(binding["attempt"]).hex], cwd=work,
+    proc = subprocess.run([*command, UUID(binding["attempt"]).hex], cwd=work, env=env,
                           capture_output=True, creationflags=subprocess.CREATE_NO_WINDOW, timeout=40)
     require(proc.returncode == 0, f"Synthetic guest stopped ({proc.returncode:08X})")
     clip, evidence = extract(work, binding["attempt"])
@@ -125,18 +188,33 @@ def protect(out, work, archive, binding, *, withhold=False):
     return pin
 
 
+def check_movie(clip, steps, movie):
+    # The guest supplies both the receipt and its digest. The MP4 clock must corroborate the milestones.
+    require(type(steps) is dict and steps.keys() == set(STEPS) and all(type(t) is int for t in steps.values()),
+            "Unexpected recording milestones")
+    require(len(clip) == SIZE, "Changed recording size")
+    deltas = [unpack_from(">I", clip, TIMES + i*8)[0] for i in range(COUNT)]
+    require(min(deltas) > 0 and sum(deltas) <= 30000 and clip.startswith(header(deltas)),
+            "Changed recording profile")
+    ticks = list(accumulate(deltas, initial=0))
+    require(ticks[2::2] == [steps[k] for k in ("covered", "before", "observed", "end")] and
+            ticks[5] < steps["invoked"] <= ticks[6], "Changed recording milestones")
+    expected = dict(sha256=sha256(clip).hexdigest(), durationMs=ticks[-1], frames=COUNT, stepMs=steps["invoked"])
+    require(encode(movie) == encode(expected), "Changed recording")
+
+
 def read_archive(archive, binding, pin, *, decode):
     raw = read_file(archive / "evidence.json", 4096)
     require(sha256(raw).hexdigest() == pin, "Changed recording receipt")
     receipt = json.loads(raw, object_pairs_hook=unique)
+    require(type(receipt) is dict and receipt.keys() == {"simulationOnly", "binding", "fault", "movie", "steps"},
+            "Unexpected receipt format")
     require(receipt["simulationOnly"] is True and encode(receipt["binding"]) == encode(binding),
             "Different trial or release")
     require(encode(receipt["fault"]) == encode(EXPECTED_FAULT), "Unexpected WPF fault")
     clip = read_file(archive / "capture.mp4", SIZE)
     movie = receipt["movie"]
-    require(len(clip) == SIZE and sha256(clip).hexdigest() == movie["sha256"] and
-            movie["stepMs"] == receipt["steps"]["invoked"] and movie["frames"] == COUNT and
-            movie["durationMs"] == receipt["steps"]["end"], "Changed recording")
+    check_movie(clip, receipt["steps"], movie)
     if decode:
         require(playback(clip, movie["durationMs"], frames=COUNT) == COUNT, "Incomplete replay")
     return receipt

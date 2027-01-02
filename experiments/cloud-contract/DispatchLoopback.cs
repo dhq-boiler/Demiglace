@@ -8,7 +8,7 @@ static class DispatchLoopback
     record Fixture(int Port,string Pin,string Token,Guid Project,Guid Attempt,Guid Quote,Guid Refresh,
         string Provider,decimal Held,Guid? Run=null,bool Monitor=false,
         DateTimeOffset? IssuedAt=null,byte[]? Packet=null,string? Digest=null,Guid? Store=null, bool LookupOnly=false,bool WatchSilence=false,
-        AzureKit? Kit=null,string? RecordingSha256=null);
+        AzureKit? Kit=null,string? RecordingSha256=null,bool Standby=false,bool WindowOnly=false);
     static TrialRequest Request(Fixture data)
     {
         var provider=data.Provider switch {"azure"=>Provider.Azure,"gcp"=>Provider.Google,_=>throw new ArgumentException()};
@@ -51,10 +51,30 @@ static class DispatchLoopback
         }
     }
 
+    sealed class LoopbackHandler : HttpClientHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken token)
+        {
+            var route=request.RequestUri?.AbsolutePath switch
+            {
+                "/api/projects/recovery-progress"=>"progress",
+                "/api/projects/recovery-alerts"=>"alerts",
+                _=>null
+            };
+            // Windows and the Docker VM can differ by a few milliseconds. Preserve the original
+            // observation and the Web's future-timestamp rejection, with no resubmission.
+            if(route!=null)await Task.Delay(50,token);
+            var response=await base.SendAsync(request,token);
+            if(route!=null && response.StatusCode!=System.Net.HttpStatusCode.NoContent)
+                Console.Error.WriteLine($"LOOPBACK {route} HTTP {(int)response.StatusCode}");
+            return response;
+        }
+    }
+
     public static async Task Run()
     {
         var data=JsonSerializer.Deserialize<Fixture>(Console.ReadLine()!)!;
-        using var handler=new HttpClientHandler {AllowAutoRedirect=false,UseProxy=false,
+        using var handler=new LoopbackHandler {AllowAutoRedirect=false,UseProxy=false,
             ServerCertificateCustomValidationCallback=(_,cert,_,_)=>cert!=null &&
                 cert.GetCertHashString(HashAlgorithmName.SHA256)==data.Pin};
         using var client=new HttpClient(handler){BaseAddress=new($"https://127.0.0.1:{data.Port}"),
@@ -63,6 +83,11 @@ static class DispatchLoopback
         var request=Request(data);
         var key=request.Plan.Key;
         var provider=key.Scope.Provider;
+        if(data.Standby && (!data.Monitor || data.Kit==null || data.Digest==null))
+            throw new InvalidDataException("Standby requires a local rehearsal");
+        if(data.WindowOnly && (!data.Monitor || data.Kit==null || data.Digest==null || !data.LookupOnly ||
+            data.Standby || data.RecordingSha256!=null))
+            throw new InvalidDataException("Window lookup requires an unclaimed local rehearsal");
         if(data.Store!=null && (data.Monitor || data.Run==null || data.IssuedAt==null))
             throw new ArgumentException();
         var root=data.Store is Guid store?Root(store):null;
@@ -81,7 +106,8 @@ static class DispatchLoopback
                     else operation=journal.ImportHandoff(data.Packet!,data.Digest!,data.Refresh);
                 }
                 catch(InvalidDataException){Console.WriteLine("rejected");return;}
-                if(data.Kit!=null)await InventoryChecks.VerifyAzureRehearsal(request,journal,client,data.RecordingSha256);
+                if(data.Kit!=null)await InventoryChecks.VerifyAzureRehearsal(request,journal,client,data.RecordingSha256,
+                    data.Standby?data.Digest:null,data.WindowOnly);
                 else await InventoryChecks.VerifyDelivery(request,journal,operation,client,data.WatchSilence);
                 Console.WriteLine("confirmed");
                 return;

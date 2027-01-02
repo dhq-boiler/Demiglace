@@ -39,6 +39,9 @@ static partial class InventoryChecks
 
     public static async Task Run(Action<bool,string> check)
     {
+        AzureReclamationChecks(check);
+        await AzureContinuationChecks(check);
+        await AzureNetworkChecks(check);
         await AzureHistoryChecks(check);
         await GoogleOperationChecks(check);
         await RecoveryDeliveryChecks(check);
