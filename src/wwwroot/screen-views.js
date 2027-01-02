@@ -62,7 +62,13 @@ function renderView(view,data){
     switch(view){
       case 'issues':add('#'+x.number+'　'+issueLanguage.title(x,data.translatedTitles),(data.flow?.nodes.find(n=>n.id===x.state)?.label||states[x.state]||x.state)+dgText(' ／ 優先度 ')+(priorities[x.priority]||x.priority)+dgText(' ／ 第')+x.revision+dgText('版'));break
       case 'admin':add(x.name+' ・ '+profileName(x.roles),(!x.current?dgText('期限切れ'):x.pending?dgText('招待中'):dgText('参加中'))+' ／ '+roles(x));break
-      case 'clients':add(x.name+' ・ '+x.account,x.scopes.map(key=>scopeLabels[key]||key).join('・')+' ／ '+(x.revoked?dgText('失効済み'):Date.parse(x.expires)<=Date.now()?dgText('期限切れ'):dgText('有効期限'))+' '+viewTime(x.revoked||x.expires));break
+      case 'clients':{
+        const validity=x.revoked?dgText('失効済み')+' '+viewTime(x.revoked):
+          x.expires===null?dgText('無期限'):
+          (Date.parse(x.expires)<=Date.now()?dgText('期限切れ'):dgText('有効期限'))+' '+viewTime(x.expires)
+        add(x.name+' ・ '+x.account,x.scopes.map(key=>scopeLabels[key]||key).join('・')+' ／ '+validity)
+        break
+      }
       case 'inbox':add('#'+x.number+'　'+(actions[x.action]||x.action),viewTime(x.at));break
       case 'protection':add((kinds[x.kind]||x.kind)+' ・ '+x.file,
         (x.deleted?dgText('削除済み'):x.expired?dgText('期限切れ'):dgText('保存中'))+dgText(' ／ 保存 ')+viewTime(x.expires)+dgText(' ／ 保護 ')+(x.protectUntil?viewTime(x.protectUntil):dgText('指定なし')));break

@@ -40,6 +40,10 @@ html[lang="ja"] #sessionPending [lang="en"],html[lang="en"] #sessionPending [lan
 #railNav svg{width:1.2rem;height:1.2rem;stroke:currentColor;fill:none;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round;flex:none}
 #railNav a:is([href="#clients"],[href="#decisions"]){margin-top:.7rem}
 #clients :is(code,#clientList .item){overflow-wrap:anywhere}
+#clients .recipeGrid>*{min-width:0}
+.clientExpiryChoice{display:flex;align-items:baseline;gap:.55rem;cursor:pointer;margin:0 0 .5rem}
+.clientExpiryChoice input{flex:none}
+.clientExpiryWarning{display:block;margin:.35rem 0 .55rem;padding-inline-start:.65rem;border-inline-start:3px solid currentColor}
 #mcpClientPanel{margin:1rem 0}
 #mcpClientForm{min-width:0}
 #mcpClientForm fieldset{display:block}
@@ -55,7 +59,7 @@ html[lang="ja"] #sessionPending [lang="en"],html[lang="en"] #sessionPending [lan
 #clientList .item:has([data-revoke])>span{flex-basis:100%}
 @media(max-width:36rem){#mcpClientForm .recipeGrid{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:no-preference){
-  #mcpClientPanel[open]>form{animation:reveal .16s ease-out}
+  #mcpClientPanel[open]>form,#clients .clientValidity .clientExpiryWarning:not([hidden]){animation:reveal .16s ease-out}
   .mcpProjectPermissions{transition:opacity .16s ease-out}
 }
 #rail :focus-visible{outline-color:#ffd898}

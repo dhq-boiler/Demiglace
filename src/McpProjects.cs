@@ -6,7 +6,7 @@ using System.Text.Json.Serialization;
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
 record McpProjectGrant(Guid Project,string[] Scopes);
 [JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
-record McpProjectRequest(string Name,int Minutes,McpProjectGrant[] Projects);
+record McpProjectRequest(string Name,int? Minutes,McpProjectGrant[] Projects,bool NoExpiry=false);
 record McpGroup(string Account,string Digest,Guid[] Clients);
 record McpTarget(ClientKey Key,string Name);
 record McpAccess(Human User,McpTarget[] Targets)
@@ -61,7 +61,7 @@ sealed partial class Store
         var token=$"dg2.{group:N}.{Convert.ToHexString(RandomNumberGenerator.GetBytes(32))}";
         // Only the group has a bearer credential. Per-project IDs keep replay ownership,
         // the key limit and invalidation in the existing project transaction.
-        var clients=grants.Select(g=>CreateClient(g.Project,actor,new(input.Name,g.Scopes,input.Minutes),
+        var clients=grants.Select(g=>CreateClient(g.Project,actor,new(input.Name,g.Scopes,input.Minutes,NoExpiry:input.NoExpiry),
             Guid.NewGuid(),"",group)).ToArray();
         Save(McpPath(group),new McpGroup(actor.Name,Hash(Encoding.UTF8.GetBytes(token)),clients.Select(c=>c.Id).ToArray()));
         return new {token,client=clients.Single(c=>c.Project==current).Summary()};
@@ -108,6 +108,6 @@ sealed partial class Store
         if(input.EnumerateObject().Any())throw new Denied(400);
         foreach(var (key,_) in access.Targets)
             Log(key.Project,access.User.Id,"mcp.list_projects",key.Id,$"{key.Name} {key.Id} HTTP 200");
-        return new {projects=access.Targets.Select(t=>new {id=t.Key.Project,t.Name,t.Key.Scopes,t.Key.Expires}).ToArray()};
+        return new {projects=access.Targets.Select(t=>new {id=t.Key.Project,t.Name,t.Key.Scopes,expires=t.Key.Expiration()}).ToArray()};
     }
 }
