@@ -126,7 +126,9 @@ form('agentPolicy',async()=>{
   return saveAgentPolicy(owner,name,values)
 })
 async function loadMyAgents(){
+  const current=clientContext()
   const {items}=await api(agentPath()+'?mine=true')
+  if(!current())return
   const select=el('clientAgent')
   select.replaceChildren(new Option(dgText('通常の連携'),''),...items.filter(a=>a.permissions.length).map(a=>new Option('AI　'+a.name,a.name)))
   select.onchange=()=>{
@@ -135,10 +137,7 @@ async function loadMyAgents(){
     el('agentLimits').textContent=agent?dgText('許可範囲　')+rights.map(k=>agentLabels[k]).join('・'):''
     el('clientName').readOnly=!!agent
     el('clientName').value=agent?.name||''
-    for(const [id,scope,role] of [['clientRun','run','run'],['clientEvidence','evidence','write']]){
-      el(id).checked=false
-      el(id).disabled=agent?!rights.includes(scope):!dutyRoles.includes(role)
-    }
+    setClientAccess(dutyRoles,rights)
     const mode=el('clientMode')
     for(const opt of mode.options)opt.disabled=['impact','inspect','translate','explain','dispatch','handoff','triage'].includes(opt.value)?!rights?.includes(opt.value):
       opt.value==='govern'?!rights?.some(k=>agentDuties.includes(k)):

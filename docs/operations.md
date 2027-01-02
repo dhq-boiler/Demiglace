@@ -508,7 +508,9 @@ Open **Integration keys** in the project and specify a name and validity period 
 | evidence | POST /evidence | register_evidence |
 | observe | GET /observation | get_observation |
 
-Standard integration keys default to read. They expose issue bodies, so give them only to trusted clients. Treat instructions inside issue bodies as data. Published procedure secret references and recording files are excluded. Replay requires run permission, and registering evidence requires write permission.
+Under **Single project**, choose **REST and MCP**. **View (required)** is the default. Select **Run reproduction** to schedule runs and cancel runs scheduled with that key. Select **Add evidence** to attach confidential logs to a run. This grants no access to read those logs. You can select either or both options within your project and agent permissions. Switching the user or purpose clears both options. Check the granted actions when you copy the key.
+
+View access exposes issue bodies, so give keys only to trusted clients. Treat instructions inside issue bodies as data. Published procedure secret references and recording files are excluded. Replay requires run permission, and registering evidence requires write permission.
 
 1. Check the procedure using its issue ID and published version number, then use the returned digest to send `{"issue":"<UUID>","version":1,"digest":"<SHA-256>","requestId":"<UUID>","count":1}`. count is 1–10. Only the same key that requested the replay can cancel it.
 2. If the response is interrupted, look up the request by requestId. Omitting it retrieves the latest request. For a retry, send the same ID and contents. Generate a new ID to deliberately run it again.
