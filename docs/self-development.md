@@ -351,10 +351,13 @@ pwsh -NoProfile -STA -File C:\Git\demiglace\ops\open-self.ps1
 
 ## 運用境界
 
-共有 Lightsail の `/opt/demiglace` で Compose プロジェクト `demiglace` を使用。Web、Worker、SilverHamu と専用ボリュームを管理し、Web はホストのループバック 6511 に限定。Nginx がクライアント証明書と上流TLSを検証する。外部からの MCP・実行端末接続は運用範囲外。クラウド試験用Windows VMは起動しない。
+共有 Lightsail の `/opt/demiglace` で Compose プロジェクト `demiglace` を使用。Web、Worker、SilverHamu と専用ボリュームを管理し、Web はホストのループバック 6511 に限定。Nginx が上流TLSを検証し、メンバー画面と管理・連携用 REST API はクライアント証明書を必須とする。実行端末からの外部接続は運用範囲外。クラウド試験用Windows VMは起動しない。
 
 - Windows の `%LOCALAPPDATA%\Demiglace` にある暗号化済みキーのうち `demiglace-owner-lightsail.dpapi` が共有環境用。`demiglace-owner.dpapi` はローカル専用。秘密鍵は本人ストアからエクスポートしない。
-- 証明書なしの要求は拒否、証明書とキーがあるときのみ案件取得が成功することを確認する。障害時にも相互TLSを解除しない。ホスト管理者は信頼境界内にある。
+- メンバー用の案件取得は証明書なしで拒否し、証明書と本人キーの両方で成功することを確認する。障害時にもこの相互TLSを解除しない。ホスト管理者は信頼境界内にある。
+- 公開一覧・公開プロジェクトは証明書なしで閲覧できる。外部ツールは HTTPS の `POST /mcp` に限り、クライアント証明書なしで [連携キー](operations.md#use-one-mcp-connection-for-several-projects) を使える。キーを持つ利用者は委任範囲の内部情報も扱える。公開閲覧のためにキーを配布しない。失効や緊急停止は従来どおりプロジェクト内で行う。
+- #202 の設定例は [mcp-gateway.nginx.conf](../ops/mcp-gateway.nginx.conf)。先頭のコメント2行は順に既存のクライアント証明書判定用 map と http のレート制限定義に追加し、残りを TLS 用 server に配置する。既存の `/mcp` 配下や実行端末を遮断する正規表現は維持する。正確なパス以外・クエリ付き・Origin 付きの要求は受け付けない。切り戻しは追加した3か所を戻し、`nginx -t` の成功後に再読み込みする。
+- `python -B -X utf8 ops/mcp_gateway_test.py` で Docker の隔離環境を使い、証明書なしの MCP 認証・案件ごとの権限・失効・既存経路の制限を確認する。外部環境の接続情報は使わない。
 - 公開TLSは Certbot の webroot と対象ドメイン専用の更新後フックを使用。2027年12月の本人証明書・上流証明書の期限前に更新する。発行用秘密鍵を保管していないため、本人証明書の更新時は新しい発行元と本人鍵を作り、公開CAを登録し直す。上流更新時は upstream.pem も更新し、Nginxの設定検査後に再読み込みする。
 - 本人鍵の紛失時は専用サイトのアクセスを止め、信頼する発行元とアプリのキーを交換する。共有環境の暗号化バックアップと隔離復元、試験用発行元の交代は #4 で確認済み。
 
