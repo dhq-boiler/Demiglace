@@ -650,8 +650,9 @@
 <button id="automationAction" type="button" hidden></button>
 <button type="button" id="automationRefresh">状態を更新</button>
 </section>
-<p>このプロジェクト専用です。MCP 接続先　<code id="clientEndpoint"></code></p>
+<p><span>MCP 接続先</span>　<code id="clientEndpoint"></code></p>
 <form id="clientForm">
+<h3>単一プロジェクト</h3>
 <label>利用者<select id="clientAgent"><option value="">通常の連携</option></select></label>
 <small id="agentLimits"></small>
 <div class="recipeGrid">
@@ -681,6 +682,25 @@
 <p id="clientReadHint">外部連携は課題本文も読み取れます。調査用 AI には対象実行の状態と選別済みの診断結果だけを渡します。</p>
 <button class="primary">連携キーを発行</button>
 </form>
+<details id="mcpClientPanel" hidden>
+<summary>複数プロジェクト（MCP専用）</summary>
+<form id="mcpClientForm">
+<p>自分の MCP 連携向けに発行します。接続後は <code>list_projects</code> <span>で対象を確認し、各ツールの</span> <code>project</code> <span>にプロジェクト ID を指定してください。</span></p>
+<div class="recipeGrid">
+<label>連携名<input id="mcpClientName" required maxlength="32" pattern="[a-z][a-z0-9_\-]{0,31}" placeholder="例　local-ide"></label>
+<label>有効時間（分）<input id="mcpClientMinutes" type="number" required min="1" max="1440" value="60"></label>
+</div>
+<small>連携名は小文字の英字で始め、英小文字・数字・ハイフン・下線で32文字以内。有効時間は最大1日です。</small>
+<fieldset aria-describedby="mcpClientHint mcpClientStatus">
+<legend>対象プロジェクト</legend>
+<p id="mcpClientHint">表示中のプロジェクトを含む2〜16件を選択してください。</p>
+<p id="mcpClientStatus" role="status" tabindex="-1"></p>
+<button type="button" id="retryMcpProjects" hidden>対象プロジェクトを再取得</button>
+<div id="mcpClientProjects"></div>
+</fieldset>
+<button type="submit" class="primary" id="issueMcpClient" disabled>MCP キーを発行</button>
+</form>
+</details>
 <section id="newKey" hidden>
 <label>連携キー（60秒間だけ表示）<input readonly id="issuedKey" autocomplete="off" spellcheck="false"></label>
 <p>安全な保管先にコピーしてください。チャットや課題に貼らないでください。</p>

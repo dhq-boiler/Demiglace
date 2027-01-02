@@ -6,9 +6,11 @@ record ClientRequest(string Name,string[] Scopes,int Minutes,Guid? Batch=null,Gu
 record ClientKey(Guid Id,Guid Project,Guid Owner,string Account,string Name,string[] Scopes,
     DateTimeOffset Expires,Guid? Batch,Guid? Run,string Digest,string Credential,DateTimeOffset? Revoked=null,
     Guid? Issue=null,string? Model=null,string? AgentName=null,int? HandoffRevision=null,Guid? ModerationTerm=null,
-    int? TriageRevision=null)
+    int? TriageRevision=null,Guid? McpGroup=null)
 {
-    public object Summary()=>new {Id,Name,Scopes,Expires,Batch,Run,Revoked,Issue,Model,AgentName};
+    public object Summary()=>McpGroup==null
+        ? new {Id,Name,Scopes,Expires,Batch,Run,Revoked,Issue,Model,AgentName}
+        : new {Id,Name,Scopes,Expires,Batch,Run,Revoked,Issue,Model,AgentName,McpGroup};
 }
 record ClientIds(List<Guid> Items);
 record Principal(Human User,ClientKey Client);
@@ -21,6 +23,14 @@ sealed partial class Store
     ClientIds ClientList(Guid project,Guid user)=>Load<ClientIds>(ClientIndex(project,user))??new([]);
 
     public object IssueClient(Guid project,Human actor,ClientRequest input)
+    {
+        var key=Guid.NewGuid();
+        var token=$"dg1.{key:N}.{Convert.ToHexString(RandomNumberGenerator.GetBytes(32))}";
+        var client=CreateClient(project,actor,input,key,Hash(Encoding.UTF8.GetBytes(token)),null);
+        return new {token,client=client.Summary()};
+    }
+
+    ClientKey CreateClient(Guid project,Human actor,ClientRequest input,Guid key,string digest,Guid? group)
     {
         var grant=Require(project,actor.Id,"read").Members[actor.Id];
         if(AiControl(project).Stopped)throw new Denied(409);
@@ -92,15 +102,13 @@ sealed partial class Store
         var ids=ClientList(project,actor.Id);
         ids.Items.RemoveAll(id=>!Effective(Client(id),actor));
         if(ids.Items.Count>=16) throw new Denied(409);
-        var key=Guid.NewGuid();
-        var token=$"dg1.{key:N}.{Convert.ToHexString(RandomNumberGenerator.GetBytes(32))}";
         var client=new ClientKey(key,project,actor.Id,actor.Name,input.Name!,input.Scopes,expires,
-            input.Batch,input.Run,Hash(Encoding.UTF8.GetBytes(token)),actor.Digest,Issue:input.Issue,Model:input.Model,AgentName:input.AgentName,HandoffRevision:handoffRevision,ModerationTerm:moderation,TriageRevision:triageRevision);
+            input.Batch,input.Run,digest,actor.Digest,Issue:input.Issue,Model:input.Model,AgentName:input.AgentName,HandoffRevision:handoffRevision,ModerationTerm:moderation,TriageRevision:triageRevision,McpGroup:group);
         ids.Items.Add(key);
         Save(ClientPath(key),client);
         Save(ClientIndex(project,actor.Id),ids);
         Log(project,actor.Id,"client.issue",key,$"{client.Name} {string.Join(',',client.Scopes)} {expires:O} {input.Run}");
-        return new {token,client=client.Summary()};
+        return client;
     }
 
     public object Clients(Guid project,Human actor)
@@ -149,7 +157,7 @@ sealed partial class Store
         var parts=token.Split('.');
         if(parts.Length!=3 || !Guid.TryParseExact(parts[1],"N",out var key)) throw new Denied(401);
         var c=Client(key);
-        if(!CryptographicOperations.FixedTimeEquals(Convert.FromHexString(c.Digest),
+        if(c.McpGroup!=null || !CryptographicOperations.FixedTimeEquals(Convert.FromHexString(c.Digest),
                 SHA256.HashData(Encoding.UTF8.GetBytes(token)))) throw new Denied(401);
         var user=Load<Human>("user/"+c.Account);
         if(user==null || !Effective(c,user)) throw new Denied(401);
@@ -167,6 +175,13 @@ static partial class AccessApi
         group.MapPost("/{id:guid}/automation",(HttpContext c,Guid id,AutomationChange change)=>
             Results.Ok(Db(c).ChangeControl(id,Actor(c),change)));
         var routes=group.MapGroup("/{id:guid}/clients");
+        routes.MapGet("/mcp-projects",(HttpContext c,Guid id)=>Results.Ok(Db(c).McpProjects(id,Actor(c))));
+        routes.MapPost("/mcp-projects",(HttpContext c,Guid id,McpProjectRequest input)=>
+            Results.Ok(Db(c).IssueMcpGroup(id,Actor(c),input)));
+        routes.MapDelete("/{client:guid}/mcp-group",(HttpContext c,Guid id,Guid client)=>{
+            Db(c).RevokeMcpGroup(id,Actor(c),client);
+            return Results.NoContent();
+        });
         routes.MapGet("/",(HttpContext c,Guid id)=>Results.Ok(Db(c).Clients(id,Actor(c))));
         routes.MapPost("/",(HttpContext c,Guid id,ClientRequest body)=>Results.Ok(Db(c).IssueClient(id,Actor(c),body)));
         routes.MapDelete("/{client:guid}",(HttpContext c,Guid id,Guid client)=>{

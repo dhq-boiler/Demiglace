@@ -21,38 +21,7 @@ def exercise_integration(call,compose,owner,reader,auditor,other,port,tls):
 
     def key(user,scopes,expect=200,**extra):
         return call(user,project+"/clients","POST",dict(name="integration",minutes=30,scopes=scopes,**extra),expect)
-    def http(token,path,body=None,expect=200):
-        mcp=path=="/mcp"
-        headers={"Content-Type":"application/json","Authorization":"Bearer "+token,
-                 "Accept":"application/json, text/event-stream"}
-        if mcp:
-            headers["MCP-Protocol-Version"]="2025-06-18"
-        url=f"https://127.0.0.1:{port}"+("" if mcp else "/api/integration")+path
-        req=Request(url,json.dumps(body).encode() if body is not None else None,headers)
-        try:
-            response=urlopen(req,context=tls,timeout=10)
-        except HTTPError as e:
-            response=e
-        with response:
-            assert response.status==expect,(path,response.status,expect)
-            data=response.read().decode()
-            if data:
-                return json.loads(next((s[6:] for s in data.splitlines() if s.startswith("data: ")),data))
-
-    def rpc(token,method,params=None,expect=200):
-        msg=dict(jsonrpc="2.0",method=method,params=params or {})
-        if not method.startswith("notifications/"):
-            msg["id"]=1
-        reply=http(token,"/mcp",msg,expect)
-        return reply["result"] if expect==200 else None
-
-    def tool(token,name,arguments,expect=200):
-        reply=rpc(token,"tools/call",dict(name=name,arguments=arguments))
-        result=json.loads(reply["content"][0]["text"])
-        assert bool(reply.get("isError"))==(expect!=200),(name,reply.get("isError"))
-        if expect!=200:
-            assert result["status"]==expect
-        return result
+    http,rpc,tool=integration_client(port,tls)
 
     key(auditor,["read"],403)
     key(reader,["read","run"],403)
@@ -85,16 +54,7 @@ def exercise_integration(call,compose,owner,reader,auditor,other,port,tls):
     tool(token,"request_replay",dict(args,count=2),409)
     assert http(token,"/replays/"+batch["id"]+"/cancel",{})["state"]=="cancelled"
     batch=http(token,"/replays",dict(args,requestId=uid()))
-    lease=uid()
-    def dispatch(action,**args):
-        command=dict(action=action,lease=lease,**args)
-        raw=compose("exec","-T","web","dotnet","Demiglace.dll","dispatch",
-                    stdin=json.dumps(command)).splitlines()
-        assert raw[0]=="200"
-        return json.loads(raw[1])
-    run=dispatch("claim")["run"]["id"]
-    dispatch("failed",run=run,sequence=1)
-    dispatch("released",run=run,sequence=2)
+    run=failed_run(compose)
     link=dict(batch=batch["id"],run=run)
     key(reader,["observe"],404,batch=batch["id"],run=uid())
     ai=key(reader,["observe"],**link)["token"]
@@ -134,3 +94,54 @@ def exercise_integration(call,compose,owner,reader,auditor,other,port,tls):
     actions={r["entry"]["action"] for r in data["rows"]}
     assert {"mcp.request_replay","rest.register_evidence","mcp.get_observation","client.revoke"}<=actions
     print("PASS REST and MCP scopes, replay, idempotent evidence, observation isolation, audit and revocation",flush=True)
+
+
+def integration_client(port,tls):
+    def http(token,path,body=None,expect=200):
+        mcp=path=="/mcp"
+        headers={"Content-Type":"application/json","Authorization":"Bearer "+token,
+                 "Accept":"application/json, text/event-stream"}
+        if mcp:
+            headers["MCP-Protocol-Version"]="2025-06-18"
+        url=f"https://127.0.0.1:{port}"+("" if mcp else "/api/integration")+path
+        req=Request(url,json.dumps(body).encode() if body is not None else None,headers)
+        try:
+            response=urlopen(req,context=tls,timeout=10)
+        except HTTPError as e:
+            response=e
+        with response:
+            assert response.status==expect,(path,response.status,expect)
+            data=response.read().decode()
+            if data:
+                return json.loads(next((s[6:] for s in data.splitlines() if s.startswith("data: ")),data))
+
+    def rpc(token,method,params=None,expect=200):
+        msg=dict(jsonrpc="2.0",method=method,params=params or {})
+        if not method.startswith("notifications/"):
+            msg["id"]=1
+        reply=http(token,"/mcp",msg,expect)
+        return reply["result"] if expect==200 else None
+
+    def tool(token,name,arguments,expect=200):
+        reply=rpc(token,"tools/call",dict(name=name,arguments=arguments))
+        result=json.loads(reply["content"][0]["text"])
+        assert bool(reply.get("isError"))==(expect!=200),(name,reply.get("isError"))
+        if expect!=200:
+            assert result["status"]==expect
+        return result
+
+    return http,rpc,tool
+
+
+def failed_run(compose):
+    lease=str(uuid.uuid4())
+    def dispatch(action,**args):
+        command=dict(action=action,lease=lease,**args)
+        raw=compose("exec","-T","web","dotnet","Demiglace.dll","dispatch",
+                    stdin=json.dumps(command)).splitlines()
+        assert raw[0]=="200"
+        return json.loads(raw[1])
+    run=dispatch("claim")["run"]["id"]
+    dispatch("failed",run=run,sequence=1)
+    dispatch("released",run=run,sequence=2)
+    return run

@@ -203,6 +203,11 @@ async function api(path='',method='GET',body,download=false,authorization='Sessi
     }
     if(path.endsWith('/clients')&&body?.scopes?.includes('triage')&&[400,403,404,409].includes(response.status))
       throw Error(dgText('課題ID、初回タグの有無、担当者とAI送信の許可、キーの発行上限を確認してください。'))
+    if(path.endsWith('/clients/mcp-projects')&&[403,404,409].includes(response.status))
+      throw Error(response.status===409?dgText('対象のいずれかで連携が停止中か、キーが16件に達しています。各プロジェクトの連携キーを確認してください。'):
+        dgText('対象の権限と連携名を確認してください。専用AIと同じ連携名は使えません。'))
+    if(path.endsWith('/mcp-group')&&response.status===404)
+      throw Error(dgText('キーが見つかりません。有効なキーを再取得してください。'))
     if(path.includes('/clients')&&[400,404,409].includes(response.status))
       throw Error(({400:dgText('連携名・有効時間・対象 ID を確認してください。'),404:dgText('対象が見つかりません。試行群と実行の組み合わせを確認してください。'),409:dgText('有効なキーは最大16件です。不要なキーを失効してください。')})[response.status])
     if(path.endsWith('/video') && response.status===403)
