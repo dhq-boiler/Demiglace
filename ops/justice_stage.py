@@ -68,6 +68,7 @@ def stage(target):
                  'ops/tag_timeline_ux.cjs','ops/live_list_ux.cjs','ops/public_translation_ux.cjs','ops/public_posting_ux.cjs',
                  'ops/public-directory.nginx.conf','ops/public-posting.nginx.conf',
                  'ops/mcp-gateway.nginx.conf','ops/mcp_projects_ux.cjs','ops/client_lifetime_ux.cjs','ops/client_scopes_ux.cjs',
+                 'ops/mcp_permissions_ux.cjs',
                  'docs/ai-development-research.md','docs/postwp-first-receipt.json','docs/web-7616ae0-receipt.json',
                  'docs/web-137-138-receipts.json','docs/web-139-141-receipts.json','docs/web-142-receipt.json','README.md','LICENSE',
                  'ops/review_handoff_ux.cjs','ops/guest_workspace_ux.cjs','ops/guest_cards_ux.cjs',
